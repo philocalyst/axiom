@@ -17,8 +17,8 @@ use axiom_core::{Day, Days, Groups, Id, Map, Period, Qty, Set, Sym, spread};
 use axiom_model::{Book, Dir, Entity, Fault, Place, Purpose, Subject, Table, Window};
 
 use crate::facts::{LawFacts, TotalsRead};
-use crate::scope::containing;
 use crate::state::unordered;
+use crate::within::Within;
 
 /// `amount` cut by the calendar years `over` touches: the first day of each
 /// year's part, and its share.
@@ -36,16 +36,23 @@ pub(crate) fn by_year(amount: Qty, over: Days) -> impl Iterator<Item = (Day, Qty
 /// Value that entered and left, over one window.
 #[derive(Clone, Copy, Default, Hash)]
 struct Flowed {
-    incoming: Qty,
-    outgoing: Qty,
+    values: [i128; 2],
+}
+
+fn direction_index(dir: Dir) -> usize {
+    match dir {
+        Dir::In => 0,
+        Dir::Out => 1,
+    }
 }
 
 impl Flowed {
-    fn side(&mut self, dir: Dir) -> &mut Qty {
-        match dir {
-            Dir::In => &mut self.incoming,
-            Dir::Out => &mut self.outgoing,
-        }
+    fn side(&mut self, dir: Dir) -> &mut i128 {
+        &mut self.values[direction_index(dir)]
+    }
+
+    fn value(&self, dir: Dir) -> i128 {
+        self.values[direction_index(dir)]
     }
 }
 
@@ -59,14 +66,13 @@ struct Rolling {
 impl Rolling {
     /// The window before the first: no day a flow can be on is in it, so the
     /// first flow rolls the subject into a real one.
-    const NEVER: Rolling =
-        Rolling { days: Days::on(Day::MIN), flowed: Flowed { incoming: Qty::ZERO, outgoing: Qty::ZERO } };
+    const NEVER: Rolling = Rolling { days: Days::on(Day::MIN), flowed: Flowed { values: [0; 2] } };
 
     /// The window `days`, holding what earlier flows recognized into it.
     fn of(days: Days, ahead: &[Accrual]) -> Rolling {
         let mut flowed = Flowed::default();
         for accrual in ahead {
-            *flowed.side(accrual.dir) += spread(accrual.amount, accrual.over, days);
+            *flowed.side(accrual.dir) += i128::from(spread(accrual.amount, accrual.over, days).0);
         }
         Rolling { days, flowed }
     }
@@ -98,7 +104,7 @@ impl Windows {
         month: Rolling::NEVER,
         year: Rolling::NEVER,
         closed: Rolling::NEVER,
-        ever: Flowed { incoming: Qty::ZERO, outgoing: Qty::ZERO },
+        ever: Flowed { values: [0; 2] },
         ahead: Vec::new(),
         reaching: false,
     };
@@ -123,18 +129,18 @@ impl Windows {
     /// Counts a flow. Returns whether some of it was recognized after the
     /// month it moved in, and so is now waiting for the windows ahead.
     fn add(&mut self, day: Day, dir: Dir, amount: Qty, over: Days) -> bool {
-        *self.ever.side(dir) += amount;
+        *self.ever.side(dir) += i128::from(amount.0);
         if !self.month.days.contains(day) || !self.year.days.contains(day) {
             self.roll(day);
         }
         // Counted on the day it moved, in the windows that day is in: nearly every flow.
         if over.single() == Some(day) {
-            *self.month.flowed.side(dir) += amount;
-            *self.year.flowed.side(dir) += amount;
+            *self.month.flowed.side(dir) += i128::from(amount.0);
+            *self.year.flowed.side(dir) += i128::from(amount.0);
             return false;
         }
         for rolling in [&mut self.month, &mut self.year, &mut self.closed] {
-            *rolling.flowed.side(dir) += spread(amount, over, rolling.days);
+            *rolling.flowed.side(dir) += i128::from(spread(amount, over, rolling.days).0);
         }
         let ahead = over.last() > self.month.days.last();
         if ahead {
@@ -145,20 +151,20 @@ impl Windows {
 
     /// What was recognized into the window containing `day`, which may be
     /// the year that just closed.
-    fn read(&self, dir: Dir, window: Window, day: Day) -> Qty {
+    fn read(&self, dir: Dir, window: Window, day: Day) -> Result<Qty, Fault> {
         let rolling = match window {
-            Window::Ever => return *{ self.ever }.side(dir),
+            Window::Ever => return qty(self.ever.value(dir)),
             Window::Month => &self.month,
             Window::Year if self.closed.days.contains(day) => &self.closed,
             Window::Year => &self.year,
         };
         // A window nothing was counted into yet holds only what was recognized ahead of it.
-        let mut flowed = if rolling.days.contains(day) {
+        let flowed = if rolling.days.contains(day) {
             rolling.flowed
         } else {
             Rolling::of(window.around(day), &self.ahead).flowed
         };
-        *flowed.side(dir)
+        qty(flowed.value(dir))
     }
 }
 
@@ -226,7 +232,7 @@ impl Numbering {
 }
 
 impl Watch {
-    pub fn of(book: &Book, laws: &[LawFacts]) -> Watch {
+    pub fn of(book: &Book, laws: &[LawFacts], within: &Within) -> Watch {
         let numbering = Numbering::of(book);
         let watched = watched_slots(book, laws, numbering);
         let mut slots = vec![u32::MAX; watched.len()];
@@ -249,7 +255,17 @@ impl Watch {
             .into_boxed_slice();
         let (purpose_reads, budget_purposes) = purposes_read(book);
         Watch {
-            through: places_within(book, &watched, numbering),
+            through: Groups::build(
+                numbering.places,
+                (0..numbering.places as u32).flat_map(|place| {
+                    within
+                        .subjects(Id::new(place))
+                        .iter()
+                        .copied()
+                        .filter(|&subject| watched[numbering.slot(subject)])
+                        .map(move |subject| (Id::new(place), subject))
+                }),
+            ),
             slots: slots.into(),
             subjects: subjects.into(),
             purpose_through: lineage_groups(book, &purpose_reads),
@@ -315,30 +331,6 @@ fn watched_slots(book: &Book, laws: &[LawFacts], numbering: Numbering) -> Vec<bo
     watched
 }
 
-/// The watched subjects each place lies within, in the order of their slots.
-fn places_within(book: &Book, watched: &[bool], numbering: Numbering) -> Groups<Place, Subject> {
-    let mut within: Vec<_> = (0..numbering.places as u32)
-        .map(Id::new)
-        .flat_map(|place| containing(book, place).map(move |subject| (place, subject)))
-        .filter(|&(_, subject)| watched[numbering.slot(subject)])
-        .collect();
-    // An asset's totals follow its asset place and its parts. Keep the
-    // relation in the plan so posting a flow never scans the asset table.
-    for (asset, _) in book.assets.iter() {
-        let mut part = Some(asset);
-        while let Some(current) = part {
-            let subject = Subject::Asset(current);
-            if watched[numbering.slot(subject)] {
-                within.extend(book.places.subtree(book.assets[asset].place).map(|place| (place, subject)));
-            }
-            part = book.assets[current].part_of.map(|part| part.value);
-        }
-    }
-    within.sort_unstable_by_key(|&(place, subject)| (place, numbering.slot(subject)));
-    within.dedup();
-    Groups::build(numbering.places, within.iter().copied())
-}
-
 /// The purposes some law reads a total of, and of those the ones a budget needs the history of.
 fn purposes_read(book: &Book) -> (Set<Id<Purpose>>, Set<Id<Purpose>>) {
     let mut budget_purposes = Set::default();
@@ -389,13 +381,40 @@ fn lineage_groups(book: &Book, wanted: &Set<Id<Purpose>>) -> Option<Groups<Purpo
 /// Running flow totals for the subjects a [`Watch`] names.
 #[derive(Clone)]
 pub(crate) struct Totals {
-    windows: Vec<Windows>,
+    windows: Vec<Series>,
     reaching: Reaching,
-    purpose: Map<(Id<Entity>, Id<Purpose>), Windows>,
-    /// Recognition facts needed only by budgets that carry room or overspend
-    /// across calendar windows. Ordinary purpose totals remain rolling-only.
-    budget_history: Map<(Id<Entity>, Id<Purpose>), History>,
-    budget_total_history: Map<(Subject, Dir), History>,
+    purpose: Map<(Id<Entity>, Id<Purpose>), Series>,
+}
+
+/// One recognized series for a key. The rolling windows are the hot read
+/// cache; the sparse index is retained on the same series only when a budget
+/// asks for arbitrary historical spans.
+#[derive(Clone, Hash)]
+struct Series {
+    windows: Windows,
+    history: History,
+    keeps_history: bool,
+}
+
+impl Series {
+    fn new(keeps_history: bool) -> Series {
+        Series { windows: Windows::NONE.clone(), history: History::default(), keeps_history }
+    }
+
+    fn record(&mut self, day: Day, over: Days, dir: Dir, amount: Qty) -> bool {
+        if self.keeps_history && !amount.is_zero() {
+            self.history.record(over, dir, amount);
+        }
+        self.windows.add(day, dir, amount, over)
+    }
+
+    fn read(&self, dir: Dir, window: Window, day: Day) -> Result<Qty, Fault> {
+        self.windows.read(dir, window, day)
+    }
+
+    fn read_between(&self, span: Days) -> Result<(Qty, Qty), Fault> {
+        if self.keeps_history { self.history.read(span) } else { Ok((Qty::ZERO, Qty::ZERO)) }
+    }
 }
 
 /// Sparse recognition history. Ordinary single-day facts arrive in journal
@@ -415,14 +434,12 @@ struct History {
 #[derive(Clone, Copy, Hash)]
 struct DayFact {
     day: Day,
-    incoming: i64,
-    outgoing: i64,
+    values: [i64; 2],
 }
 
 #[derive(Clone, Copy, Hash)]
 struct BlockPrefix {
-    incoming: i128,
-    outgoing: i128,
+    values: [i128; 2],
 }
 
 #[derive(Clone, Copy, Hash)]
@@ -439,7 +456,7 @@ impl History {
             return;
         };
         let Some(last_index) = self.days.len().checked_sub(1) else {
-            let mut fact = DayFact { day, incoming: 0, outgoing: 0 };
+            let mut fact = DayFact { day, values: [0; 2] };
             *fact.side_mut(dir) = amount.0;
             self.days.push(fact);
             return;
@@ -469,50 +486,46 @@ impl History {
             return;
         }
 
-        let mut fact = DayFact { day, incoming: 0, outgoing: 0 };
+        let mut fact = DayFact { day, values: [0; 2] };
         *fact.side_mut(dir) = amount.0;
         self.days.push(fact);
-        if self.days.len() % HISTORY_BLOCK == 0 {
-            let previous = self.blocks.last().copied().unwrap_or(BlockPrefix { incoming: 0, outgoing: 0 });
+        if self.days.len().is_multiple_of(HISTORY_BLOCK) {
+            let previous = self.blocks.last().copied().unwrap_or(BlockPrefix { values: [0; 2] });
             let first = self.days.len() - HISTORY_BLOCK;
-            let mut block = BlockPrefix { incoming: 0, outgoing: 0 };
+            let mut block = BlockPrefix { values: [0; 2] };
             for fact in &self.days[first..] {
-                let Some(incoming) = block.incoming.checked_add(i128::from(fact.incoming)) else {
-                    self.overflowed = true;
-                    return;
-                };
-                let Some(outgoing) = block.outgoing.checked_add(i128::from(fact.outgoing)) else {
-                    self.overflowed = true;
-                    return;
-                };
-                block.incoming = incoming;
-                block.outgoing = outgoing;
+                for (value, &fact_value) in block.values.iter_mut().zip(&fact.values) {
+                    let Some(next) = value.checked_add(i128::from(fact_value)) else {
+                        self.overflowed = true;
+                        return;
+                    };
+                    *value = next;
+                }
             }
-            let Some(incoming) = previous.incoming.checked_add(block.incoming) else {
-                self.overflowed = true;
-                return;
-            };
-            let Some(outgoing) = previous.outgoing.checked_add(block.outgoing) else {
-                self.overflowed = true;
-                return;
-            };
-            self.blocks.push(BlockPrefix { incoming, outgoing });
+            let mut values = [0; 2];
+            for ((value, &previous), &block) in values.iter_mut().zip(&previous.values).zip(&block.values) {
+                let Some(next) = previous.checked_add(block) else {
+                    self.overflowed = true;
+                    return;
+                };
+                *value = next;
+            }
+            self.blocks.push(BlockPrefix { values });
         }
     }
 
     /// Prefix through the first `count` chronological day buckets. A fixed
     /// block edge scan keeps retained storage near one fact per date while
     /// range reads remain O(log n) in history length.
-    fn prefix(&self, count: usize) -> Result<(i128, i128), Fault> {
+    fn prefix(&self, count: usize) -> Result<[i128; 2], Fault> {
         let complete = count / HISTORY_BLOCK;
-        let mut sums = complete
-            .checked_sub(1)
-            .and_then(|index| self.blocks.get(index))
-            .map_or((0, 0), |prefix| (prefix.incoming, prefix.outgoing));
+        let mut sums =
+            complete.checked_sub(1).and_then(|index| self.blocks.get(index)).map_or([0, 0], |prefix| prefix.values);
         let edge_start = complete * HISTORY_BLOCK;
         for fact in &self.days[edge_start..count] {
-            sums.0 = sums.0.checked_add(i128::from(fact.incoming)).ok_or(Fault::Overflow)?;
-            sums.1 = sums.1.checked_add(i128::from(fact.outgoing)).ok_or(Fault::Overflow)?;
+            for (sum, &value) in sums.iter_mut().zip(&fact.values) {
+                *sum = sum.checked_add(i128::from(value)).ok_or(Fault::Overflow)?;
+            }
         }
         Ok(sums)
     }
@@ -525,18 +538,17 @@ impl History {
         let end = self.days.partition_point(|fact| fact.day <= span.last());
         let upper = self.prefix(end)?;
         let lower = self.prefix(start)?;
-        let mut incoming = upper.0.checked_sub(lower.0).ok_or(Fault::Overflow)?;
-        let mut outgoing = upper.1.checked_sub(lower.1).ok_or(Fault::Overflow)?;
+        let mut values = [0; 2];
+        for index in 0..2 {
+            values[index] = upper[index].checked_sub(lower[index]).ok_or(Fault::Overflow)?;
+        }
         for fact in &self.slow {
             let Some(overlap) = fact.over.intersect(span) else { continue };
             let amount = i128::from(spread(fact.amount, fact.over, overlap).0);
-            let total = match fact.dir {
-                Dir::In => &mut incoming,
-                Dir::Out => &mut outgoing,
-            };
+            let total = &mut values[direction_index(fact.dir)];
             *total = total.checked_add(amount).ok_or(Fault::Overflow)?;
         }
-        Ok((qty(incoming)?, qty(outgoing)?))
+        Ok((qty(values[direction_index(Dir::In)])?, qty(values[direction_index(Dir::Out)])?))
     }
 }
 
@@ -546,33 +558,21 @@ fn qty(value: i128) -> Result<Qty, Fault> {
 
 impl DayFact {
     fn value(&self, dir: Dir) -> &i64 {
-        match dir {
-            Dir::In => &self.incoming,
-            Dir::Out => &self.outgoing,
-        }
+        &self.values[direction_index(dir)]
     }
 
     fn side_mut(&mut self, dir: Dir) -> &mut i64 {
-        match dir {
-            Dir::In => &mut self.incoming,
-            Dir::Out => &mut self.outgoing,
-        }
+        &mut self.values[direction_index(dir)]
     }
 }
 
 impl BlockPrefix {
     fn value(&self, dir: Dir) -> &i128 {
-        match dir {
-            Dir::In => &self.incoming,
-            Dir::Out => &self.outgoing,
-        }
+        &self.values[direction_index(dir)]
     }
 
     fn side_mut(&mut self, dir: Dir) -> &mut i128 {
-        match dir {
-            Dir::In => &mut self.incoming,
-            Dir::Out => &mut self.outgoing,
-        }
+        &mut self.values[direction_index(dir)]
     }
 }
 
@@ -581,8 +581,6 @@ impl Hash for Totals {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.windows.hash(state);
         unordered(self.purpose.iter()).hash(state);
-        unordered(self.budget_history.iter()).hash(state);
-        unordered(self.budget_total_history.iter()).hash(state);
     }
 }
 
@@ -630,11 +628,14 @@ impl Reaching {
 impl Totals {
     pub fn new(watch: &Watch) -> Totals {
         Totals {
-            windows: vec![Windows::NONE; watch.subjects().len()],
+            windows: watch
+                .subjects()
+                .iter()
+                .enumerate()
+                .map(|(at, _)| Series::new(watch.stores_budget_total(at)))
+                .collect(),
             reaching: Reaching::new(),
             purpose: Map::default(),
-            budget_history: Map::default(),
-            budget_total_history: Map::default(),
         }
     }
 
@@ -657,13 +658,10 @@ impl Totals {
                 let Some(at) = watch.slot(subject) else {
                     continue;
                 };
-                if watch.stores_budget_total(at) && !value.is_zero() {
-                    self.budget_total_history.entry((subject, dir)).or_default().record(over, dir, value);
-                }
-                let windows = &mut self.windows[at];
-                if windows.add(day, dir, value, over) && !windows.reaching {
-                    windows.reaching = true;
-                    self.reaching.push(windows.month.days.last().add_days(1), ReachKey::Subject(at as u32));
+                let series = &mut self.windows[at];
+                if series.record(day, over, dir, value) && !series.windows.reaching {
+                    series.windows.reaching = true;
+                    self.reaching.push(series.windows.month.days.last().add_days(1), ReachKey::Subject(at as u32));
                 }
             }
         }
@@ -690,10 +688,10 @@ impl Totals {
         if amount.is_zero() {
             return;
         }
-        let windows = &mut self.windows[at];
-        if windows.add(day, dir, amount, over) && !windows.reaching {
-            windows.reaching = true;
-            self.reaching.push(windows.month.days.last().add_days(1), ReachKey::Subject(at as u32));
+        let series = &mut self.windows[at];
+        if series.record(day, over, dir, amount) && !series.windows.reaching {
+            series.windows.reaching = true;
+            self.reaching.push(series.windows.month.days.last().add_days(1), ReachKey::Subject(at as u32));
         }
     }
 
@@ -716,11 +714,15 @@ impl Totals {
             return;
         };
         for &purpose in &purpose_through[actual] {
+            let keeps_history = watch.budget_through.as_ref().is_some_and(|through| through[actual].contains(&purpose));
             let from = {
-                let windows = self.purpose.entry((owner, purpose)).or_insert_with(|| Windows::NONE.clone());
-                if windows.add(day, dir, amount, over) && !windows.reaching {
-                    windows.reaching = true;
-                    Some(windows.month.days.last().add_days(1))
+                let series = self.purpose.entry((owner, purpose)).or_insert_with(|| Series::new(keeps_history));
+                if keeps_history && !series.keeps_history {
+                    series.keeps_history = true;
+                }
+                if series.record(day, over, dir, amount) && !series.windows.reaching {
+                    series.windows.reaching = true;
+                    Some(series.windows.month.days.last().add_days(1))
                 } else {
                     None
                 }
@@ -729,17 +731,18 @@ impl Totals {
                 self.reaching.push(from, ReachKey::Purpose(owner.index() as u32, purpose.index() as u32));
             }
         }
-        if let Some(budget_through) = watch.budget_through.as_ref() {
-            for &purpose in &budget_through[actual] {
-                self.budget_history.entry((owner, purpose)).or_default().record(over, dir, amount);
-            }
-        }
     }
 
     /// The amount of this purpose that entered and left the owner's boundary.
-    pub fn read_purpose(&self, owner: Id<Entity>, purpose: Id<Purpose>, window: Window, day: Day) -> (Qty, Qty) {
-        self.purpose.get(&(owner, purpose)).map_or((Qty::ZERO, Qty::ZERO), |windows| {
-            (windows.read(Dir::In, window, day), windows.read(Dir::Out, window, day))
+    pub fn read_purpose(
+        &self,
+        owner: Id<Entity>,
+        purpose: Id<Purpose>,
+        window: Window,
+        day: Day,
+    ) -> Result<(Qty, Qty), Fault> {
+        self.purpose.get(&(owner, purpose)).map_or(Ok((Qty::ZERO, Qty::ZERO)), |series| {
+            Ok((series.read(Dir::In, window, day)?, series.read(Dir::Out, window, day)?))
         })
     }
 
@@ -752,14 +755,14 @@ impl Totals {
         purpose: Id<Purpose>,
         span: Days,
     ) -> Result<(Qty, Qty), Fault> {
-        self.budget_history.get(&(owner, purpose)).map_or(Ok((Qty::ZERO, Qty::ZERO)), |history| history.read(span))
+        self.purpose.get(&(owner, purpose)).map_or(Ok((Qty::ZERO, Qty::ZERO)), |series| series.read_between(span))
     }
 
     /// Flow through a single watched subject over a historical span. This is
     /// retained only for a computed budget formula that reads entity totals.
-    pub fn read_subject_between(&self, subject: Subject, dir: Dir, span: Days) -> Result<Qty, Fault> {
-        self.budget_total_history.get(&(subject, dir)).map_or(Ok(Qty::ZERO), |history| {
-            history.read(span).map(|(incoming, outgoing)| match dir {
+    pub fn read_subject_between(&self, watch: &Watch, subject: Subject, dir: Dir, span: Days) -> Result<Qty, Fault> {
+        watch.slot(subject).and_then(|at| self.windows.get(at)).map_or(Ok(Qty::ZERO), |series| {
+            series.read_between(span).map(|(incoming, outgoing)| match dir {
                 Dir::In => incoming,
                 Dir::Out => outgoing,
             })
@@ -780,7 +783,8 @@ impl Totals {
         let month = Window::Month.around(from);
         match key {
             ReachKey::Subject(at) => {
-                let windows = &mut self.windows[at as usize];
+                let series = &mut self.windows[at as usize];
+                let windows = &mut series.windows;
                 windows.reaching = windows.ahead.iter().any(|accrual| accrual.over.last() > month.last());
                 if windows.reaching {
                     self.reaching.push(month.last().add_days(1), key);
@@ -789,7 +793,8 @@ impl Totals {
             }
             ReachKey::Purpose(owner, purpose) => {
                 let (owner, purpose) = (Id::new(owner), Id::new(purpose));
-                let windows = self.purpose.get_mut(&(owner, purpose))?;
+                let series = self.purpose.get_mut(&(owner, purpose))?;
+                let windows = &mut series.windows;
                 windows.reaching = windows.ahead.iter().any(|accrual| accrual.over.last() > month.last());
                 if windows.reaching {
                     self.reaching.push(month.last().add_days(1), key);
@@ -800,8 +805,8 @@ impl Totals {
     }
 
     /// What entered or left `subject` in the window containing `day`.
-    pub fn read(&self, watch: &Watch, subject: Subject, dir: Dir, window: Window, day: Day) -> Qty {
-        watch.slot(subject).map_or(Qty::ZERO, |at| self.windows[at].read(dir, window, day))
+    pub fn read(&self, watch: &Watch, subject: Subject, dir: Dir, window: Window, day: Day) -> Result<Qty, Fault> {
+        watch.slot(subject).map_or(Ok(Qty::ZERO), |at| self.windows[at].read(dir, window, day))
     }
 }
 
@@ -844,10 +849,10 @@ mod tests {
     #[test]
     fn a_range_is_cut_by_the_years_it_touches() {
         let over = days(day(2025, 11, 1), day(2026, 1, 31));
-        let years: Vec<_> = by_year(Qty(120_00), over).map(|(from, part)| (from.ymd(), part.0)).collect();
+        let years: Vec<_> = by_year(Qty(12_000), over).map(|(from, part)| (from.ymd(), part.0)).collect();
         assert_eq!(years, [((2025, 11, 1), 7_957), ((2026, 1, 1), 4_043)]);
-        let once: Vec<_> = by_year(Qty(120_00), Days::on(day(2026, 3, 9))).collect();
-        assert_eq!(once, [(day(2026, 3, 9), Qty(120_00))]);
+        let once: Vec<_> = by_year(Qty(12_000), Days::on(day(2026, 3, 9))).collect();
+        assert_eq!(once, [(day(2026, 3, 9), Qty(12_000))]);
     }
 
     #[test]
@@ -855,33 +860,60 @@ mod tests {
         let mut windows = Windows::NONE;
         // 71 days: 12 in December, 31 in January, 28 in February.
         let prepaid = days(day(2025, 12, 20), day(2026, 2, 28));
-        windows.add(day(2025, 12, 20), Dir::In, Qty(70_00), prepaid);
-        windows.add(day(2025, 12, 21), Dir::In, Qty(5_00), Days::on(day(2025, 12, 21)));
-        let read = |windows: &Windows, window, d| windows.read(Dir::In, window, d).0;
-        assert_eq!(read(&windows, Window::Month, day(2025, 12, 31)), 5_00 + 11_83);
+        windows.add(day(2025, 12, 20), Dir::In, Qty(7_000), prepaid);
+        windows.add(day(2025, 12, 21), Dir::In, Qty(500), Days::on(day(2025, 12, 21)));
+        let read = |windows: &Windows, window, d| windows.read(Dir::In, window, d).unwrap().0;
+        assert_eq!(read(&windows, Window::Month, day(2025, 12, 31)), 500 + 1_183);
         assert_eq!(
             read(&windows, Window::Month, day(2026, 1, 20)),
-            30_56,
+            3_056,
             "January is empty so far: only what was recognized ahead of it"
         );
-        assert_eq!(read(&windows, Window::Year, day(2026, 3, 1)), 58_17);
-        windows.add(day(2026, 1, 5), Dir::In, Qty(1_00), Days::on(day(2026, 1, 5)));
+        assert_eq!(read(&windows, Window::Year, day(2026, 3, 1)), 5_817);
+        windows.add(day(2026, 1, 5), Dir::In, Qty(100), Days::on(day(2026, 1, 5)));
         assert_eq!(
             read(&windows, Window::Month, day(2026, 1, 20)),
-            31_56,
+            3_156,
             "the accrual joined the month that rolled in"
         );
-        assert_eq!(read(&windows, Window::Year, day(2025, 12, 31)), 16_83, "the year that just closed stays readable");
-        assert_eq!(read(&windows, Window::Year, day(2026, 6, 1)), 59_17);
-        assert_eq!(read(&windows, Window::Ever, day(2026, 1, 20)), 76_00);
+        assert_eq!(read(&windows, Window::Year, day(2025, 12, 31)), 1_683, "the year that just closed stays readable");
+        assert_eq!(read(&windows, Window::Year, day(2026, 6, 1)), 5_917);
+        assert_eq!(read(&windows, Window::Ever, day(2026, 1, 20)), 7_600);
     }
 
     #[test]
     fn a_flow_recognized_entirely_in_a_closed_window_counts_in_no_current_one() {
         let mut windows = Windows::NONE;
-        windows.add(day(2026, 1, 15), Dir::Out, Qty(3_000_00), days(day(2025, 1, 1), day(2025, 12, 31)));
-        assert_eq!(windows.read(Dir::Out, Window::Year, day(2026, 1, 15)), Qty::ZERO);
-        assert_eq!(windows.read(Dir::Out, Window::Ever, day(2026, 1, 15)), Qty(3_000_00));
+        windows.add(day(2026, 1, 15), Dir::Out, Qty(300_000), days(day(2025, 1, 1), day(2025, 12, 31)));
+        assert_eq!(windows.read(Dir::Out, Window::Year, day(2026, 1, 15)).unwrap(), Qty::ZERO);
+        assert_eq!(windows.read(Dir::Out, Window::Ever, day(2026, 1, 15)).unwrap(), Qty(300_000));
+    }
+
+    #[test]
+    fn a_running_total_that_exceeds_qty_range_is_a_fault() {
+        let mut windows = Windows::NONE;
+        let start = day(2026, 1, 8);
+        for offset in 0..100 {
+            let at = Day(start.0 + offset);
+            windows.add(at, Dir::In, Qty(Qty::LIMIT), Days::on(at));
+        }
+        assert_eq!(windows.read(Dir::In, Window::Ever, day(2026, 4, 30)), Err(Fault::Overflow));
+        assert_eq!(windows.read(Dir::In, Window::Year, day(2026, 4, 30)), Err(Fault::Overflow));
+    }
+
+    #[test]
+    fn opposite_signed_direction_totals_can_overflow_when_netted() {
+        let mut series = Series::new(false);
+        let at = day(2026, 4, 30);
+        for _ in 0..92 {
+            series.record(at, Days::on(at), Dir::In, Qty(-Qty::LIMIT));
+            series.record(at, Days::on(at), Dir::Out, Qty(Qty::LIMIT));
+        }
+        let incoming = series.read(Dir::In, Window::Ever, at).unwrap();
+        let outgoing = series.read(Dir::Out, Window::Ever, at).unwrap();
+        assert_eq!(incoming, Qty(-9_200_000_000_000_000_000));
+        assert_eq!(outgoing, Qty(9_200_000_000_000_000_000));
+        assert_eq!(outgoing.0.checked_sub(incoming.0), None);
     }
 
     #[test]
@@ -892,7 +924,7 @@ mod tests {
         // Deliberately add records in a permuted order. Single-day entries
         // include refunds; ranged records exercise the slow path and exact
         // calendar spread rounding.
-        for step in 0..2_000_i32 {
+        for step in 0..2_000i32 {
             let offset = if step > 13 && step % 23 == 0 { step - 13 } else { step };
             let first = Day(origin.0 + offset);
             let is_range = step % 7 == 0;
@@ -904,12 +936,12 @@ mod tests {
             facts.push(RecognitionFact { over, dir, amount });
         }
 
-        for offset in (0..2_000_i32).step_by(19) {
+        for offset in (0..2_000i32).step_by(19) {
             let first = Day(origin.0 + offset);
             let last = Day((origin.0 + offset + 143).min(origin.0 + 2_005));
             let span = days(first, last);
-            let mut incoming = 0_i128;
-            let mut outgoing = 0_i128;
+            let mut incoming = 0i128;
+            let mut outgoing = 0i128;
             for fact in &facts {
                 let Some(overlap) = fact.over.intersect(span) else { continue };
                 let amount = i128::from(spread(fact.amount, fact.over, overlap).0);
@@ -941,13 +973,69 @@ mod tests {
         assert_eq!(cancel.read(Days::on(target)), Ok((Qty::ZERO, Qty(i64::MAX))));
     }
 
+    #[test]
+    fn one_series_matches_naive_calendar_and_arbitrary_span_totals() {
+        let origin = day(2024, 1, 1);
+        let mut series = Series::new(true);
+        let mut facts = Vec::new();
+        let mut seed = 0x9e37_79b9_u32;
+        for offset in 0..900i32 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let moved = Day(origin.0 + offset);
+            let dir = if seed & 1 == 0 { Dir::In } else { Dir::Out };
+            let amount = Qty(i64::from((seed % 20_001) as i32 - 10_000));
+            let width = (seed >> 4) % 75;
+            let over = days(moved, Day(moved.0 + width as i32));
+            series.record(moved, over, dir, amount);
+            facts.push(RecognitionFact { over, dir, amount });
+
+            let month = Window::Month.around(moved);
+            let year = Window::Year.around(moved);
+            let expected = |span: Days, requested: Dir| -> Qty {
+                Qty(facts
+                    .iter()
+                    .filter(|fact| fact.dir == requested)
+                    .map(|fact| {
+                        fact.over.intersect(span).map_or(0, |overlap| spread(fact.amount, fact.over, overlap).0)
+                    })
+                    .sum())
+            };
+            for requested in [Dir::In, Dir::Out] {
+                assert_eq!(
+                    series.read(requested, Window::Month, moved).unwrap(),
+                    expected(month, requested),
+                    "month at {moved:?}"
+                );
+                assert_eq!(
+                    series.read(requested, Window::Year, moved).unwrap(),
+                    expected(year, requested),
+                    "year at {moved:?}"
+                );
+                assert_eq!(
+                    series.read(requested, Window::Ever, moved).unwrap(),
+                    Qty(facts.iter().filter(|fact| fact.dir == requested).map(|fact| fact.amount.0).sum()),
+                    "ever at {moved:?}"
+                );
+            }
+            let range_first = Day((origin.0 + offset.saturating_sub(110)).max(origin.0));
+            let span = days(range_first, moved);
+            assert_eq!(
+                series.read_between(span).unwrap(),
+                (expected(span, Dir::In), expected(span, Dir::Out)),
+                "arbitrary span {span:?}"
+            );
+        }
+    }
+
     /// Manual operation-level comparison against the prior exact linear scan.
     /// Run in release mode with `cargo test -p axiom-engine budget_history_scale_check --release -- --ignored --nocapture`.
     #[test]
     #[ignore = "manual 100k/1M budget-history operation and capacity check"]
     fn budget_history_scale_check() {
-        for count in [100_000_usize, 1_000_000] {
-            for facts_per_day in [1_usize, 100] {
+        for count in [100_000usize, 1_000_000] {
+            for facts_per_day in [1usize, 100] {
                 let day_count = count / facts_per_day;
                 let started = std::time::Instant::now();
                 let mut history = History::default();
@@ -977,8 +1065,8 @@ mod tests {
                 };
 
                 let index_started = std::time::Instant::now();
-                let mut index_checksum = (0_i128, 0_i128);
-                for query in 0..100_i32 {
+                let mut index_checksum = (0i128, 0i128);
+                for query in 0..100i32 {
                     let (incoming, outgoing) = history.read(query_span(query)).unwrap();
                     index_checksum.0 += i128::from(incoming.0);
                     index_checksum.1 += i128::from(outgoing.0);
@@ -986,8 +1074,8 @@ mod tests {
                 let index_100 = index_started.elapsed();
 
                 let linear_started = std::time::Instant::now();
-                let mut linear_checksum = (0_i128, 0_i128);
-                for query in 0..100_i32 {
+                let mut linear_checksum = (0i128, 0i128);
+                for query in 0..100i32 {
                     let span = query_span(query);
                     for fact in &facts {
                         if let Some(overlap) = fact.over.intersect(span) {

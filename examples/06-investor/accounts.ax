@@ -2,21 +2,17 @@
 // meaning; there are no income, expense, or equity chart accounts.
 
 // Project-specific recognition tags.
-purpose staking : income
-purpose misc : spending
-purpose network-fee : spending
+purpose staking
+purpose misc
+purpose network-fee
 purpose payroll-tax : tax-paid
-
-// The owner records the one replacement-share adjustment that Axiom cannot
-// infer in this project. The source is retained pending native carry semantics.
-kind wash-adjustment : asset
 
 // Income counterparties say what they pay. Employers and built-in issuers also
 // carry their purposes through std.
 kind dividend-payer : org
   pays dividend
 kind interest-payer : org
-  pays interest-income
+  pays interest
 kind staking-payer : org
   pays staking
 
@@ -57,27 +53,8 @@ commodity ETH : crypto
   precision 8
 
 // Cash, retirement, brokerage, and self-custody places.
-account checking : bank
-account savings : bank
-account espp-cash : cash
-account retirement : 401k
-  employer northwind
 /// HIFO relief minimizes realized gains on sales without a named lot.
-account fidelity : brokerage
-  select hifo
 /// Moved lots retain their purchase day and basis; this account uses FIFO.
-account schwab : brokerage
-  select fifo
-account etrade : brokerage
-  select fifo
-account coinbase : brokerage
-  holds BTC, ETH, USD
-  select fifo
-account wallet : brokerage
-  holds ETH
-  select fifo
-account wash-sale : wash-adjustment
-
 // Counterparties. A party's kind or declared purpose assigns the ordinary
 // reason for payments and receipts.
 entity northwind : employer

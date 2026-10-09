@@ -5,18 +5,7 @@ use axiom_model::promise::{Keep, Promises, Residual, Term};
 use axiom_model::{Book, ScheduleKind, Source, build};
 use axiom_syntax::{Folder, parse};
 
-const PRELUDE: &str = "\
-base USD
-commodity USD
-  precision 2
-commodity VTI
-purpose fees : spending
-entity bank
-entity greystar
-account checking : asset
-opening 2026-01-01
-  checking 12_000 USD
-";
+const PRELUDE: &str = "base USD\ncommodity USD\n  precision 2\ncommodity VTI\npurpose fees\nentity bank\nentity greystar\nopening 2026-01-01\n  checking 12_000 USD\nentity me\n  checking : asset\n";
 
 fn day(year: i32, month: u32, date: u32) -> Day {
     Day::from_ymd(year, month, date).unwrap()

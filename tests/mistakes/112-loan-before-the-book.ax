@@ -3,7 +3,6 @@ base USD
 use std
 
 entity bank : lender
-account checking : bank
 asset condo : property
 
 opening 2026-01-01
@@ -15,3 +14,5 @@ contract mortgage with bank
   from 2025-02-01
 
 2026-01-01 mortgage
+entity me
+  checking : deposit

@@ -20,4 +20,5 @@
 2025-06-30 rental-bank  = 4_011.75 USD
 2025-06-30 checking     = 40_451.25 USD
 2025-06-30 deposit-bank = 2_400.00 USD
-2025-06-30 deposits     = 2_400.00 USD
+2025-06-30 me owes tenant-a = 2_400.00 USD
+2025-06-30 me owes tenant-b = 0.00 USD

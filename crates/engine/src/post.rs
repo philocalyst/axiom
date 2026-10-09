@@ -23,7 +23,7 @@
 use axiom_core::{Day, Diagnostic, Id, Loc, Qty};
 use axiom_model::{
     Amount, Asset, Basis, Class, Commodity, Contract, Dir, Entity, Fault, Object, Place, Purpose, PurposeRoot,
-    Purposed, RuntimeTxn, Select, Subject, Table, Watch,
+    Purposed, Role, RuntimeTxn, Select, Subject, Table, Watch,
 };
 
 use crate::eval::{Occasion, Realized};
@@ -65,8 +65,16 @@ impl Ledger<'_, '_, '_> {
     /// Moves one flow's value and fires every law that watches it. What the laws derive is queued, and posted by
     /// [`post`](Ledger::post) once this has finished with them all.
     pub(crate) fn post_flow(&mut self, m: &Motion) {
+        // All the quantities on a flow can be valid while the position it
+        // reaches has already accumulated nearly the whole `i64` range. Check
+        // the balances before counting or settling anything so an overflowing
+        // flow is skipped as a whole, with a source diagnostic, rather than
+        // panicking halfway through its posting.
+        if !self.position_balances_fit(m) {
+            return;
+        }
         let on = Occasion::flow(m);
-        let watched = !m.opening;
+        let watched = !m.opening();
         self.scratch.worth.clear();
         self.accept_waiver(m);
         let (claiming, relief) = self.deal_with_claims(m);
@@ -87,7 +95,7 @@ impl Ledger<'_, '_, '_> {
             self.world.holdings.credit(m.to, m.arrive.unit, m.arrive.qty);
             self.sample_temporal(m.day);
         }
-        self.record_capital_outflow(m);
+        self.record_capital_outflow(m, claiming.as_ref());
         self.sample_temporal(m.day);
         if watched {
             self.fire_arrival(m, &on);
@@ -96,6 +104,48 @@ impl Ledger<'_, '_, '_> {
             self.dispose_sold_asset(m);
         }
         self.record_balances(m.day);
+    }
+
+    /// Whether the source and target balances remain representable after this
+    /// flow. Claim payments adjust the ordinary source debit, so leave that
+    /// check to their settlement path. When source and target are one holding,
+    /// relief is applied before the arrival credit and the preflight follows that order.
+    fn position_balances_fit(&mut self, m: &Motion) -> bool {
+        let source_is_claim = self.plan.traits.place(m.from).claim;
+        let source_changes_without_claim = m.source.class == Class::Asset || !self.claim_movement_possible(m);
+        let source_after_debit = if !source_is_claim && source_changes_without_claim {
+            let source = self.world.holdings.qty(m.from, m.out.unit);
+            let Some(after_debit) = source.0.checked_sub(m.out.qty.0) else {
+                self.report_position_overflow(m, m.from);
+                return false;
+            };
+            Some(Qty(after_debit))
+        } else {
+            None
+        };
+
+        // Relief happens before arrival. When both legs touch the same holding,
+        // account for that debit before checking the subsequent credit; checking
+        // against its old balance would reject a self-transfer that fits end to end.
+        let target = if m.from == m.to && m.out.unit == m.arrive.unit {
+            source_after_debit.unwrap_or_else(|| self.world.holdings.qty(m.to, m.arrive.unit))
+        } else {
+            self.world.holdings.qty(m.to, m.arrive.unit)
+        };
+        if target.0.checked_add(m.arrive.qty.0).is_none() {
+            self.report_position_overflow(m, m.to);
+            return false;
+        }
+        true
+    }
+
+    fn report_position_overflow(&mut self, m: &Motion, at: Id<Place>) {
+        let book = self.plan.book;
+        let place = book.name(book.places[at].path);
+        self.record.report(
+            Diagnostic::error("arithmetic", "the position balance exceeds the supported amount range")
+                .label(m.loc(), format!("this flow would overflow `{place}` and was skipped")),
+        );
     }
 
     /// Whether either end of a flow holds parcels: an asset, or a debt place that says `claim` (what is owed is a parcel there
@@ -112,7 +162,7 @@ impl Ledger<'_, '_, '_> {
     /// A `!` on an assertion accepts its gap: it is never unused.
     fn accept_waiver(&mut self, m: &Motion) {
         if let (Cause::Flow(_) | Cause::Transaction(_) | Cause::Applied(_) | Cause::Derived(_), false, Some(waive)) =
-            (m.cause, m.opening, m.waive)
+            (m.cause, m.opening(), m.waive())
         {
             self.record.waivers.entry(waive.loc).or_insert(false);
         }
@@ -185,7 +235,7 @@ impl Ledger<'_, '_, '_> {
                 Share::Part(qty) => Amount::new(qty, m.out.unit),
             };
             let purpose_on = Occasion { purpose: Some(purpose), amount: Some(amount), over: recognized, ..*on };
-            self.fire_as(book.rules.at(Watch::Purpose(purpose.purpose)), &purpose_on, Some(Subject::Entity(m.owner)));
+            self.fire_as(book.rules.at(Watch::Purpose(purpose.purpose)), &purpose_on, Some(Subject::Entity(m.owner())));
             if let Some(Object::Asset(asset)) = purpose.of {
                 let place = book.assets[asset].place;
                 self.fire(book.rules.at(Watch::About(place)), &purpose_on);
@@ -218,7 +268,7 @@ impl Ledger<'_, '_, '_> {
         let (leaves, enters) = watch.sides(m.from, m.to);
         let out = if leaves { self.base_value(m, m.out) } else { None };
         let arrive = if enters { self.base_value(m, m.arrive) } else { None };
-        self.world.totals.record(watch, (m.from, m.to), (m.day, m.recognized), out, arrive);
+        self.world.totals.record(watch, (m.from, m.to), (m.day, m.recognized()), out, arrive);
 
         // Contract-scoped totals describe that contract's occurrences, not
         // all activity of its owner. Runtime future flows already carry their
@@ -234,7 +284,7 @@ impl Ledger<'_, '_, '_> {
                 _ => None,
             };
             if let Some((dir, amount)) = movement {
-                self.world.totals.record_contract(watch, contract, m.day, m.recognized, dir, amount);
+                self.world.totals.record_contract(watch, contract, m.day, m.recognized(), dir, amount);
             }
         }
     }
@@ -243,7 +293,7 @@ impl Ledger<'_, '_, '_> {
     /// moved, nothing when it only made a claim, and the claims' purposes for what it settled. The pieces stay in
     /// `scratch.pieces` for the laws that fire on them.
     fn count_purposes(&mut self, m: &Motion, claiming: Option<&Claiming>) {
-        if m.purpose.is_none() && claiming.is_none() {
+        if m.purpose().is_none() && claiming.is_none() {
             self.scratch.pieces.clear();
             return;
         }
@@ -252,7 +302,8 @@ impl Ledger<'_, '_, '_> {
             None if self.plan.makes_claim(m.from, m.to) => Dealing::Making,
             None => Dealing::Ordinary,
         };
-        Counting::moving(self.plan, m, dealing).pieces(self.plan.book, &mut self.scratch.pieces);
+        let gross_claimed = self.through_claimed_amount(m);
+        Counting::moving(self.plan, m, dealing, gross_claimed).pieces(self.plan.book, &mut self.scratch.pieces);
         let watch = &self.plan.watch;
         for at in 0..self.scratch.pieces.len() {
             let piece = self.scratch.pieces[at];
@@ -260,7 +311,7 @@ impl Ledger<'_, '_, '_> {
                 continue;
             };
             if let Some((dir, amount)) = self.purpose_flow(m, piece, purpose) {
-                self.world.totals.record_purpose(watch, m.owner, purpose, (m.day, piece.recognized), dir, amount);
+                self.world.totals.record_purpose(watch, m.owner(), purpose, (m.day, piece.recognized), dir, amount);
             }
         }
     }
@@ -274,9 +325,14 @@ impl Ledger<'_, '_, '_> {
         let direction = match piece.counts {
             Counts::Claim { dir, .. } => dir,
             Counts::Flow => {
+                // A contract can pay the owner through their own party
+                // endpoint (a split paystub). That party endpoint is outside
+                // the ordinary balance tree but still marks the owner's
+                // boundary for the gross header flow.
+                let owner_junction = |place: &Place| matches!(place.role, Role::Holding(owner) if owner == m.owner());
                 let (source_owned, target_owned) = (
-                    m.source.owner == m.owner && m.source.class != Class::Outside,
-                    m.target.owner == m.owner && m.target.class != Class::Outside,
+                    m.source.owner == m.owner() && (m.source.class != Class::Outside || owner_junction(m.source)),
+                    m.target.owner == m.owner() && (m.target.class != Class::Outside || owner_junction(m.target)),
                 );
                 let root = self.plan.book.purposes[purpose].root;
                 crate::purpose_direction(source_owned, target_owned, root)?
@@ -326,7 +382,7 @@ impl Ledger<'_, '_, '_> {
             true => self.owe(m),
             false => self.world.holdings.credit(m.from, m.out.unit, settled - m.out.qty),
         }
-        let fresh = Slice::fresh(m.out.qty, m.out.unit == self.plan.book.base, (m.day, m.txn), m.code_runs);
+        let fresh = Slice::fresh(m.out.qty, m.out.unit == self.plan.book.base, (m.day, m.txn), m.code_runs());
         self.scratch.relief.slices.push(fresh);
     }
 
@@ -351,9 +407,9 @@ impl Ledger<'_, '_, '_> {
         // What arrives must land even when nothing left (`all` of an empty
         // holding): value never vanishes from a balanced flow.
         if shortfall > Qty::ZERO {
-            self.scratch.relief.slices.push(Slice::fresh(shortfall, is_base, now, m.code_runs));
+            self.scratch.relief.slices.push(Slice::fresh(shortfall, is_base, now, m.code_runs()));
         } else if self.scratch.relief.slices.is_empty() {
-            self.scratch.relief.slices.push(Slice::fresh(m.out.qty, is_base, now, m.code_runs));
+            self.scratch.relief.slices.push(Slice::fresh(m.out.qty, is_base, now, m.code_runs()));
         }
     }
 
@@ -365,7 +421,8 @@ impl Ledger<'_, '_, '_> {
         let chosen = m.select().iter().any(|select| matches!(select, Select::Code(_) | Select::Range(_)));
         let slot = self.world.holdings.get(at, m.out.unit);
         let Some(slot) = slot.filter(|_| self.plan.traits.place(at).claim && !chosen) else { return false };
-        let codes = [m.code_runs.header, m.code_runs.local].into_iter().flat_map(|run| book.codes[run].iter().copied());
+        let codes =
+            [m.code_runs().header, m.code_runs().local].into_iter().flat_map(|run| book.codes[run].iter().copied());
         let named = codes.filter(|&code| slot.carries(code, &book.codes));
         self.scratch.selectors.clear();
         self.scratch.selectors.extend(m.select());
@@ -430,8 +487,8 @@ impl Ledger<'_, '_, '_> {
         }
         if restarts && proceeds.is_some() {
             self.charge_costs(m);
-            if !m.opening {
-                self.realize(m, (m.from, m.out.unit), self.reimbursed_purpose(m).or(m.purpose));
+            if !m.opening() {
+                self.realize(m, (m.from, m.out.unit), self.reimbursed_purpose(m).or(m.purpose()));
             }
         }
         !restarts && !m.is_exchange()
@@ -487,6 +544,7 @@ impl Ledger<'_, '_, '_> {
             self.record.gains.push(Gain { cause, day, from, to, unit, qty, basis, proceeds, acquired, ambiguous });
             let held = day.since(held_since);
             let realized = Realized {
+                from,
                 gain: proceeds - basis,
                 proceeds,
                 basis,
@@ -494,7 +552,7 @@ impl Ledger<'_, '_, '_> {
                 held_since,
                 quantity: qty,
                 part,
-                codes: m.code_runs,
+                codes: m.code_runs(),
             };
             let on = Occasion {
                 amount: Some(Amount::new(qty, unit)),
@@ -571,7 +629,7 @@ impl Ledger<'_, '_, '_> {
                     true => slice.lot,
                     false => Parcel {
                         part: fresh_part,
-                        codes: m.code_runs,
+                        codes: m.code_runs(),
                         ..Parcel::new(qty, slice.carried, (since, m.txn))
                     },
                 };
@@ -590,11 +648,12 @@ impl Ledger<'_, '_, '_> {
             !declared_asset
         };
         self.sample_temporal(m.day);
-        if !keeps && part_ready {
-            if let Some(part) = fresh_part {
-                self.match_pending_carries(part, m);
-                self.sample_temporal(m.day);
-            }
+        if !keeps
+            && part_ready
+            && let Some(part) = fresh_part
+        {
+            self.match_pending_carries(part, m);
+            self.sample_temporal(m.day);
         }
     }
 
@@ -613,7 +672,7 @@ impl Ledger<'_, '_, '_> {
             return None;
         }
         let purchase = self.capital_asset(m) == Some(asset);
-        if !m.opening && !purchase && m.detail().basis.is_none() {
+        if !m.opening() && !purchase && m.detail().basis.is_none() {
             return None;
         }
         if self.world.assets.asset(asset)?.part_count() != 0 {
@@ -632,7 +691,7 @@ impl Ledger<'_, '_, '_> {
         let part = Part {
             day: m.detail().since.unwrap_or(m.day),
             basis,
-            ..self.part(m, PartKind::Acquisition, "asset part")?
+            ..self.part_for(m, PartKind::Acquisition, "asset part", m.out.qty)?
         };
         if let Err(error) = self.world.assets.validate_part(asset, &part) {
             self.report_asset_state_error(m, error);
@@ -644,32 +703,45 @@ impl Ledger<'_, '_, '_> {
     /// Capital-purpose outflows name the asset they acquire or improve.
     /// The asset unit is not an endpoint of the payment flow, so its physical
     /// parcel is materialized here from the typed purpose object.
-    fn record_capital_outflow(&mut self, m: &Motion) {
+    fn record_capital_outflow(&mut self, m: &Motion, claiming: Option<&Claiming>) {
+        // The claim-creating invoice is the capital event. Settlement can carry
+        // the invoice's original purpose (or restate it explicitly), so only
+        // capitalize the part of this flow that did not settle a claim.
+        let settled = claiming.map_or(Qty::ZERO, Claiming::settled);
+        let Some(capital_qty) = m.out.qty.0.checked_sub(settled.0).map(Qty) else {
+            return;
+        };
+        if capital_qty <= Qty::ZERO {
+            return;
+        }
         let Some((asset, Dir::Out)) = self.capital_asset_direction(m) else {
             return;
         };
         let book = self.plan.book;
-        if m.source.class != Class::Asset || m.target.class == Class::Asset {
+        let source_is_capital =
+            m.source.class == Class::Asset || (m.source.class == Class::Debt && self.plan.traits.place(m.from).claim);
+        if !source_is_capital || m.target.class == Class::Asset {
             return;
         }
         if m.source.owner != book.assets[asset].owner {
             return;
         }
         if self.world.assets.asset(asset).is_some_and(|state| state.part_count() > 0) {
-            self.add_improvement_part(m, asset);
+            self.add_improvement_part(m, asset, capital_qty);
         } else {
-            self.add_acquisition_part(m, asset);
+            self.add_acquisition_part(m, asset, capital_qty);
         }
     }
 
-    fn add_acquisition_part(&mut self, m: &Motion, asset: Id<Asset>) {
-        let Some(part) = self.part(m, PartKind::Acquisition, "asset acquisition") else { return };
+    fn add_acquisition_part(&mut self, m: &Motion, asset: Id<Asset>, capital_qty: Qty) {
+        let Some(part) = self.part_for(m, PartKind::Acquisition, "asset acquisition", capital_qty) else { return };
         if let Err(error) = self.world.assets.validate_part(asset, &part) {
             self.report_asset_state_error(m, error);
             return;
         }
         let declaration = &self.plan.book.assets[asset];
-        let unit = Parcel { part: Some(part.id), codes: m.code_runs, ..Parcel::new(Qty(1), part.cost, (m.day, m.txn)) };
+        let unit =
+            Parcel { part: Some(part.id), codes: m.code_runs(), ..Parcel::new(Qty(1), part.cost, (m.day, m.txn)) };
         self.world.holdings.entry(declaration.place, declaration.unit).land(unit, Held::Lots, &self.plan.book.codes);
         if let Err(error) = self.add_asset_part(asset, part) {
             self.report_asset_state_error(m, error);
@@ -678,7 +750,7 @@ impl Ledger<'_, '_, '_> {
 
     /// A capital-purpose outflow on an already held asset is an improvement;
     /// it adds basis to the acquisition parcel without another unit.
-    fn add_improvement_part(&mut self, m: &Motion, asset: Id<Asset>) {
+    fn add_improvement_part(&mut self, m: &Motion, asset: Id<Asset>, capital_qty: Qty) {
         let book = self.plan.book;
         let declaration = &book.assets[asset];
         if m.to == declaration.place && m.arrive.unit == declaration.unit {
@@ -687,14 +759,14 @@ impl Ledger<'_, '_, '_> {
         if m.from == declaration.place && m.out.unit == declaration.unit {
             return;
         }
-        let Some(part) = self.part(m, PartKind::Improvement, "improvement part") else { return };
+        let Some(part) = self.part_for(m, PartKind::Improvement, "improvement part", capital_qty) else { return };
         if let Err(error) = self.add_asset_part(asset, part) {
             self.report_asset_state_error(m, error);
         }
     }
 
     fn capital_asset(&self, m: &Motion) -> Option<Id<Asset>> {
-        let purpose = m.purpose?;
+        let purpose = m.purpose()?;
         let book = self.plan.book;
         (book.purposes[purpose.purpose].root == PurposeRoot::Capital).then_some(purpose.of).flatten().and_then(
             |object| match object {
@@ -706,14 +778,23 @@ impl Ledger<'_, '_, '_> {
 
     fn capital_asset_direction(&self, m: &Motion) -> Option<(Id<Asset>, Dir)> {
         let asset = self.capital_asset(m)?;
-        let root = self.plan.book.purposes[m.purpose?.purpose].root;
-        let direction = crate::purpose_direction(m.source.class == Class::Asset, m.target.class == Class::Asset, root)?;
+        let root = self.plan.book.purposes[m.purpose()?.purpose].root;
+        // A claim tab is a held, value-bearing position just like an asset for
+        // capital purposes. An invoice from a debt-claim tab therefore counts
+        // as the owner's outflow on its written day.
+        let capital_position =
+            |at, class| class == Class::Asset || (class == Class::Debt && self.plan.traits.place(at).claim);
+        let direction = crate::purpose_direction(
+            capital_position(m.from, m.source.class),
+            capital_position(m.to, m.target.class),
+            root,
+        )?;
         Some((asset, direction))
     }
 
     fn capital_cost(&mut self, m: &Motion) -> Option<Qty> {
         if let Some(stated) = m.detail().basis
-            && (m.opening || m.out.unit == m.arrive.unit)
+            && (m.opening() || m.out.unit == m.arrive.unit)
         {
             return Some(stated);
         }
@@ -728,19 +809,21 @@ impl Ledger<'_, '_, '_> {
     fn source_flow(&self, m: &Motion) -> Option<Id<axiom_model::Flow>> {
         match m.cause {
             Cause::Flow(flow) => Some(flow),
-            Cause::Transaction(_) | Cause::Applied(_) | Cause::Time | Cause::Derived(_) => None,
+            Cause::Transaction(_) | Cause::Applied(_) | Cause::Measure(_) | Cause::Time | Cause::Derived(_) => None,
         }
     }
 
     /// The part a capital flow makes of an asset, at what it cost, on its day: what was bought, or an improvement. A cost
     /// that cannot be valued is said, with what was not recorded (`what`), and makes none.
-    fn part(&mut self, m: &Motion, kind: PartKind, what: &str) -> Option<Part> {
+    fn part_for(&mut self, m: &Motion, kind: PartKind, what: &str, capital_qty: Qty) -> Option<Part> {
         let Some(cost) = self.capital_cost(m) else {
             let paid = if kind == PartKind::Acquisition { "acquisition" } else { "improvement" };
             let said = format!("the {paid} cost could not be valued in the book's base currency");
-            self.record.report(Diagnostic::error("asset-cost", said).label(m.loc, format!("{what} was not recorded")));
+            self.record
+                .report(Diagnostic::error("asset-cost", said).label(m.loc(), format!("{what} was not recorded")));
             return None;
         };
+        let cost = if capital_qty == m.out.qty { cost } else { cost.share(capital_qty, m.out.qty)? };
         let (id, flow, recorded) =
             (PartId { origin: m.txn, ordinal: m.flow_ordinal }, self.source_flow(m), self.event_key(m));
         Some(Part { id, flow, kind, recorded, day: m.day, cost, basis: cost })
@@ -757,6 +840,7 @@ impl Ledger<'_, '_, '_> {
             Cause::Applied(ordinal) => u64::from(ordinal),
             // After every flow the journal and the fold number, in the order they derived.
             Cause::Derived(offspring) => (1 << 62) + offspring.index() as u64,
+            Cause::Measure(measure) => (1 << 63) + measure.index() as u64,
             Cause::Time => 0,
         };
         EventKey { day: m.day, sequence }
@@ -814,12 +898,15 @@ impl Ledger<'_, '_, '_> {
         self.world.holdings.relieve(declaration.place, declaration.unit, &request, &mut self.scratch.relief);
         self.sample_temporal(m.day);
 
-        let on_out =
-            Occasion { amount: Some(Amount::new(quantity, declaration.unit)), purpose: m.purpose, ..Occasion::flow(m) };
+        let on_out = Occasion {
+            amount: Some(Amount::new(quantity, declaration.unit)),
+            purpose: m.purpose(),
+            ..Occasion::flow(m)
+        };
         self.fire(book.rules.at(Watch::Out(declaration.place)), &on_out);
         let mut shares = Shares::new(proceeds, quantity);
         self.scratch.relief.slices.iter_mut().for_each(|slice| slice.worth = shares.take(slice.qty));
-        self.realize(m, (declaration.place, declaration.unit), m.purpose);
+        self.realize(m, (declaration.place, declaration.unit), m.purpose());
         if let Err(error) = self.world.assets.dispose(asset, m.txn, self.source_flow(m), boundary) {
             self.report_asset_state_error(m, error);
         }
@@ -872,7 +959,7 @@ impl Ledger<'_, '_, '_> {
     fn report_asset_state_error(&mut self, m: &Motion, error: crate::AssetError) {
         self.record.report(
             Diagnostic::error("asset-state", format!("asset part state could not be updated: {error:?}"))
-                .label(m.loc, "asset event"),
+                .label(m.loc(), "asset event"),
         );
     }
 
@@ -912,7 +999,7 @@ impl Ledger<'_, '_, '_> {
     /// the payee if it is restricted, else the source place's owner.
     fn restricted_source(&self, m: &Motion) -> Option<Id<Entity>> {
         let restricted = |entity: &Id<Entity>| self.plan.traits.entity(*entity).restricted;
-        m.payee.filter(restricted).or(Some(m.source.owner).filter(restricted))
+        m.payee().filter(restricted).or(Some(m.source.owner).filter(restricted))
     }
 
     /// What the flow's parcels fetched, in the base currency. The exchange
@@ -965,7 +1052,8 @@ impl Ledger<'_, '_, '_> {
             let value = if amount.unit == book.base {
                 amount.qty
             } else {
-                let Some(value) = book.convert(amount, book.base, m.day) else {
+                let Ok(value) = (crate::calc::Calc { book, day: m.day, owner: m.owner() }).convert(amount, book.base)
+                else {
                     self.record.report(
                         Diagnostic::error("asset-sale-cost", "a sale cost has no price in the book's base currency")
                             .label(item.loc, "cost could not be subtracted from proceeds"),
@@ -987,11 +1075,11 @@ impl Ledger<'_, '_, '_> {
     /// reported once per commodity: the first day it is missing, which is
     /// before the first price, since a price stands until the next.
     pub(crate) fn base_value(&mut self, m: &Motion, amount: Amount) -> Option<Qty> {
-        self.base_value_on((m.day, m.loc), amount)
+        self.base_value_on((m.day, m.loc()), amount, m.owner())
     }
 
     /// `amount` in the base currency on `day`, a price missing then being said at `loc`.
-    pub(crate) fn base_value_on(&mut self, (day, loc): (Day, Loc), amount: Amount) -> Option<Qty> {
+    pub(crate) fn base_value_on(&mut self, (day, loc): (Day, Loc), amount: Amount, owner: Id<Entity>) -> Option<Qty> {
         let book = self.plan.book;
         if amount.unit == book.base {
             return Some(amount.qty);
@@ -999,13 +1087,22 @@ impl Ledger<'_, '_, '_> {
         if let Some(&(_, worth)) = self.scratch.worth.iter().find(|&&(seen, _)| seen == amount) {
             return worth;
         }
-        let value = book.convert(amount, book.base, day).map(|priced| priced.qty);
+        let priced = book.convert_for(amount, book.base, owner, day, None).map(|value| value.amount().qty);
+        let value = priced.ok();
         self.scratch.worth.push((amount, value));
         if value.is_none() && self.record.missing.insert(Missing::Price(amount.unit, book.base)) {
-            let fault = Fault::NoPrice { unit: amount.unit, quote: book.base };
+            let fault = crate::calc::conversion_fault(priced.expect_err("a missing value has a conversion error"));
             let (what, help) = show::fault(book, fault, day);
-            let mut d =
-                Diagnostic::error("no-price", what).label(loc, format!("needed to value {}", book.show(amount)));
+            let mut d = Diagnostic::error(
+                match fault {
+                    Fault::NoRow(_) => "no-param-row",
+                    Fault::RatePolicyConflict { .. } => "rate-policy-conflict",
+                    Fault::Overflow => "arithmetic",
+                    _ => "no-price",
+                },
+                what,
+            )
+            .label(loc, format!("needed to value {}", book.show(amount)));
             if let Some(help) = help {
                 d = d.help(help);
             }
@@ -1037,8 +1134,7 @@ mod asset_flow_tests {
 
     #[test]
     fn capital_outflows_acquire_or_improve_and_inflow_sells_the_asset() {
-        let text = "\
-base USD
+        let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
@@ -1048,8 +1144,7 @@ purpose improvement : capital
   of asset
 purpose sale : capital
   of asset
-purpose fees : spending
-account assets/checking
+purpose fees
 entity contractor
 entity buyer
 asset condo : property
@@ -1061,6 +1156,8 @@ opening 2025-01-01
 2025-02-15 checking -> contractor 100 USD   #improvement of condo
 2025-03-01 checking <- buyer      1_500 USD #sale of condo
   - 60 USD #fees
+entity me
+  assets/checking : asset
 ";
         let book = book(text);
         let run = crate::run(&book, Options { today: day(2025, 3, 31), relaxed: false });
@@ -1100,19 +1197,55 @@ opening 2025-01-01
         let checking = book.place("assets/checking").unwrap();
         let usd = book.commodity("USD").unwrap();
         let cash = run.holdings.iter().find(|holding| holding.place == checking && holding.unit == usd).unwrap();
-        assert_eq!(cash.qty().0, 5_340_00);
+        assert_eq!(cash.qty().0, 534_000);
+    }
+
+    #[test]
+    fn an_improvement_invoice_adds_basis_once_when_its_claim_is_made() {
+        for books in ["cash", "accrual"] {
+            for (payment, extra_work) in [
+                ("2025-03-10 checking -> contractor 100 USD ^invoice\n", false),
+                ("2025-03-10 checking -> contractor 100 USD ^invoice #improvement of condo\n", false),
+                ("2025-03-10 checking -> contractor 150 USD ^invoice #improvement of condo\n", true),
+                ("2025-03-10 checking -> contractor 150 USD ^invoice\n", false),
+            ] {
+                let text = format!(
+                    "base USD\ncommodity USD\n  precision 2\nkind property : thing\npurpose purchase : capital\n  of asset\npurpose improvement : capital\n  of asset\npurpose sale : capital\n  of asset\nentity contractor\nentity buyer\nasset condo : property\nopening 2025-01-01\n  checking 5_000 USD\nentity me\n  books {books}\n  assets/checking : asset\n2025-01-05 checking -> contractor 1_000 USD #purchase of condo\n2025-02-15 me owes contractor due 30d ^invoice\n  100 USD #improvement of condo\n{payment}2025-04-01 checking <- buyer 1_500 USD #sale of condo\n"
+                );
+                let book = book(&text);
+                let run = crate::run(&book, Options { today: day(2025, 3, 31), relaxed: false });
+                let errors: Vec<_> = run.diagnostics.iter().filter(|diagnostic| diagnostic.is_error()).collect();
+                assert!(errors.is_empty(), "invoice and settlement should post: {errors:?}");
+
+                let asset = book.asset("condo").unwrap();
+                let state = &run.assets[asset.index()];
+                let parts = state.parts();
+                assert_eq!(parts.len(), if extra_work { 3 } else { 2 }, "only unpaid-for new work adds basis");
+                assert_eq!(parts[1].kind, PartKind::Improvement);
+                assert_eq!((parts[1].day, parts[1].cost.0), (day(2025, 2, 15), 10_000));
+                let basis = if extra_work {
+                    assert_eq!(parts[2].kind, PartKind::Improvement);
+                    assert_eq!((parts[2].day, parts[2].cost.0), (day(2025, 3, 10), 5_000));
+                    115_000
+                } else {
+                    110_000
+                };
+                assert_eq!(state.total_basis().unwrap().0, basis);
+                let sale =
+                    run.gains.iter().find(|gain| gain.day == day(2025, 4, 1)).expect("sale records realized gain");
+                assert_eq!((sale.proceeds.0, sale.basis.0, sale.gain().0), (150_000, basis, 150_000 - basis));
+            }
+        }
     }
 
     #[test]
     fn source_acquisition_improvement_consume_carry_and_disposal_share_one_asset_parcel() {
-        let text = "\
-base USD
+        let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
 purpose improvement : capital
   of asset
-account assets/checking
 entity contractor
 asset condo : property
 asset cabin : property
@@ -1122,6 +1255,8 @@ opening 2025-01-01
   condo basis 1_000 USD since 2024-01-01
   cabin basis 500 USD since 2024-01-01
 2025-02-15 checking -> contractor 100 USD #improvement of condo
+entity me
+  assets/checking : asset
 ";
         let book = book(text);
         let options = Options { today: day(2025, 3, 31), relaxed: false };
@@ -1161,7 +1296,7 @@ opening 2025-01-01
         let checking = book.place("assets/checking").unwrap();
         let usd = book.commodity("USD").unwrap();
         let cash = run.holdings.iter().find(|holding| holding.place == checking && holding.unit == usd).unwrap();
-        assert_eq!(cash.qty().0, 4_900_00, "only the improvement is a cash flow in this fixture");
+        assert_eq!(cash.qty().0, 490_000, "only the improvement is a cash flow in this fixture");
         let condo = run
             .holdings
             .iter()
@@ -1175,14 +1310,12 @@ opening 2025-01-01
     /// more, and the acquisition keeps all of its (moved here from the part table's own test, as the cap is the fold's).
     #[test]
     fn consumption_is_part_specific_and_reports_excess_without_negative_basis() {
-        let text = "\
-base USD
+        let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
 purpose improvement : capital
   of asset
-account assets/checking
 entity contractor
 asset condo : property
 
@@ -1190,6 +1323,8 @@ opening 2025-01-01
   checking 5_000 USD
   condo basis 1_000 USD since 2024-01-01
 2025-02-15 checking -> contractor 100 USD #improvement of condo
+entity me
+  assets/checking : asset
 ";
         let book = book(text);
         let plan = Plan::new(&book);

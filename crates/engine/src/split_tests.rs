@@ -17,19 +17,16 @@ use axiom_syntax::Folder;
 
 use crate::{Options, Posted, Run};
 
-const BOOK: &str = "\
-base USD
+const BOOK: &str = r"base USD
 commodity USD
   precision 2
 commodity EUR
   precision 2
-purpose household : spending
-purpose groceries : spending
-purpose gifts : spending
-purpose fun : spending
-purpose fees : spending
-account assets/checking
-account assets/savings
+purpose household
+purpose groceries
+purpose gifts
+purpose fun
+purpose fees
 entity shop
 entity acme
 entity buyer
@@ -37,6 +34,9 @@ opening 2026-01-01
   checking 1_000 USD
   savings 500 USD
 
+entity me
+  assets/checking : asset
+  assets/savings : asset
 ";
 
 fn day(year: i32, month: u32, day: u32) -> Day {

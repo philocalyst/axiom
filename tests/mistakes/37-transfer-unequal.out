@@ -1,50 +1,19 @@
-error[chart-account]: `income/salary` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[37-transfer-unequal.ax:7:9]
-  │
-7 │ account income/salary   : wages
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[37-transfer-unequal.ax:8:9]
-  │
-8 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[unknown-place]: there is no place `income/salary`
-   ╭─[37-transfer-unequal.ax:11:7]
-   │
-10 │ entity acme : employer
-11 │   via income/salary
-   │       ──────┬──────
-   │             ╰── not a known place
-   │
-   = note: assets, liabilities, income, expenses and equity are not special account roots
-   = help: declare a full account path and its kind: `account income/salary`
-
 error[flow-amount-mismatch]: a transfer has the same amount at both ends
-   ╭─[37-transfer-unequal.ax:14:1]
-   │
-14 │ 2026-01-20 checking 500 USD -> savings 450 USD
-   │ ───────────────────────┬──────────────────────
-   │                        ╰── the two written amounts differ
+  ╭─[37-transfer-unequal.ax:7:1]
+  │
+7 │ 2026-01-20 checking 500 USD -> savings 450 USD
+  │ ───────────────────────┬──────────────────────
+  │                        ╰── the two written amounts differ
 
 warning[v4-syntax]: a line is written the v4 way
-   ╭─[37-transfer-unequal.ax:14:21]
-   │
-14 │ 2026-01-20 checking 500 USD -> savings 450 USD
-   │                     ─────────────┬────────────
-   │                                  ╰── an amount on both sides of the arrow
-   │
-   = help: an exchange states one amount and its price: `checking -> broker 5.58 VTI @ 268.57 USD`
-   = help: `axiom fmt --upgrade` writes them the v5 way, and checks that the book says the same
+  ╭─[37-transfer-unequal.ax:7:21]
+  │
+7 │ 2026-01-20 checking 500 USD -> savings 450 USD
+  │                     ─────────────┬────────────
+  │                                  ╰── an amount on both sides of the arrow
+  │
+  = help: an exchange states one amount and its price: `checking -> broker 5.58 VTI @ 268.57 USD`
+  = help: use the last Axiom release that supports v4 syntax to migrate this source
 
-✗ 4 errors · 1 warning
+✗ 1 error · 1 warning
 [exit status 1]

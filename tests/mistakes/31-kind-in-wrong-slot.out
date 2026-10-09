@@ -1,19 +1,10 @@
 error[kind-sort]: kind `fund` cannot classify this declaration
-  ╭─[31-kind-in-wrong-slot.ax:8:28]
-  │
-8 │ account assets/brokerage : fund
-  │                            ──┬─
-  │                              ╰── expected Place(Asset), found Commodity
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[31-kind-in-wrong-slot.ax:10:9]
+   ╭─[31-kind-in-wrong-slot.ax:10:15]
    │
-10 │ account equity/opening
-   │         ───────┬──────
-   │                ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
+ 9 │ entity me
+10 │   brokerage : fund
+   │               ──┬─
+   │                 ╰── expected Place(Asset), found Commodity
 
-✗ 2 errors
+✗ 1 error
 [exit status 1]

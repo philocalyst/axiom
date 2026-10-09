@@ -8,9 +8,7 @@ entity me : person
   filing single
   lives  us
 
-account assets/retirement : 401k
-  employr acme
-account income/salary : wages
+  retirement : 401k
+    employr acme
 
 entity acme : employer
-  via income/salary

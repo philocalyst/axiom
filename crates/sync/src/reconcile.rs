@@ -314,7 +314,7 @@ mod tests {
             ..record(5, -450)
         };
         assert_eq!(reconcile(&[record(5, -450)], &[eur], "USD"), [None], "dollars are not euros");
-        assert_eq!(reconcile(&[euros.clone()], &[flow(5, -450)], "USD"), [None]);
+        assert_eq!(reconcile(std::slice::from_ref(&euros), &[flow(5, -450)], "USD"), [None]);
         assert_eq!(reconcile(&[euros], &[eur], "USD"), [Some(0)]);
     }
 

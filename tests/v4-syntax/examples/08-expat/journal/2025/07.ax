@@ -29,10 +29,10 @@
 2025-07-31 de-clearing -> finanzamt 905.00 EUR   // income tax, tax class 1
 2025-07-31 de-clearing -> sozialversicherung 1_163.70 EUR   // pension, health, unemployment, care
 2025-07-31 de-clearing -> girokonto 3_331.30 EUR   // net pay
-2025-07-31 ? -> us-savings 63.61 USD #interest-income
+2025-07-31 ? -> us-savings 63.61 USD #interest
 
 /// Interest, with German withholding tax (26.375%) taken by the bank before it is paid.
-2025-07-31 ? -> de-clearing 33.55 EUR #interest-income
+2025-07-31 ? -> de-clearing 33.55 EUR #interest
 2025-07-31 de-clearing -> finanzamt 8.85 EUR
 2025-07-31 de-clearing -> tagesgeld 24.70 EUR
 2025-07-31 de-clearing = empty

@@ -17,7 +17,7 @@
 
 use axiom_core::{Arena, Day, Diagnostic, Id, Qty, par};
 use axiom_model::{
-    Book, Class, Commodity, Cut, End, Expr, Fault, Flow, FlowExpressions, FlowView, Infer, Item, Made, Place,
+    Book, Class, Commodity, Cut, End, Expr, Fault, Flow, FlowExpressions, FlowRef, Infer, Item, Made, Place,
     RuntimeDetail, RuntimeFlow, RuntimeTxn,
 };
 
@@ -30,7 +30,7 @@ use crate::promising::Promising;
 use crate::state::{Record, Scratch, World};
 use crate::statement::{exchange_costs_of, exchange_of};
 use crate::timeline::{Fact, Moment, SourceFact, Timeline};
-use crate::{Applied, Cause, Holding, Options, Posted, Recorded, Run, State, explain};
+use crate::{Applied, Cause, Holding, Options, Planned, Posted, Recorded, Run, State, explain};
 
 /// The book's state as of some day. Cheap to clone relative to a replay.
 #[derive(Clone)]
@@ -46,6 +46,15 @@ pub struct Ledger<'p, 'b, 's> {
     pub(crate) promising: Promising,
     pub(crate) record: Record,
     pub(crate) scratch: Scratch,
+}
+
+/// One event the fold advances while applying an external source of flows.
+#[derive(Clone, Debug)]
+pub enum FoldEvent {
+    /// A flow supplied by a forecast or another source outside the journal.
+    Source(Flow),
+    /// A contract occurrence the ledger posted before the next source flow.
+    Promised(Planned),
 }
 
 #[derive(Clone)]
@@ -263,23 +272,57 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
     /// on the ledger's day: the fold does not travel back. Its `mode` is
     /// ignored, since applying is what makes it real.
     pub fn apply(&mut self, flow: &Flow) -> Applied {
-        let view = self.plan.book.flow_view(flow);
+        let view = self.plan.book.flow_ref(flow);
         let txn = axiom_model::RuntimeTxn::journal(flow.txn)
             .expect("a Book flow cannot use the template transaction sentinel");
         self.apply_view(flow, view, txn, 0)
     }
 
+    /// Folds sorted source flows through `day` beside the promised occurrences.
+    ///
+    /// A source flow is applied after the journal's facts and contract promises
+    /// of its day, in the same order as [`apply`](Ledger::apply). The callbacks
+    /// let a caller observe each promised occurrence at the point it posts and
+    /// apply source-specific policy to each source flow. The fold owns the
+    /// ordering; callers supply only the source and its policy.
+    pub fn apply_sources_through<I, F>(&mut self, sources: &mut std::iter::Peekable<I>, day: Day, mut visit: F)
+    where
+        I: Iterator<Item = Flow>,
+        F: FnMut(&mut Self, FoldEvent),
+    {
+        let through = day.min(self.horizon);
+        let mut previous = None;
+        while sources.peek().is_some_and(|flow| flow.day <= through) {
+            let due = sources.peek().map_or(through, |flow| flow.day.max(self.clock.day));
+            while self.promising.next_due().is_some_and(|next| next <= due.min(through)) {
+                if let Some(planned) = self.promise_through(due.min(through)) {
+                    visit(self, FoldEvent::Promised(planned));
+                }
+            }
+            let flow = sources.next().expect("peeked source flow");
+            debug_assert!(previous.is_none_or(|last| last <= flow.day), "source flows must be in date order");
+            previous = Some(flow.day);
+            self.advance_to_flows(flow.day);
+            visit(self, FoldEvent::Source(flow));
+        }
+        while self.promising.next_due().is_some_and(|next| next <= through) {
+            if let Some(planned) = self.promise_through(through) {
+                visit(self, FoldEvent::Promised(planned));
+            }
+        }
+    }
+
     /// Applies a forecast flow whose metadata is pooled in the Book and whose
     /// detail may be overridden in the forecast's immutable runtime arena.
     pub fn apply_runtime(&mut self, flow: &RuntimeFlow, details: &Arena<RuntimeDetail>) -> Applied {
-        let view = self.plan.book.runtime_flow_view(flow, details);
+        let view = self.plan.book.runtime_flow_ref(flow, details);
         self.apply_view(&flow.flow, view, flow.txn, flow.ordinal)
     }
 
     fn apply_view(
         &mut self,
         flow: &Flow,
-        view: FlowView<'_>,
+        view: FlowRef<'_>,
         txn: axiom_model::RuntimeTxn,
         flow_ordinal: u32,
     ) -> Applied {
@@ -321,20 +364,10 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
     /// costs what they hold, where [`finish`](Ledger::finish) costs the size
     /// of the journal.
     pub fn recorded(&self) -> Recorded<'_> {
-        let record = &self.record;
         Recorded {
-            gains: &record.gains,
-            effects: &record.effects,
-            adjustments: &record.adjustments,
-            violations: &record.violations,
-            diagnostics: &record.diagnostics,
-            promises: &record.promises,
-            planned: &record.planned,
-            promised_flows: &record.promised_flows,
-            offspring: &record.offspring,
-            first_offspring: record.first_offspring,
-            promised_inputs: &record.promise_missing_inputs,
-            promised_details: &record.promise_runtime_details,
+            records: &self.record.records,
+            promised_inputs: &self.record.records.missing_inputs,
+            promised_details: &self.record.records.runtime_details,
         }
     }
 
@@ -357,39 +390,28 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let open_claims = monitor::open_claims(self.plan, &self.world.holdings);
         self.record.diagnostics.extend(reports);
         let mut headroom = std::mem::take(&mut self.record.passed);
-        headroom.extend(self.record.headroom.drain().map(|(_, reading)| reading));
+        headroom.extend(self.record.current_headroom.drain().map(|(_, reading)| reading));
         headroom.sort_unstable_by_key(|h| (h.law, h.step, crate::show::subject_key(h.subject), h.days.first()));
         let Ledger { plan, options, horizon, mut world, mut record, .. } = self;
-        record.settlements.sort_unstable_by_key(|&(flow, _)| flow);
+        record.records.settlements.sort_unstable_by_key(|&(flow, _)| flow);
         let histories = record.balances.freeze(&world.holdings.positions(), book.places.len());
         world.assets.expire_carries_through(horizon);
         let (assets, pending_carries) = world.assets.into_run_parts();
+        let posted = posted(plan, &record);
+        let mut records = std::mem::take(&mut record.records);
+        records.headroom = headroom;
         Run {
             today: options.today,
             horizon,
-            posted: posted(plan, &record),
+            posted,
             holdings: world.holdings.into_sorted(),
             histories,
-            gains: record.gains,
-            effects: record.effects,
-            adjustments: record.adjustments,
-            written_off: record.written_off,
-            settlements: record.settlements.into(),
+            records,
             pending_carries,
-            violations: record.violations,
-            headroom,
-            pads: record.pads,
             // These collections are populated by the native state monitors.
             assets,
-            promises: record.promises,
-            promised_flows: record.promised_flows.into_boxed_slice(),
-            offspring: record.offspring.into_boxed_slice(),
-            runtime_details: record.promise_runtime_details,
-            missing_inputs: record.promise_missing_inputs.into_boxed_slice(),
             open_claims,
             monitor_complete: true,
-            checks: record.checks.into(),
-            diagnostics: record.diagnostics,
         }
     }
 
@@ -473,6 +495,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
             }
             Fact::Source(_, SourceFact::Flow(id)) => self.post_journal(id, moment.day, Course::Forward),
             Fact::Source(_, SourceFact::Occurrence(txn)) => self.post_written_occurrence(txn, moment.day),
+            Fact::Measure(id) => self.fire_measure(id),
             Fact::ClaimChange(at) => self.write_off(at),
             // A settlement lands a pending flow; a return runs an actual one backwards.
             Fact::Settle(id) => {
@@ -545,7 +568,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let program = &book.journal_programs[transaction.program.expect("flow roots belong to a journal program")];
         let mut flow = source.clone();
         flow.day = day;
-        let mut detail = *book.flow_view(source).detail();
+        let mut detail = *book.flow_ref(source).detail();
         let quantity_roots = roots.out.is_some() || roots.arrive.is_some();
         let cached = quantity_roots.then(|| self.record.resolved.get(&id).copied()).flatten();
         let mut computed_quantity = cached.is_some();
@@ -583,7 +606,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         }
         let txn = RuntimeTxn::journal(source.txn).expect("a journal flow cannot name the template sentinel");
         // A computed basis is a call-local override: borrow it for this motion and allocate no runtime detail.
-        let view = book.flow_view_with_detail(&flow, &detail);
+        let view = book.flow_ref_with_detail(&flow, &detail);
         let motion = Motion::from_view_at(book, view, txn, Cause::Flow(id), day, amounts, offset.unwrap_or_default());
         self.post(&motion.running(course));
         Ok(())
@@ -613,7 +636,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let book = self.plan.book;
         let slot = self.world.holdings.get(flow.from, flow.out.unit);
         let qty = if book.places[flow.from].class == Class::Asset {
-            let view = book.flow_view(flow);
+            let view = book.flow_ref(flow);
             slot.map_or(Qty::ZERO, |slot| slot.admitted(view.select(), &book.codes))
         } else {
             slot.map_or(Qty::ZERO, |slot| slot.plain.max(Qty::ZERO))

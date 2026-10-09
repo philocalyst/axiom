@@ -1,12 +1,13 @@
 error[ambiguous-address]: `fidelity/401k` could be either of these addresses
    ╭─[101-ambiguous-address.ax:20:12]
    │
-13 │ account jordan/bluefin/401k at fidelity
-   │         ─────────┬─────────
-   │                  ╰── `jordan/bluefin/fidelity/401k` is declared here
-14 │ account me/acme/401k at fidelity
-   │         ──────┬─────
-   │               ╰── `me/acme/fidelity/401k` is declared here
+ 8 │ entity fidelity : broker
+ 9 │   jordan/bluefin/401k
+   │   ─────────┬─────────
+   │            ╰── `jordan/bluefin/fidelity/401k` is declared here
+10 │   me/acme/401k
+   │   ──────┬─────
+   │         ╰── `me/acme/fidelity/401k` is declared here
    ⋮
 20 │ 2026-01-31 fidelity/401k = 5_000 USD
    │            ──────┬──────

@@ -1,7 +1,7 @@
 warning[missed-occurrence]: `mortgage` was due 17 times since 2025-02-01 and no occurrence was written (the last on 2026-06-01)
-  ╭─[114-loan-in-a-book-with-no-fact.ax:9:1]
+  ╭─[114-loan-in-a-book-with-no-fact.ax:8:1]
   │
-9 │ contract mortgage with bank
+8 │ contract mortgage with bank
   │ ─────────────┬─────────────
   │              ╰── last due 29 days ago, on 2026-06-01
   │
@@ -10,9 +10,9 @@ warning[missed-occurrence]: `mortgage` was due 17 times since 2025-02-01 and no 
   = help: or say it was not owed: `2026-06-01 mortgage waived`
 
 note[loan-opening]: `mortgage` opens owing 120,000.00 USD, what its terms say on 2025-01-15
-  ╭─[114-loan-in-a-book-with-no-fact.ax:9:1]
+  ╭─[114-loan-in-a-book-with-no-fact.ax:8:1]
   │
-9 │ contract mortgage with bank
+8 │ contract mortgage with bank
   │ ─────────────┬─────────────
   │              ╰── the book has no fact yet, so it begins with this loan
   │
@@ -21,5 +21,5 @@ note[loan-opening]: `mortgage` opens owing 120,000.00 USD, what its terms say on
           owed
 
 1 warning
-✓ 1 flow · 10 places · 0 laws enforced · net worth -120,000.00 USD
+✓ 1 flow · 11 places · 0 laws enforced · net worth -120,000.00 USD
 [exit status 0]

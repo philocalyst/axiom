@@ -5,25 +5,7 @@ use axiom_model::{Book, Contract, Effect, Law, Owner, Shape, Source, Stand, Step
 use axiom_syntax::{Folder, parse};
 
 /// An employment between a person and an employer, whose employer half of the payroll tax is written once.
-const PRELUDE: &str = "\
-base USD
-commodity USD
-  precision 2
-purpose payroll-tax : spending
-purpose wages : income
-kind person : entity
-kind household : entity
-kind org : entity
-kind employer : org
-kind employment : contract
-  has employee person
-  has employer employer
-  also employer -> irs 7.65% of amount #payroll-tax
-entity irs : org
-entity acme : employer
-entity alex : person
-entity me : person
-";
+const PRELUDE: &str = "base USD\ncommodity USD\n  precision 2\npurpose payroll-tax\npurpose wages\nkind person : entity\nkind household : entity\nkind org : entity\nkind employer : org\nkind employment : contract\n  has employee person\n  has employer employer\n  also employer -> irs 7.65% of amount #payroll-tax\nentity irs : org\nentity acme : employer\nentity alex : person\nentity me : person\n";
 
 fn lowered(text: &str) -> (Book<'_>, Vec<Diagnostic>) {
     let path = "axiom.ax";
@@ -38,12 +20,15 @@ fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
 
 /// The household's book: `me` is paid into `checking`.
 fn household(contract: &str) -> String {
-    format!("{PRELUDE}account checking\n{contract}")
+    format!("{}{contract}", PRELUDE.replace("entity me : person\n", "entity me : person\n  checking : asset\n"))
 }
 
 /// The employer's book: `acme` pays from `payroll`, which is its own.
 fn employer(contract: &str) -> String {
-    format!("{PRELUDE}account payroll\n  owner acme\n{contract}")
+    format!(
+        "{}{contract}",
+        PRELUDE.replace("entity acme : employer\n", "entity acme : employer\n  payroll : asset\n    owner acme\n")
+    )
 }
 
 const PAID: &str =
@@ -96,8 +81,7 @@ fn the_employer_that_pays_it_has_the_leg_from_its_own_account() {
 #[test]
 fn a_member_of_the_owner_stands_where_the_owner_does() {
     let text = format!(
-        "{PRELUDE}entity family : household\nentity jo : person\n  member family\naccount joint\n  owner family\n\
-         contract pay : employment with acme\n  employee jo\n  employer acme\n  5_000 USD monthly on 15 into joint\n"
+        "{PRELUDE}entity family : household\n  joint : asset\n    owner family\nentity jo : person\n  member family\ncontract pay : employment with acme\n  employee jo\n  employer acme\n  5_000 USD monthly on 15 into joint\n"
     )
     .replace(
         "kind employment : contract",
@@ -193,7 +177,8 @@ fn an_owner_that_is_not_the_contracts_owner_does_not_stand_at_its_account() {
 fn a_leg_that_names_a_role_the_contract_leaves_empty_says_so() {
     let kind = "kind lease : contract\n  has tenant person\n  has agent org optional\n  also agent -> irs 1% of amount #payroll-tax\n";
     let text = format!(
-        "{PRELUDE}{kind}account checking\ncontract flat : lease with acme\n  tenant me\n  5_000 USD monthly on 1 from checking\n"
+        "{}{kind}contract flat : lease with acme\n  tenant me\n  5_000 USD monthly on 1 from checking\n",
+        PRELUDE.replace("entity me : person\n", "entity me : person\n  checking : asset\n")
     );
     let (_, diagnostics) = lowered(&text);
     assert_eq!(codes(&diagnostics), ["relator-role-empty"]);

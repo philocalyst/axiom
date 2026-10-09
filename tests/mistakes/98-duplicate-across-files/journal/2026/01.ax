@@ -1,5 +1,9 @@
 // accounts opened again next to the journal
-account assets/checking : bank
+2026-01-08 checking -> ? 84.20 USD #food
+entity me
 
-2026-01-02 equity/opening -> checking 1_000 USD
-2026-01-08 checking -> food 84.20 USD
+opening 2026-01-02
+  checking 1_000 USD
+
+entity chase : bank
+  checking : deposit

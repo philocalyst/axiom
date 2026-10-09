@@ -453,10 +453,11 @@ impl<'b, 's> World<'b, 's> {
                 party.as_ref().and_then(|read| read.who.as_ref().ok()).is_some_and(|who| who.who.is_some())
                     || via.as_ref().and_then(|read| read.who.as_ref().ok()).is_some_and(|who| who.who.is_some());
             let has_claim_code = record.facts().code.as_deref().is_some_and(|code| self.claims.contains_key(code));
-            if !has_structured_party && !has_claim_code {
-                if let Err(tie) = &memo.who {
-                    problems.push(tie_error(self.book, record, tie));
-                }
+            if !has_structured_party
+                && !has_claim_code
+                && let Err(tie) = &memo.who
+            {
+                problems.push(tie_error(self.book, record, tie));
             }
             told.push(Some(Told { memo, party, via }));
         }
@@ -571,7 +572,7 @@ impl<'b, 's> World<'b, 's> {
         let header = fee.map_or(record.qty.abs(), |fee| facts.gross.unwrap_or(record.qty.abs() + fee));
         let amount = money(header, unit);
         let mut body = format!("{from} -> {to} {}", if record.pending { format!("({amount})") } else { amount });
-        tail(self.book, &mut body, other, Some(record).filter(|_| other.who.is_none()), record.facts());
+        tail(self.book, &mut body, other, other.who.is_none().then_some(record), record.facts());
         if let Some(code) = pending {
             let _ = write!(body, " ^{code}");
         }

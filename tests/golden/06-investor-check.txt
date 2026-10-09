@@ -1,13 +1,1 @@
-error[basis-end]: a basis is derived, never moved: there is no `.basis`
-   ╭─[journal/2024/12.ax:30:43]
-   │
-30 │ 2024-12-31 northwind -> etrade[2024-12-31].basis 4_315.92 USD
-   │                                           ───┬──
-   │                                              ╰── not an end any more
-   │
-   = note: an asset's basis is its cost, plus each improvement, less what a law's `consume` takes
-   = note: also at journal/2025/06.ax:11, journal/2025/06.ax:34
-   = help: pay an improvement `#improvement of ASSET`; value arriving with a basis of its own says
-           `basis AMOUNT`
-
-✗ 3 errors
+✓ 344 flows · 37 places · 20 laws enforced · net worth 469,860.96 USD

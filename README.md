@@ -1,9 +1,9 @@
 # Axiom
 
 Axiom is a plain-text ledger for what you own, what you owe, and what you can
-spend. Accounts hold money; parties are the other ends of flows. Purposes explain
-income and spending, assets keep their cost history, and contracts describe
-promises and recurring payments.
+spend. Positions hold value under the agents that keep it; parties are the other
+ends of flows. Purposes explain income and spending, assets keep their cost
+history, and contracts describe promises and recurring payments.
 
 Build with Rust 1.90 or later:
 
@@ -21,7 +21,9 @@ use std
 
 entity me
 entity grocer
-account checking : bank
+entity chase : bank
+  checking : deposit
+    owner me
 
 opening 2026-01-01
   checking 100 USD
@@ -44,7 +46,7 @@ owner, and `--json` for structured output. `axiom --help` lists the views and
 options. `axiom fmt --check` checks journal formatting; `axiom sync --dry` previews
 changes from declared statement sources.
 
-[LANGUAGE.md](LANGUAGE.md) specifies the source language and
+[LANGUAGE.md](LANGUAGE.md) specifies the v5 source language and
 [DESIGN.md](DESIGN.md) explains its structure. The numbered projects in
 [examples/](examples/) have independent arithmetic checks under
 [examples/verify/](examples/verify/). [REMAINING.md](REMAINING.md) records the

@@ -2,8 +2,7 @@
 //!
 //! They are not a second grammar. A leg that names no arrow, an amount on each side of an arrow, an amount before an
 //! arrow with nothing after it, and an arrow with no subject are what the v5 productions parse too; the parser only
-//! notes, as it settles a line, that this is one of them. So taking them out is a decision about one warning, and
-//! `axiom fmt --upgrade` finds the lines to rewrite in the tree the parser built, with no recogniser of its own.
+//! notes, as it settles a line, that this is one of them. They remain readable for the v4 migration hint.
 //!
 //! A book written in v4 has hundreds of such lines, so they are counted and reported once for the file, as tabs are,
 //! with a label at the first of each form: the counts are small fixed arrays, merged in order from piece to piece.
@@ -11,7 +10,7 @@
 use axiom_core::{Diagnostic, Loc};
 
 /// A line spelled the way v4 did. What none of them can be told by is a name: a party-subject `->` is the same text in v4
-/// and v5, and is the upgrade's to find, with the book.
+/// and v5, and can only be rewritten with knowledge of the book.
 #[derive(Clone, Copy)]
 pub(crate) enum Form {
     BareLeg,
@@ -92,7 +91,7 @@ impl Old {
         for (_, form, _) in &found {
             diag = diag.help(form.says().2);
         }
-        Some(diag.help("`axiom fmt --upgrade` writes them the v5 way, and checks that the book says the same"))
+        Some(diag.help("use the last Axiom release that supports v4 syntax to migrate this source"))
     }
 }
 

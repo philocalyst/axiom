@@ -3,20 +3,19 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food
-account expenses/rent
-account income/salary : wages
-account equity/opening
-
 entity acme : employer
-  via income/salary
 entity landlord : org
-  via expenses/rent
+  purpose rent
 
-2025-12-31 equity/opening -> checking 1_000.00 USD
 
 2026-01-15 acme -> checking 3_900 USD
 2026-01-16 checking -> landlord 1_800 USD
-2026-01-18 checking -> food 84.20 USD
+2026-01-18 checking -> ? 84.20 USD #food
 2026-01-31 checking = 2_970.80 USD
+entity me
+
+opening 2025-12-31
+  checking 1_000.00 USD
+
+entity chase : bank
+  checking : deposit

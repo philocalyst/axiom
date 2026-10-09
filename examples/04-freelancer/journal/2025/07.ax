@@ -31,7 +31,7 @@
 2025-07-22 personal-checking ->   restaurant      48.12 USD    #dining
 2025-07-22 car               used 92 MI                        #business-mile for northpeak
 2025-07-27 personal-checking ->   trader-joes     118.86 USD   #groceries
-2025-07-31 tax-vault         <-   interest-source 20.52 USD    #interest-income for vault
+2025-07-31 tax-vault         <-   interest-source 20.52 USD    #interest for vault
 2025-07-31 business-card     =    231.79 USD
 2025-07-31 business-checking =    3_854.70 USD
 2025-07-31 personal-checking =    3_418.04 USD

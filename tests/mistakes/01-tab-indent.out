@@ -1,57 +1,15 @@
-error[chart-account]: `income/salary` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[01-tab-indent.ax:7:9]
-  │
-7 │ account income/salary   : wages
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[01-tab-indent.ax:8:9]
-  │
-8 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[unknown-place]: there is no place `income/salary`
-   ╭─[01-tab-indent.ax:11:7]
-   │
-10 │ entity acme : employer
-11 │   via income/salary
-   │       ──────┬──────
-   │             ╰── not a known place
-   │
-   = note: assets, liabilities, income, expenses and equity are not special account roots
-   = help: declare a full account path and its kind: `account income/salary`
-
 error[tab-indent]: 2 lines are indented with a tab
-   ╭─[01-tab-indent.ax:14:1]
-   │
-13 │ 2026-01-15 acme -> 5_000 USD
-14 │ ⇥   savings   500 USD
-   │ ──┬─
-   │   ╰── the first, of all of them
-   │
-   = note: indentation is spaces, so a block's shape looks the same in every editor
-   = help: indent with two spaces per tab
-14 - ⇥   savings   500 USD
-14 +   savings   500 USD
+  ╭─[01-tab-indent.ax:8:1]
+  │
+7 │ 2026-01-15 me <- acme 5_000 USD
+8 │ ⇥   -> savings   500 USD
+  │ ──┬─
+  │   ╰── the first, of all of them
+  │
+  = note: indentation is spaces, so a block's shape looks the same in every editor
+  = help: indent with two spaces per tab
+8 - ⇥   -> savings   500 USD
+8 +   -> savings   500 USD
 
-warning[v4-syntax]: 2 lines are written the v4 way
-   ╭─[01-tab-indent.ax:14:2]
-   │
-13 │ 2026-01-15 acme -> 5_000 USD
-14 │ ⇥   savings   500 USD
-   │     ────────┬────────
-   │             ╰── the first of 2 legs with no arrow
-   │
-   = help: a leg leads with its arrow: `-> irs 692 USD`
-   = help: `axiom fmt --upgrade` writes them the v5 way, and checks that the book says the same
-
-✗ 4 errors · 1 warning
+✗ 1 error
 [exit status 1]

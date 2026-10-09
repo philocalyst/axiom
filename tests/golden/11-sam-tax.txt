@@ -1,0 +1,30 @@
+Taxes 2026 for me
+
+Counted
+  Tally                           Amount  From
+  ─────────────────────────────────────────────────────────────
+  us
+    wages                  27,600.00 USD  6 sources
+    total-income           26,142.12 USD  13 sources
+    pretax                  1,656.00 USD  6 sources
+    payments                2,988.00 USD  6 sources
+    salt                    1,177.80 USD  6 sources
+    long-term-gains           108.54 USD  journal/2026/02.ax:15
+    dividends                 198.12 USD  journal/2026/03.ax:33
+  ─────────────────────────────────────────────────────────────
+    us/401k
+      elective-deferrals    1,656.00 USD  6 sources
+  ─────────────────────────────────────────────────────────────
+    us/ca
+      ca-withheld           1,177.80 USD  6 sources
+  ─────────────────────────────────────────────────────────────
+    us/rental
+      rental-income         7,050.00 USD  3 sources
+      investment-income     7,248.12 USD  4 sources
+      rental-expenses       5,963.63 USD  5 sources
+      rental-depreciation   2,570.36 USD  5 sources
+  · Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.
+
+Owed
+  · The 2026 return closes on 2027-04-15; what it owes is not figured yet; the tallies are counted
+    so far.

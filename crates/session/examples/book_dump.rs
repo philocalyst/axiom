@@ -95,14 +95,14 @@ fn sorted<T: Debug>(out: &mut String, name: &str, items: impl IntoIterator<Item 
 fn dump_book(book: &Book<'_>, out: &mut String) {
     one(out, "base", book.base);
     one(out, "relaxed", book.relaxed);
-    one(out, "roots", &book.roots);
+    one(out, "roots", book.roots);
     list(out, "text_values", book.text_values.iter());
     list(out, "places", book.places.iter());
     sorted(out, "issuer_places", book.issuer_places.iter());
     list(out, "entities", book.entities.iter());
     list(out, "kinds", book.kinds.iter());
     one(out, "schema", &book.schema);
-    one(out, "holders", &book.holders);
+    one(out, "holders", book.holders);
     facts(book, out);
     sorted(out, "sites", book.sites.iter());
     list(out, "purposes", book.purposes.iter());

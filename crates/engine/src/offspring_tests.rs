@@ -18,7 +18,7 @@ struct Lines {
     tip: &'static str,
     /// Under `entity stripe`.
     stripe: &'static str,
-    /// Under `account checking`.
+    /// Under `entity me`'s `checking : asset` position.
     checking: &'static str,
     journal: &'static str,
 }
@@ -30,17 +30,17 @@ impl Lines {
             "base USD
 commodity USD
   precision 2
-purpose fee : spending
-{fee}purpose rebate : income
-{rebate}purpose tip : spending
-{tip}purpose groceries : spending
-entity me
+purpose fee
+{fee}purpose rebate
+{rebate}purpose tip
+{tip}purpose groceries
 entity issuer
 entity shop
 entity stripe
 {stripe}kind card : debt
-{card}account checking
-{checking}account visa : card
+{card}entity me
+  checking : asset
+{checking}  visa : card
 opening 2026-01-01
   checking 10_000.00 USD
 {journal}"
@@ -100,12 +100,12 @@ fn two_places_one_law_governs_make_one_flow_not_two() {
 #[test]
 fn value_that_moved_around_inside_what_a_law_governs_derives_nothing() {
     let journal = "2026-02-05 checking -> visa 100.00 USD\n";
-    let text = Lines { checking: "  also + 1% of amount #fee\n", journal, ..Lines::default() }.book();
+    let text = Lines { checking: "    also + 1% of amount #fee\n", journal, ..Lines::default() }.book();
     with_run(&text, day(2026, 3, 1), |_, run| {
         assert_eq!(run.offspring.len(), 1, "the account's own law reads the flow that leaves it");
     });
     let stays = "2026-02-05 checking -> checking 1.00 USD\n";
-    let text = Lines { checking: "  also + 1% of amount #fee\n", journal: stays, ..Lines::default() }.book();
+    let text = Lines { checking: "    also + 1% of amount #fee\n", journal: stays, ..Lines::default() }.book();
     with_run(&text, day(2026, 3, 1), |_, run| {
         assert!(run.offspring.is_empty(), "a flow that stays where it was left nothing")
     });
@@ -114,7 +114,7 @@ fn value_that_moved_around_inside_what_a_law_governs_derives_nothing() {
 #[test]
 fn a_flow_a_pad_makes_and_an_opening_derive_nothing() {
     let journal = "2026-02-05 checking = 9_000.00 USD !\n";
-    let text = Lines { checking: "  also - 1% of amount #fee\n", journal, ..Lines::default() }.book();
+    let text = Lines { checking: "    also - 1% of amount #fee\n", journal, ..Lines::default() }.book();
     with_run(&text, day(2026, 3, 1), |book, run| {
         assert!(!run.pads.is_empty(), "the assertion was padded");
         assert!(run.offspring.is_empty(), "a pad closes a gap and causes nothing; an opening is seen by no law");
@@ -163,11 +163,20 @@ fn a_chain_that_comes_back_to_a_law_is_said_once_with_each_law_in_order_and_the_
 fn a_chain_of_nine_different_laws_is_said_to_be_too_deep_where_it_stops() {
     // Each purpose p0..p8 derives a flow for the next, back along the reversed ends: nine laws, and the bound is eight.
     let purposes: String = (0..9)
-        .map(|n| format!("purpose p{n} : spending\n  also - 100% of amount #p{}\n", n + 1))
-        .chain(std::iter::once("purpose p9 : spending\n".to_owned()))
+        .map(|n| format!("purpose p{n}\n  also - 100% of amount #p{}\n", n + 1))
+        .chain(std::iter::once("purpose p9\n".to_owned()))
         .collect();
     let text = format!(
-        "base USD\ncommodity USD\n  precision 2\n{purposes}entity me\nentity shop\naccount checking\nopening 2026-01-01\n  checking 100.00 USD\n2026-02-05 checking -> shop 10.00 USD #p0\n"
+        r"base USD
+commodity USD
+  precision 2
+{purposes}entity me
+  checking : asset
+entity shop
+opening 2026-01-01
+  checking 100.00 USD
+2026-02-05 checking -> shop 10.00 USD #p0
+"
     );
     with_run(&text, day(2026, 3, 1), |_, run| {
         assert_eq!(run.offspring.len(), 8, "eight laws made a flow each");
@@ -316,14 +325,13 @@ fn an_occurrence_a_line_keeps_and_one_a_forecast_promises_derive_the_same() {
 
 #[test]
 fn an_assets_also_reads_the_money_that_was_for_it_and_its_amount_is_money_not_the_assets_unit() {
-    let text = "base USD
+    let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
 purpose improvement : capital
   of asset
-purpose fee : spending
-account checking
+purpose fee
 entity contractor
 asset condo : property
   also + 5% of amount #fee
@@ -332,6 +340,8 @@ opening 2026-01-01
   condo basis 500.00 USD since 2025-01-01
 2026-02-05 checking -> contractor 100.00 USD #improvement of condo
 2026-02-06 checking -> contractor 40.00 USD #improvement
+entity me
+  checking : asset
 ";
     with_run(text, day(2026, 3, 1), |book, run| {
         // Only the line that names the condo is for it; the other has no asset and no fee follows it.
@@ -344,13 +354,12 @@ opening 2026-01-01
 
 #[test]
 fn self_in_the_law_of_an_asset_is_the_asset_itself() {
-    let text = "base USD
+    let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
-purpose repair : spending
-purpose fee : spending
-account checking
+purpose repair
+purpose fee
 entity contractor
 entity issuer
 asset condo : property
@@ -358,6 +367,8 @@ asset condo : property
 opening 2026-01-01
   checking 1_000.00 USD
 2026-02-05 checking -> contractor 100.00 USD #repair of condo
+entity me
+  checking : asset
 ";
     with_run(text, day(2026, 3, 1), |book, run| {
         let condo = book.asset("condo").unwrap();

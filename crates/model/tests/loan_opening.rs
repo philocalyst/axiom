@@ -8,20 +8,7 @@ use axiom_core::{Day, Diagnostic, FileId, Severity};
 use axiom_model::{Book, Derivation, Flow, Mode, Origin, Source, build};
 use axiom_syntax::{Folder, parse};
 
-const PRELUDE: &str = "\
-base USD
-commodity USD
-  precision 2
-purpose interest : spending
-purpose principal : transfer
-kind property : thing
-asset condo : property
-param idx
-  2020-01-01 2%
-  2026-01-01 5.5%
-entity bank
-account checking : asset
-";
+const PRELUDE: &str = "base USD\ncommodity USD\n  precision 2\npurpose interest\npurpose principal : transfer\nkind property : thing\nasset condo : property\nparam idx\n  2020-01-01 2%\n  2026-01-01 5.5%\nentity bank\nentity me\n  checking : asset\n";
 
 const LOAN: &str = "\
 contract home-loan with bank
@@ -247,8 +234,7 @@ fn two_loans_of_a_book_with_no_fact_open_each_on_its_own_day_in_the_order_of_the
 
 #[test]
 fn the_first_fact_is_the_earliest_of_a_flow_an_occurrence_an_assertion_and_a_split() {
-    let first =
-        |lines: &str| built(&format!("entity me\naccount savings : asset\ncommodity VTI\n{lines}")).0.first_fact();
+    let first = |lines: &str| built(&format!("entity me\n  savings : asset\ncommodity VTI\n{lines}")).0.first_fact();
     assert_eq!(first(""), None, "declarations are no fact");
     assert_eq!(first("2026-03-01 savings = 0 USD\n"), Some(day(2026, 3, 1)), "an assertion is");
     assert_eq!(

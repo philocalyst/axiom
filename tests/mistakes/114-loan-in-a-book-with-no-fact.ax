@@ -3,10 +3,11 @@ base USD
 use std
 
 entity bank : lender
-account checking : bank
 asset condo : property
 
 contract mortgage with bank
   loan 120_000 USD on 2025-01-15 at 6% over 3y for condo
   monthly on 1 from checking
   from 2025-02-01
+entity me
+  checking : deposit

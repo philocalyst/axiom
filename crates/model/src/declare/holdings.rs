@@ -34,28 +34,11 @@ pub(super) fn declare_accounts<'a, 's>(
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<AccountDraft<'s>> {
     let mut drafts = Vec::new();
-    let mut declared: Map<&'s str, Loc> = Map::default();
+    let mut declared: Map<(Option<Id<Entity>>, &'s str), Loc> = Map::default();
     for written in collected.decls_of(DeclKind::Account) {
         let (file, decl) = (written.file(), written.node);
         let path = decl.name.0;
-        if let Some(&first) = declared.get(path) {
-            diags.push(problem::duplicate(Noun::Account, Word::of(file, path), Some(first)));
-            continue;
-        }
-        declared.insert(path, file.loc(path));
         let scope = resolving.seeing.scopes.of(written.home());
-        let fillers = leading(&entities.index, &entities.tree, names, scope, path);
-        let kind = resolving.account_kind(names, written, fillers.as_deref(), diags);
-        let class = class_of(resolving, kind, file.loc(path), diags);
-        let shares = resolving.owners(names, written, &entities.index, &entities.tree, entities.me, diags);
-        let owner = shares.first().map_or_else(
-            || {
-                first_name_prop(file, decl, "owner")
-                    .and_then(|name| entities.ids.get(name).copied())
-                    .unwrap_or(entities.me)
-            },
-            |share| share.entity,
-        );
         let institution = decl.at.and_then(|name| {
             entities
                 .index
@@ -68,6 +51,26 @@ pub(super) fn declare_accounts<'a, 's>(
                 })
                 .ok()
         });
+        if let Some(&first) = declared.get(&(institution, path)) {
+            diags.push(problem::duplicate(Noun::Account, Word::of(file, path), Some(first)));
+            continue;
+        }
+        declared.insert((institution, path), file.loc(path));
+        let fillers = leading(&entities.index, &entities.tree, names, scope, path);
+        let kind = resolving.account_kind(names, written, fillers.as_deref(), diags);
+        let class = class_of(resolving, kind, file.loc(path), diags);
+        let shares = resolving.owners(names, written, &entities.index, &entities.tree, entities.me, diags);
+        let owner = shares.first().map_or_else(
+            || {
+                let explicit = first_name_prop(file, decl, "owner").and_then(|name| entities.ids.get(name).copied());
+                explicit
+                    .or_else(|| {
+                        institution.filter(|&agent| agent == entities.me || entities.tree[agent].owner.is_some())
+                    })
+                    .unwrap_or(entities.me)
+            },
+            |share| share.entity,
+        );
         drafts.push(AccountDraft {
             path,
             class,

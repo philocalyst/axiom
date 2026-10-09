@@ -1,13 +1,14 @@
 error[too-many]: the words before the name of `bluefin/acme/401k` do not fit the slots of a 401k together
-   ╭─[102-ambiguous-placement.ax:11:9]
-   │
-11 │ account bluefin/acme/401k at fidelity
-   │         ──────┬─────
-   │               ╰── each slot that takes one value takes one word
-   │
-   = note: `bluefin` fits `employer`; `acme` fits `employer`
-   = help: write the words that are not meant for the slot they would take as role lines, or take
-           them out of the path
+  ╭─[102-ambiguous-placement.ax:8:3]
+  │
+7 │ entity fidelity : broker
+8 │   bluefin/acme/401k
+  │   ──────┬─────
+  │         ╰── each slot that takes one value takes one word
+  │
+  = note: `bluefin` fits `employer`; `acme` fits `employer`
+  = help: write the words that are not meant for the slot they would take as role lines, or take
+          them out of the path
 
 ✗ 1 error
 [exit status 1]

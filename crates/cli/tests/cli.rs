@@ -102,11 +102,13 @@ base USD
 use std
 entity employer
 entity grocery-store #groceries
-account assets/checking : bank
+entity me
+  checking : deposit
+purpose salary
 ";
     fs::write(folder.join("axiom.ax"), setup).unwrap();
     let journal = "\
-2026-01-02 checking <- employer      1_000 USD #income
+2026-01-02 checking <- employer      1_000 USD #salary
 2026-01-08 checking -> grocery-store 84.20 USD #groceries
 2026-01-09 checking -> grocery-store 5 USD     #groceris
 ";
@@ -141,7 +143,8 @@ fn a_file_that_is_not_utf8_is_named_with_its_line() {
 #[test]
 fn a_balance_before_an_accepted_gap_does_not_see_it() {
     let folder = empty_folder("gap-after-day");
-    let book = "base USD\nuse std\naccount assets/cash : cash\nopening 2025-01-01\n  cash 100 USD\n2025-06-30 cash = 90 USD !\n";
+    let book =
+        "base USD\nuse std\nentity me\n  cash : cash\nopening 2025-01-01\n  cash 100 USD\n2025-06-30 cash = 90 USD !\n";
     fs::write(folder.join("axiom.ax"), book).expect("write project");
     let project = folder.to_str().expect("a UTF-8 path");
     let before = run(&["-C", project, "--today", "2025-12-31", "balance", "--at", "2025-03-01"]);
@@ -163,12 +166,11 @@ entity me : person
   children 0
   filing single
   lives us
+  checking : deposit
+  broker : brokerage
 
 commodity STK : stock
   precision 0
-
-account assets/checking : bank
-account assets/broker : brokerage
 
 opening 2024-01-01
   checking 50_000 USD
@@ -194,12 +196,11 @@ entity me : person
   children 0
   filing single
   lives us
+  checking : deposit
+  broker : brokerage
 
 commodity STK : stock
   precision 0
-
-account assets/checking : bank
-account assets/broker : brokerage
 
 opening 2024-01-01
   checking 50_000 USD
@@ -254,7 +255,9 @@ fn every_view_can_write_one_json_document_from_the_report_data() {
 base USD
 use std
 entity grocery-store #groceries
-account assets/checking : bank
+entity me
+  checking : deposit
+purpose salary
 opening 2026-01-01
   checking 100 USD
 2026-01-02 checking -> grocery-store 5 USD #groceries
@@ -300,7 +303,7 @@ fn project_loading_errors_stay_machine_readable_with_json_requested() {
 #[test]
 fn report_context_errors_keep_report_failure_channels() {
     let folder = empty_folder("unknown-owner");
-    fs::write(folder.join("axiom.ax"), "base USD\nuse std\naccount assets/cash : cash\n").expect("write project");
+    fs::write(folder.join("axiom.ax"), "base USD\nuse std\nentity me\n  cash : cash\n").expect("write project");
     let path = folder.to_str().expect("a UTF-8 path");
 
     let plain = run(&["flow", "--for", "nobody", "-C", path]);
@@ -315,49 +318,15 @@ fn report_context_errors_keep_report_failure_channels() {
     fs::remove_dir_all(folder).unwrap();
 }
 
-/// A project whose journal is written the v4 way: a payment that arrives, a split of a paycheque, and a sale whose
-/// price is only said by its two amounts.
-fn project_written_the_v4_way(name: &str, sale: &str) -> PathBuf {
-    let folder = empty_folder(name);
-    let setup = "base USD\nuse std\nentity employer\nentity grocery-store #groceries\naccount assets/checking : bank\n\
-                 account assets/broker : brokerage\ncommodity NWND : stock\n";
-    fs::write(folder.join("axiom.ax"), setup).unwrap();
-    let journal = format!(
-        "2026-01-02 employer -> checking 1_000 USD #income\n2026-01-09 employer -> 3_000 USD\n  checking ...\n  \
-         grocery-store 100 USD\n{sale}"
-    );
-    fs::write(folder.join("journal.ax"), journal).unwrap();
-    folder
-}
-
+/// `fmt` writes only the current syntax; migration is handled by the dedicated porter.
 #[test]
-fn an_upgrade_writes_the_junctions_and_leaves_the_book_as_it_was() {
-    let folder = project_written_the_v4_way("upgrade", "");
-    let balance = |folder: &PathBuf| text(&axiom(&["balance", "--json"]).current_dir(folder).output().unwrap().stdout);
-    let before = balance(&folder);
+fn fmt_rejects_the_retired_upgrade_flag_without_writing() {
+    let folder = empty_folder("retired-upgrade");
+    let source = "base USD\n";
+    fs::write(folder.join("axiom.ax"), source).unwrap();
     let output = axiom(&["fmt", "--upgrade", "--color", "never"]).current_dir(&folder).output().expect("axiom runs");
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(
-        fs::read_to_string(folder.join("journal.ax")).unwrap(),
-        "2026-01-02 checking <- employer 1_000 USD #income\n\
-         2026-01-09 me       <- employer 3_000 USD\n  -> checking      ...\n  -> grocery-store 100 USD\n"
-    );
-    assert_eq!(balance(&folder), before);
-    let again = axiom(&["fmt", "--upgrade", "--check", "--color", "never"]).current_dir(&folder).output().unwrap();
-    assert_eq!(again.status.code(), Some(0), "an upgraded book is upgraded: {}", text(&again.stdout));
-    let _ = fs::remove_dir_all(folder);
-}
-
-#[test]
-fn an_upgrade_does_not_guess_a_price_and_names_the_one_that_would_do() {
-    let sale = "2026-01-20 checking 9_799.99 USD -> broker 99.0799 NWND #contribution\n";
-    let folder = project_written_the_v4_way("upgrade-price", sale);
-    let output = axiom(&["fmt", "--upgrade", "--color", "never"]).current_dir(&folder).output().expect("axiom runs");
-    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
-    let said = text(&output.stderr);
-    assert!(said.contains("error[upgrade-price]") && said.contains("@ 98.91 USD"), "{said}");
-    let journal = fs::read_to_string(folder.join("journal.ax")).unwrap();
-    assert!(journal.contains("checking <- employer"), "the rest of the file is upgraded:\n{journal}");
-    assert!(journal.ends_with(sale), "the line it would not guess is as it was:\n{journal}");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("unknown option `--upgrade`"));
+    assert_eq!(fs::read_to_string(folder.join("axiom.ax")).unwrap(), source);
     let _ = fs::remove_dir_all(folder);
 }

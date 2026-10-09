@@ -11,6 +11,8 @@ entity tenant-c2 : tenant                   // Jordan Lee, from 2026-05-15
 entity elm-pm : property-manager
   purpose management
 
+  pm-trust : trust
+    holds USD
 // The trades, paid by the manager from the owner's money, or by the owner
 entity ace-plumbing, ace-painting, ace-roofing, floors-plus, northeast-heating : contractor
 entity rochester-water : utility

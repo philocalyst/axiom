@@ -155,7 +155,7 @@ impl<'s> Parser<'s> {
     /// Whether the line is a schedule: it starts with `about`, `buy` or a
     /// cadence, or with an amount that a word follows (an item's amount is
     /// followed by nothing, or by a clause of its tail).
-    fn at_schedule(&self) -> bool {
+    pub(crate) fn at_schedule(&self) -> bool {
         match self.tok() {
             Tok::Name("about" | "buy") => true,
             Tok::Name(_) => {
@@ -207,6 +207,14 @@ impl<'s> Parser<'s> {
         self.purpose_and_description(found)?;
         self.expect_eol()?;
         Ok(Schedule { at, terms })
+    }
+
+    /// The recurring terms attached to a nested loan position. Unlike a
+    /// contract schedule, this line has no purpose or description tail.
+    pub(crate) fn position_schedule(&mut self, line: &Line<'s>) -> Parse<Schedule<'s>> {
+        let terms = self.terms(Scope::Undated, true)?;
+        self.expect_eol()?;
+        Ok(Schedule { at: self.loc_from(line.body), terms })
     }
 
     /// A purpose and a description, as a contract says them.

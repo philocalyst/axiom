@@ -12,10 +12,10 @@ envelopes, the budgets and the 2025 return from the journal text, without Axiom.
 ```text
 axiom.ax          root: me (single, born 2001, lives us)
 accounts.ax       accounts, the four funds as envelopes, purposes and budgets, payees, codes for checks and deposits
-plans.ax          the June trip, as contracts: flights in March, hotel and spending in June
+plans.ax          the June trip, as contracts: flights in March, and explicit fund/checking hotel shares in June
 journal/2025/*    September-December 2025
 journal/2026/*    January and the first half of February 2026
-outputs/          every command, run with --today 2026-02-14
+outputs/          historical command captures, run with --today 2026-02-14
 ```
 
 ## What it models
@@ -85,7 +85,9 @@ figures below. Every one agrees with Axiom.
 | **federal, owed (negative = refund)** | -1,586.08 | -1,586.08 |
 
 `axiom check`: no errors, three warnings (October's fun envelope, November's and December's dining) and two pad
-notes. 251 flows, 47 places, 15 laws enforced, net worth 10,653.04 USD.
+notes. 251 flows, 47 places, 21 laws enforced, net worth 10,653.04 USD.
+The independent verifier and native reports agree on the budget, balance, forecast,
+and tax figures above; files under `outputs/` are retained as historical captures.
 
 `axiom available`: 6,678.57 USD (checking and wallet); the 4,813.75 USD in savings is *held for* the
 four envelopes and taken off. On 2025-10-05 it also subtracts the pending 240.00 USD: 3,562.98 USD.
@@ -95,8 +97,9 @@ four envelopes and taken off. On 2025-10-05 it also subtracts the pending 240.00
 
 `axiom forecast --until 2026-07-15`: on 2026-06-30 the Net worth column is 18,457.76 USD with the trip contracts and
 21,457.76 USD without them (empty `plans.ax` and run it again): the whole 3,000.00 USD. The Committed
-column, which leaves out what is held for envelopes, is 17,730.09 against 18,230.09 USD: 500.00 USD of it (see
-below), and no problem is projected.
+column, which leaves out what is held for envelopes, is 16,730.09 against 18,230.09 USD: the $1,500.00 USD
+paid from checking; spending the trip fund's existing $1,500.00 does not reduce money already held aside. No
+problem is projected.
 
 ## Findings this project now demonstrates as fixed
 
@@ -107,11 +110,11 @@ in part (a warning per breach, not one per flow after it, and the yearly bill no
 
 ## Still open
 
-- **"Can I afford 3,000 USD in June?" is still two forecasts and a subtraction.** The Net worth column moves by the
-  whole trip and Committed by 500.00 USD: the forecast lets the trip fund pay 2,500.00 USD although it holds
-  1,500.00 USD (it does not project the monthly deposits into the funds), so only what checking pays is
-  taken from Committed. With 350.00 USD from the fund and 1,500.00 USD from checking in June, Committed moves by
-  1,500.00 USD, which is what the trip written as plans moved it by. The forecast also no longer finds the
+- **Trip affordability is represented by an explicit plan.** The forecast does not project
+  monthly deposits into the trip fund, so the plan records its current $1,500.00 balance explicitly: $1,150.00 for
+  flights, then $350.00 for the hotel. Separate hotel and spending-money contracts put the remaining $1,500.00 on
+  checking. This preserves the whole $3,000.00 trip cost: Net worth falls by $3,000.00 and Committed by $1,500.00.
+  The forecast also no longer finds the
   dining spending a recurring flow (`visa -> ? #dining`, 24.50 USD a week, was found 27 times when dining was an
   account): it names no party to recur with, so the Net worth column is higher by that 24.50 USD a week, 490.00 USD by
   the end of June.

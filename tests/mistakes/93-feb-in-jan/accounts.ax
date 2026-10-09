@@ -1,3 +1,4 @@
-account assets/checking : bank
-account expenses/food
-account equity/opening
+entity me
+
+entity chase : bank
+  checking : deposit

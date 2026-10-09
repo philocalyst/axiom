@@ -12,7 +12,7 @@
 //! its reader what it cost before there was a rule.
 
 use axiom_core::{Day, Days, Id, Qty};
-use axiom_model::{Book, Books, Class, Commodity, Dir, Flow, Place, Purposed, RuntimeTxn};
+use axiom_model::{Book, Books, Class, Commodity, Dir, Flow, Heading, Place, Purposed, RuntimeTxn};
 
 use crate::motion::Motion;
 use crate::plan::Plan;
@@ -89,25 +89,54 @@ pub struct Counting<'a> {
     /// When the claim it makes falls due, if it says.
     pub due: Option<Day>,
     pub dealing: Dealing<'a>,
+    /// A gross owner-junction header has this much already recognized through
+    /// claims settled by its split legs.
+    pub through_claimed: Qty,
+    /// The flow amount on the side its purpose counts.
+    pub moved: Qty,
 }
 
 impl<'a> Counting<'a> {
     /// A flow the fold is posting.
-    pub(crate) fn moving(plan: &Plan, m: &Motion, dealing: Dealing<'a>) -> Counting<'a> {
-        let books = plan.traits.entity(m.owner).books;
+    pub(crate) fn moving(plan: &Plan, m: &Motion, dealing: Dealing<'a>, through_claimed: Qty) -> Counting<'a> {
+        let books = plan.traits.entity(m.owner()).books;
         let due = matches!(dealing, Dealing::Making).then(|| m.detail().due).flatten();
-        Counting { books, purpose: m.purpose, day: m.day, recognized: m.recognized, due, dealing }
+        Counting {
+            books,
+            purpose: m.purpose(),
+            day: m.day,
+            recognized: m.recognized(),
+            due,
+            dealing,
+            through_claimed,
+            moved: m.out.qty,
+        }
     }
 
     /// A claim forgiven on `day`, `qty` of it in `tab`: what its purpose took back.
     pub fn forgiving(plan: &Plan, claim: &Flow, tab: Id<Place>, day: Day, qty: Qty) -> Counting<'static> {
         let dealing = Dealing::Forgiving { tab, qty, dir: claim_dir(plan.book.places[tab].class).reversed() };
         let books = plan.traits.entity(claim.owner).books;
-        Counting { books, purpose: claim.purpose, day, recognized: Days::on(day), due: None, dealing }
+        Counting {
+            books,
+            purpose: claim.purpose,
+            day,
+            recognized: Days::on(day),
+            due: None,
+            dealing,
+            through_claimed: Qty::ZERO,
+            moved: qty,
+        }
     }
 
     /// A journal flow as the run left it, with what it settled of claims, if it did.
-    pub fn posted(plan: &Plan, flow: &Flow, posted: &Posted, settlement: Option<&'a Settlement>) -> Counting<'a> {
+    pub fn posted(
+        plan: &Plan,
+        flow: &Flow,
+        posted: &Posted,
+        settlement: Option<&'a Settlement>,
+        through_claimed: Qty,
+    ) -> Counting<'a> {
         let dealing = match settlement {
             Some(settlement) => {
                 let dir = claim_dir(plan.book.places[settlement.tab].class);
@@ -116,10 +145,48 @@ impl<'a> Counting<'a> {
             None if plan.makes_claim(flow.from, flow.to) => Dealing::Making,
             None => Dealing::Ordinary,
         };
-        let due = plan.book.flow_view(flow).detail().due;
+        let due = plan.book.flow_ref(flow).detail().due;
         let books = plan.traits.entity(flow.owner).books;
-        Counting { books, purpose: flow.purpose, day: flow.day, recognized: flow.recognized, due, dealing }
+        Counting {
+            books,
+            purpose: flow.purpose,
+            day: flow.day,
+            recognized: flow.recognized,
+            due,
+            dealing,
+            through_claimed,
+            moved: posted.out,
+        }
     }
+}
+
+/// Claim amounts settled by the legs of a gross owner-junction header, as
+/// recorded by the fold. Readers use this same mapping as the fold's typed
+/// split representation, so purpose reports exclude exactly the claim part.
+pub fn through_claimed<'a>(
+    book: &Book<'_>,
+    flow: Id<Flow>,
+    mut settlement: impl FnMut(Id<Flow>) -> Option<&'a Settlement>,
+) -> Qty {
+    let written = &book.flows[flow];
+    let txn = &book.txns[written.txn];
+    let Some(offset) = txn.offset(flow) else { return Qty::ZERO };
+    let Some(group) = txn.program.and_then(|id| book.journal_programs.get(id)).and_then(|p| p.group.as_deref()) else {
+        return Qty::ZERO;
+    };
+    let Heading::Through { gross, .. } = group.header else { return Qty::ZERO };
+    if offset != gross {
+        return Qty::ZERO;
+    }
+    let first = txn.flows.start();
+    let mut total = Qty::ZERO;
+    for leg in group.legs.iter() {
+        let id = Id::new(first.index() as u32 + leg.flow);
+        if let Some(settlement) = settlement(id) {
+            total += settlement.parcels.iter().map(|parcel| parcel.qty).sum();
+        }
+    }
+    total
 }
 
 /// A part of a flow that counts toward one purpose.
@@ -181,6 +248,12 @@ impl Counting<'_> {
                 }
             }
         }
+        if !self.through_claimed.is_zero() {
+            let ordinary = self.moved - self.through_claimed.min(self.moved);
+            if let Some(piece) = out.iter_mut().find(|piece| piece.counts == Counts::Flow) {
+                piece.share = Share::Part(ordinary);
+            }
+        }
     }
 
     /// The days a claim made in accrual books counts over, as `at` reads when it counts.
@@ -222,6 +295,13 @@ impl Counting<'_> {
 pub fn claim_purpose(book: &Book, parcel: &Parcel) -> Option<Purposed> {
     let part = parcel.part?;
     if let RuntimeTxn::ContractOccurrence { contract, schedule, source: None, .. } = part.origin {
+        // A refundable deposit is a liability separate from the lease's rent
+        // header. Its runtime claim must not inherit that header's purpose:
+        // refunds, forfeitures, and later transfers are recognized by their
+        // own written purpose (if any), while the deposit itself is a transfer.
+        if part.ordinal == crate::occurrence::DEPOSIT_CLAIM_ORDINAL {
+            return None;
+        }
         return book.contracts[contract].terms_of(schedule)?.template.first()?.header.flow.purpose;
     }
     book.flows[book.txn_flow(part.origin, part.ordinal)?].purpose
@@ -238,7 +318,16 @@ mod tests {
 
     fn claim_due(due: Option<Day>) -> Counting<'static> {
         let day = Day(10);
-        Counting { books: Books::Accrual, purpose: None, day, recognized: Days::on(day), due, dealing: Dealing::Making }
+        Counting {
+            books: Books::Accrual,
+            purpose: None,
+            day,
+            recognized: Days::on(day),
+            due,
+            dealing: Dealing::Making,
+            through_claimed: Qty::ZERO,
+            moved: Qty::ZERO,
+        }
     }
 
     /// `AccrualAt::Made` is the reading the books follow; `Due` is the one-line alternative, and counts a claim on the day it

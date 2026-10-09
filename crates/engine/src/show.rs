@@ -90,6 +90,16 @@ pub(crate) fn fault(book: &Book, fault: Fault, day: Day) -> (String, Option<Stri
                 Some(format!("add a row to `param {name}` that starts on or before that day")),
             )
         }
+        Fault::RatePolicyConflict { first, second } => {
+            let system = |id| book.name(book.systems[id].path);
+            (
+                format!("{} and {} select different exchange-rate policies on {day}", system(first), system(second)),
+                Some(
+                    "give the active residences the same `rates` policy, or end the residence that no longer applies"
+                        .into(),
+                ),
+            )
+        }
         Fault::DivideByZero => ("division by zero".into(), None),
         Fault::Overflow => ("a value out of range".into(), None),
     }

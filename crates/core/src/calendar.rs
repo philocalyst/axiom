@@ -702,9 +702,9 @@ mod tests {
         let over = days(day(2025, 11, 1), day(2026, 1, 31));
         let month = |year, month| Window::containing(Period::Month, day(year, month, 15)).days();
         let parts =
-            [month(2025, 11), month(2025, 12), month(2026, 1)].map(|within| spread(Qty(120_00), over, within).0);
+            [month(2025, 11), month(2025, 12), month(2026, 1)].map(|within| spread(Qty(12_000), over, within).0);
         assert_eq!(parts, [3_913, 4_044, 4_043]);
-        assert_eq!(parts.iter().sum::<i64>(), 120_00);
+        assert_eq!(parts.iter().sum::<i64>(), 12_000);
     }
 
     #[test]

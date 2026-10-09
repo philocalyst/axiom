@@ -2,10 +2,13 @@
 base USD
 use std
 
-account assets/checking : bank
-account assets/savings : bank
-  opened 2026-03-01
-account equity/opening
-
-2025-12-31 equity/opening -> checking 2_000 USD
 2026-02-14 checking -> savings 500 USD
+entity me
+
+opening 2025-12-31
+  checking 2_000 USD
+
+entity chase : bank
+  checking : deposit
+  savings : deposit
+    opened 2026-03-01

@@ -14,6 +14,7 @@ entity me : person
   filing single
   lives  us/ca/san-francisco
 
+  fidelity : brokerage
 /// The side business. Its income and costs are its own, and they reach Sam's
 /// return on Schedule C.
 entity studio : sole-proprietorship

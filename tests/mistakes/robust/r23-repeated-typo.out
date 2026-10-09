@@ -1,22 +1,21 @@
-error[chart-account]: `expenses/groceries` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r23-repeated-typo.ax:6:9]
+error[flow-shape]: a flow needs a named end and at least one leg
+  ╭─[r23-repeated-typo.ax:6:1]
   │
-6 │ account expenses/groceries
-  │         ─────────┬────────
-  │                  ╰── what a flow is for is its purpose, and whom it is with is its party
+6 │ 2026-01-16 checking -> grocries 10 USD
+  │ ───────────────────┬──────────────────
+  │                    ╰── no complete flow can be formed here
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+  = note: also at r23-repeated-typo.ax:7, r23-repeated-typo.ax:8
+  = help: write both ends in the header, or write one end and indent the other legs
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r23-repeated-typo.ax:7:9]
+error[unknown-entity]: there is no entity `grocries`
+  ╭─[r23-repeated-typo.ax:6:24]
   │
-7 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
+6 │ 2026-01-16 checking -> grocries 10 USD
+  │                        ────┬───
+  │                            ╰── not a known entity
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+  = note: also at r23-repeated-typo.ax:7, r23-repeated-typo.ax:8
 
-✗ 2 errors
+✗ 6 errors
 [exit status 1]

@@ -58,6 +58,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -296,9 +297,10 @@ param idx
   2027-01-01 7%
   2028-01-01 2%
 entity me : person
-entity bank : org
-account checking : bank
+  checking : deposit
+entity bank : bank
 asset condo : property
+  owner me
 """
 
 BORN = datetime.date(2022, 1, 1)     # the day the opening of a book whose loan is made in it is dated: before every loan
@@ -307,8 +309,9 @@ BORN = datetime.date(2022, 1, 1)     # the day the opening of a book whose loan 
 class Case:
     """One loan and the days its book writes down: what is drawn, and what the reference makes of it."""
 
-    # Two of these are the names of kinds in std (`loan`, `mortgage`), which a statement about the contract must not mistake it for.
-    NAMES = ["loan", "mortgage", "home-loan", "car-note"]
+    # `mortgage` is also a kind in std, so the contract's statement must resolve it as a contract. `loan` is now a built-in
+    # purpose too and cannot also name a contract without an ambiguous declaration.
+    NAMES = ["loan-note", "mortgage", "home-loan", "car-note"]
 
     def __init__(self, seed, number, pre=False):
         """A book that makes its loan (`pre` false: the loan is originated by a line, in a book that began before it) or a
@@ -710,10 +713,29 @@ MOST_MEMORY = 2 << 30
 MOST_OUTPUT = 32 << 20
 
 
+def _limit_soft(resource_id, requested):
+    """Lower a soft limit without changing the caller's hard limit."""
+    soft, hard = resource.getrlimit(resource_id)
+    cap = min(requested, hard) if hard != resource.RLIM_INFINITY else requested
+    resource.setrlimit(resource_id, (min(soft, cap), hard))
+
+
 def limit_resources():
-    """A mutant that loops or collects what it should count must stop and be caught like one that is wrong."""
-    resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (MOST_OUTPUT, MOST_OUTPUT))
+    """A mutant that loops or grows without bound must stop like one that disagrees."""
+    # XNU aliases RLIMIT_RSS to RLIMIT_AS, but macOS processes can reserve a
+    # virtual address space larger than this cap before exec. Enforce RSS in
+    # the parent there; elsewhere RLIMIT_AS provides the hard memory ceiling.
+    if sys.platform != "darwin" and hasattr(resource, "RLIMIT_AS"):
+        _limit_soft(resource.RLIMIT_AS, MOST_MEMORY)
+    _limit_soft(resource.RLIMIT_FSIZE, MOST_OUTPUT)
+
+
+def _darwin_rss_bytes(pid):
+    """macOS `ps` reports RSS in KiB; convert it to the corpus cap's bytes."""
+    result = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
+    if result.returncode or not result.stdout.strip():
+        return None
+    return int(result.stdout.strip()) * 1024
 
 
 def projects(directory):
@@ -723,11 +745,28 @@ def projects(directory):
 def run_dump(binary, path, limit=20):
     """What the dump says of a project; a hang or a crash is what it says."""
     with tempfile.TemporaryFile() as said, tempfile.TemporaryFile() as complained:
-        try:
-            result = subprocess.run([binary, os.path.join(path, "main.ax")], stdout=said, stderr=complained, timeout=limit,
-                                    preexec_fn=limit_resources)
-        except subprocess.TimeoutExpired:
-            return "no answer in %d seconds" % limit
+        started = time.monotonic()
+        result = subprocess.Popen([binary, os.path.join(path, "main.ax")], stdout=said, stderr=complained,
+                                  preexec_fn=limit_resources)
+        failure = None
+        while result.poll() is None:
+            if sys.platform == "darwin":
+                rss = _darwin_rss_bytes(result.pid)
+                if rss is not None and rss > MOST_MEMORY:
+                    failure = "used more than %d bytes of resident memory" % MOST_MEMORY
+                    result.kill()
+                    break
+            if time.monotonic() - started > limit:
+                failure = "no answer in %d seconds" % limit
+                result.kill()
+                break
+            try:
+                result.wait(timeout=0.05)
+            except subprocess.TimeoutExpired:
+                pass
+        result.wait()
+        if failure:
+            return failure
         said.seek(0)
         complained.seek(0)
         if result.returncode:

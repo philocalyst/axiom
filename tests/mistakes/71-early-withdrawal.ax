@@ -8,13 +8,15 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account assets/retirement : 401k
-  employer acme
-account equity/opening
+  retirement : 401k
+    employer acme
 
 entity acme : employer
-  via equity/opening
 
-2025-12-31 equity/opening -> retirement 40_000 USD
 2026-02-02 retirement -> checking 10_000 USD
+
+opening 2025-12-31
+  retirement 40_000 USD
+
+entity chase : bank
+  checking : deposit

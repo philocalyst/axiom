@@ -51,11 +51,11 @@ entity noa : person
 2026-10-03 family children 1
 
 // The purposes this book adds to std's.
-purpose wedding        : spending
-purpose moving         : spending
-purpose childcare      : spending
-purpose medical        : spending
+purpose wedding
+purpose moving
+purpose childcare
+purpose medical
 purpose closing-costs  : capital
-purpose points         : spending
-purpose registration   : spending
-purpose tuition        : spending
+purpose points
+purpose registration
+purpose tuition

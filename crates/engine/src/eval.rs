@@ -42,8 +42,8 @@ pub(crate) struct Env<'a, 's> {
     pub world: &'a World,
 }
 
-/// What happened that fires laws: a flow moved, a parcel realized a gain, a
-/// period ended or a deadline passed.
+/// What happened that fires laws: a flow moved, a measure was recorded, a
+/// parcel realized a gain, a period ended or a deadline passed.
 #[derive(Clone, Copy)]
 pub(crate) struct Occasion<'a> {
     /// When it happened: `date`, and the day prices are read.
@@ -102,9 +102,26 @@ impl<'a> Occasion<'a> {
 
     pub fn flow(m: &'a Motion<'a>) -> Occasion<'a> {
         Occasion {
-            purpose: m.purpose,
-            description: m.description,
-            ..Occasion::on(m.day, m.recognized, Days::on(m.day), m.cause, Some(m))
+            purpose: m.purpose(),
+            description: m.description(),
+            ..Occasion::on(m.day, m.recognized(), Days::on(m.day), m.cause, Some(m))
+        }
+    }
+
+    /// A journal measure: it moves no value, but its purpose laws can value
+    /// the recorded quantity and count the result.
+    pub fn measure(
+        id: Id<axiom_model::Measure>,
+        day: Day,
+        purpose: Option<Purposed>,
+        description: Option<Text>,
+        amount: Amount,
+    ) -> Occasion<'static> {
+        Occasion {
+            purpose,
+            description,
+            amount: Some(amount),
+            ..Occasion::on(day, Days::on(day), Days::on(day), Cause::Measure(id), None)
         }
     }
 
@@ -224,6 +241,9 @@ impl<'a> Deref for Context<'a> {
 /// One parcel's realization.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Realized {
+    /// The place whose parcel was relieved. For a gain this is the asset, even
+    /// when the cash sale flow itself starts at an outside buyer.
+    pub from: Id<axiom_model::Place>,
     pub gain: Qty,
     pub proceeds: Qty,
     pub basis: Qty,
@@ -285,7 +305,7 @@ pub(crate) fn run(
                     .then_some(index)
                     .filter(|&index| purpose_reader_step(env.plan.book, law, index, window, ctx.day))
             })
-            .last();
+            .next_back();
         let Some(last) = last else { return true };
         (0..=last)
             .filter(|&index| purpose_reader_step(env.plan.book, law, index, window, ctx.day))
@@ -427,7 +447,7 @@ impl<'a, 's> Machine<'a, 's> {
     }
 
     fn calc(&self) -> Calc<'a, 's> {
-        Calc { book: self.env.plan.book, day: self.ctx.day }
+        Calc { book: self.env.plan.book, day: self.ctx.day, owner: self.ctx.owner }
     }
 
     fn base(&self, qty: Qty) -> Value {
@@ -693,9 +713,11 @@ impl<'a, 's> Machine<'a, 's> {
         let realized = |pick: fn(&Realized) -> Qty| ctx.realized.map_or(Value::Empty, |r| self.base(pick(&r)));
         match var {
             Var::Amount => ctx.amount.map_or(Value::Empty, Value::Amount),
-            Var::From => flow(|m| Value::Place(m.from)),
+            Var::From => {
+                ctx.realized.map_or_else(|| flow(|m| Value::Place(m.from)), |realized| Value::Place(realized.from))
+            }
             Var::To => flow(|m| Value::Place(m.to)),
-            Var::Payee => flow(|m| m.payee.map_or(Value::Empty, Value::Entity)),
+            Var::Payee => flow(|m| m.payee().map_or(Value::Empty, Value::Entity)),
             Var::Date => Value::Day(ctx.day),
             Var::Year => Value::Num(Ratio::int(ctx.over.first().year() as i64)),
             Var::Month => Value::Num(Ratio::int(ctx.over.first().ymd().1 as i64)),
@@ -767,7 +789,7 @@ impl<'a, 's> Machine<'a, 's> {
         let book = self.book();
         let mut total = None::<Amount>;
         for runtime in occurrence.flows {
-            let view = book.runtime_flow_view(runtime, occurrence.details);
+            let view = book.runtime_flow_ref(runtime, occurrence.details);
             let mut from_matches = true;
             let mut to_matches = true;
             let mut has_side_key = false;
@@ -962,15 +984,7 @@ impl<'a, 's> Machine<'a, 's> {
         let book = self.book();
         let named = |pattern: Sym, path: Sym| glob(book.name(pattern), book.name(path));
         match (left, alternative) {
-            (Value::Place(p), Value::Kind(k)) => match book.places[p].role {
-                axiom_model::Role::Outside(Some(party))
-                | axiom_model::Role::Tab(party)
-                | axiom_model::Role::Holding(party) => book.is_a(book.entities[party].kind, k),
-                axiom_model::Role::Issuer(unit) => book.is_a(book.commodities[unit].kind, k),
-                axiom_model::Role::Outside(None) | axiom_model::Role::Account { .. } | axiom_model::Role::Asset(_) => {
-                    book.is_a(book.places[p].kind, k)
-                }
-            },
+            (Value::Place(place), Value::Kind(kind)) => place_is_a(book, place, kind),
             (Value::Entity(e), Value::Kind(k)) => book.is_a(book.entities[e].kind, k),
             (Value::Unit(u), Value::Kind(k)) => book.is_a(book.commodities[u].kind, k),
             (Value::Kind(a), Value::Kind(k)) => book.is_a(a, k),
@@ -1195,7 +1209,6 @@ impl<'a, 's> Machine<'a, 's> {
                 })
             })
             .expect("a purpose total without an explicit purpose requires a purpose context");
-        let root = self.book().purposes[purpose].root;
         let (incoming, outgoing) = if self.ctx.budget_history {
             let span = window.around(self.ctx.anchor());
             match self.env.world.totals.read_purpose_between(self.ctx.owner, purpose, span) {
@@ -1203,9 +1216,12 @@ impl<'a, 's> Machine<'a, 's> {
                 Err(fault) => return Value::Fault(fault),
             }
         } else {
-            self.env.world.totals.read_purpose(self.ctx.owner, purpose, window, self.ctx.anchor())
+            match self.env.world.totals.read_purpose(self.ctx.owner, purpose, window, self.ctx.anchor()) {
+                Ok(flowed) => flowed,
+                Err(fault) => return Value::Fault(fault),
+            }
         };
-        let total = match purpose_net(root, incoming, outgoing) {
+        let total = match purpose_net(incoming, outgoing) {
             Ok(total) => total,
             Err(fault) => return Value::Fault(fault),
         };
@@ -1240,7 +1256,7 @@ impl<'a, 's> Machine<'a, 's> {
                 Ok(flowed) => flowed,
                 Err(fault) => return Value::Fault(fault),
             };
-        let total = match purpose_net(self.book().purposes[budget.purpose].root, incoming, outgoing) {
+        let total = match purpose_net(incoming, outgoing) {
             Ok(total) => total,
             Err(fault) => return Value::Fault(fault),
         };
@@ -1288,7 +1304,7 @@ impl<'a, 's> Machine<'a, 's> {
             let Value::Amount(amount) = value else {
                 return value;
             };
-            let calc = Calc { book: self.book(), day: on };
+            let calc = Calc { book: self.book(), day: on, owner: self.ctx.owner };
             match calc.convert(amount, self.book().base) {
                 Ok(amount) => {
                     let Some(sum) = total.0.checked_add(amount.qty.0) else {
@@ -1321,11 +1337,11 @@ impl<'a, 's> Machine<'a, 's> {
                     Ok(flowed) => flowed,
                     Err(fault) => return Value::Fault(fault),
                 };
-                let root = self.book().purposes[of].root;
-                let total = match purpose_net(root, incoming, outgoing) {
+                let total = match purpose_net(incoming, outgoing) {
                     Ok(total) => total,
                     Err(fault) => return Value::Fault(fault),
                 };
+                let Some(total) = total.0.checked_abs().map(Qty) else { return Value::Fault(Fault::Overflow) };
                 total
                     .scale(rate)
                     .map_or(Value::Fault(Fault::Overflow), |qty| Value::Amount(Amount::new(qty, self.book().base)))
@@ -1429,9 +1445,9 @@ impl<'a, 's> Machine<'a, 's> {
         let (book, ctx, totals) = (self.book(), self.ctx, &self.env.world.totals);
         let read = |subject| -> Result<Qty, Fault> {
             if ctx.budget_history {
-                totals.read_subject_between(subject, dir, window.around(ctx.anchor()))
+                totals.read_subject_between(&self.env.plan.watch, subject, dir, window.around(ctx.anchor()))
             } else {
-                Ok(totals.read(&self.env.plan.watch, subject, dir, window, ctx.anchor()))
+                totals.read(&self.env.plan.watch, subject, dir, window, ctx.anchor())
             }
         };
         let widen = args.iter().find_map(|&a| if let Value::Kind(kind) = self.at(a) { Some(kind) } else { None });
@@ -1440,7 +1456,7 @@ impl<'a, 's> Machine<'a, 's> {
             Some(kind) => self
                 .env
                 .plan
-                .kind_places
+                .kind_places()
                 .get(&kind)
                 .into_iter()
                 .flat_map(|places| places.iter())
@@ -1517,6 +1533,19 @@ fn object_value(object: Object) -> Value {
     }
 }
 
+fn place_is_a(book: &Book, place: Id<axiom_model::Place>, kind: Id<axiom_model::Kind>) -> bool {
+    let entry = &book.places[place];
+    let projected = match entry.role {
+        axiom_model::Role::Outside(Some(party)) | axiom_model::Role::Tab(party) | axiom_model::Role::Holding(party) => {
+            book.is_a(book.entities[party].kind, kind)
+        }
+        axiom_model::Role::Issuer(unit) => book.is_a(book.commodities[unit].kind, kind),
+        axiom_model::Role::Asset(asset) => book.is_a(book.assets[asset].kind, kind),
+        axiom_model::Role::Outside(None) | axiom_model::Role::Account { .. } => false,
+    };
+    book.is_a(entry.kind, kind) || projected
+}
+
 fn object_matches(book: &Book, actual: Object, wanted: Object) -> bool {
     match (actual, wanted) {
         (Object::Place(actual), Object::Place(wanted)) => book.places.covers(wanted, actual),
@@ -1587,14 +1616,8 @@ fn civil_date(year: Value, month: Value, day: Value) -> Result<Day, Fault> {
     Day::from_ymd(year, month, day).ok_or(Fault::Overflow)
 }
 
-fn purpose_net(root: axiom_model::PurposeRoot, incoming: Qty, outgoing: Qty) -> Result<Qty, Fault> {
-    let (positive, negative) = match root {
-        axiom_model::PurposeRoot::Income => (incoming, outgoing),
-        axiom_model::PurposeRoot::Spending | axiom_model::PurposeRoot::Capital | axiom_model::PurposeRoot::Transfer => {
-            (outgoing, incoming)
-        }
-    };
-    positive.0.checked_sub(negative.0).map(Qty).ok_or(Fault::Overflow)
+fn purpose_net(incoming: Qty, outgoing: Qty) -> Result<Qty, Fault> {
+    outgoing.0.checked_sub(incoming.0).map(Qty).ok_or(Fault::Overflow)
 }
 
 #[cfg(test)]
@@ -1604,8 +1627,7 @@ mod tests {
 
     #[test]
     fn property_reads_use_the_nearest_kind_default_and_expired_overrides_fall_through() {
-        let text = "\
-base USD
+        let text = r#"base USD
 commodity USD
 kind flagged-account : asset
   has marked bool
@@ -1613,17 +1635,18 @@ kind flagged-account : asset
 
   law mark
     on in
-    require not self.marked \"the inherited kind default is active\"
+    require not self.marked "the inherited kind default is active"
 kind inherited-account : flagged-account
 kind overridden-account : flagged-account
   marked false
 kind temporary-account : flagged-account
-account checking
-account inherited : inherited-account
-account overridden : overridden-account
-account temporary : temporary-account
 2026-01-02 temporary now marked false until 2026-01-03
-";
+entity me
+  checking : asset
+  inherited : inherited-account
+  overridden : overridden-account
+  temporary : temporary-account
+"#;
         let (file, parsed) = axiom_syntax::parse(axiom_core::FileId(0), text, axiom_syntax::Folder::default());
         assert!(parsed.is_empty(), "{parsed:?}");
         let (book, diagnostics) =
@@ -1666,10 +1689,94 @@ account temporary : temporary-account
     }
 
     #[test]
+    fn a_place_matches_its_physical_kind_and_its_role_projected_kind() {
+        let source = r#"base USD
+commodity USD
+  precision 2
+kind person : entity
+kind client : entity
+kind rental-home : thing
+
+entity me : person
+entity ann : client
+asset house : rental-home
+
+2025-01-01 ann owes me 100 USD due 2025-02-01
+"#;
+        crate::source_tests::with_book(source, |book| {
+            let kind = |name| book.kind(name).unwrap();
+            let (me, ann, house) =
+                (book.entity("me").unwrap(), book.entity("ann").unwrap(), book.asset("house").unwrap());
+
+            let holding = book.entities[me].place.expect("the entity's endpoint is its holding");
+            assert!(matches!(book.places[holding].role, axiom_model::Role::Holding(owner) if owner == me));
+            assert!(place_is_a(book, holding, kind("asset")), "the place's physical kind is preserved");
+            assert!(place_is_a(book, holding, kind("person")), "a holding projects its owner's kind");
+
+            let tab = book
+                .places
+                .iter()
+                .find_map(|(place, entry)| {
+                    matches!(entry.role, axiom_model::Role::Tab(party) if party == ann).then_some(place)
+                })
+                .expect("the invoice makes a typed claim tab");
+            assert!(place_is_a(book, tab, kind("claim")), "the tab's physical claim kind is preserved");
+            assert!(place_is_a(book, tab, kind("client")), "a claim tab projects its party's kind");
+
+            let house_place = book.assets[house].place;
+            assert!(matches!(book.places[house_place].role, axiom_model::Role::Asset(asset) if asset == house));
+            assert!(place_is_a(book, house_place, kind("rental-home")), "asset places project their asset kind");
+            assert!(
+                place_is_a(book, house_place, book.roots.kinds.thing),
+                "asset places keep the root kind of their declared asset kind"
+            );
+        });
+    }
+
+    #[test]
+    fn a_book_level_gain_guard_can_match_the_sold_assets_kind() {
+        let source = r#"base USD
+commodity USD
+  precision 2
+kind rental-home : thing
+law recapture
+  on gain
+  when from is rental-home
+  count gain as recaptured
+purpose sale : capital
+  of asset
+purpose purchase : capital
+  of asset
+entity contractor
+entity buyer
+entity me
+  checking : asset
+asset house : rental-home
+
+opening 2025-01-01
+  checking 1_000 USD
+
+2025-01-05 checking -> contractor 100 USD #purchase of house
+2025-02-01 checking <- buyer 200 USD #sale of house
+"#;
+        crate::source_tests::with_run(source, Day::from_ymd(2025, 2, 1).unwrap(), |book, run| {
+            let recapture = book.law("recapture").unwrap();
+            assert_eq!(run.gains.len(), 1, "the house sale realizes a gain");
+            let amounts: Vec<_> = run
+                .records
+                .effects
+                .iter()
+                .filter(|effect| effect.law == recapture)
+                .map(|effect| effect.amount.qty.0)
+                .collect();
+            assert_eq!(amounts, [10_000], "the asset's rental-home kind qualifies the gain");
+        });
+    }
+
+    #[test]
     fn selected_template_groups_filter_by_purpose_and_choose_the_matching_side() {
         for text in [
-            "\
-base USD
+            r"base USD
 kind currency : commodity
 kind security : commodity
 kind bank : asset
@@ -1677,20 +1784,20 @@ commodity USD : currency
   precision 2
 commodity VTI : security
   precision 3
-purpose wages : income
-purpose rollover : spending
-purpose fees : spending
-account checking : bank
-account ira : bank
-account savings
+purpose wages
+purpose rollover
+purpose fees
 entity employer
 2026-01-01 checking 25_000 USD -> ira 7 VTI #rollover
   10 USD #fees
 2026-01-02 checking 90_000 USD -> savings 3 VTI #wages
   5 USD #fees
+entity me
+  checking : bank
+  ira : bank
+  savings : asset
 ",
-            "\
-base USD
+            r"base USD
 kind currency : commodity
 kind security : commodity
 kind bank : asset
@@ -1698,17 +1805,18 @@ commodity USD : currency
   precision 2
 commodity VTI : security
   precision 3
-purpose wages : income
-purpose rollover : spending
-purpose fees : spending
-account checking : bank
-account ira : bank
-account savings
+purpose wages
+purpose rollover
+purpose fees
 entity employer
 2026-01-01 checking -> ira 7 VTI @ 3_571.43 USD #rollover
   10 USD #fees
 2026-01-02 checking -> savings 3 VTI @ 30_000.00 USD #wages
   5 USD #fees
+entity me
+  checking : bank
+  ira : bank
+  savings : asset
 ",
         ] {
             let (file, parsed) = axiom_syntax::parse(axiom_core::FileId(0), text, axiom_syntax::Folder::default());

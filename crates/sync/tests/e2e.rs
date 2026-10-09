@@ -30,16 +30,16 @@ const AXIOM: &str = "\
 base USD
 use std
 entity me : person
+  checking : deposit
+    known-as \"PAYMENT THANK YOU\"
+  visa : card
+    known-as \"CHASE CREDIT CRD AUTOPAY\"
 entity chase : org
 entity greystar : landlord
 entity trader-joes : grocer
   known-as \"TRADER JOE\"
 entity amazon : store
 entity halcyon : client
-account checking : deposit at chase
-  known-as \"PAYMENT THANK YOU\"
-account visa : card at chase
-  known-as \"CHASE CREDIT CRD AUTOPAY\"
 sync checking
   read \"feeds/checking.csv\"
   format csv
@@ -363,7 +363,7 @@ const CAMT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 fn document_sinks_are_planned_before_feeds_even_when_declared_after_them() {
     let base = &AXIOM[..AXIOM.find("sync checking").unwrap()];
     let axiom = format!(
-        "{base}entity stripe : merchant\n  known-as \"STRIPE PAYOUT\"\npurpose fees : spending\nsync checking\n  run cat feeds/small.csv\n  format csv\n    date \"Posting Date\" \"MM/DD/YYYY\"\n    amount \"Amount\"\n    memo \"Description\"\nsync payouts\n  run cat payouts.txt\n"
+        "{base}entity stripe : merchant\n  known-as \"STRIPE PAYOUT\"\npurpose fees\nsync checking\n  run cat feeds/small.csv\n  format csv\n    date \"Posting Date\" \"MM/DD/YYYY\"\n    amount \"Amount\"\n    memo \"Description\"\nsync payouts\n  run cat payouts.txt\n"
     );
     let mut project = Project::new(
         "document-order",

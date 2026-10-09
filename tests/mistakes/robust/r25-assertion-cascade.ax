@@ -4,36 +4,34 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food
-account income/salary : wages
-account equity/opening
-
 entity acme : employer
-  via income/salary
 
-2025-12-31 equity/opening -> checking 1_000 USD
+2025-12-31 opening-source -> checking 1_000 USD
 
 2026-01-05 acme -> checking 3_000 USD
-2026-01-10 checking -> food 84.20 USD
+2026-01-10 checking -> food-store 84.20 USD #food
 2026-01-31 checking = 3_900.72 USD
 
 2026-02-05 acme -> checking 3_000 USD
-2026-02-12 checking -> food 91.10 USD
+2026-02-12 checking -> food-store 91.10 USD #food
 2026-02-28 checking = 6_809.62 USD
 
 2026-03-05 acme -> checking 3_000 USD
-2026-03-14 checking -> food 77.35 USD
+2026-03-14 checking -> food-store 77.35 USD #food
 2026-03-31 checking = 9_732.27 USD
 
 2026-04-05 acme -> checking 3_000 USD
-2026-04-11 checking -> food 88.00 USD
+2026-04-11 checking -> food-store 88.00 USD #food
 2026-04-30 checking = 12_644.27 USD
 
 2026-05-05 acme -> checking 3_000 USD
-2026-05-16 checking -> food 69.90 USD
+2026-05-16 checking -> food-store 69.90 USD #food
 2026-05-31 checking = 15_574.37 USD
 
 2026-06-05 acme -> checking 3_000 USD
-2026-06-13 checking -> food 95.25 USD
+2026-06-13 checking -> food-store 95.25 USD #food
 2026-06-30 checking = 18_479.12 USD
+entity me : person
+  checking : deposit
+entity opening-source : org
+entity food-store : org

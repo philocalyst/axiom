@@ -12,12 +12,12 @@ What you can spend
 What it would take to reach the rest
   Holding                         Liquid in           Value           Cost             Net  Because
   ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  alex-401k                       5d         193,133.41 USD  19,313.34 USD  173,820.07 USD  driven by early-withdrawal-penalty 19,313.34 USD
   dcfsa                           5d             416.74 USD                     416.74 USD
-  escrow                          365d         1,440.00 USD                   1,440.00 USD
+  alex-401k                       5d         193,133.41 USD  19,313.34 USD  173,820.07 USD  driven by early-withdrawal-penalty 19,313.34 USD
   hsa                             3d          13,544.20 USD   2,708.84 USD   10,835.36 USD  driven by nonqualified-hsa-penalty 2,708.84 USD
   jordan-401k                     5d         120,629.41 USD  12,062.94 USD  108,566.47 USD  driven by early-withdrawal-penalty 12,062.94 USD
   riley-529                       5d          28,902.11 USD     787.89 USD   28,114.22 USD  driven by nonqualified-529-penalty 787.89 USD
+  escrow                          365d         1,440.00 USD                   1,440.00 USD
   crv (1 crv)                     now                                                       no price for 1 crv: a withdrawal cannot be valued
   house (1 house)                 now                                                       no price for 1 house: a withdrawal cannot be valued
   ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

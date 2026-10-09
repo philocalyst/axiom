@@ -21,6 +21,19 @@ import tempfile
 import time
 
 GNU_TIME = "/usr/bin/time"
+_gnu_time = None
+
+
+def has_gnu_time():
+    """Whether `/usr/bin/time -v` is available, rather than BSD time."""
+    global _gnu_time
+    if _gnu_time is None:
+        try:
+            version = subprocess.run([GNU_TIME, "--version"], capture_output=True, text=True)
+            _gnu_time = version.returncode == 0 and "GNU Time" in version.stdout
+        except OSError:
+            _gnu_time = False
+    return _gnu_time
 
 
 def parse_gnu(text):
@@ -41,7 +54,7 @@ def once(cmd, timeout):
     with tempfile.NamedTemporaryFile(prefix="axiom-bench-out-", delete=False) as out:
         out_path = out.name
     try:
-        if os.path.exists(GNU_TIME):
+        if has_gnu_time():
             with tempfile.NamedTemporaryFile(prefix="axiom-bench-time-", delete=False) as t:
                 time_path = t.name
             try:
@@ -64,7 +77,9 @@ def once(cmd, timeout):
                 return timeout, 0.0, 0.0, 0, 124, os.path.getsize(out_path), 0
         wall = time.perf_counter() - start
         code = os.waitstatus_to_exitcode(status)
-        return (wall, ru.ru_utime, ru.ru_stime, ru.ru_maxrss, code if code >= 0 else 128 - code,
+        # Darwin reports ru_maxrss in bytes; Linux and the GNU time path use KiB.
+        rss_kb = ru.ru_maxrss // 1024 if sys.platform == "darwin" else ru.ru_maxrss
+        return (wall, ru.ru_utime, ru.ru_stime, rss_kb, code if code >= 0 else 128 - code,
                 os.path.getsize(out_path), ru.ru_minflt)
     finally:
         os.unlink(out_path)

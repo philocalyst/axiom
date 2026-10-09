@@ -4,8 +4,6 @@ base USD
 use std
 
 entity hartwell
-account checking : bank
-
 opening 2026-01-01
   checking 10_000 USD
 
@@ -13,3 +11,5 @@ contract manager-fee with hartwell
   200 USD monthly on 5 from checking
   from 2026-01-05
   until 2026-01-31
+entity me
+  checking : deposit

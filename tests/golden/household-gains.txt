@@ -1,17 +1,3 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Gains realized in 2026
 
   Sold             Acquired        Quantity  From           Proceeds         Basis        Gain  Term

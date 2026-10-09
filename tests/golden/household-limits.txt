@@ -1,21 +1,7 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Limits in 2026
 
   Who  Limit                         Window        Counted            Cap      Room left   Used
   ─────────────────────────────────────────────────────────────────────────────────────────────
   me   food for me                   2026-03    474.50 USD     650.00 USD     175.50 USD    73%
-  me   deferral-limit on retirement  2026     2,400.00 USD  24,500.00 USD  22,100.00 USD   9.8%
+  me   deferral-limit on retirement  2026     1,600.00 USD  24,500.00 USD  22,900.00 USD  6.53%
   me   gift-exclusion on college     2026       900.00 USD  19,000.00 USD  18,100.00 USD  4.74%

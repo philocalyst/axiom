@@ -13,11 +13,9 @@ use crate::{Options, Plan, Run};
 
 const STD: &str = include_str!("../../systems/src/std.ax");
 
-const BOOK: &str = "\
-use std
+const BOOK: &str = r"use std
 base USD
 entity bank
-account checking
 asset condo : property
 opening 2026-01-01
   checking 900_000 USD
@@ -26,10 +24,20 @@ contract home-loan with bank
   monthly on 1 from checking
   from 2026-02-01
 2026-01-15 home-loan
+entity me
+  checking : asset
 ";
 
 fn day(year: i32, month: u32, date: u32) -> Day {
     Day::from_ymd(year, month, date).unwrap()
+}
+
+#[test]
+fn loan_is_a_built_in_transfer_purpose() {
+    with_book("", |book| {
+        let loan = book.purpose("loan").expect("std declares the built-in loan purpose");
+        assert_eq!(book.purposes[loan].root, axiom_model::PurposeRoot::Transfer);
+    });
 }
 
 fn with_book<R>(lines: &str, then: impl FnOnce(&Book) -> R) -> R {
@@ -146,7 +154,7 @@ fn a_promised_payment_is_the_same_split_and_a_prepayment_changes_what_is_promise
             .planned
             .iter()
             .map(|planned| {
-                let flows = planned.made.unwrap().flows(recorded.promised_flows).unwrap();
+                let flows = planned.made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
                 let total: i64 = flows.iter().map(|runtime| runtime.flow.out.qty.0).sum();
                 let interest = book.purpose("interest").unwrap();
                 let paid = |flow: &&axiom_model::RuntimeFlow| flow.flow.purpose.is_some_and(|p| p.purpose == interest);
@@ -221,6 +229,28 @@ fn where_the_book_and_the_schedule_agree_and_the_statement_does_not_the_loan_say
         "the loan's diagnostic is the one: {codes:?}"
     );
     assert!(text.unwrap().contains("a prepayment nobody wrote"));
+}
+
+#[test]
+fn run_keeps_the_statement_schedule_and_missed_payment_as_structured_evidence() {
+    let lines = "2026-02-01 home-loan\n2026-03-31 home-loan = 116_949.37 USD\n";
+    with_run(lines, day(2026, 4, 1), |book, run| {
+        let evidence = run.loan_disagreements.as_slice();
+        assert_eq!(evidence.len(), 1, "one disputed statement produces one piece of loan evidence");
+        let evidence = &evidence[0];
+        let contract = book.contract("home-loan").unwrap();
+        assert_eq!(evidence.contract, contract);
+        assert_eq!(book.asserts[evidence.assert as usize].day, day(2026, 3, 31));
+        assert_eq!(evidence.found.day, day(2026, 3, 31));
+        assert_eq!(evidence.found.stated.0, 11_694_937);
+        assert_eq!(evidence.found.owed.0, 11_388_349);
+        assert_eq!(evidence.found.gap().0, 306_588);
+        assert!(matches!(
+            &evidence.found.cause,
+            axiom_model::promise::Cause::Missed(days)
+                if days.as_slice() == [(day(2026, 3, 1), axiom_core::Qty(306_588))]
+        ));
+    });
 }
 
 #[test]

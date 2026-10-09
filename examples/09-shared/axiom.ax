@@ -15,7 +15,20 @@ entity me : person
   filing single
   lives  us
 
+  checking : deposit
+  savings : deposit
+
+  wallet : cash
+
+  visa : credit-card
+
+
 /// A volunteer garden collective, with a bank account in its own name that Alex
 /// signs for. It does not `live` anywhere: a nonprofit pays no income tax, and
 /// that is spelled by writing nothing.
-entity green-table : org
+entity green-table : bank
+  collective-checking : deposit
+    owner green-table
+
+  collective-cash : cash
+    owner green-table

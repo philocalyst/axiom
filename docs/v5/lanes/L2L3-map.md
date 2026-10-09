@@ -7,9 +7,10 @@ one. The vocabulary is K3b's (an *address*, a *filler*, the *index*), K3f's (a *
 *schedule*) and L1's (the *junction*). The baseline binary is `scratchpad/laneu/axiom-base` (built from `f1baf39`, which
 `d52032c` changes only in docs).
 
-**Status at the end of the pass (2026-10-04):** this is Phase A, the design, and it is complete. Nothing of L2/L3 is built.
-A later session builds from it after the user has answered section 10's decisions. Everything below was read or measured on
-the code at `d52032c`; the proofs of section 6 are a plan, not results.
+**Design baseline (2026-10-04):** the measurements below describe `d52032c`.
+**Finish decisions (2026-10-09):** the user authorized finishing the complete design. The finish pass adopts the recommendations
+in section 10 and preserves the feature set instead of enforcing a 27,000-line ceiling. Delivery and verification are recorded
+in `../STATUS.md` and `../measure/finish-audit.md`; the historical estimates below remain estimates.
 
 ## 0. The short answer
 
@@ -733,9 +734,24 @@ resolve in every book.
     from the old Book instead);
   - account declarations in Rust test sources by `grep` (571).
 
-## 10. Open decisions for the user
+## 10. Decisions adopted in the finish pass (2026-10-09)
 
-Each is a question with this map's recommendation. Nothing is built until they are answered.
+The user authorized completing the design; the coordinator adopts the following recommendations. The original questions and
+reasoning are retained below. Decision 11 is to finish all four listed gaps, alongside the other two STATUS gaps.
+
+| # | recommendation adopted |
+|---|---|
+| 1 | Require explicit party declarations. |
+| 2 | An omitted counterparty means unknown (`?`). |
+| 3 | Income and spending are directions; purpose budgets read outgoing minus incoming. |
+| 4 | Show gross totals in each direction in the flow report. |
+| 5 | Retire `fmt --upgrade`; use a reviewed one-off corpus porter. |
+| 6 | Post gross pay into the owner, with deductions and account funding as owner outflows. |
+| 7 | Make bank an entity kind; put overdraft on deposit positions; add broker and card-issuer. |
+| 8 | A nested loan with existing position history restates it and checks the stated principal. |
+| 9 | Use the shortest unique address for position labels. |
+| 10 | Keep explicit rate/maturity slots; scheduled loans supply their promise end for payoff. |
+| 11 | Finish tab assertions, partial writeoffs, built-in `#loan`, and fund caps. |
 
 1. **Every party declared?** (§4.2) Undeclared payees stop being parties: a description or a one-line declaration replaces
    them, and a mistyped party becomes an error. *Recommended: yes.* It is the only large deletion (−328), and it makes

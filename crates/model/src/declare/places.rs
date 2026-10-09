@@ -15,12 +15,15 @@ use crate::book::{Asset, Class, Commodity, Entity, Place, Role, Sort};
 use crate::collect::Collected;
 use crate::names::Names;
 
-const ACCOUNTS: u8 = 0;
-const ENTITY_PLACES: u8 = 1;
-const ASSET_PLACES: u8 = 2;
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Namespace {
+    Account(Option<Id<Entity>>),
+    Entity,
+    Asset,
+}
 
 /// A path in the namespace of what it names.
-type Key<'s> = (u8, &'s str);
+type Key<'s> = (Namespace, &'s str);
 
 /// What the tree is made of, written.
 pub(super) struct PlaceInputs<'x, 'a, 's> {
@@ -74,14 +77,18 @@ pub(super) fn declare<'s>(
 }
 
 /// The paths of the accounts written with the entities that fill their slots before their name.
-fn spelled_roots<'s>(accounts: &[AccountDraft<'s>]) -> Set<&'s str> {
-    accounts.iter().filter(|account| account.spelled).map(|account| account.path).collect()
+fn spelled_roots<'s>(accounts: &[AccountDraft<'s>]) -> Set<Key<'s>> {
+    accounts
+        .iter()
+        .filter(|account| account.spelled)
+        .map(|account| (Namespace::Account(account.institution), account.path))
+        .collect()
 }
 
 /// The place a path hangs under: that of the path before its last word, unless it is a spelled account, which is a root.
-fn parent_of<'s>(positions: &Map<Key<'s>, usize>, spelled: &Set<&'s str>, (namespace, path): Key<'s>) -> Option<usize> {
+fn parent_of<'s>(positions: &Map<Key<'s>, usize>, spelled: &Set<Key<'s>>, (namespace, path): Key<'s>) -> Option<usize> {
     let (parent, _) = path.rsplit_once('/')?;
-    let is_root = namespace == ACCOUNTS && spelled.contains(path);
+    let is_root = matches!(namespace, Namespace::Account(_)) && spelled.contains(&(namespace, path));
     positions.get(&(namespace, parent)).copied().filter(|_| !is_root)
 }
 
@@ -95,17 +102,17 @@ fn locate<'s>(
 ) -> Names<Place> {
     let mut place_names = Names::default();
     for (&(namespace, path), &(old, is_indexed)) in indexed {
-        if is_indexed && (namespace == ACCOUNTS || namespace == ASSET_PLACES) {
+        if is_indexed && matches!(namespace, Namespace::Account(_) | Namespace::Asset) {
             place_names.insert_path(names, path, remap[old]);
         }
     }
     for (&path, &entity) in &entities.ids {
-        if let Some(&(old, _)) = indexed.get(&(ENTITY_PLACES, path)) {
+        if let Some(&(old, _)) = indexed.get(&(Namespace::Entity, path)) {
             entities.tree[entity].place = Some(remap[old]);
         }
     }
     for &(path, asset) in &assets.paths {
-        if let Some(&(old, _)) = indexed.get(&(ASSET_PLACES, path)) {
+        if let Some(&(old, _)) = indexed.get(&(Namespace::Asset, path)) {
             assets.arena[asset].place = remap[old];
         }
     }
@@ -117,23 +124,24 @@ fn keys<'s>(accounts: &[AccountDraft<'s>], entities: &Entities<'s>, assets: &Ass
     let mut keys: Set<Key<'s>> = Set::default();
     // A spelled account has no place for its prefixes: the words before its name are no groups of accounts.
     for account in accounts {
+        let namespace = Namespace::Account(account.institution);
         match account.spelled {
-            true => drop(keys.insert((ACCOUNTS, account.path))),
-            false => add_prefixes(&mut keys, ACCOUNTS, account.path),
+            true => drop(keys.insert((namespace, account.path))),
+            false => add_prefixes(&mut keys, namespace, account.path),
         }
     }
     for &path in entities.ids.keys() {
-        add_prefixes(&mut keys, ENTITY_PLACES, path);
+        add_prefixes(&mut keys, Namespace::Entity, path);
     }
     for &(path, _) in &assets.paths {
-        add_prefixes(&mut keys, ASSET_PLACES, path);
+        add_prefixes(&mut keys, Namespace::Asset, path);
     }
     let mut keys: Vec<_> = keys.into_iter().collect();
     keys.sort_unstable_by(|(ns_a, a), (ns_b, b)| ns_a.cmp(ns_b).then_with(|| path_key(a).cmp(path_key(b))));
     keys
 }
 
-fn add_prefixes<'s>(keys: &mut Set<Key<'s>>, namespace: u8, path: &'s str) {
+fn add_prefixes<'s>(keys: &mut Set<Key<'s>>, namespace: Namespace, path: &'s str) {
     keys.extend(crate::paths::prefixes(path).map(|prefix| (namespace, prefix)));
 }
 
@@ -164,7 +172,7 @@ struct Nodes<'x, 's> {
     inputs: &'x PlaceInputs<'x, 'x, 's>,
     entities: &'x Entities<'s>,
     assets: &'x Assets<'s>,
-    account_at: Map<&'s str, &'x AccountDraft<'s>>,
+    account_at: Map<Key<'s>, &'x AccountDraft<'s>>,
     asset_at: Map<&'s str, Id<Asset>>,
 }
 
@@ -185,15 +193,21 @@ impl<'x, 's> Nodes<'x, 's> {
             inputs,
             entities,
             assets,
-            account_at: inputs.accounts.iter().map(|account| (account.path, account)).collect(),
+            account_at: inputs
+                .accounts
+                .iter()
+                .map(|account| ((Namespace::Account(account.institution), account.path), account))
+                .collect(),
             asset_at: assets.paths.iter().copied().collect(),
         }
     }
 
     /// The place a path in a namespace is, and whether a name finds it.
-    fn node(&self, names: &mut Interner<'s>, namespace: u8, path: &'s str) -> (Place, bool) {
-        let account = (namespace == ACCOUNTS).then(|| self.account_at.get(path).copied()).flatten();
-        let asset = (namespace == ASSET_PLACES).then(|| self.asset_at.get(path).copied()).flatten();
+    fn node(&self, names: &mut Interner<'s>, namespace: Namespace, path: &'s str) -> (Place, bool) {
+        let account = matches!(namespace, Namespace::Account(_))
+            .then(|| self.account_at.get(&(namespace, path)).copied())
+            .flatten();
+        let asset = (namespace == Namespace::Asset).then(|| self.asset_at.get(path).copied()).flatten();
         let origin = self.origin(namespace, path, account, asset);
         let shares = account.map_or_else(
             || asset.and_then(|asset| self.assets.shares.get(&asset).cloned()).unwrap_or_default(),
@@ -217,58 +231,55 @@ impl<'x, 's> Nodes<'x, 's> {
     /// nothing, and it is a prefix and no more.
     fn origin(
         &self,
-        namespace: u8,
+        namespace: Namespace,
         path: &'s str,
         account: Option<&AccountDraft<'s>>,
         asset: Option<Id<Asset>>,
     ) -> Origin {
         let (roots, me) = (&self.inputs.resolving.kind_roots, self.entities.me);
-        let entity = (namespace == ENTITY_PLACES).then(|| self.entities.ids.get(path).copied()).flatten();
+        let entity = (namespace == Namespace::Entity).then(|| self.entities.ids.get(path).copied()).flatten();
         if let Some(account) = account {
-            let role = Role::Account { institution: account.institution };
-            return Origin {
-                class: account.class,
-                role,
-                kind: account.kind,
-                owner: account.owner,
-                loc: Some(account.loc),
-                indexed: true,
-            };
+            return account_origin(account);
         }
         if let Some(asset) = asset {
-            let record = &self.assets.arena[asset];
-            return Origin {
-                class: Class::Asset,
-                role: Role::Asset(asset),
-                kind: record.kind,
-                owner: record.owner,
-                loc: Some(record.loc),
-                indexed: true,
-            };
+            return asset_origin(asset, &self.assets.arena[asset]);
         }
         if let Some(entity) = entity {
-            let held = self.entities.holds[entity.index()];
-            let (class, role) = if held {
-                (Class::Asset, Role::Holding(entity))
-            } else {
-                (Class::Outside, Role::Outside(Some(entity)))
-            };
-            let (kind, owner) = if held { (roots.asset, entity) } else { (roots.entity, me) };
-            return Origin { class, role, kind, owner, loc: self.entities.tree[entity].loc, indexed: false };
+            return entity_origin(entity, self.entities, roots.asset, roots.entity, me);
         }
+        self.prefix_origin(namespace, path, roots.asset, me)
+    }
+
+    /// The fallback origin for a path that exists only because a written path descends from it.
+    fn prefix_origin(
+        &self,
+        namespace: Namespace,
+        path: &'s str,
+        asset_kind: Id<crate::book::Kind>,
+        me: Id<Entity>,
+    ) -> Origin {
         let beneath = |holder: &str| is_path_child(path, holder);
-        let account_beneath =
-            (namespace == ACCOUNTS).then(|| self.inputs.accounts.iter().find(|draft| beneath(draft.path))).flatten();
-        let asset_beneath = (namespace == ASSET_PLACES)
+        let account_beneath = matches!(namespace, Namespace::Account(_))
+            .then(|| {
+                self.inputs
+                    .accounts
+                    .iter()
+                    .find(|draft| Namespace::Account(draft.institution) == namespace && beneath(draft.path))
+            })
+            .flatten();
+        let role = match namespace {
+            Namespace::Account(institution) => Role::Account { institution },
+            Namespace::Entity | Namespace::Asset => Role::Account { institution: None },
+        };
+        let asset_beneath = (namespace == Namespace::Asset)
             .then(|| {
                 self.assets.paths.iter().find(|(child, _)| beneath(child)).map(|(_, asset)| &self.assets.arena[*asset])
             })
             .flatten();
-        let role = Role::Account { institution: None };
         if let Some(account) = account_beneath {
             return Origin {
                 class: account.class,
-                role,
+                role: Role::Account { institution: account.institution },
                 kind: account.kind,
                 owner: account.owner,
                 loc: None,
@@ -285,8 +296,44 @@ impl<'x, 's> Nodes<'x, 's> {
                 indexed: true,
             };
         }
-        Origin { class: Class::Asset, role, kind: roots.asset, owner: me, loc: None, indexed: false }
+        Origin { class: Class::Asset, role, kind: asset_kind, owner: me, loc: None, indexed: false }
     }
+}
+
+fn account_origin(account: &AccountDraft<'_>) -> Origin {
+    Origin {
+        class: account.class,
+        role: Role::Account { institution: account.institution },
+        kind: account.kind,
+        owner: account.owner,
+        loc: Some(account.loc),
+        indexed: true,
+    }
+}
+
+fn asset_origin(asset: Id<Asset>, record: &crate::book::Asset) -> Origin {
+    Origin {
+        class: Class::Asset,
+        role: Role::Asset(asset),
+        kind: record.kind,
+        owner: record.owner,
+        loc: Some(record.loc),
+        indexed: true,
+    }
+}
+
+fn entity_origin(
+    entity: Id<Entity>,
+    entities: &Entities<'_>,
+    asset_kind: Id<crate::book::Kind>,
+    entity_kind: Id<crate::book::Kind>,
+    me: Id<Entity>,
+) -> Origin {
+    let held = entities.holds[entity.index()];
+    let (class, role) =
+        if held { (Class::Asset, Role::Holding(entity)) } else { (Class::Outside, Role::Outside(Some(entity))) };
+    let (kind, owner) = if held { (asset_kind, entity) } else { (entity_kind, me) };
+    Origin { class, role, kind, owner, loc: entities.tree[entity].loc, indexed: false }
 }
 
 /// A place nothing is owned in: where a commodity that pays is issued from.

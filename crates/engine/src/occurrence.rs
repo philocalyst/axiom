@@ -19,9 +19,9 @@ use axiom_core::{Arena, Day, Days, Id, Loc, Qty, Ratio};
 use axiom_model::promise::{Paid, Sched};
 use axiom_model::{
     Amount, Answer, Bear, Book, Commodity, Contract, Detail, Draw, Drawn, End, Env, Expr, Failed, Fault, Flow,
-    FlowSide, ForecastError, Infer, Item, Line, Made, Mode, OccurrenceTail, Origin, Part, Program, Promised, Remainder,
-    Remaining, Resolved, RuntimeDetail, RuntimeFlow, RuntimeTxn, Says, ScheduleKind, Sign, Solved, Terms, Value,
-    WrittenOccurrence, solve,
+    FlowSide, ForecastError, Infer, Item, Line, Mode, OccurrenceGroup, OccurrenceTail, Origin, Part, Program, Promised,
+    Remainder, Remaining, Resolved, Role, RuntimeDetail, RuntimeFlow, RuntimeTxn, Says, ScheduleKind, Sign, Solved,
+    Terms, Value, WrittenOccurrence, solve,
 };
 
 use crate::evaluate::{Binds, Evaluating, Lent};
@@ -49,11 +49,11 @@ pub struct OccurrenceOutput {
 }
 
 impl OccurrenceOutput {
-    pub fn flows<'a>(self, pool: &'a [RuntimeFlow]) -> Option<&'a [RuntimeFlow]> {
+    pub fn flows(self, pool: &[RuntimeFlow]) -> Option<&[RuntimeFlow]> {
         self.flows.get(pool)
     }
 
-    pub fn missing<'a>(self, pool: &'a [u16]) -> Option<&'a [u16]> {
+    pub fn missing(self, pool: &[u16]) -> Option<&[u16]> {
         self.missing_inputs.get(pool)
     }
 }
@@ -132,7 +132,7 @@ struct GroupAt<'a> {
     index: usize,
     /// The ordinal of the flow the group starts at.
     base: u32,
-    written: Option<&'a Made>,
+    written: Option<&'a OccurrenceGroup>,
 }
 
 /// Where a group's flows, details and omitted inputs go.
@@ -180,6 +180,26 @@ struct Headed {
     detail: Option<Detail>,
 }
 
+/// The one-time cash movement attached to a contract occurrence.
+struct DepositMovement {
+    txn: RuntimeTxn,
+    amount: Amount,
+    direction: DepositDirection,
+    mode: Mode,
+}
+
+/// A deposit is paid into the holding at the start and returned from it at the end.
+#[derive(Clone, Copy)]
+enum DepositDirection {
+    PaidIn,
+    Returned,
+}
+
+/// Deposit flows are supplemental to a contract's regular header. The claim
+/// flow uses this ordinal so recognition can distinguish it from the rent
+/// claim that the contract's header may carry.
+pub(crate) const DEPOSIT_CLAIM_ORDINAL: u32 = u32::MAX;
+
 impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
     /// Materializes one scheduled contract occurrence into caller-owned pools.
     /// Journaled and forecast occurrences use this same path; grouped header,
@@ -187,6 +207,8 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
     /// only the template component whose expression reads it. The fold asks it
     /// for the occurrences it posts; it is public for the oracle of
     /// `docs/v5/measure/promises`, which asks it for days nothing falls due on.
+    /// Its output pools stay separate so callers can reuse their storage without copying it into a wrapper.
+    #[allow(clippy::too_many_arguments)]
     pub fn instantiate_occurrence(
         &mut self,
         contract_id: Id<Contract>,
@@ -199,6 +221,10 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         missing_inputs: &mut Vec<u16>,
     ) -> Result<OccurrenceOutput, TemplateError> {
         let book = self.plan.book;
+        if schedule == ScheduleKind::DepositReturn {
+            let txn = RuntimeTxn::contract_occurrence(contract_id, schedule, due, ordinal, None);
+            return self.return_deposit(txn, flows, missing_inputs);
+        }
         let found = find(book, contract_id, schedule, due, source)?;
         let (flow_start, detail_start, missing_start) = (flows.len(), details.len(), missing_inputs.len());
         let program = found.written.and_then(|written| written.program).and_then(|id| book.journal_programs.get(id));
@@ -226,9 +252,43 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
             missing_inputs.truncate(missing_start);
             return Err(error);
         }
+        append_initial_deposit(
+            book,
+            &book.contracts[contract_id],
+            RuntimeTxn::contract_occurrence(contract_id, schedule, due, ordinal, None),
+            if source.is_some() { Mode::Actual } else { Mode::Planned },
+            flows,
+        )?;
         // A caller may reuse these pools across occurrences. Keep each output
         // range self-contained even when the same binding is missing twice.
         tidy(missing_inputs, missing_start);
+        Ok(OccurrenceOutput {
+            flows: PromisedFlows::of(flow_start..flows.len()),
+            missing_inputs: OmittedInputs::of(missing_start..missing_inputs.len()),
+        })
+    }
+
+    /// Makes the cash return for an occurrence on the deposit's return schedule.
+    fn return_deposit(
+        &mut self,
+        txn: RuntimeTxn,
+        flows: &mut Vec<RuntimeFlow>,
+        missing_inputs: &mut [u16],
+    ) -> Result<OccurrenceOutput, TemplateError> {
+        let RuntimeTxn::ContractOccurrence { contract: contract_id, day, .. } = txn else {
+            unreachable!("deposit returns belong to contract occurrences")
+        };
+        let book = self.plan.book;
+        let (flow_start, missing_start) = (flows.len(), missing_inputs.len());
+        let contract =
+            book.contracts.get(contract_id).ok_or(TemplateError::OutsideTerms { contract: contract_id, day })?;
+        if let Some(amount) = remaining_deposit(&self.world, contract) {
+            flows.push(deposit_flow(
+                book,
+                contract,
+                DepositMovement { txn, amount, direction: DepositDirection::Returned, mode: Mode::Planned },
+            )?);
+        }
         Ok(OccurrenceOutput {
             flows: PromisedFlows::of(flow_start..flows.len()),
             missing_inputs: OmittedInputs::of(missing_start..missing_inputs.len()),
@@ -322,7 +382,11 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let solved = solve(Some(remaining), &draws, &bears, Remainder::BeforeItems, &mut env)
             .map_err(|failed| failure(failed, &header, &legs, &items))?;
         let left = solved.header.expect("a promise's header has an amount");
-        (header.out, header.arrive) = (left.out, left.arrive);
+        let owner_junction =
+            |place| matches!(self.plan.book.places[place].role, Role::Holding(owner) if owner == header.owner);
+        if !owner_junction(header.from) && !owner_junction(header.to) {
+            (header.out, header.arrive) = (left.out, left.arrive);
+        }
         let first = pools.flows.len();
         self.push_occurrence_flow(header.clone(), making, group.base, detail, pools)?;
         self.push_legs_and_items(&cx, &header, (legs, &items), &solved, pools)?;
@@ -392,7 +456,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let loc = template.header.flow.loc;
         let buys = book.contracts[making.contract].buys;
         if let (0, OccurrenceAmount::Value(amount)) = (cx.group.index, making.amount) {
-            apply_occurrence_amount(book, &mut header, buys, making.due, amount)
+            apply_occurrence_amount(&mut header, buys, amount)
                 .map_err(|fault| TemplateError::Expression { fault, loc })?;
         }
         if let Some(bought) = bought_quantity(book, buys, making.due, header.out, header.arrive, header.infer)? {
@@ -401,7 +465,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         let Some(tail) = making.tail.filter(|_| cx.group.index == 0) else {
             return Ok(Some(Headed { flow: header, detail: None }));
         };
-        let mut detail = merge_detail(*book.flow_view(&header).detail(), tail.detail);
+        let mut detail = merge_detail(*book.flow_ref(&header).detail(), tail.detail);
         if let Some(root) = tail.basis {
             let reading = Reading { due: making.source_day, ..cx.written_at };
             let answer = compute(&mut self.lent(), missing, &reading, Cow::Borrowed(&header), root, cx.group.base)?;
@@ -487,7 +551,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         pools: &mut Pools<'_>,
     ) -> Result<(), TemplateError> {
         let book = self.plan.book;
-        let stored = *book.flow_view(&flow).detail();
+        let stored = *book.flow_ref(&flow).detail();
         let original = detail_override.unwrap_or(stored);
         let shifted = if making.source_day == flow.day {
             original
@@ -506,6 +570,122 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         pools.flows.push(RuntimeFlow { flow, detail, ordinal, txn: making.txn });
         Ok(())
     }
+}
+
+/// Add the one-time cash movement and its tab for a contract's first occurrence.
+fn append_initial_deposit(
+    book: &Book<'_>,
+    contract: &Contract,
+    txn: RuntimeTxn,
+    mode: Mode,
+    flows: &mut Vec<RuntimeFlow>,
+) -> Result<(), TemplateError> {
+    let RuntimeTxn::ContractOccurrence { contract: contract_id, schedule, ordinal, .. } = txn else {
+        unreachable!("deposit movements belong to contract occurrences")
+    };
+    let primary = if contract.terms.is_some() { ScheduleKind::Regular } else { ScheduleKind::Standing };
+    if schedule == primary
+        && ordinal == 0
+        && let Some(amount) = contract.deposit
+    {
+        let runtime =
+            deposit_flow(book, contract, DepositMovement { txn, amount, direction: DepositDirection::PaidIn, mode })?;
+        flows.push(runtime.clone());
+        flows.push(deposit_tab_flow(book, contract_id, &runtime, contract)?);
+    }
+    Ok(())
+}
+
+/// The one-time cash movement of a deposit. A deposit is paid into the named
+/// holding on the first occurrence and returned from it at the contract's end.
+fn deposit_flow(book: &Book<'_>, contract: &Contract, movement: DepositMovement) -> Result<RuntimeFlow, TemplateError> {
+    let RuntimeTxn::ContractOccurrence { contract: contract_id, day, .. } = movement.txn else {
+        unreachable!("deposit movements belong to a contract occurrence")
+    };
+    let template = contract
+        .terms
+        .as_ref()
+        .or(contract.standing.as_ref())
+        .and_then(|terms| terms.template.first())
+        .map(|group| &group.header.flow)
+        .ok_or(TemplateError::OutsideTerms { contract: contract_id, day })?;
+    let (Some(holding), Some(_tab), Some(party)) = (
+        contract.deposit_holding,
+        contract.deposit_tab,
+        book.entities.get(contract.party).and_then(|entity| entity.place),
+    ) else {
+        return Err(TemplateError::OutsideTerms { contract: contract_id, day });
+    };
+    let mut flow = template.clone();
+    let party_pays_owner = deposit_paid_by_party(book, contract);
+    let from_party = match movement.direction {
+        DepositDirection::PaidIn => party_pays_owner,
+        DepositDirection::Returned => !party_pays_owner,
+    };
+    (flow.from, flow.to) = if from_party { (party, holding) } else { (holding, party) };
+    flow.out = movement.amount;
+    flow.arrive = movement.amount;
+    flow.day = day;
+    flow.recognized = Days::on(day);
+    flow.origin = Origin::Occurrence(contract_id);
+    flow.mode = movement.mode;
+    flow.payee = Some(contract.party);
+    flow.owner = contract.owner;
+    flow.purpose = None;
+    flow.header_codes = axiom_core::Run::of(0..0);
+    flow.codes = axiom_core::Run::of(0..0);
+    flow.detail = None;
+    flow.select = axiom_core::Run::of(0..0);
+    Ok(RuntimeFlow { flow, detail: None, ordinal: u32::MAX, txn: movement.txn })
+}
+
+/// Whether the contract's scheduled cash flow runs from its party into the
+/// owner's holding. A deposit reverses that obligation, so the resulting tab
+/// is Debt in this direction and Asset in the opposite direction.
+fn deposit_paid_by_party(book: &Book<'_>, contract: &Contract) -> bool {
+    contract.terms.as_ref().or(contract.standing.as_ref()).and_then(|terms| terms.template.first()).is_some_and(
+        |group| {
+            let flow = &group.header.flow;
+            let from = &book.places[flow.from];
+            let to = &book.places[flow.to];
+            matches!(from.role, axiom_model::Role::Outside(Some(party)) if party == contract.party)
+                && to.owner == contract.owner
+                && matches!(to.role, axiom_model::Role::Account { .. } | axiom_model::Role::Holding(_))
+        },
+    )
+}
+
+/// What is still owed back of the stated deposit, after refunds or forfeiture
+/// have settled parts of the claim.
+fn remaining_deposit(world: &crate::state::World, contract: &Contract) -> Option<Amount> {
+    let (deposit, tab) = (contract.deposit?, contract.deposit_tab?);
+    // Before the first occurrence is posted there is no slot yet; a future
+    // forecast still carries the full promised return. Once the tab has been
+    // touched, its balance is authoritative, including zero after full relief.
+    let open = world.holdings.get(tab, deposit.unit).map_or(deposit.qty, |slot| slot.qty.abs().min(deposit.qty));
+    (open > Qty::ZERO).then_some(Amount::new(open, deposit.unit))
+}
+
+/// The claim parcel opened by the cash movement at the start of a deposit.
+fn deposit_tab_flow(
+    book: &Book<'_>,
+    contract_id: Id<Contract>,
+    runtime: &RuntimeFlow,
+    contract: &Contract,
+) -> Result<RuntimeFlow, TemplateError> {
+    let (Some(tab), Some(party)) =
+        (contract.deposit_tab, book.entities.get(contract.party).and_then(|entity| entity.place))
+    else {
+        return Err(TemplateError::OutsideTerms { contract: contract_id, day: runtime.flow.day });
+    };
+    let mut claim = runtime.clone();
+    (claim.flow.from, claim.flow.to) = match book.places[tab].class {
+        axiom_model::Class::Asset => (party, tab),
+        axiom_model::Class::Debt => (tab, party),
+        _ => return Err(TemplateError::OutsideTerms { contract: contract_id, day: runtime.flow.day }),
+    };
+    claim.ordinal = DEPOSIT_CLAIM_ORDINAL;
+    Ok(claim)
 }
 
 /// Sorts and de-duplicates what an occurrence added to the omitted inputs from `start` on.
@@ -573,31 +753,47 @@ fn written_at<'a>(making: &Making<'a>, none: &'a Program) -> Reading<'a> {
     Reading { program: making.program.unwrap_or(none), scale: Ratio::ONE, ..template_at(making) }
 }
 
-/// The legs of the group as this occurrence has them: the template's, each replaced by the written leg that goes to
-/// the same end, then the written legs that replace none, which are further members of the same split.
+/// The legs of the group as this occurrence has them: the template's with written replacements in their resolved
+/// slots, followed by the written legs that replace none.
 fn legs_at(cx: &Cx<'_>) -> Result<Vec<LegAt>, TemplateError> {
     let (template, written, source_flows) = (cx.group.template, cx.group.written, cx.making.source_flows);
     let mut legs = Vec::with_capacity(template.legs.len() + written.map_or(0, |group| group.legs.len()));
+    let mut replacements = vec![None; template.legs.len()];
+    let mut added = Vec::new();
+    if let Some(written) = written {
+        if written.template_legs.len() != written.legs.len() {
+            return Err(TemplateError::InvalidTemplate { loc: template.header.flow.loc });
+        }
+        for (leg, template_leg) in written.legs.iter().zip(written.template_legs.iter().copied()) {
+            let Some(flow) = source_flows.get(leg.flow as usize) else {
+                return Err(TemplateError::InvalidTemplate { loc: template.header.flow.loc });
+            };
+            if let Some(template_leg) = template_leg {
+                let Some(slot) = replacements.get_mut(template_leg as usize) else {
+                    return Err(TemplateError::InvalidTemplate { loc: template.header.flow.loc });
+                };
+                if slot.replace((flow.clone(), leg.part)).is_some() {
+                    return Err(TemplateError::InvalidTemplate { loc: template.header.flow.loc });
+                }
+            } else {
+                added.push((written.side, flow.clone(), leg.part));
+            }
+        }
+    }
     for (index, leg) in template.legs.iter().enumerate() {
         let ordinal = ordinal(cx.group.base, 1 + index, leg.flow.loc)?;
-        let (flow, part, written) = match written_leg_for_template(written, source_flows, leg) {
-            Some((source, part)) => (source.clone(), part, true),
+        let (flow, part, written) = match replacements[index].take() {
+            Some((source, part)) => (source, part, true),
             None => (leg.flow.clone(), leg.part, false),
         };
         legs.push(LegAt { mode: flow.mode, flow, part, side: template.side, written, ordinal });
     }
-    for (side, leg) in written.into_iter().flat_map(|group| group.legs.iter().map(move |leg| (group.side, leg))) {
-        let Some(flow) = source_flows.get(leg.flow as usize) else {
-            return Err(TemplateError::InvalidTemplate { loc: template.header.flow.loc });
-        };
-        if template.legs.iter().any(|candidate| same_flow_ends(flow, &candidate.flow)) {
-            continue;
-        }
+    for (side, flow, part) in added {
         // Use the next effective-leg slot rather than the source
         // written-leg offset: matched replacement legs already use
         // their template slot and must not leave a hole or collide.
         let ordinal = ordinal(cx.group.base, 1 + legs.len(), flow.loc)?;
-        legs.push(LegAt { mode: flow.mode, flow: flow.clone(), part: leg.part, side, written: true, ordinal });
+        legs.push(LegAt { mode: flow.mode, flow, part, side, written: true, ordinal });
     }
     Ok(legs)
 }
@@ -787,22 +983,6 @@ fn scale(amount: Amount, ratio: Ratio) -> Result<Amount, Fault> {
     amount.scaled(ratio)
 }
 
-fn same_flow_ends(left: &Flow, right: &Flow) -> bool {
-    left.from == right.from && left.to == right.to
-}
-
-/// The flow a written occurrence made for the template leg that goes to the same end, and what it takes.
-fn written_leg_for_template<'a>(
-    written: Option<&Made>,
-    source_flows: &'a [Flow],
-    template: &axiom_model::Leg<Flow>,
-) -> Option<(&'a Flow, Part)> {
-    written?.legs.iter().find_map(|leg| {
-        let flow = source_flows.get(leg.flow as usize)?;
-        same_flow_ends(flow, &template.flow).then_some((flow, leg.part))
-    })
-}
-
 /// What the header's two sides come to, said on the header flow.
 fn say_sides(
     header: &mut Flow,
@@ -850,22 +1030,17 @@ fn set_quantity(flow: &mut Flow, end: End, quantity: Resolved) {
     }
 }
 
-fn apply_occurrence_amount(
-    book: &Book<'_>,
-    flow: &mut Flow,
-    buys: Option<Id<Commodity>>,
-    day: Day,
-    amount: Amount,
-) -> Result<(), Fault> {
-    if let Some(unit) = buys {
-        if amount.unit == unit {
-            let spend =
-                book.convert(amount, flow.out.unit, day).ok_or(Fault::NoPrice { unit, quote: flow.out.unit })?;
-            flow.out = spend;
-            flow.arrive = amount;
-            flow.infer = Infer::Known;
-            return Ok(());
-        }
+fn apply_occurrence_amount(flow: &mut Flow, buys: Option<Id<Commodity>>, amount: Amount) -> Result<(), Fault> {
+    if let Some(unit) = buys
+        && amount.unit == unit
+    {
+        // The schedule's spend is its budget. An occurrence stated in the
+        // bought unit overrides only the quantity acquired; converting it back
+        // to money would shrink a $500 order to (say) $499.99 after unit-scale
+        // rounding and silently leave the penny in cash.
+        flow.arrive = amount;
+        flow.infer = Infer::Known;
+        return Ok(());
     }
 
     if amount.unit == flow.out.unit {
@@ -930,9 +1105,10 @@ fn bought_quantity(
 #[cfg(test)]
 mod occurrence_tests {
     use axiom_core::{Arena, Day, FileId, Qty};
-    use axiom_model::{Mode, RuntimeDetail, ScheduleKind, Source};
+    use axiom_model::{Book, Mode, RuntimeDetail, ScheduleKind, Source};
     use axiom_syntax::Folder;
 
+    use crate::recognition_tests::{counted, on};
     use crate::{Options, Plan};
 
     fn source_book(source: &'static str) -> axiom_model::Book<'static> {
@@ -945,15 +1121,15 @@ mod occurrence_tests {
 
     #[test]
     fn materializes_a_native_contract_occurrence_into_borrowed_runtime_pools() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
 contract rent with landlord
   100 USD monthly on 1 from checking
   from 2026-01-01
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let rent = book.contract("rent").expect("contract id");
@@ -972,24 +1148,314 @@ contract rent with landlord
         assert_eq!(made_flows[0].flow.mode, Mode::Planned);
         assert_eq!(made_flows[0].ordinal, 0);
         assert!(made.missing(&missing).unwrap().is_empty());
-        let view = book.runtime_flow_view(&made_flows[0], &details);
+        let view = book.runtime_flow_ref(&made_flows[0], &details);
         assert_eq!(view.from, book.place("checking").unwrap());
         assert_eq!(view.to, book.entities[book.contracts[rent].party].place.unwrap());
     }
 
     #[test]
+    fn deposit_is_paid_on_the_first_occurrence_and_returned_by_its_one_shot_stream() {
+        let source = r"base USD
+commodity USD
+  precision 2
+entity me
+  checking : asset
+entity tenant
+contract lease with tenant
+  100 USD monthly on 1 into checking
+  deposit 200 USD due 2026-02-10
+  from 2026-01-01
+  until 2026-02-01
+";
+        let book = source_book(source);
+        let lease = book.contract("lease").expect("contract id");
+        let plan = Plan::new(&book);
+        let mut ledger = plan.start(Options { today: Day::from_ymd(2026, 1, 1).unwrap(), relaxed: false });
+        let (mut flows, mut details, mut missing) = (Vec::new(), Arena::<RuntimeDetail>::new(), Vec::new());
+        let first = Day::from_ymd(2026, 1, 1).unwrap();
+        let made = ledger
+            .instantiate_occurrence(
+                lease,
+                ScheduleKind::Regular,
+                first,
+                0,
+                None,
+                &mut flows,
+                &mut details,
+                &mut missing,
+            )
+            .expect("first occurrence materializes");
+        let made_flows = made.flows(&flows).unwrap();
+        assert_eq!(made_flows.len(), 3, "rent, cash deposit, and its claim parcel are grouped in the first occurrence");
+        assert_eq!(made_flows[1].flow.out.qty, Qty(20_000));
+        assert_eq!(made_flows[1].flow.from, book.entities[book.contracts[lease].party].place.unwrap());
+        assert_eq!(made_flows[1].flow.to, book.place("checking").unwrap());
+        assert_eq!(made_flows[2].flow.from, book.contracts[lease].deposit_tab.unwrap());
+
+        flows.clear();
+        let last = Day::from_ymd(2026, 2, 10).unwrap();
+        let returned = ledger
+            .instantiate_occurrence(
+                lease,
+                ScheduleKind::DepositReturn,
+                last,
+                0,
+                None,
+                &mut flows,
+                &mut details,
+                &mut missing,
+            )
+            .expect("one-shot return materializes");
+        let return_flows = returned.flows(&flows).unwrap();
+        assert_eq!(return_flows.len(), 1, "the cash return settles the claim tab directly");
+        let flow = &return_flows[0].flow;
+        assert_eq!(flow.out.qty, Qty(20_000));
+        assert_eq!(flow.from, book.place("checking").unwrap());
+        assert_eq!(flow.to, book.entities[book.contracts[lease].party].place.unwrap());
+    }
+
+    #[test]
+    fn a_promised_deposit_refund_leaves_the_holding_and_clears_the_owner_debt() {
+        let source = r"base USD
+commodity USD
+  precision 2
+entity me
+  checking : asset
+entity tenant
+contract lease with tenant
+  100 USD monthly on 1 into checking
+  deposit 200 USD due 2026-02-10
+  from 2026-01-01
+  until 2026-02-01
+2026-01-01 lease
+";
+        let book = source_book(source);
+        let lease = book.contract("lease").expect("contract id");
+        let tab = book.contracts[lease].deposit_tab.unwrap();
+        let plan = Plan::new(&book);
+        let mut ledger = plan.start(Options { today: Day::from_ymd(2026, 1, 1).unwrap(), relaxed: false });
+        ledger.promise(|_| true);
+        let due = Day::from_ymd(2026, 2, 10).unwrap();
+        ledger.reach(due);
+        ledger.advance(due);
+        let run = ledger.finish();
+        let checking = book.place("checking").unwrap();
+        let usd = book.commodity("USD").unwrap();
+        let cash = run
+            .holdings
+            .iter()
+            .find(|holding| holding.place == checking && holding.unit == usd)
+            .map_or(Qty::ZERO, |holding| holding.qty());
+        assert_eq!(cash, Qty(20_000), "open={:#?}; planned={:#?}", run.open_claims, run.records.planned);
+        assert!(!run.open_claims.iter().any(|claim| claim.claimant == tab), "the refund settles the liability");
+    }
+
+    #[test]
+    fn a_deposit_paid_by_the_owner_is_a_claim_on_the_party_and_returns_to_the_holding() {
+        let source = r"base USD
+commodity USD
+  precision 2
+entity me
+  checking : asset
+entity contractor
+contract advance with contractor
+  100 USD monthly on 1 from checking
+  deposit 200 USD
+  from 2026-01-01
+  until 2026-02-01
+";
+        let book = source_book(source);
+        let advance = book.contract("advance").expect("contract id");
+        let contract = &book.contracts[advance];
+        assert_eq!(book.places[contract.deposit_tab.unwrap()].class, axiom_model::Class::Asset);
+        let plan = Plan::new(&book);
+        let mut ledger = plan.start(Options { today: Day::from_ymd(2026, 1, 1).unwrap(), relaxed: false });
+        let (mut flows, mut details, mut missing) = (Vec::new(), Arena::<RuntimeDetail>::new(), Vec::new());
+        let first = Day::from_ymd(2026, 1, 1).unwrap();
+        let made = ledger
+            .instantiate_occurrence(
+                advance,
+                ScheduleKind::Regular,
+                first,
+                0,
+                None,
+                &mut flows,
+                &mut details,
+                &mut missing,
+            )
+            .expect("first occurrence materializes");
+        let start = made.flows(&flows).unwrap();
+        assert_eq!(start[1].flow.from, book.place("checking").unwrap());
+        assert_eq!(start[1].flow.to, book.entities[contract.party].place.unwrap());
+
+        flows.clear();
+        let due = contract.days.last();
+        let returned = ledger
+            .instantiate_occurrence(
+                advance,
+                ScheduleKind::DepositReturn,
+                due,
+                0,
+                None,
+                &mut flows,
+                &mut details,
+                &mut missing,
+            )
+            .expect("deposit return materializes");
+        let end = returned.flows(&flows).unwrap();
+        assert_eq!(end.len(), 1);
+        assert_eq!(end[0].flow.from, book.entities[contract.party].place.unwrap());
+        assert_eq!(end[0].flow.to, book.place("checking").unwrap());
+    }
+
+    #[test]
+    fn a_deposit_paid_by_the_party_is_a_debt_the_owner_returns() {
+        let source = r"base USD
+commodity USD
+  precision 2
+entity me
+  checking : asset
+entity tenant
+contract lease with tenant
+  100 USD monthly on 1 into checking
+  deposit 200 USD into checking
+  from 2026-01-01
+  until 2026-02-01
+";
+        let book = source_book(source);
+        let lease = book.contract("lease").expect("contract id");
+        let contract = &book.contracts[lease];
+        assert_eq!(book.places[contract.deposit_tab.unwrap()].class, axiom_model::Class::Debt);
+        let plan = Plan::new(&book);
+        let mut ledger = plan.start(Options { today: Day::from_ymd(2026, 1, 1).unwrap(), relaxed: false });
+        let (mut flows, mut details, mut missing) = (Vec::new(), Arena::<RuntimeDetail>::new(), Vec::new());
+        let first = Day::from_ymd(2026, 1, 1).unwrap();
+        let made = ledger
+            .instantiate_occurrence(
+                lease,
+                ScheduleKind::Regular,
+                first,
+                0,
+                None,
+                &mut flows,
+                &mut details,
+                &mut missing,
+            )
+            .expect("first occurrence materializes");
+        let rows = made.flows(&flows).unwrap();
+        assert_eq!(rows.len(), 3, "rent, cash deposit, and debt claim");
+        let party = book.entities[contract.party].place.unwrap();
+        assert_eq!((rows[1].flow.from, rows[1].flow.to), (party, book.place("checking").unwrap()));
+        assert_eq!((rows[2].flow.from, rows[2].flow.to), (contract.deposit_tab.unwrap(), party));
+    }
+
+    fn with_deposit_release_run(detail: &str, then: impl FnOnce(&Book, &crate::Run)) {
+        let source = format!(
+            "base USD\n\
+commodity USD\n  precision 2\n\
+entity me\n  checking : asset\n  deposit-bank : asset\n\
+entity tenant\n\
+contract lease with tenant\n  100 USD monthly on 1 into checking\n  deposit 200 USD into deposit-bank\n  from 2026-01-01\n  until 2026-01-31\n\
+2026-01-01 lease\n2026-01-01 deposit-bank -> checking 200 USD #transfer{detail}\n"
+        );
+        let (file, syntax) = axiom_syntax::parse(FileId(0), &source, Folder::default());
+        assert!(syntax.is_empty(), "source should parse: {syntax:?}");
+        let (book, diagnostics) = axiom_model::build(&[Source { path: "deposit-release.ax", file, embedded: false }]);
+        assert!(diagnostics.iter().all(|diagnostic| !diagnostic.is_error()), "source should build: {diagnostics:?}");
+        let run = crate::run(&book, Options { today: Day::from_ymd(2026, 1, 1).unwrap(), relaxed: false });
+        then(&book, &run);
+    }
+
+    #[test]
+    fn a_plain_transfer_out_of_the_deposit_holding_keeps_the_party_claim_open() {
+        with_deposit_release_run("", |book, run| {
+            let tab = book.contract("lease").and_then(|id| book.contracts[id].deposit_tab).unwrap();
+            let owed: Qty =
+                run.open_claims.iter().filter(|claim| claim.claimant == tab).map(|claim| claim.amount).sum();
+            assert_eq!(owed, Qty(20_000));
+            let usd = book.commodity("USD").unwrap();
+            let held_at = |place| {
+                run.holdings
+                    .iter()
+                    .find(|holding| holding.place == place && holding.unit == usd)
+                    .map_or(Qty::ZERO, |holding| holding.qty())
+            };
+            assert_eq!(held_at(book.place("deposit-bank").unwrap()), Qty::ZERO);
+            assert_eq!(held_at(book.place("checking").unwrap()), Qty(30_000));
+        });
+    }
+
+    #[test]
+    fn an_explicit_release_out_of_the_deposit_holding_forgives_the_party_claim() {
+        with_deposit_release_run(" for me", |book, run| {
+            let tab = book.contract("lease").and_then(|id| book.contracts[id].deposit_tab).unwrap();
+            assert!(!run.open_claims.iter().any(|claim| claim.claimant == tab));
+            let usd = book.commodity("USD").unwrap();
+            let held_at = |place| {
+                run.holdings
+                    .iter()
+                    .find(|holding| holding.place == place && holding.unit == usd)
+                    .map_or(Qty::ZERO, |holding| holding.qty())
+            };
+            assert_eq!(held_at(book.place("deposit-bank").unwrap()), Qty::ZERO);
+            assert_eq!(held_at(book.place("checking").unwrap()), Qty(30_000));
+        });
+    }
+
+    #[test]
+    fn refundable_deposit_claims_keep_rent_purpose_off_refunds_forfeitures_and_transfers() {
+        let source = r"base USD
+commodity USD
+  precision 2
+purpose rent
+  law rent-count
+    on flow
+    count amount as rent-count
+purpose forfeited-deposit
+  law forfeiture-count
+    on flow
+    count amount as forfeiture-count
+purpose deposit-return : transfer
+entity me
+  checking : asset
+  deposit-bank : asset
+entity tenant
+contract lease with tenant
+  100 USD monthly on 1 into checking #rent
+  deposit 300 USD into deposit-bank due 2026-02-10
+  from 2026-01-01
+  until 2026-01-01
+2026-01-01 lease
+2026-01-05 deposit-bank -> tenant 100 USD #deposit-return
+2026-01-06 deposit-bank -> checking 50 USD #forfeited-deposit for me
+2026-01-07 deposit-bank -> checking 150 USD #transfer for me
+";
+        let book = source_book(source);
+        let run = crate::run(&book, Options { today: Day::from_ymd(2026, 2, 10).unwrap(), relaxed: false });
+
+        assert_eq!(
+            counted(&book, &run, "rent-count"),
+            [on("2026-01-01", 10_000)],
+            "the lease rent counts once; deposit claim settlements do not inherit the rent header"
+        );
+        assert_eq!(counted(&book, &run, "forfeiture-count"), [on("2026-01-06", 5_000)]);
+        let tab = book.contract("lease").and_then(|lease| book.contracts[lease].deposit_tab).unwrap();
+        assert!(!run.open_claims.iter().any(|claim| claim.claimant == tab));
+    }
+
+    #[test]
     fn percentage_split_leg_uses_the_materialized_header_amount() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
 entity lumen
-account assets/checking
-account assets/retirement
 contract job with lumen
   4_600 USD twice monthly on 15, last into checking
   -> retirement 6%
   from 2026-01-01
+entity me
+  assets/checking : asset
+  assets/retirement : asset
 ";
         let book = source_book(source);
         let contract = book.contract("job").expect("contract id");
@@ -1022,18 +1488,18 @@ contract job with lumen
 
     #[test]
     fn written_amount_and_header_tail_override_only_the_kept_occurrence() {
-        let source = "\
-base USD
+        let source = r#"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
 contract rent with landlord
   100 USD monthly on 1 from checking
   from 2026-01-01
   rising 10% yearly
-2027-01-01 rent 50% of 110 USD ^paid \"January rent\"
-";
+2027-01-01 rent 50% of 110 USD ^paid "January rent"
+entity me
+  checking : asset
+"#;
         let book = source_book(source);
         let rent = book.contract("rent").expect("contract id");
         let due = Day::from_ymd(2027, 1, 1).unwrap();
@@ -1063,7 +1529,7 @@ contract rent with landlord
         assert_eq!(materialized[0].flow.arrive.qty, Qty(5_500));
         assert_eq!(materialized[0].flow.mode, Mode::Actual);
         assert_eq!(materialized[0].txn.source_txn(), Some(written));
-        let view = book.runtime_flow_view(&materialized[0], &details);
+        let view = book.runtime_flow_ref(&materialized[0], &details);
         assert_eq!(view.codes().map(|code| book.name(code)).collect::<Vec<_>>(), ["paid"]);
         assert_eq!(book.text(materialized[0].flow.description.expect("tail description")), "January rent");
         assert!(made.missing(&missing).unwrap().is_empty());
@@ -1087,14 +1553,51 @@ contract rent with landlord
     }
 
     #[test]
-    fn written_occurrence_replaces_matching_leg_and_adds_an_unmatched_leg() {
-        let source = "\
-base USD
+    fn a_bought_unit_override_keeps_the_contracts_cash_budget() {
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
-account bonus
+commodity VTI
+  precision 3
+entity me
+  checking : asset
+entity fidelity
+  brokerage : asset
+    owner me
+contract vti-monthly with fidelity
+  buy VTI for 500 USD monthly on 20 from checking
+  from 2026-01-01
+2026-02-20 VTI = 301.20 USD
+2026-02-20 vti-monthly 1.660 VTI
+";
+        let book = source_book(source);
+        let contract = book.contract("vti-monthly").expect("contract id");
+        let due = Day::from_ymd(2026, 2, 20).unwrap();
+        let written = book
+            .txns
+            .iter()
+            .find_map(|(id, txn)| (txn.contract == Some(contract)).then_some(id))
+            .expect("written occurrence transaction");
+        let occurrence = book.txns[written].occurrence.expect("occurrence identity");
+        let schedule = book.written_occurrences[occurrence].schedule;
+        let plan = Plan::new(&book);
+        let mut ledger = plan.start(Options { today: due, relaxed: false });
+        let (mut flows, mut details, mut missing) = (Vec::new(), Arena::<RuntimeDetail>::new(), Vec::new());
+        let made = ledger
+            .instantiate_occurrence(contract, schedule, due, 0, Some(written), &mut flows, &mut details, &mut missing)
+            .expect("the kept investment occurrence materializes");
+        let rows = made.flows(&flows).expect("output belongs to the flow pool");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].flow.out.qty, Qty(50_000), "the scheduled spend remains $500.00");
+        assert_eq!(rows[0].flow.arrive.qty, Qty(1_660), "the written override sets 1.660 VTI");
+        assert!(missing.is_empty());
+    }
+
+    #[test]
+    fn written_occurrence_replaces_matching_leg_and_adds_an_unmatched_leg() {
+        let source = r"base USD
+commodity USD
+  precision 2
 entity landlord
 contract rent with landlord
   100 USD monthly on 1 from checking
@@ -1103,6 +1606,10 @@ contract rent with landlord
 2026-02-01 rent
   -> savings 40 USD
   -> bonus   10 USD
+entity me
+  checking : asset
+  savings : asset
+  bonus : asset
 ";
         let book = source_book(source);
         let contract = book.contract("rent").expect("contract id");
@@ -1178,14 +1685,9 @@ contract rent with landlord
 
     #[test]
     fn written_legs_that_replace_none_take_the_next_slots_in_order() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
-account bonus
-account reserve
 entity landlord
 contract rent with landlord
   100 USD monthly on 1 from checking
@@ -1194,6 +1696,11 @@ contract rent with landlord
 2026-02-01 rent
   -> bonus   10 USD
   -> reserve 20 USD
+entity me
+  checking : asset
+  savings : asset
+  bonus : asset
+  reserve : asset
 ";
         let rows = kept_rent(source, Day::from_ymd(2026, 2, 1).unwrap());
         assert_eq!(
@@ -1209,12 +1716,9 @@ contract rent with landlord
 
     #[test]
     fn a_target_leg_takes_the_gap_to_its_balance_from_the_header_and_not_the_balance() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
 entity landlord
 opening 2026-01-01
   checking 5_000 USD
@@ -1224,6 +1728,9 @@ contract rent with landlord
   -> savings = 530 USD
   from 2026-01-01
 2026-02-01 rent
+entity me
+  checking : asset
+  savings : asset
 ";
         let rows = kept_rent(source, Day::from_ymd(2026, 2, 1).unwrap());
         // savings holds 500.00, so the leg moves 30.00 and the landlord is paid what is left of the 100.00
@@ -1232,12 +1739,10 @@ contract rent with landlord
 
     #[test]
     fn a_discount_that_makes_no_flow_is_taken_off_the_header_and_one_with_a_purpose_is_not() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-purpose fees : spending
-account checking
+purpose fees
 entity landlord
 contract rent with landlord
   100 USD monthly on 1 from checking
@@ -1246,6 +1751,8 @@ contract rent with landlord
   + 7 USD #fees
   from 2026-01-01
 2026-02-01 rent
+entity me
+  checking : asset
 ";
         let rows = kept_rent(source, Day::from_ymd(2026, 2, 1).unwrap());
         // the header is 100 less the discount that says nothing; the `- 2 USD #fees` is a flow of its own, back, and
@@ -1258,16 +1765,16 @@ contract rent with landlord
 
     #[test]
     fn a_computed_basis_in_the_tail_of_a_kept_occurrence_is_evaluated_for_its_header() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
 contract flat with landlord
   100 USD monthly on 1 from checking
   from 2026-01-01
 2026-03-01 flat 100 USD basis 10% of 1000 USD
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let contract = book.contract("flat").expect("contract id");
@@ -1289,18 +1796,16 @@ contract flat with landlord
             )
             .expect("the occurrence materializes");
         let rows = made.flows(&flows).unwrap();
-        assert_eq!(book.runtime_flow_view(&rows[0], &details).detail().basis, Some(Qty(10_000)));
+        assert_eq!(book.runtime_flow_ref(&rows[0], &details).detail().basis, Some(Qty(10_000)));
     }
 
     #[test]
     fn occurrence_inputs_drive_computed_items_and_missing_inputs_omit_only_that_item() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
-purpose utilities : spending
+purpose utilities
 contract flat with landlord
   100 USD monthly on 1 from checking
   input water USD
@@ -1308,6 +1813,8 @@ contract flat with landlord
   from 2026-01-01
 2026-02-01 flat
   -> water = 155 USD
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let flat = book.contract("flat").expect("contract id");
@@ -1377,13 +1884,11 @@ contract flat with landlord
 
     #[test]
     fn occurrence_missing_input_omits_only_its_item_and_posts_known_flows() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
-purpose utilities : spending
+purpose utilities
 contract flat with landlord
   100 USD monthly on 1 from checking
   input water USD
@@ -1393,6 +1898,8 @@ contract flat with landlord
   from 2026-01-01
 2026-02-01 flat
   -> water = 155 USD
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let flat = book.contract("flat").expect("contract id");
@@ -1422,16 +1929,16 @@ contract flat with landlord
 
     #[test]
     fn loan_occurrence_without_from_uses_its_due_day_as_default_recognition() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
 entity bank
 asset car
-account checking
 contract car-loan with bank
   loan 3_000 USD on 2026-01-01 at 0% over 3m for car
   monthly on 1 from checking
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let contract = book.contract("car-loan").expect("contract id");
@@ -1461,18 +1968,18 @@ contract car-loan with bank
 
     #[test]
     fn escalation_scales_literal_header_and_item_amounts() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
 entity landlord
-purpose fees : spending
+purpose fees
 contract rent with landlord
   100 USD monthly on 1 from checking
   + 10 USD #fees
   from 2026-01-01
   rising 10% yearly
+entity me
+  checking : asset
 ";
         let book = source_book(source);
         let rent = book.contract("rent").expect("contract id");
@@ -1493,18 +2000,18 @@ contract rent with landlord
 
     #[test]
     fn rest_leg_uses_the_amount_left_by_later_written_legs() {
-        let source = "\
-base USD
+        let source = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
 entity landlord
 contract split with landlord
   100 USD monthly on 1 from checking
   -> landlord ...
   -> savings 30 USD
   from 2026-01-01
+entity me
+  checking : asset
+  savings : asset
 ";
         let book = source_book(source);
         let split = book.contract("split").expect("contract id");

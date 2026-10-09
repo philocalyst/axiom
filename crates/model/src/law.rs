@@ -663,6 +663,11 @@ pub enum Fault {
     MissingInput(u16),
     /// No param row at or before the day asked for, or no row for the names.
     NoRow(Id<Param>),
+    /// Active residences disagree about the rates used by this owner.
+    RatePolicyConflict {
+        first: Id<System>,
+        second: Id<System>,
+    },
     DivideByZero,
     Overflow,
 }

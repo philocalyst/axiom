@@ -20,7 +20,7 @@ use crate::names::Scoped;
 use crate::problem::{self, Among, Noun};
 use crate::resolve::End;
 use crate::scope::{Home, Scopes, Seeing};
-use crate::sources::{Site, SystemIndex};
+use crate::sources::SystemIndex;
 use crate::spelled::Leading;
 use crate::taxonomy::{self, Taxonomy};
 use crate::{kinds, purposes};
@@ -43,9 +43,9 @@ pub(crate) struct World<'s> {
     /// A loan contract's name stands for its debt tab, before the contract's terms have been compiled as well as after:
     /// a template may name a loan declared after it.
     pub(crate) contract_endpoints: Map<Sym, End>,
-    /// The names of two words or more that the sources write as an end, until `settle_addresses` has worked out what
-    /// each means.
-    pub(crate) references: Vec<&'s str>,
+    /// The exact place produced by each written declaration, used while
+    /// lowering declaration-local facts when local position names repeat.
+    declared_positions: Map<Loc, Id<Place>>,
 }
 
 impl AsMut<Vec<Diagnostic>> for World<'_> {
@@ -55,6 +55,13 @@ impl AsMut<Vec<Diagnostic>> for World<'_> {
 }
 
 impl World<'_> {
+    /// The place made by this exact nested position declaration, even when
+    /// another institution has a position with the same local name. Ordinary
+    /// references still use the global place index and remain ambiguous.
+    pub(crate) fn declared_position(&self, loc: Loc) -> Option<Id<Place>> {
+        self.declared_positions.get(&loc).copied()
+    }
+
     /// `value` holds of `thing`'s slot over `days`: a statement of the facts, painted in the order made.
     pub(crate) fn paint(&mut self, thing: impl Into<Holder>, slot: SlotId, days: Days, value: Datum) {
         self.painter.paint_datum(self.book.holders.number(thing), slot, days, value);
@@ -405,13 +412,6 @@ fn contract_party_name_exception(a: &NameClaim<'_>, b: &NameClaim<'_>, spelling:
 /// The place that keeps what one party owes another, by the party, the owner and the kind of tab: a claim, a bill or a loan.
 pub(crate) type Tabs = Map<(Id<Entity>, Id<Entity>, Id<Kind>), Id<Place>>;
 
-/// What the sources say, two ways: in the order they are written, and by kind of item.
-#[derive(Clone, Copy)]
-pub(crate) struct Said<'c, 'a, 's> {
-    pub sites: &'c [Site<'a, 's>],
-    pub collected: &'c Collected<'a, 's>,
-}
-
 /// The systems of a build: as a tree, by what they define, and what each home of them sees.
 pub(crate) struct Systems<'s> {
     pub tree: Tree<System>,
@@ -422,13 +422,12 @@ pub(crate) struct Systems<'s> {
 /// Construct a native v4 Book from the syntax sites. The place tree is frozen here; the claim tabs are not in it, for a
 /// tab is made by the first claim that asks for it.
 pub(crate) fn declare<'a, 's>(
-    said: Said<'_, 'a, 's>,
+    collected: &Collected<'a, 's>,
     settings: &Settings<'s>,
     mut names: Interner<'s>,
     systems: Systems<'s>,
     diags: &mut Vec<Diagnostic>,
 ) -> World<'s> {
-    let collected = said.collected;
     let Systems { tree: systems_tree, index: systems, scopes } = systems;
     let seeing = Seeing { systems: &systems_tree, scopes: &scopes };
     let native_kinds = taxonomy::declare::<Kind>(collected, &mut names, seeing, diags);
@@ -439,12 +438,13 @@ pub(crate) fn declare<'a, 's>(
     let resolving = Resolving { seeing, kinds: &native_kinds, kind_roots, purposes: &native_purposes };
 
     let mut commodities = commodities::declare(collected, settings, &resolving, &mut names, diags);
-    let (parties, references) = parties::find(said, &resolving, &commodities, &mut names, diags);
+    let parties = parties::find(collected, &mut names, diags);
     let mut entities = parties::declare(collected, parties, &resolving, &mut names, diags);
     let accounts = holdings::declare_accounts(collected, &resolving, &entities, &names, diags);
     let mut assets = holdings::declare_assets(collected, &resolving, &entities, &mut commodities, &mut names, diags);
     let inputs = PlaceInputs { collected, resolving: &resolving, commodities: &commodities, accounts: &accounts };
     let places = places::declare(&inputs, &mut entities, &mut assets, &mut names);
+    let declared_positions = places.tree.iter().filter_map(|(id, place)| place.loc.map(|loc| (loc, id))).collect();
 
     let entity_purposes = std::mem::take(&mut entities.purposes);
     let made = Made { commodities, entities, assets, places, kinds: native_kinds, purposes: native_purposes };
@@ -460,7 +460,7 @@ pub(crate) fn declare<'a, 's>(
         tallies: Set::default(),
         tabs,
         contract_endpoints,
-        references,
+        declared_positions,
     };
     world.say_tabs_are_claims();
     // What an entity's own declaration says its purpose is, said as a line under it would.
@@ -565,63 +565,14 @@ fn path_key(path: &str) -> impl Iterator<Item = u8> + '_ {
     path.bytes().map(|byte| if byte == b'/' { 0 } else { byte })
 }
 
-fn add_path_spellings<'s>(spellings: &mut Set<&'s str>, path: &'s str) {
-    for prefix in crate::paths::prefixes(path) {
-        spellings.insert(prefix);
-        for (at, _) in prefix.match_indices('/') {
-            spellings.insert(&prefix[at + 1..]);
-        }
-    }
-}
-
-/// Find candidate paths shadowed by a longer path with the same final
-/// component. Sorting by reversed spelling makes each suffix range contiguous,
-/// avoiding a quadratic scan when a journal introduces many parties.
-fn strict_path_suffixes<'s>(paths: &[&'s str]) -> Set<&'s str> {
-    let mut reversed: Vec<&str> = paths.to_vec();
-    reversed.sort_unstable_by(|left, right| left.bytes().rev().cmp(right.bytes().rev()));
-
-    let mut shadowed = Set::default();
-    for &path in paths {
-        let after_prefix = reversed.partition_point(|candidate| {
-            candidate.bytes().rev().cmp(path.bytes().rev().chain(std::iter::once(b'/'))).is_lt()
-        });
-        if let Some(&candidate) = reversed.get(after_prefix)
-            && candidate != path
-            && candidate.strip_suffix(path).is_some_and(|prefix| prefix.ends_with('/'))
-        {
-            shadowed.insert(path);
-        }
-    }
-    shadowed
-}
-
 fn is_path_child(parent: &str, child: &str) -> bool {
     child.len() > parent.len()
         && child.as_bytes().starts_with(parent.as_bytes())
         && child.as_bytes().get(parent.len()) == Some(&b'/')
 }
 
-#[cfg(test)]
-mod tests {
-    use super::strict_path_suffixes;
-
-    #[test]
-    fn implicit_party_suffixes_are_found_without_prefix_collisions() {
-        let paths = ["acme", "vendors/acme", "archive/vendors/acme", "acme2", "other/acme2", "vendor/acme/branch"];
-        let shadowed = strict_path_suffixes(&paths);
-
-        assert!(shadowed.contains("acme"));
-        assert!(shadowed.contains("vendors/acme"));
-        assert!(shadowed.contains("acme2"));
-        assert!(!shadowed.contains("other/acme2"));
-        assert!(!shadowed.contains("vendor/acme/branch"));
-    }
-}
-
 mod commodities;
 mod holdings;
-mod mentions;
 mod parties;
 mod places;
 

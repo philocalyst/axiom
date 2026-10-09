@@ -1,7 +1,7 @@
 error[contract-rate-change]: `netflix` is no loan, so it has no rate to change
-   ╭─[111-loan-rate-on-no-loan.ax:18:1]
+   ╭─[111-loan-rate-on-no-loan.ax:16:1]
    │
-18 │ 2026-03-01 netflix now at 6.5%
+16 │ 2026-03-01 netflix now at 6.5%
    │ ───────────────┬──────────────
    │                ╰── only a contract with a `loan` line has a rate
    │

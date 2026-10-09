@@ -1,10 +1,9 @@
 # The Axiom language
 
-This is the normative reference. [DESIGN.md](DESIGN.md) says why it is shaped
-this way and which theories it rests on. This is version 4: the language after
-the move from a chart of accounts to agents, resources, events and promises.
-`examples/v4-sketch/` is its first worked example, and every example in
-`examples/` is an acceptance test.
+This is the normative reference for version 5. [DESIGN.md](DESIGN.md) explains
+the model. Positions are declared under the agent that holds them; flows name
+the book's side first and may omit the other party when their purpose or
+description identifies the event. Every party used by a book is declared.
 
 ## 0. The model in one page
 
@@ -14,12 +13,15 @@ Axiom records economic **events** that move or use **resources** between
 
 - **Owners** are you, and anyone whose money this book keeps: a spouse, a
   household, a business you own. `me` always exists.
-- **Parties** are everyone else: employers, shops, friends, tax authorities,
-  lenders, funds, the market. What dealing with a party means comes from the
-  party: paying a grocer is groceries, money from an employer is wages.
-- **Accounts** are positions with institutions: a deposit, a card, a brokerage, a
-  401(k). An institution holds the money; an owner owns it. Money in no account is
-  with its owner (cash in hand).
+- **Parties** are the other agents in the book: employers, shops, friends, tax
+  authorities, lenders and funds. Declare each with `entity`; a misspelling is
+  diagnosed instead of silently becoming a new party. A flow may omit its
+  outside party when its purpose or description explains the event; `?` marks
+  an unknown other party.
+- **Positions** are places where an agent holds resources: a bank deposit, card,
+  brokerage, 401(k), loan or claim. Declare a position inside its agent's
+  declaration. An institution holds the money; an owner owns it. Money in no
+  position is held directly by its owner.
 - **Assets** are identified things: a condo, a car, a laptop. Each has a history of
   parts (its purchase, each improvement), and its basis is derived from that
   history, never written. An asset never moves like money: flows are *about* it
@@ -29,18 +31,18 @@ Axiom records economic **events** that move or use **resources** between
   Measures (`HR`, `MI`, `KWH`, `SQFT`) are never held: they count work and use.
   Units combine, so a price is `USD/VTI`, a mileage rate `USD/MI`, and a rent
   `USD` a month.
-- **Purposes** say what an event is for, as a tree (`groceries` is `food` is
-  `spending`) under four roots: `income`, `spending`, `capital`, and `transfer`
-  for what only passes through (a gift received, tax withheld, a distribution). A
-  purpose is written (`#groceries`) or inferred from the promise, the party, the
-  money or the accounts.
+- **Purposes** say what an event is for, as a tree (`groceries` is `food`). The
+  roots are ordinary, `capital`, and `transfer`. Income and spending are
+  directions derived from which side of the owners' boundary value crosses;
+  they are not purpose roots. A purpose is written (`#groceries`) or inferred
+  from the promise, party, commodity or position.
 - **Flows** move value between two ends. **Measures** record work done or a thing
   used (`me worked 6.5 HR for halcyon`, `car used 44 MI for studio`), which moves
   nothing but which amounts and laws are computed from.
-- **Promises** are what an agent has committed to: a contract promises flows on a
-  schedule (pay, rent, a loan, a subscription), and a claim promises one (an
-  invoice, a loan to a friend, a deposit). A promise has a deadline and someone to
-  blame when it is missed; whatever is due and unpaid is a claim.
+- **Promises** are what an agent has committed to: contracts promise flows on a
+  schedule (pay, rent, a loan, a subscription), and claims record amounts due
+  between parties. Loans are positions with a repayment promise and a running
+  debt balance. A promise has a deadline and someone to blame when it is missed.
 - **Everything declared can change.** A declaration is the first value of a
   thing's terms and properties; the journal changes them from a day, for good or
   until another (`07-01 flat now 3_050 USD monthly`). Values that change on days
@@ -65,8 +67,8 @@ There are no income, expense or equity accounts.
 
 Source is UTF-8, read line by line.
 
-- **Items** start in column 0. Indented lines (spaces only; a tab in indentation is
-  an error) belong to the nearest less-indented line above them.
+- **Items** start in column 0. Indented lines (spaces only; a tab in indentation
+  is an error with a fix) belong to the nearest less-indented line above them.
 - **Comments**: `//` to end of line, at line start or after whitespace. **Doc
   comments**: consecutive `///` lines document the item, leg, law or contract that
   follows. A law's doc has two parts: the first paragraph says what the law is, a
@@ -100,11 +102,11 @@ the start of a line item. Case separates names (lowercase) from units (uppercase
 appears on a journal line.
 
 Keywords are recognized by position and not reserved. `empty` is the zero of every
-unit; a bare `0` where an amount belongs is an error whose fix is `empty`. Three names
-are the language's own, and a book may not declare them again: the kinds `claim` and
-`debt-claim` (the places that hold what others owe, and what is owed, §7), which a
-second declaration refuses as `duplicate-kind`, and the purpose `principal` (the
-principal leg of a loan's payment, §7), which a second one makes `ambiguous-purpose`.
+unit; a bare `0` where an amount belongs is an error whose fix is `empty`. Four
+names are built in: the kinds `claim` and `debt-claim` (the places that hold
+what others owe, and what is owed, §7), and the purposes `principal` (a
+scheduled loan's principal payment) and `loan` (a loan advance). Redeclaring a
+kind is `duplicate-kind`; redeclaring a purpose is `ambiguous-purpose`.
 
 ## 2. Reading a journal
 
@@ -130,20 +132,23 @@ kind of line it is. A reader skims that column.
 ```
 
 `axiom fmt` lays every file out this way (§13): subjects, verbs and amounts in
-columns, and each flow's tail in one order.
+columns, and each flow's tail in one order. Older-language forms must be ported
+and reviewed explicitly. The one-off
+`tools/port-l2-positions.py` script moves legacy account declarations under
+their agents; it does not convert the rest of a v4 book.
 
 ## 3. Flows
 
 ```text
 DATE FLOW
-FLOW      := SUBJECT -> OBJECT [AMOUNT] [@ PRICE] TAIL      gave
-           | SUBJECT <- OBJECT [AMOUNT] TAIL                took
+FLOW      := SUBJECT -> [OBJECT] [AMOUNT] [@ PRICE] TAIL    gave
+           | SUBJECT <- [OBJECT] [AMOUNT] TAIL              took
            | SUBJECT -> AMOUNT @ PRICE TAIL                 sold
            | SUBJECT <- AMOUNT @ PRICE TAIL                 bought
            (INDENT (LEG | ITEM))*
 SUBJECT   := END [SELECT] [AMOUNT | all [UNIT]]
 OBJECT    := END
-END       := ACCOUNT | OWNER | PARTY | UNIT | PROMISE | ?
+END       := POSITION | OWNER | PARTY | UNIT | PROMISE | ?
 LEG       := (-> | <-) END [SELECT] LEGAMOUNT [@ PRICE] TAIL
 ITEM      := [+ | -] AMOUNT TAIL
 TAIL      := [#PURPOSE [of THING]] [STRING] CODE* [for WHOM|PERIOD] [due WHEN] [against CODE] [via PARTY] [basis AMOUNT] [! [STRING]]
@@ -165,15 +170,17 @@ amount may stand before an arrow that gives (`fidelity[2026-01-20] 1.62 VTI -> c
 | `checking -> 900.00 EUR` with `->` legs | gave, split among the legs |
 | `me <- acme 8_000 USD` with `->` legs | the owner took it, and passes it on to each leg |
 | `checking <- 100 USD` with `<-` legs | took, from each of the legs |
-| `me -> shop 45_046.25 USD` with `<-` legs | the owner paid it, out of the accounts the legs name |
+| `me -> shop 45_046.25 USD` with `<-` legs | the owner paid it, out of the positions the legs name |
 
 The subject of a `<-`, of a purchase or sale, and of a split through an owner is one of the owners' books, because the line
 says what that book did. A party reaches it by the other end of an arrow: `acme <- checking 1_200 USD` is an error
 (`junction-subject`) that says to write `checking -> acme`, and so is a `<-` between two parties. A `->` that starts at a
 party (`acme -> checking 3_200 USD`) is read as it always was.
 
-A line with one end and an amount, but no price and no legs, says nothing of what the amount was exchanged for, and is an
-error with the words that fix it. The price states one amount: the other is what the amount times the price comes to
+A line with one end and an amount, but no price or legs, needs a purpose or
+description if it omits the other party; otherwise it does not say what the
+amount was exchanged for and is an error with the words that fix it. The price
+states one amount: the other is what the amount times the price comes to
 (`1_999.90 USD` out for `7 VTI @ 285.70 USD`), so a line never writes both.
 
 Amounts are the forms of §4. The tail's clauses may come in any order; `axiom fmt`
@@ -181,7 +188,7 @@ writes them in the order above.
 
 **Ends.** Each end of a flow is one of:
 
-- an **account**: money leaves or joins a position with an institution;
+- a **position**: money leaves or joins a place an agent holds;
 - an **owner**: money or a thing held directly (`checking -> me 100 USD` is cash in
   hand; `me -> taqueria 18.50 USD`);
 - a **party**: money leaves the book's owners to it, or comes to them from it (`checking <- acme 3_200 USD`);
@@ -191,7 +198,11 @@ writes them in the order above.
   loan's principal; §7);
 - `?`: an unknown party, for money whose other end nobody knows;
 - nothing: the other side is the legs (a one-sided split), or, for an exchange
-  written with one end, the same account (`fidelity -> 20 VTI @ 297.00 USD`).
+  written with one end, the same position (`fidelity -> 20 VTI @ 297.00 USD`).
+
+The object may be omitted when the purpose or description identifies the event,
+such as `checking -> 40 USD #tax` or `checking -> 40 USD "cash withdrawal"`.
+This is distinct from `?`, which says that the outside party is unknown.
 
 An asset is never an end: a flow says which asset it concerns through its
 purpose's object (§9): `#purchase of laptop`, `#improvement of condo`, `#sale of
@@ -221,7 +232,7 @@ other side; their total is the header amount, or the sum of the legs, and at mos
 one leg is `...` (the remainder). Each leg leads with its arrow: `->` where the
 header's end gives and the legs receive, `<-` where it takes and the legs give; a leg
 that points the other way is an error that says which arrow to write. A leg `=
-AMOUNT` makes its account's balance equal that amount after the flow. A `?` leg beside a
+AMOUNT` makes its position's balance equal that amount after the flow. A `?` leg beside a
 `...` leg is `cannot-infer`: both would take what the others leave, so write the amount of
 one of them, or assert the balance that solves it. Many-to-many is an error, and so is a
 leg with no arrow where one is needed.
@@ -234,10 +245,19 @@ leg with no arrow where one is needed.
 ```
 
 **A party's money passes through the transaction's owner.** When the header's end
-and a leg's end are both parties, the value is the owner's on the way: in Sam's
-paystub `sam <- lumen 498 USD` with a leg `-> irs 498 USD` is Sam's wages, paid on
-to the IRS. The owner of a transaction is the owner of its accounts, or `me`;
-`axiom fmt --upgrade` writes the owner in.
+and a leg's end are both parties, the value passes through the owner written as
+the subject, or the owner of the header's position. If a header and a leg are
+both outside parties, the value still crosses that owner's boundary.
+
+An owner can also be the header of a split receipt. The header records the gross
+amount crossing into the owner before the legs allocate it, so a paystub counts
+gross wages even when the checking leg receives only the net:
+
+```text
+15 me <- acme 8_000 USD #wages                       gross wages
+  -> irs        880 USD #withholding
+  -> checking 7_120 USD
+```
 
 **Line items.** An indented line that names no end is an item of the flow above it,
 between the same two ends, with its own purpose, description and codes:
@@ -278,7 +298,7 @@ gain is less by them, a purchase's basis more.
    kind's `purpose` is what money *to* its parties is for, and `pays` what money
    *from* them is for (an insurer: `purpose insurance`, `pays claim-payout`);
 4. its commodity's kind in party position (`kind fund … pays dividend`);
-5. its accounts' kinds (a `401k`'s `takes pre-tax-deferral from wages`).
+5. its positions' kinds (a `401k`'s `takes pre-tax-deferral from wages`).
 
 A source never contradicts one listed above it: the first match selects the
 event's purpose, and a written purpose is not compared with what a party says. Two
@@ -290,11 +310,16 @@ An event none of them
 classifies is *unclassified*; with a description it is *unclassified, described*.
 `check --strict` asks for a purpose on each. `#NAME of THING` gives a purpose its
 object where the purpose takes one; a purpose that requires an object reports its
-absence; the object may be any declared thing (an asset, an employee, a unit). A
-flow in the opposite direction to its purpose, with no `pays` to say otherwise, is a
-refund: money from a grocer is groceries, negative. Between two owners, a flow
-needs a purpose of the `transfer` root (`#contribution`, `#distribution`,
-`#reimbursement`, `#loan`): a flow between owners with none asks which.
+absence; the object may be any declared thing (an asset, an employee, a unit).
+The same ordinary purpose can describe money crossing the owners' boundary in
+either direction. Reports show gross income and gross spending separately;
+their net is income minus spending. Budgets and purpose limits use spending
+minus income for that purpose, while share limits compare the magnitude of the
+applicable flow.
+Movements between two positions of the same owner are internal and do not
+count as income or spending. A between-owner transfer is classified under the
+`transfer` root, with purposes such as `#contribution`, `#distribution`,
+`#reimbursement` or `#loan`.
 
 **Descriptions** say why in words. They have no meaning to the book: `register`
 shows them, `flow` groups unclassified flows by them, `why "text"` searches them,
@@ -358,10 +383,10 @@ amount:
 - `^code` is what the code names: a flow's amount, a claim's, a measure's quantity,
   a value;
 - `NAME` is a promise's amount as its terms stand that day, or an input (§7);
-- **selectors narrow** what a reference or an account means: `[#purpose]` the
+- **selectors narrow** what a reference or a position means: `[#purpose]` the
   parts of that purpose, `[END]` the leg to that end, `[^code]` the parts that code
   names, `[UNIT]` the parts in that unit, `[DATE]` (or a month or year) what
-  happened then. On an account in a flow's source, the same selectors choose which
+  happened then. On a position in a flow's source, the same selectors choose which
   parcels leave (§9): `fidelity[2026-01-20]` is the lot bought that day.
 
 ```text
@@ -446,14 +471,14 @@ first such day on or after the statement's.
 12-01 flat waived "December free: greystar's gift"   a promise's occurrence released
 04-01 gym waived until 06-30 "frozen while abroad"   every occurrence in the span
 09-30 ^inv-9 waived "written off"                    a claim forgiven
-10 netflix ends                                      a promise, account or asset ends
+10 netflix ends                                      a promise, position or asset ends
 06 ^check-1041 settled                               pending → real on this day
 20 ^check-1044 void                                  pending → never happened
 04 ^deposit-77 returned                              real → reversed on this day
 22 FAST split 2 for 1                                every FAST parcel doubles; basis stays
 ```
 
-`ends` on an account closes it (flows after are errors); on an asset, it leaves the
+`ends` on a position closes it (flows after are errors); on an asset, it leaves the
 owners with nothing received; on a promise, nothing more is expected. `waived` on a
 claim may carry a purpose (`#bad-debt`) and items, for what of it is recoverable. A settlement
 event is dated on or after what it settles.
@@ -486,10 +511,15 @@ base USD
 use us/ca/san-francisco
 relaxed                      // law violations become warnings
 
-entity NAME[, NAME…] [: KIND] [#PURPOSE]   account NAME : KIND [at PARTY]
-asset NAME : KIND                         commodity UNIT [: KIND]
-purpose NAME [: PARENT]                   kind NAME [: PARENT]
-contract NAME [with PARTY]                budget PURPOSE LIMIT monthly|yearly [carries]
+entity NAME[, NAME…] [: KIND] [#PURPOSE]
+  PATH : KIND                             position held by this entity
+    PROPERTY ARG*                         position facts and terms
+asset NAME : KIND
+commodity UNIT [: KIND]
+purpose NAME [: PARENT]
+kind NAME [: PARENT]
+contract NAME [with PARTY]
+budget PURPOSE LIMIT monthly|yearly [carries] [funded from HOLDING into HOLDING]
   PROPERTY ARG*   (indented lines)
   law NAME        (a nested block)
 ```
@@ -497,40 +527,64 @@ contract NAME [with PARTY]                budget PURPOSE LIMIT monthly|yearly [c
 - `base` is the book's reporting currency, required once it uses more than one.
   Each owner also has a **currency**: its own `currency` property, else its
   residence's system's, else `base`. Tallies and laws count in it (§8).
-- An **account** is of a kind whose root is `asset` (what is yours at an
-  institution) or `debt` (what you owe on one). `at PARTY` names the institution.
-  Names are flat; a `/` groups them for reports.
+- A **position** is of a kind rooted at `asset` or `debt`. Write it beneath
+  the entity that holds it: `entity chase : bank` followed by `checking :
+  deposit`. The containing entity is its institution when the position is a
+  bank, card issuer, broker or lender. Paths with `/` group positions in
+  reports; `account` and `at PARTY` are removed forms.
+  A declaration containing positions names one entity. Comma-separated entity
+  declarations may share ordinary properties; give each entity its own block
+  when declaring positions.
 - An **entity** is an owner or a party. The owners are `me`, entities `member` of
-  a household `me` belongs to, entities with an `owner` among the owners (a
-  business), and any entity named as the `owner` of an account or asset. Every
-  other entity is a party. A party may carry its own purpose (`entity corner-store
-  #groceries`), with or without a kind. A party that is never declared can still
-  be written: it is untyped, and its flows need a purpose or a description.
+  a household, entities with an `owner` among the owners (a business), and any
+  entity named as the `owner` of a position or asset. Every other entity is a
+  party. Declare every party explicitly, such as `entity corner-store : grocer`.
+  A contract without `with` may supply its own party name. An undeclared name in
+  a journal is an error with the shortest unique place label suggested.
 - An **asset** is an identified thing, of a kind rooted at `thing`.
 - A **commodity** of a kind rooted at `measure` (`HR`, `MI`, `KWH`, `SQFT`) is a
   measure: it counts work and use and is never held.
-- A **purpose** is a node of the purpose tree. The roots are `income`, `spending`
-  and `capital`; std ships the rest. A purpose may require an object: `of KIND`.
-- A **budget** is sugar for the purpose's `budget` property, a `warn` on its total
-  for each month or year (§8). `LIMIT` is an amount, or a share of another
-  purpose's total in the same window (`budget fun 10% of #income monthly`). A budget
+- A **purpose** is a node of the purpose tree. Its roots are ordinary,
+  `capital`, and `transfer`; `income` and `spending` are derived directions.
+  `purpose groceries` is an ordinary purpose; `purpose loan : transfer` names
+  the built-in purpose for principal movement. A purpose may require an object:
+  `of KIND`.
+- A **budget** is a `warn` on a purpose's total for each month or year (§8).
+  `LIMIT` is an amount, or a share of a direction or purpose total in the same
+  window (`budget fun 10% of income monthly`). A budget
   that `carries` is judged on its total since it began against the sum of its
   limits through this window: an unspent month lends to the next, an overspent one
   borrows from it. A budget `funded from HOLDING into HOLDING` moves its limit each
-  window into money held for it (an envelope, a sinking fund), and what the purpose
-  spends is drawn from that money first.
+  window into money held for it (an envelope, a sinking fund); the forecast
+  projects those funding transfers and draws matching spending from that holding.
+
+```text
+entity me : person
+entity chase : bank
+  checking : deposit
+    owner me
+  card : credit-card
+    owner me
+entity trader-joes : grocer
+```
+
+Positions belong to the entity that declares them; `owner` says whose wealth
+they represent. A bank is an entity kind. Its deposit positions inherit the
+standard overdraft law, so a negative balance is reported there. Nested paths
+are available as references; when a short name could match more than one place,
+diagnostics and reports use the shortest unique label.
 
 Built-in properties:
 
 | on | property | meaning |
 |----|----------|---------|
-| account, asset, business | `owner ENTITY [SHARE], …` | default `me`; `owner me 60%, theo 40%` gives each its share of what it earns and bears |
+| position, asset, business | `owner ENTITY [SHARE], …` | default `me`; `owner me 60%, theo 40%` gives each its share of what it earns and bears |
 | | `holds UNIT, … \| any` | commodities it may hold; a measure never |
-| kind of account | `owner KIND, …` | the kinds of entity that may own its accounts, as a word before the name or an `owner` line; none says any (`us` says `owner taxpayer` of `tax-deferred`) |
+| kind of position | `owner KIND, …` | the kinds of entity that may own its positions, as a word before the name or an `owner` line; none says any (`us` says `owner taxpayer` of `tax-deferred`) |
 | | `select fifo\|lifo\|hifo\|prorata\|exact` | relief policy |
 | | `opened DATE` | flows before are errors (`ends` closes it) |
 | | `liquidity SPAN` | time to turn into cash |
-| account, entity | `known-as PATTERN, …` | how it appears on statements (§14); a name is its own by default |
+| position, entity | `known-as PATTERN, …` | how it appears on statements (§14); a name is its own by default |
 | entity | `lives SYSTEM, …` | residences; `now lives` moves them |
 | | `citizen SYSTEM` | taxed by it wherever it lives |
 | | `books cash\|accrual` | when claims are income or spending: when they are settled (`cash`, the default) or when they are made (`accrual`, §7) |
@@ -542,11 +596,11 @@ Built-in properties:
 | | `area`, `capacity` … | declared measures of it (`has area SQFT`), which shares divide by |
 | commodity | `precision N`, `name STRING`, `liquidity SPAN`, `grows PERCENT yearly` | |
 | kind | `restricted` | money from, or held for, entities of this kind stays tied to them |
-| | `deferred` | accounts of this kind realize nothing inside |
+| | `deferred` | positions of this kind realize nothing inside |
 | | `basis zero\|cost` | what basis arriving value takes (§9) |
 | | `purpose NAME` | on a party kind: what flows with its parties are for |
 | | `pays NAME` | on a commodity kind: what its issuer pays is for |
-| | `takes NAME from NAME` | on an account kind: what arrives from flows of the second purpose is the first |
+| | `takes NAME from NAME` | on a position kind: what arrives from flows of the second purpose is the first |
 | | `select POLICY`, `liquidity SPAN` | defaults |
 | | `has NAME RANGE [MULT] [by WEIGHT]` | declares a slot of this kind's things (below) |
 | party kind | `sales-tax PERCENT` | the tax inside every price paid to its parties (derived, §10) |
@@ -597,8 +651,17 @@ sync NAME                  // a source (§14)
 
 A **system** (`us`, `us/ca`, a community system under `systems/`) is a file of
 declarations. Its first lines may say `currency UNIT` (what its laws count in) and
-`rates POLICY` (how it converts: `spot`, the day's price; or `param NAME`, such as
-the IRS's yearly averages). It may declare the sources its data comes from.
+`rates POLICY` (how it converts: `spot`, the day's price; or `param NAME`). Rates
+are opt-in. Add `use us/yearly-rates` and `lives us/yearly-rates` to use the
+bundled IRS yearly-average table. It is maintained in the system source and is
+not fetched automatically. The table currently includes 2024 and 2025 rows for
+currencies shipped in `std`; the latest row no later than the date is used. The
+system source links the IRS table and explains the conversion basis. A law's
+`value(amount, UNIT)` and compatible arithmetic use the active owner's system
+policy on the day being judged. Parcel basis is kept in the book's base
+currency; owner totals are converted to that owner's currency under the same
+dated policy. The bundled table does not change any book's rate policy unless
+the book opts in.
 
 ## 7. Promises: contracts and claims
 
@@ -620,10 +683,7 @@ contract NAME [: KIND] [with PARTY]
   [rising PERCENT yearly | indexed to PARAM yearly]
   [share SHARE for ENTITY]
   [input NAME [UNIT]]
-  [deposit AMOUNT [into HOLDING]]
-  [loan AMOUNT on DATE at RATE over SPAN [for ASSET]]
-    [resets EVERY from DATE to PARAM + PERCENT [cap PERCENT] [life PERCENT]]
-    [prepay shortens | recasts]
+  [deposit AMOUNT [into HOLDING] [due DATE]]
   [also ITEM | FLOW]*                          // derived with each occurrence (§10)
   (LEG | ITEM)*                                // the template, as in a split flow
 // CADENCE: daily | weekly | monthly | quarterly | yearly | twice monthly | every SPAN
@@ -644,7 +704,7 @@ share of it, by days, legs and all.
 from it. It declares its roles (`has employee person`) and its legs, as `also` lines
 whose ends are those roles; a contract of the kind fills the roles with a line of two
 names. Each book that owns a contract of the kind has the legs it touches: a role the
-contract's owner (or a member of the owner) fills stands at the account the schedule
+contract's owner (or a member of the owner) fills stands at the position the schedule
 pays from or into, a role anyone else fills stands outside, at the party, and a leg with
 both ends outside moves value between two parties and is not made. One kind, two books:
 
@@ -662,7 +722,7 @@ contract alex-pay : employment with acme                   // in the household's
 
 A role must be filled, once, by an entity of a kind its slot takes. `as with` (the slot a
 contract's `with` fills), a leg that starts with an arrow, and a role at a position that
-is not the schedule's own account (a plan's) are not read yet.
+is not the schedule's own position (a plan's) are not read yet.
 
 **Kept.** `DATE NAME` is one occurrence: the contract's flows on that day, as its
 terms stand that day. An amount after the name replaces the contract's this once
@@ -701,43 +761,62 @@ themselves.
 
 **What a contract says applies to every occurrence:** its purpose, `covers` (each
 payment is recognized over that span; ending early makes the unused part a claim on
-the party, pro rata), `share` (§10), `also` (§10), `deposit` (paid at the start,
-into the holding named, and owed back at the end: a tenant's deposit to you is held
-for the tenant; yours to a landlord is a claim on it). In accrual books an
+the party, pro rata), `share` (§10), `also` (§10), and `deposit`. The deposit's
+`into HOLDING` defaults to the holding in the contract's schedule. Its first
+occurrence moves the deposit in the direction of that schedule and opens the
+matching tab: when the party pays the owner, the owner owes the party; when the
+owner pays the party, the party owes the owner. The return is due on `due DATE`,
+or on the contract's last day if no date is given. A one-shot reverse flow returns
+the remaining deposit and settles that tab. A deposit received from a tenant is
+still owed to the tenant; one paid to a landlord is a claim on the landlord.
+For a deposit received from a party, a plain transfer between the owner's own
+positions leaves its debt tab open. Marking a transfer out of that holding
+`for OWNER` releases the held money and forgives the matching debt tab.
+
+In accrual books an
 occurrence the party owed and nothing kept is a claim made when it is found missing,
 counted on the day the occurrence fell due; the payment settles it and counts nothing.
 
-**Loans** follow the ACTUS annuity. `loan AMOUNT on DATE at RATE over SPAN` is a
-debt of the owner to the party, and its life is one schedule, worked out once from
-the terms and everything the book says of it. Each payment is two flows: the
-interest to the lender (`#interest`, `of` the asset when `for` names one) and the
-principal to the loan's debt (`#principal`, a built-in purpose a book may not
-declare again). They add up to the level payment, to the cent; the last payment is
-what is left, so a loan is owed nothing after it. The schedule also gives the
-balance on any day. A loan made before the book's first fact (a book begun in 2026
-with a mortgage of 2024) opens its debt on that day with what the schedule says is
-owed after the payments before it, against the opening balances, and `check` notes it
-with the line that says the lender's number instead; a payment before the book is
-nobody's to have missed. A loan the journal originates (`DATE NAME` on the day it was
-made) is owed from that day. A loan declared in a book that says nothing else opens
-on the day it was made, and is watched from it: every payment due since is reported
-until a line keeps it. A rate `now` changed (`2029-03-01 mortgage now at 6.25%`), or
-`resets` from an index param, refigures the payment over the payments left from
-that day's balance (a reset is held to the previous rate by `cap` and to the first
-rate by `life`). Money paid into the loan beyond the payment (a flow to the
-contract, or a line that states more than its payment) is a prepayment: by default
-it `shortens` the loan and the payment stays; `recasts` lowers the payment instead.
-A value on the contract's name is held to the schedule's balance as well as the
-book's flows; where they differ the error says the amount and, when exactly one
-thing explains it to the cent (a payment nobody wrote, one that was short, an extra
-counted as principal, a prepayment nobody recorded), which. `why contract` shows the
-schedule around today. Escrow and an employer's match are `also` lines:
+**Loans** are positions with a repayment promise. A nested `loan` line declares
+the principal, origination day, yearly rate and term. The position is the debt
+and the schedule together, so do not declare a second loan contract or a second
+debt position for the same borrowing:
 
 ```text
-contract mortgage with rocket
-  loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo
-  monthly on 1 from checking
-  also -> escrow 410 USD #escrow                          // with each payment
+entity rocket : lender
+  mortgage : mortgage
+    owner me
+    loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo
+    monthly on 1 from checking
+    from 2026-01-01
+    also -> escrow 410 USD #escrow
+```
+
+The schedule follows the ACTUS annuity. Each payment derives interest to the
+lender (`#interest`, `of` the asset named by `for`) and principal to the debt
+position (`#principal`, a built-in transfer purpose). They add to the level payment
+to the cent; the last payment is what remains. The schedule supplies the balance
+on any day and `check` compares that balance with the loan position. If a book
+starts after origination, the position opens with the historical balance implied
+by the schedule, so recording an independently stated balance restates history
+instead of creating a second principal. `why mortgage` shows the schedule around
+the requested day.
+
+A dated rate change (`2029-03-01 mortgage now at 6.25%`) or `resets` from an
+index parameter recalculates the payment using the remaining term. `cap` limits a
+reset against the previous rate and `life` against the original rate. An extra
+payment shortens the term by default; `prepay recasts` instead lowers the payment.
+The position kind's `rate` and `maturity` slots remain available to laws such as
+the built-in payoff rule. For a scheduled loan, `maturity` is the date of its
+last promised installment, which overrides a declared slot value; a static loan
+without a schedule uses its declared maturity. The payoff law checks that the
+balance is zero at that scheduled date. A prepayment can clear the debt earlier
+and stop later installments, while the computed maturity remains the original
+final date of the promised schedule.
+
+An employer's match remains an `also` line on its promise:
+
+```text
 contract job with lumen
   4_600 USD twice monthly on 15, last into checking
   retirement 6%
@@ -755,11 +834,19 @@ contract job with lumen
     800 USD #design "icon set"
 26 checking <- halcyon 3_800 USD ^inv-12           settles exactly that claim
 05 me owes pge 142.50 USD due 02-20 #utilities     a bill received
+31 cleo owes me = 95.70 USD                       asserts cleo's claim tab
+31 me owes cleo = 12.00 USD                       asserts the reverse tab
 ```
 
 - A flow to a party with `due`, or for a party with `for`, is a claim the party
   owes the flow's owner. `PARTY owes OWNER AMOUNT` and `OWNER owes PARTY AMOUNT`
-  record one without moving money.
+  record one without moving money. The balance lives on the owner's tab with
+  that party, a position the book creates as needed; the reverse direction uses
+  the party's tab for what the owner owes.
+- `DEBTOR owes CREDITOR = AMOUNT` asserts the balance of that directed claim tab.
+  The two directions are separate tabs, so `cleo owes me = 95.70 USD` and
+  `me owes cleo = 12.00 USD` can be stated independently. A plain `PARTY = AMOUNT`
+  is an assertion on the party's outside place, not either claim tab.
 - A later flow between them settles open claims: those its codes name, in order;
   else the one whose open amount is exactly the flow's; else the oldest first. What
   remains is an ordinary flow. A payment written as a statement of several legs is
@@ -776,9 +863,13 @@ contract job with lumen
   purpose has no recognition to wait for. A claim `waived` is forgiven; in accrual
   books what was recognized is reversed, in the totals a purpose keeps (a law that
   counted it keeps what it counted).
+- A claim can be written off in full with `^code waived "reason"`, or by a
+  literal amount with `^code waived 100 USD "credit"`. A partial write-off
+  reduces only that coded claim; its amount must use the claim's commodity. In
+  accrual books, the forgiven amount reverses its original recognition.
 - What the owner owes is a claim of the party's, and works the same way the other way
-  round: `OWNER owes PARTY` (or a flow out of an account of a `payable` kind) makes a
-  bill, a payment from the owner's money to the party (or into that account) settles
+  round: `OWNER owes PARTY` (or a flow out of a position of a `payable` kind) makes a
+  bill, a payment from the owner's money to the party (or into that position) settles
   bills by the same order, a bill the party forgives is `waived`, and a bill is
   spending as an invoice is income, counted when made in accrual books and when
   settled in cash books. A loan is not a bill: it is a balance its schedule holds.
@@ -827,8 +918,8 @@ where an event triggered it.
 
 **What a law governs**:
 
-- In an account kind, asset kind or party kind: every thing of that kind.
-- In an account, asset or entity: that thing.
+- In a position kind, asset kind or party kind: every thing of that kind.
+- In a position, asset or entity: that thing.
 - In a purpose: every flow and measure of that purpose and those beneath it. A law
   in a purpose needs no trigger: it is `on flow`. `total(month|year|ever)` there is
   the purpose's own total.
@@ -895,7 +986,7 @@ without it is an error naming both units and the fix.
 
 - `x is K` tests against a kind, an entity or place (the same or a descendant), a
   purpose (`purpose is food`, `purpose is repair of self`), a code, or a glob.
-- Fields: `.balance .owner .kind` on accounts; `.owner .kind .age` on entities;
+- Fields: `.balance .owner .kind` on positions; `.owner .kind .age` on entities;
   `.cost .basis .in-service .parts` on assets (and their declared properties);
   `.unit` on amounts; `.year .month` on dates; `.of` on a purpose.
 - Functions: `total(in|out, window)` on things; `total(window)` under a purpose, and
@@ -914,7 +1005,7 @@ nothing, is plain and always one parcel.
 
 - **Arrival** from a party or `?` creates a parcel. Its basis is its cost: face
   value in the owner's currency, or `P × quantity` for an `@ P` price, or what the
-  exchange gave. An account kind that says `basis zero` gives none (pre-tax
+  exchange gave. A position kind that says `basis zero` gives none (pre-tax
   deferrals). `basis AMOUNT` overrides both. It is tied to the paying party when
   that party's kind is `restricted`, and to the `for` entity when the flow names
   one.
@@ -922,17 +1013,17 @@ nothing, is plain and always one parcel.
   that says `basis zero`: that is a contribution, and arrives with no basis (an HSA funded from checking is pre-tax). A
   contribution that is not deductible, such as a nondeductible IRA contribution, says `basis AMOUNT` on the flow.
 - **Relief** chooses which parcels leave: ties first, then the policy (the
-  selector's, the account's, its kind's, then the commodity kind's; currencies are
+  selector's, the position's, its kind's, then the commodity kind's; currencies are
   FIFO). Parcels that differ with no policy are ambiguous: an error listing each
   candidate and its gain, while quantities move FIFO. `exact` takes the parcel
   that holds exactly what leaves, else the oldest; a place that holds claims
   relieves by it unless it says otherwise (§7).
 - **Realization** happens when parcels change commodity, leave the owners for a
-  party, or leave a `deferred` account for one that is not. `gain = proceeds −
+  party, or leave a `deferred` position for one that is not. `gain = proceeds −
   basis`, in the owner's currency at its system's rates, and `on gain` fires per
   parcel.
 - **Revaluation.** Flows with the market (`via market` on a value) change what an
-  account holds without realizing: growth arrives with no basis, a loss shrinks
+  position holds without realizing: growth arrives with no basis, a loss shrinks
   parcels and keeps their basis.
 - **Splits** scale quantities and keep basis.
 
@@ -967,7 +1058,7 @@ editor shows it as a hint on that line.
 
 | derived | from | what it is |
 |---------|------|------------|
-| a loan payment's interest and principal | the contract's `loan`, its resets, rates and prepayments | `#interest` (of its asset) to the lender, `#principal` off the debt |
+| a loan payment's interest and principal | the position's `loan`, its resets, rates and prepayments | `#interest` (of its asset) to the lender, `#principal` off the debt |
 | an implied item or flow | `also` on a promise, party, kind or purpose | escrow, an employer's match, a card's cash back, sales tax collected, payroll taxes, a processor's fee |
 | a share | `share SHARE for ENTITY`, `owner A 60%, B 40%`, `part of` | that share of each flow, of the same purpose, borne by an owner (an allocation) or owed by a party (a claim) |
 | recognition | `covers`, `for PERIOD` | how a flow's amount spreads over days |
@@ -1008,10 +1099,10 @@ carved from the header, borne by the studio and for what the header is. They are
 each occurrence of the contract, a forecast's too. A `share` for a party, which is a claim,
 and a party kind's `sales-tax`, which is inside a price a journal flow paid, are not made yet.
 
-An `also` under a kind, an account, an entity, a purpose or an asset is the same law, read
+An `also` under a kind, a position, an entity, a purpose or an asset is the same law, read
 as a flow posts instead of as an occurrence is made. `kind card`'s `also issuer -> self 2%
 of amount #rebate` is `on flow`, `derive issuer -> self 2% of amount #rebate`, for every
-flow at an account of that kind: a purchase on the card, a payment to it, a refund. What it
+flow at a position of that kind: a purchase on the card, a payment to it, a refund. What it
 derives is a flow of its own, or a `+` or `-` item that is one, along the flow's ends or back,
 and it is made after the flow's value has moved, so it cannot be a part of that flow: an item
 with no purpose (`- 5% of amount`) is an `error[derive-posted]` outside a contract. Beside what
@@ -1019,12 +1110,12 @@ a derived flow says, it is the flow it came from: its day, its owner, its purpos
 none (`self` is the end of the flow at what the law governs, the owner's end in a purpose's
 law).
 
-- **Which laws, in what order.** A flow fires the laws of the account at each end and of the
-  accounts it lies in, of the account's kind, of the party that stands there and of its
+- **Which laws, in what order.** A flow fires the laws of the position at each end and of the
+  positions it lies in, of the position's kind, of the party that stands there and of its
   kind, then those of its purpose and the purposes above it, then those of the asset it is
   for, each in the order it was written and once for the flow, however many of the places it
   touches the law governs. Value that moved around inside what a law governs (between two of
-  an entity's own bank accounts) fires it for nothing. What a flow derives posts right after
+  an entity's own bank positions) fires it for nothing. What a flow derives posts right after
   it, the first it derived first, and what that derives before the next.
 - **A law does not watch what it made.** A card's cash back is no purchase and earns none,
   and nothing is said. A chain that comes back to a law another law's flow led to is
@@ -1112,7 +1203,7 @@ severity, headline, labels (file, line, column, text), notes, and fixes as edits
 ```text
 axiom check     [--strict]                     diagnostics, late promises, a summary
 axiom balance   [GLOB…] [--at DATE] [--value] [--monthly]   holdings, assets, claims
-axiom register  ACCOUNT|OWNER|PARTY|ASSET|PROMISE [--from DATE] [--to DATE]
+axiom register  POSITION|OWNER|PARTY|ASSET|PROMISE [--from DATE] [--to DATE]
 axiom flow      [--by month|year] [--by purpose|party] [--from DATE] [--to DATE]
 axiom available [--at DATE]
 axiom budget    [MONTH|YEAR]
@@ -1121,22 +1212,12 @@ axiom claims    [--at DATE]                    what is owed either way, and whom
 axiom contracts                                every promise: terms, next due, kept, late
 axiom tax       [YEAR]                         with what was filed, and what changed since
 axiom gains     [YEAR]
-axiom lots      [ACCOUNT] [--at DATE]
+axiom lots      [POSITION] [--at DATE]
 axiom forecast  [--until DATE] [--paths N]
 axiom why       TARGET                         a name, #purpose, ^code, law, tax line, "text" or FILE:LINE
 axiom sync      [NAME…] [--dry]                bring in what is new (§14)
-axiom fmt       [FILE…] [--check] [--upgrade]  lay files out in the house style; write v4 lines the v5 way
+axiom fmt       [FILE…] [--check]             lay files out in the house style
 ```
-
-**Books written the v4 way.** v4 had no `<-` and no arrow on a leg, and wrote an exchange with an amount on each side. A
-file that still does is read all the same, and `check` says so once for the file, with a label at the first of each form: a
-leg with no arrow, an amount on each side of an arrow that names two ends, an amount before an arrow with only legs after it,
-and an arrow with no subject. `axiom fmt --upgrade` rewrites them, and changes nothing the book says: it asks the book which
-end of a line is its own (a payment that arrives is written `<-`), whom a paystub passes through, and how many decimals a
-commodity has, writes each file's new text on a copy of the session, and keeps it only if the balances, the figures and every
-diagnostic are what they were. A line it would have to guess is left as it was and said: two amounts that no price a person
-would write relates (it names the shortest price that does), and a split whose legs end in the accounts of two owners. Plain
-`axiom fmt` lays a v4 line out and does not respell it.
 
 Global options: `--for ENTITY`, `--relaxed`, `--today DATE`, `--color
 auto|always|never`, and `--json`, which writes any view as JSON: tallies and totals
@@ -1146,10 +1227,13 @@ as facts with an entity, a period (an instant or a duration), a unit and a value
 
 Sync is how a book stays current without being typed: bank and card statements,
 invoices issued and bills received, prices, rates and the parameters laws read.
-Axiom never opens a network connection; everything else is declared in the book.
+Axiom never opens a network connection. Imported feeds and scripts must be
+declared in the project. Bundled system tables are versioned source data; for
+example, `us/yearly-rates` is a manually maintained table, not an auto-fetching
+source.
 
 ```text
-/// Chase's export of the checking account, dropped into imports/.
+/// Chase's export of the checking position, dropped into imports/.
 sync checking
   read    "imports/chase-checking-*.csv"
   format  csv
@@ -1170,23 +1254,23 @@ sync prices
 **Sources.** `read GLOB` reads files; `run COMMAND` runs a script and reads what it
 prints, from the project root, with `{since}` (the day after the last record the
 book has from this source), `{today}` and `{units}` (the commodities held). A
-source named after an account is a **feed** of that account's records; `into PATH`
+source named after a position is a **feed** of that position's records; `into PATH`
 merges Axiom text into a file (`{year}` splits it by year); `into param NAME`
 merges rows into a param; otherwise Axiom statements go into the journal (invoices,
-bills). Systems may declare sources: `us` brings the IRS's yearly exchange rates
-into the param its `rates` names.
+bills). The opt-in `us/yearly-rates` system bundles IRS yearly-average rates in
+a parameter; it does not retrieve them from the network.
 
 On raw `run` and `into` lines, `//` starts a trailing comment only when a blank
 comes before it. Thus `https://host/a//b` and `imports/a//b.ax` remain intact; a
 space followed by `//` ends the raw text.
 
 **Formats** are declarations. `csv` names columns (by header or number) for
-`date` (with its layout), `amount` (money into the account is positive; `flipped`,
+`date` (with its layout), `amount` (money into the position is positive; `flipped`,
 or `debit` and `credit`), `memo`, and optionally `balance`, `pending`, `code`,
 `id` (rows sharing one are one flow, like the two sides of a conversion), `party`,
 `gross` and `fee` (the fee is a `-` item `via` the source), `currency`, `category`
 (mapped to purposes: `category "Groceries" is #groceries`), `object` (the purpose's
-object), and `route` (which account a row belongs to, for an export of several
+object), and `route` (which position a row belongs to, for an export of several
 cards).
 A tagged format names its records and fields:
 
@@ -1236,9 +1320,9 @@ A capture named `payee`, `code`, `amount`, `date` or `original` fills that part
 of a record. `original` captures an amount together with its unit from the memo,
 for example `original:rest` over `CHF 3,290.00`; sync may use that pair when it
 reconciles a multi-currency flow. It does not add a second flow. Every entity
-and account is known by its own name too (`ashgrove` matches "ASHGROVE",
+and position is known by its own name too (`ashgrove` matches "ASHGROVE",
 `trader-joes` "TRADER JOES"), so only the ones a bank spells otherwise need a
-pattern. The entity or account whose pattern matches the longest part of the
+pattern. The entity or position whose pattern matches the longest part of the
 memo is the other end; two that tie are an error naming both.
 
 A structured `code` is the canonical code as written in the book (an optional
@@ -1258,7 +1342,7 @@ still an error.
 
 1. **Recognition** by the patterns, or by the record's own structured fields
    (a code for an open claim, `party`, or `via`), which win in that order.
-2. **Reconciliation.** A record matches what the account already saw within three
+2. **Reconciliation.** A record matches what the position already saw within three
    days, by amount: a whole flow, one leg of a split (a refinance's wire), the flows
    that share a code (a payroll batch), or a derived flow (a rebate). Matched
    records are already written. A flow typed from a receipt is not written twice,

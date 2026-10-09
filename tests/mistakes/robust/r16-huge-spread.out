@@ -1,38 +1,18 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r16-huge-spread.ax:5:9]
-  │
-5 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+warning[overdraft]: bank balance below zero: -600.00 USD against a minimum of 0.00 USD, short by 600.00 USD
+   ╭─[r16-huge-spread.ax:5:1]
+   │
+ 5 │ 0001-01-01..9999-12-31 checking -> food-store 600 USD #food
+   │ ─────────────────────────────┬─────────────────────────────
+   │                              ╰── this flow: 600.00 USD from checking to food-store
+   │
+   ├─[std.ax:12:10] (built in)
+   │
+12 │     warn self.balance >= empty "bank balance below zero"
+   │          ──────┬─────
+   │                ╰── -600.00 USD
+   │
+   = note: A deposit place balance below zero is an overdraft.
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r16-huge-spread.ax:6:9]
-  │
-6 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[flow-shape]: a flow needs a named end and at least one leg
-  ╭─[r16-huge-spread.ax:9:1]
-  │
-9 │ 0001-01-01..9999-12-31 checking -> food 600 USD
-  │ ───────────────────────┬───────────────────────
-  │                        ╰── no complete flow can be formed here
-  │
-  = help: write both ends in the header, or write one end and indent the other legs
-
-error[unknown-entity]: there is no entity `food`
-  ╭─[r16-huge-spread.ax:9:36]
-  │
-9 │ 0001-01-01..9999-12-31 checking -> food 600 USD
-  │                                    ──┬─
-  │                                      ╰── not a known entity
-
-✗ 4 errors
-[exit status 1]
+1 warning
+✓ 2 flows · 9 places · 1 law enforced · net worth 400.00 USD
+[exit status 0]

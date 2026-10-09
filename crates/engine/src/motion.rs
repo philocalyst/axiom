@@ -7,7 +7,7 @@
 
 use axiom_core::{Day, Days, Id, Loc, Qty, Sym};
 use axiom_model::{
-    Amount, Assert, Book, Class, Detail, Entity, Flow, FlowCodes, FlowView, Mode, Offspring, Place, Purposed,
+    Amount, Assert, Book, Class, Detail, Entity, Flow, FlowCodes, FlowRef, Mode, Offspring, Place, Purposed,
     RuntimeTxn, Select, Text, Waive,
 };
 
@@ -68,12 +68,13 @@ pub(crate) enum Course {
 pub(crate) struct Motion<'f> {
     /// The immutable journal metadata, borrowed through the book's pooled view.
     /// Keeping one view avoids copying selector, code, and rare-detail data.
-    pub view: Option<FlowView<'f>>,
-    pub code_runs: FlowCodes,
+    pub view: Option<FlowRef<'f>>,
+    /// Metadata which exists only for a synthetic pad. Journal-backed motions
+    /// read all flow metadata directly through `view`.
+    pad: Option<Pad>,
     pub cause: Cause,
     pub course: Course,
     pub day: Day,
-    pub recognized: Days,
     pub from: Id<Place>,
     pub to: Id<Place>,
     /// The places at the two ends, so nobody looks them up again.
@@ -86,15 +87,13 @@ pub(crate) struct Motion<'f> {
     /// contract occurrence. Asset-part identities use this in addition to the
     /// transaction identity.
     pub flow_ordinal: u32,
-    pub owner: Id<Entity>,
-    pub payee: Option<Id<Entity>>,
-    pub purpose: Option<Purposed>,
-    pub description: Option<Text>,
     pub moves: Moves,
-    /// An `opening` line: value moves, but no law sees it and no total counts it.
-    pub opening: bool,
-    pub waive: Option<Waive>,
-    pub loc: Loc,
+}
+
+#[derive(Clone, Copy)]
+struct Pad {
+    loc: Loc,
+    waive: Option<Waive>,
 }
 
 impl<'f> Motion<'f> {
@@ -104,12 +103,12 @@ impl<'f> Motion<'f> {
             Cause::Flow(id) => book.txns.get(flow.txn).and_then(|txn| txn.offset(id)).unwrap_or(0),
             _ => 0,
         };
-        Motion::from_view_at(book, book.flow_view(flow), txn, cause, day, amounts, flow_ordinal)
+        Motion::from_view_at(book, book.flow_ref(flow), txn, cause, day, amounts, flow_ordinal)
     }
 
     pub fn from_view_at(
         book: &'f Book,
-        view: FlowView<'f>,
+        view: FlowRef<'f>,
         txn: RuntimeTxn,
         cause: Cause,
         day: Day,
@@ -120,11 +119,10 @@ impl<'f> Motion<'f> {
         let (source, target) = (&book.places[flow.from], &book.places[flow.to]);
         Motion {
             view: Some(view),
-            code_runs: view.code_runs(),
+            pad: None,
             cause,
             course: Course::Forward,
             day,
-            recognized: flow.recognized,
             from: flow.from,
             to: flow.to,
             source,
@@ -133,14 +131,7 @@ impl<'f> Motion<'f> {
             arrive: Amount::new(amounts.arrive, flow.arrive.unit),
             txn,
             flow_ordinal,
-            owner: flow.owner,
-            payee: flow.payee,
-            purpose: flow.purpose,
-            description: flow.description,
             moves: Moves::of(book, flow.from, flow.to),
-            opening: flow.mode == Mode::Opening,
-            waive: flow.waive,
-            loc: flow.loc,
         }
     }
 
@@ -148,7 +139,7 @@ impl<'f> Motion<'f> {
     pub fn derived(book: &'f Book, id: Id<Offspring>, offspring: &'f Offspring, day: Day) -> Motion<'f> {
         let flow = &offspring.flow;
         let (txn, cause) = (RuntimeTxn::Derived(id), Cause::Derived(id));
-        Motion::from_view_at(book, book.flow_view(flow), txn, cause, day, Amounts::written(flow), 0)
+        Motion::from_view_at(book, book.flow_ref(flow), txn, cause, day, Amounts::written(flow), 0)
     }
 
     /// What an assertion posts to close a gap: `moved` arrives at the asserted
@@ -168,7 +159,6 @@ impl<'f> Motion<'f> {
             cause: Cause::Time,
             course: Course::Forward,
             day: assert.day,
-            recognized: Days::on(assert.day),
             from,
             to,
             source,
@@ -177,19 +167,9 @@ impl<'f> Motion<'f> {
             arrive: amount,
             txn,
             flow_ordinal: u32::MAX,
-            owner: source.owner,
-            payee: None,
-            purpose: None,
-            description: None,
             view: None,
-            code_runs: FlowCodes {
-                header: axiom_core::Run::new(Id::new(0), 0),
-                local: axiom_core::Run::new(Id::new(0), 0),
-            },
+            pad: Some(Pad { loc: assert.loc, waive }),
             moves: Moves::of(book, from, to),
-            opening: false,
-            waive,
-            loc: assert.loc,
         }
     }
 
@@ -232,15 +212,52 @@ impl<'f> Motion<'f> {
         self.out.unit != self.arrive.unit
     }
 
+    pub fn code_runs(&self) -> FlowCodes {
+        self.view.map_or_else(FlowCodes::default, FlowRef::code_runs)
+    }
+
+    pub fn recognized(&self) -> Days {
+        self.view.map_or_else(|| Days::on(self.day), |flow| flow.recognized)
+    }
+
+    pub fn owner(&self) -> Id<Entity> {
+        self.view.map_or(self.source.owner, |flow| flow.owner)
+    }
+
+    pub fn payee(&self) -> Option<Id<Entity>> {
+        self.view.and_then(|flow| flow.payee)
+    }
+
+    pub fn purpose(&self) -> Option<Purposed> {
+        self.view.and_then(|flow| flow.purpose)
+    }
+
+    pub fn description(&self) -> Option<Text> {
+        self.view.and_then(|flow| flow.description)
+    }
+
+    /// The source `opening` flag. Such value moves, but no law sees it and no total counts it.
+    pub fn opening(&self) -> bool {
+        self.view.is_some_and(|flow| flow.mode == Mode::Opening)
+    }
+
+    pub fn waive(&self) -> Option<Waive> {
+        self.view.and_then(|flow| flow.waive).or_else(|| self.pad.and_then(|pad| pad.waive))
+    }
+
+    pub fn loc(&self) -> Loc {
+        self.view.map_or_else(|| self.pad.expect("a motion without a flow is a pad").loc, |flow| flow.loc)
+    }
+
     pub fn select(&self) -> &'f [Select] {
-        self.view.map_or(&[], FlowView::select)
+        self.view.map_or(&[], FlowRef::select)
     }
 
     pub fn detail(&self) -> &'f Detail {
-        self.view.map_or(&Detail::NONE, FlowView::detail)
+        self.view.map_or(&Detail::NONE, FlowRef::detail)
     }
 
     pub fn codes(&self) -> impl Iterator<Item = Sym> + 'f {
-        self.view.into_iter().flat_map(FlowView::codes)
+        self.view.into_iter().flat_map(FlowRef::codes)
     }
 }

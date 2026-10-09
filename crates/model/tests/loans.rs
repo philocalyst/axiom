@@ -6,28 +6,12 @@
 //! checked by hand, to the cent.
 
 use axiom_core::{Day, FileId, Qty};
+use axiom_model::law::Value;
 use axiom_model::promise::{Cause, Kind};
 use axiom_model::{Book, Class, Role, Source, build};
 use axiom_syntax::{Folder, parse};
 
-const PRELUDE: &str = "\
-base USD
-commodity USD
-  precision 2
-purpose interest : spending
-purpose principal : transfer
-kind property : thing
-kind mortgage : asset
-asset condo : property
-param idx
-  2020-01-01 2%
-  2026-01-01 5.5%
-  2027-01-01 7%
-entity bank
-account checking : asset
-opening 2026-01-01
-  checking 900_000 USD
-";
+const PRELUDE: &str = "base USD\ncommodity USD\n  precision 2\npurpose interest\npurpose principal : transfer\nkind property : thing\nkind mortgage : asset\nasset condo : property\nparam idx\n  2020-01-01 2%\n  2026-01-01 5.5%\n  2027-01-01 7%\nentity bank\nopening 2026-01-01\n  checking 900_000 USD\nentity me\n  checking : asset\n";
 
 /// The 36-month loan most tests use: 120,000.00 at 6% from 2026-01-15, paid from the 1st of each month, from 2026-02-01.
 const LOAN: &str = "\
@@ -281,6 +265,30 @@ fn a_loan_paid_off_has_no_payment_after_it_and_nothing_is_owed() {
     assert_eq!(loan.open_on(day(2026, 1, 14)), None, "before it was made nothing is owed and nothing is said");
     assert_eq!(loan.open_on(day(2026, 3, 31)), Some(Qty(11_388_349)));
     assert!(loan.terms().pays(loan.terms().first() + 2) && !loan.terms().pays(loan.terms().first() + 3));
+}
+
+#[test]
+fn a_scheduled_loan_supplies_maturity_from_its_last_promised_payment() {
+    let scheduled_book = book(
+        "kind scheduled-loan : debt\n  has maturity date optional\nentity lender\n  home-loan : scheduled-loan\n    maturity 2031-01-01\n    loan 120_000 USD on 2026-01-15 at 6% over 3y for condo\n    monthly on 1 from me/checking\n    from 2026-02-01\n2026-01-15 home-loan\n",
+    );
+    let contract = scheduled_book.contract("home-loan").unwrap();
+    let debt = scheduled_book.contracts[contract].loan.unwrap().debt;
+    let maturity = scheduled_book.names.get("maturity").unwrap();
+    let annuity = scheduled_book.promises.loan(contract).unwrap().terms();
+    let last = annuity.first() + annuity.periods() - 1;
+    let last_payment =
+        scheduled_book.promises.schedule(contract, axiom_model::ScheduleKind::Regular).unwrap().nth(last).unwrap();
+
+    assert_eq!(scheduled_book.said(debt, maturity, Day::MIN), Some(Value::Day(last_payment)));
+    assert_eq!(last_payment, day(2029, 1, 1));
+
+    let static_book = book(
+        "kind static-loan : debt\n  has maturity date optional\n  maturity 2028-06-01\nentity private\n  fixed : static-loan\n",
+    );
+    let fixed = static_book.place("fixed").unwrap();
+    let maturity = static_book.names.get("maturity").unwrap();
+    assert_eq!(static_book.said(fixed, maturity, Day::MIN), Some(Value::Day(day(2028, 6, 1))));
 }
 
 #[test]

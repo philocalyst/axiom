@@ -13,7 +13,7 @@ use axiom_model::{
     Amount, Asset, Book, Commodity, Contract, Derivation, Entity, Flow, Object, Origin, Place, Role, Subject,
 };
 
-use crate::history::{Change, Posting, all_postings, pad_ends};
+use crate::history::{Posting, all_postings, pad_ends};
 use crate::places::{path, route};
 use crate::resolve;
 use crate::table::gap_words;
@@ -77,7 +77,8 @@ pub(crate) fn report<'s>(
 pub(crate) fn place_register<'s>(view: View<'s, '_, '_>, place: Id<Place>, window: Window) -> Report<'s> {
     let (book, title) = (view.book(), format!("Register: {}", path(view.book(), place)));
     if !view.owns(place) {
-        return view.refuse(title, path(book, place), Some(book.places[place].owner));
+        let name = path(book, place);
+        return view.refuse(title, name.as_ref(), Some(book.places[place].owner));
     }
     Report::new(title).with(section_with_sign(view, place, window))
 }
@@ -281,8 +282,7 @@ impl Running {
     fn after(view: View<'_, '_, '_>, place: Id<Place>, steps: &[Step<'_>]) -> Running {
         let mut raw: BTreeMap<Id<Commodity>, Qty> = BTreeMap::new();
         for step in steps {
-            let Change::Moved(moved) = step.change;
-            *raw.entry(moved.unit).or_default() += step.counted();
+            *raw.entry(step.change.unit).or_default() += step.counted();
         }
         let shown = raw.iter().map(|(&unit, &qty)| (unit, view.place_qty(place, qty))).collect();
         Running { raw, shown }
@@ -290,19 +290,18 @@ impl Running {
 
     /// Takes one step: the commodity it moves, how much as the place shows it, and what the place then holds.
     fn advance(&mut self, view: View<'_, '_, '_>, place: Id<Place>, step: &Step<'_>) -> (Id<Commodity>, Qty, Qty) {
-        let Change::Moved(moved) = step.change;
-        let raw = self.raw.entry(moved.unit).or_default();
-        let balance = self.shown.entry(moved.unit).or_default();
+        let raw = self.raw.entry(step.change.unit).or_default();
+        let balance = self.shown.entry(step.change.unit).or_default();
         let amount = if step.counts {
             let before = view.place_qty(place, *raw);
-            *raw += moved.qty;
+            *raw += step.change.qty;
             let after = view.place_qty(place, *raw);
             *balance = after;
             after - before
         } else {
-            view.place_qty(place, moved.qty)
+            view.place_qty(place, step.change.qty)
         };
-        (moved.unit, amount, *balance)
+        (step.change.unit, amount, *balance)
     }
 }
 
@@ -316,14 +315,14 @@ fn step_row<'s>(book: &'s Book<'_>, run: &Run, step: &Step<'_>, amount: Cell<'s>
 /// One journal flow, or one accepted gap, as seen from a place.
 struct Step<'a> {
     day: Day,
-    change: Change,
+    change: Amount,
     /// Whether it is real at the end of the window.
     counts: bool,
     /// The other end.
     with: Id<Place>,
     source: Source<'a>,
     /// Where it stands among the steps of its day (`Posting::sequence`).
-    order: (u32, u32),
+    order: (u32, i64),
 }
 
 /// What made a step.
@@ -351,10 +350,7 @@ impl<'a> Source<'a> {
 impl Step<'_> {
     /// What it adds to the running balance.
     fn counted(&self) -> Qty {
-        match self.change {
-            Change::Moved(moved) if self.counts => moved.qty,
-            Change::Moved(_) => Qty::ZERO,
-        }
+        if self.counts { self.change.qty } else { Qty::ZERO }
     }
 }
 
@@ -362,31 +358,30 @@ impl Step<'_> {
 /// made at the end of its day, follows that day's flows.
 fn steps<'a>(view: View<'a, '_, 'a>, place: Id<Place>, cutoff: Day) -> Vec<Step<'a>> {
     let book = view.book();
-    let journal = book.touching[place].iter().map(|&id| Posting::at(book, view.run, id));
-    let derived = (0..view.run.offspring.len()).map(|at| Posting::derived(view.run, Id::new(at as u32)));
-    let derived = derived.filter(|posting| posting.flow.from == place || posting.flow.to == place);
-    let flows = journal.chain(derived).flat_map(|posting| {
-        let in_scope = view.owns(place);
-        posting.changes_at(place).filter(move |_| in_scope).map(move |change| Step {
-            day: posting.flow.day,
-            change,
-            counts: posting.is_real_on(cutoff),
-            with: posting.counterparty(place),
-            source: Source::Flow(posting),
-            order: posting.sequence(view.run),
-        })
-    });
+    let flows = all_postings(book, view.run)
+        .filter(|posting| posting.flow.from == place || posting.flow.to == place)
+        .flat_map(|posting| {
+            let in_scope = view.owns(place);
+            posting.changes_at(place).filter(move |_| in_scope).map(move |change| Step {
+                day: posting.flow.day,
+                change,
+                counts: posting.is_real_on(cutoff),
+                with: posting.counterparty(place),
+                source: Source::Flow(posting),
+                order: posting.sequence(view.run),
+            })
+        });
     let pads = view.run.pads.iter().flat_map(|pad| {
         let in_scope = view.owns(place) && view.governs(Subject::Place(pad.place));
         let with = if pad.place == place { pad.counter } else { pad.place };
         let here = pad_ends(pad).into_iter().filter(move |&(at, _)| at == place && in_scope);
         here.map(move |(_, moved)| Step {
             day: pad.day,
-            change: Change::Moved(moved),
+            change: moved,
             counts: true,
             with,
             source: Source::Gap(pad),
-            order: (u32::MAX, u32::MAX),
+            order: (u32::MAX, i64::MAX),
         })
     });
     let mut steps: Vec<Step> = flows.chain(pads).filter(|step| step.day <= cutoff).collect();
@@ -413,7 +408,7 @@ fn note<'s>(book: &'s Book<'_>, run: &Run, source: &Source<'_>, counts: bool) ->
                 State::Settled(on) => Some(Cell::text(format!("settled {on}"))),
                 State::Returned(on) => Some(Cell::text(format!("returned {on}"))),
             };
-            let flow = book.flow_view(posting.flow);
+            let flow = posting.flow_ref(book, run);
             let codes = flow.codes().map(|code| Cell::Code(book.name(code)));
             let origin = posting.offspring(run).map(|offspring| crate::table::origin_cell(book, offspring));
             codes.chain(status).chain(origin).collect()

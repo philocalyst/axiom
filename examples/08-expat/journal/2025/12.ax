@@ -26,8 +26,8 @@
 2025-12-20 us-checking  -> visa          53.48 USD
 2025-12-22 girokonto    -> ?             68.60 EUR #groceries
 2025-12-27 girokonto    -> ?             40.12 EUR #groceries
-2025-12-31 us-savings   <- ?             64.73 USD #interest-income
-2025-12-31 de-clearing  <- ?             33.76 EUR #interest-income
+2025-12-31 us-savings   <- ?             64.73 USD #interest
+2025-12-31 de-clearing  <- ?             33.76 EUR #interest
 2025-12-31 de-clearing  -> finanzamt     8.90 EUR
 2025-12-31 de-clearing  -> tagesgeld     24.86 EUR
 2025-12-31 de-clearing  =  empty

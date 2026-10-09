@@ -103,7 +103,7 @@ for f in flows:
             foreign_earned += value
     if f.dst == "us-401k" and "#payroll-deferral" in f.codes:
         pretax += value
-    if "#interest-income" in f.codes:
+    if "#interest" in f.codes:
         interest += value
     if f.dst == "finanzamt":
         foreign_tax += value

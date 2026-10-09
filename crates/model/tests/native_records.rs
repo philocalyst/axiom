@@ -5,14 +5,7 @@ use axiom_syntax::{Folder, parse};
 #[test]
 fn journal_codes_are_interned_when_records_are_lowered() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-2026-01-01 checking -> ? 1 USD ^wire-code
-2026-01-02 ^event-code settled
-2026-01-03 checking -> checking 1 USD
-";
+    let text = "base USD\ncommodity USD\n2026-01-01 checking -> ? 1 USD ^wire-code\n2026-01-02 ^event-code settled\n2026-01-03 checking -> checking 1 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -122,7 +115,7 @@ fn invalid_claim_writeoffs_do_not_append_events_or_money_flows() {
     let cases = [
         ("base USD\ncommodity USD\n2025-12-15 ^missing waived\n", "unknown-claim-reference"),
         (
-            "base USD\ncommodity USD\naccount checking\n2025-12-01 checking -> ? 5 USD ^cash\n2025-12-15 ^cash waived\n",
+            "base USD\ncommodity USD\n2025-12-01 checking -> ? 5 USD ^cash\n2025-12-15 ^cash waived\nentity me\n  checking : asset\n",
             "claim-writeoff-target",
         ),
     ];
@@ -141,27 +134,7 @@ fn invalid_claim_writeoffs_do_not_append_events_or_money_flows() {
 #[test]
 fn commodity_payers_get_distinct_issuer_places_and_nearest_pays_provenance() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose dividend : income
-purpose interest : income
-kind fund : commodity
-  pays dividend
-kind bond-fund : fund
-  pays interest
-commodity VTI : fund
-commodity BND : fund
-commodity QQQ : bond-fund
-entity alice : entity
-entity employer : entity
-account assets/fidelity
-  owner alice
-2026-01-01 fidelity <- VTI      10 USD
-2026-01-02 fidelity <- BND      20 USD
-2026-01-03 fidelity <- QQQ      30 USD
-2026-01-04 fidelity <- employer 40 USD
-";
+    let text = "base USD\ncommodity USD\npurpose dividend\npurpose interest\nkind fund : commodity\n  pays dividend\nkind bond-fund : fund\n  pays interest\ncommodity VTI : fund\ncommodity BND : fund\ncommodity QQQ : bond-fund\nentity alice : entity\n  assets/fidelity : asset\n    owner alice\nentity employer : entity\n2026-01-01 fidelity <- VTI      10 USD\n2026-01-02 fidelity <- BND      20 USD\n2026-01-03 fidelity <- QQQ      30 USD\n2026-01-04 fidelity <- employer 40 USD\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -204,17 +177,7 @@ account assets/fidelity
 #[test]
 fn an_explicit_purpose_outranks_a_commodity_issuer_rule() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose dividend : income
-purpose interest : income
-kind fund : commodity
-  pays dividend
-commodity VTI : fund
-account assets/fidelity
-2026-01-01 fidelity <- VTI 10 USD #interest
-";
+    let text = "base USD\ncommodity USD\npurpose dividend\npurpose interest\nkind fund : commodity\n  pays dividend\ncommodity VTI : fund\n2026-01-01 fidelity <- VTI 10 USD #interest\nentity me\n  assets/fidelity : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -230,24 +193,7 @@ account assets/fidelity
 #[test]
 fn party_kinds_classify_incoming_and_outgoing_flows() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose groceries : spending
-kind payroll-agency : entity
-  purpose wages
-kind grocer-kind : entity
-  purpose groceries
-entity acme : payroll-agency
-entity grocer : grocer-kind
-entity designer : entity
-  purpose groceries
-account checking
-2026-01-01 checking <- acme     4_600 USD
-2026-01-02 checking -> grocer   85 USD
-2026-01-03 checking -> designer 90 USD
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose groceries\nkind payroll-agency : entity\n  purpose wages\nkind grocer-kind : entity\n  purpose groceries\nentity acme : payroll-agency\nentity grocer : grocer-kind\nentity designer : entity\n  purpose groceries\n2026-01-01 checking <- acme     4_600 USD\n2026-01-02 checking -> grocer   85 USD\n2026-01-03 checking -> designer 90 USD\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -267,18 +213,7 @@ account checking
 #[test]
 fn written_purchase_object_refines_unqualified_party_kind_purpose() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose purchase : spending
-kind retailer : entity
-  purpose purchase
-entity store : retailer
-kind property : thing
-asset laptop : property
-account checking
-2026-01-01 checking -> store 1_200 USD #purchase of laptop
-";
+    let text = "base USD\ncommodity USD\npurpose purchase\nkind retailer : entity\n  purpose purchase\nentity store : retailer\nkind property : thing\nasset laptop : property\n2026-01-01 checking -> store 1_200 USD #purchase of laptop\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -292,17 +227,7 @@ account checking
 #[test]
 fn written_ancestor_purpose_agrees_with_party_kind_refinement() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose tax-paid : spending
-purpose german-income-tax : tax-paid
-kind tax-authority : entity
-  purpose german-income-tax
-entity wa-dor : tax-authority
-account checking
-2026-01-01 checking -> wa-dor 180 USD #tax-paid
-";
+    let text = "base USD\ncommodity USD\npurpose tax-paid\npurpose german-income-tax : tax-paid\nkind tax-authority : entity\n  purpose german-income-tax\nentity wa-dor : tax-authority\n2026-01-01 checking -> wa-dor 180 USD #tax-paid\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -316,18 +241,7 @@ account checking
 #[test]
 fn sibling_purposes_of_one_rank_still_disagree_under_the_same_root() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose salary : wages
-purpose honoraria : wages
-entity employer : entity
-  purpose salary
-entity agency : entity
-  purpose honoraria
-2026-01-01 employer -> agency 1_000 USD
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose salary : wages\npurpose honoraria : wages\nentity employer : entity\n  purpose salary\nentity agency : entity\n  purpose honoraria\n2026-01-01 employer -> agency 1_000 USD\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -340,22 +254,7 @@ entity agency : entity
 #[test]
 fn a_party_outranks_its_kind_and_the_written_purpose_outranks_both() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose salary : wages
-purpose tax-paid : spending
-purpose groceries : spending
-kind payroll-agency : entity
-  pays wages
-entity acme : payroll-agency
-entity wa-dor : entity
-  purpose tax-paid
-account checking
-2026-01-01 acme -> wa-dor 180 USD
-2026-01-02 acme -> wa-dor 20 USD #groceries
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose salary : wages\npurpose tax-paid\npurpose groceries\nkind payroll-agency : entity\n  pays wages\nentity acme : payroll-agency\nentity wa-dor : entity\n  purpose tax-paid\n2026-01-01 acme -> wa-dor 180 USD\n2026-01-02 acme -> wa-dor 20 USD #groceries\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -373,19 +272,7 @@ account checking
 #[test]
 fn account_takes_maps_the_source_purpose_on_incoming_flows() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose pretax-deferral : income
-kind payroll-agency : entity
-  purpose wages
-kind retirement-account : asset
-  takes pretax-deferral from wages
-entity acme : payroll-agency
-account retirement : retirement-account
-2026-01-01 retirement <- acme 400 USD
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose pretax-deferral\nkind payroll-agency : entity\n  purpose wages\nkind retirement-account : asset\n  takes pretax-deferral from wages\nentity acme : payroll-agency\n2026-01-01 retirement <- acme 400 USD\nentity me\n  retirement : retirement-account\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -402,21 +289,7 @@ account retirement : retirement-account
 #[test]
 fn contract_templates_use_the_same_party_and_account_purpose_rules() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose pretax-deferral : income
-kind payroll-agency : entity
-  purpose wages
-kind retirement-account : asset
-  takes pretax-deferral from wages
-entity acme : payroll-agency
-account retirement : retirement-account
-contract deferral with acme
-  400 USD monthly on 1 into retirement
-  from 2026-01-01
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose pretax-deferral\nkind payroll-agency : entity\n  purpose wages\nkind retirement-account : asset\n  takes pretax-deferral from wages\nentity acme : payroll-agency\ncontract deferral with acme\n  400 USD monthly on 1 into retirement\n  from 2026-01-01\nentity me\n  retirement : retirement-account\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -432,18 +305,7 @@ contract deferral with acme
 #[test]
 fn a_written_purpose_outranks_a_party_kind() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose groceries : spending
-purpose interest : income
-kind payroll-agency : entity
-  purpose wages
-entity acme : payroll-agency
-account checking
-2026-01-01 checking <- acme 400 USD #interest
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose groceries\npurpose interest\nkind payroll-agency : entity\n  purpose wages\nentity acme : payroll-agency\n2026-01-01 checking <- acme 400 USD #interest\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -459,22 +321,7 @@ account checking
 #[test]
 fn a_promises_purpose_outranks_its_party_kind_and_a_written_leg_outranks_the_promise() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose bonus : income
-purpose tax-paid : spending
-kind payroll-agency : entity
-  pays wages
-entity acme : payroll-agency
-account checking
-contract pay with acme
-  400 USD monthly on 1 into checking
-  #bonus
-  from 2026-01-01
-  -> checking 100 USD #tax-paid
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose bonus\npurpose tax-paid\nkind payroll-agency : entity\n  pays wages\nentity acme : payroll-agency\ncontract pay with acme\n  400 USD monthly on 1 into checking\n  #bonus\n  from 2026-01-01\n  -> checking 100 USD #tax-paid\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -494,20 +341,7 @@ contract pay with acme
 #[test]
 fn an_account_take_rewrites_what_the_ends_said_and_never_what_the_line_wrote() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-purpose wages : income
-purpose pretax-deferral : income
-kind payroll-agency : entity
-  purpose wages
-kind retirement-account : asset
-  takes pretax-deferral from wages
-entity acme : payroll-agency
-account retirement : retirement-account
-2026-01-01 retirement <- acme 400 USD
-2026-01-02 retirement <- acme 400 USD #wages
-";
+    let text = "base USD\ncommodity USD\npurpose wages\npurpose pretax-deferral\nkind payroll-agency : entity\n  purpose wages\nkind retirement-account : asset\n  takes pretax-deferral from wages\nentity acme : payroll-agency\n2026-01-01 retirement <- acme 400 USD\n2026-01-02 retirement <- acme 400 USD #wages\nentity me\n  retirement : retirement-account\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -529,28 +363,8 @@ account retirement : retirement-account
 fn quoted_unit_price_records_both_typed_flow_quantities() {
     let path = "journal/2026/01.ax";
     for text in [
-        "\
-base USD
-commodity USD
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account assets/checking
-account assets/brokerage
-2026-01-01 checking -> brokerage 7 VTI @ 285.70 USD
-2026-01-02 checking 1_999.90 USD -> brokerage 7 VTI @ 285.70 USD
-",
-        "\
-base USD
-commodity USD
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account assets/checking
-account assets/brokerage
-2026-01-01 checking -> brokerage 7 VTI @ 285.70 USD
-2026-01-02 checking -> brokerage 7 VTI @ 285.70 USD
-",
+        "base USD\ncommodity USD\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-01-01 checking -> brokerage 7 VTI @ 285.70 USD\n2026-01-02 checking 1_999.90 USD -> brokerage 7 VTI @ 285.70 USD\nentity me\n  assets/checking : asset\n  assets/brokerage : asset\n",
+        "base USD\ncommodity USD\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-01-01 checking -> brokerage 7 VTI @ 285.70 USD\n2026-01-02 checking -> brokerage 7 VTI @ 285.70 USD\nentity me\n  assets/checking : asset\n  assets/brokerage : asset\n",
     ] {
         let (file, syntax) = parse(FileId(0), text, Folder::of(path));
         // The line with both amounts is the v4 spelling, and says so once.
@@ -573,28 +387,8 @@ account assets/brokerage
 fn quoted_unit_price_rejects_disagreeing_explicit_amounts() {
     let path = "journal/2026/01.ax";
     for text in [
-        "\
-base USD
-commodity USD
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account assets/checking
-account assets/brokerage
-2026-01-01 checking 1_999.90 USD -> brokerage 7 VTI @ 285.70 USD
-2026-01-02 checking 2_000.00 USD -> brokerage 7 VTI @ 285.70 USD
-",
-        "\
-base USD
-commodity USD
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account assets/checking
-account assets/brokerage
-2026-01-01 checking              -> brokerage 7 VTI @ 285.70 USD
-2026-01-02 checking 2_000.00 USD -> brokerage 7 VTI @ 285.70 USD
-",
+        "base USD\ncommodity USD\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-01-01 checking 1_999.90 USD -> brokerage 7 VTI @ 285.70 USD\n2026-01-02 checking 2_000.00 USD -> brokerage 7 VTI @ 285.70 USD\nentity me\n  assets/checking : asset\n  assets/brokerage : asset\n",
+        "base USD\ncommodity USD\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-01-01 checking              -> brokerage 7 VTI @ 285.70 USD\n2026-01-02 checking 2_000.00 USD -> brokerage 7 VTI @ 285.70 USD\nentity me\n  assets/checking : asset\n  assets/brokerage : asset\n",
     ] {
         let (file, syntax) = parse(FileId(0), text, Folder::of(path));
         // Two amounts and a price are the one way to disagree, so both texts are the v4 spelling.
@@ -609,12 +403,7 @@ account assets/brokerage
 #[test]
 fn commodity_without_pays_cannot_be_used_as_a_party() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity VTI
-account assets/fidelity
-2026-01-01 fidelity <- VTI 10 USD
-";
+    let text = "base USD\ncommodity VTI\n2026-01-01 fidelity <- VTI 10 USD\nentity me\n  assets/fidelity : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -668,15 +457,7 @@ asset condo : property
 #[test]
 fn against_resolves_a_unique_earlier_transaction_for_flows_and_measures() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-commodity HR
-account assets/checking
-2026-01-01 checking -> ? 10 USD ^invoice
-2026-01-02 checking -> ? 3 USD against ^invoice
-2026-01-03 me worked 5 HR against ^invoice
-";
+    let text = "base USD\ncommodity USD\ncommodity HR\n2026-01-01 checking -> ? 10 USD ^invoice\n2026-01-02 checking -> ? 3 USD against ^invoice\n2026-01-03 me worked 5 HR against ^invoice\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -698,7 +479,7 @@ fn against_rejects_unknown_and_ambiguous_transaction_codes() {
     ];
     for (records, expected) in cases {
         let path = "journal/2026/01.ax";
-        let text = format!("base USD\ncommodity USD\naccount assets/checking\n{records}");
+        let text = format!("base USD\ncommodity USD\n{records}entity me\n  assets/checking : asset");
         let (file, syntax) = parse(FileId(0), &text, Folder::of(path));
         assert!(syntax.is_empty(), "{syntax:?}");
         let (_, diagnostics) = build(&[Source { path, file, embedded: false }]);
@@ -718,12 +499,7 @@ fn against_rejects_unknown_and_ambiguous_transaction_codes() {
 #[test]
 fn malformed_journal_text_returns_diagnostics_without_panicking() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-2026-01-01 checking -> ? 1 USD ^still-lowerable ^
-";
+    let text = "base USD\ncommodity USD\n2026-01-01 checking -> ? 1 USD ^still-lowerable ^\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(!syntax.is_empty(), "the malformed trailing code needs a syntax diagnostic");
     let (book, _diagnostics) = build(&[Source { path, file, embedded: false }]);
@@ -732,20 +508,10 @@ account assets/checking
 
 #[test]
 fn computed_contract_terms_use_the_native_amount_grammar() {
-    let text = "\
-base USD
-commodity USD
-commodity VTI
-account assets/checking
-contract c with p
-  12% of 100 USD monthly from checking
-  buy VTI for 3/4 of 100 USD monthly from checking
-  + 5% of 100 USD
-  due 5d else + 2% of 100 USD
-";
+    let text = "base USD\ncommodity USD\ncommodity VTI\nentity p\ncontract c with p\n  12% of 100 USD monthly from checking\n  buy VTI for 3/4 of 100 USD monthly from checking\n  + 5% of 100 USD\n  due 5d else + 2% of 100 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of("contracts.ax"));
     assert!(syntax.is_empty(), "{syntax:?}");
-    assert_eq!(file.items.len(), 5);
+    assert_eq!(file.items.len(), 7, "the native amount grammar also keeps the explicit party and owner declarations");
     let (book, diagnostics) = build(&[Source { path: "contracts.ax", file, embedded: false }]);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let contract = &book.contracts[Id::new(0)];
@@ -769,17 +535,7 @@ fn derive_of(law: &Law) -> (Id<axiom_model::Derived>, NodeId) {
 #[test]
 fn a_contracts_also_is_the_law_that_derives_for_its_occurrences() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-commodity VTI
-account assets/checking
-account assets/savings
-contract c with p
-  5 USD monthly from checking
-  buy VTI for 10 USD monthly from checking
-  also -> savings 2 * amount / 2 ^match
-";
+    let text = "base USD\ncommodity USD\ncommodity VTI\nentity p\ncontract c with p\n  5 USD monthly from checking\n  buy VTI for 10 USD monthly from checking\n  also -> savings 2 * amount / 2 ^match\nentity me\n  assets/checking : asset\n  assets/savings : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -805,14 +561,7 @@ contract c with p
 #[test]
 fn an_also_with_a_when_is_a_law_that_derives_only_where_it_holds() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-contract c with p
-  500 USD monthly from checking
-  also + 5% of amount when value(amount, USD) > 100 USD
-";
+    let text = "base USD\ncommodity USD\nentity p\ncontract c with p\n  500 USD monthly from checking\n  also + 5% of amount when value(amount, USD) > 100 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
     let (book, diagnostics) = build(&[Source { path, file, embedded: false }]);
@@ -826,21 +575,7 @@ contract c with p
 #[test]
 fn contract_area_is_the_typed_denominator_for_measured_shares() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-commodity SQFT : measure
-kind person : entity
-entity greystar : person
-entity studio : person
-account assets/checking
-account assets/studio-bank
-  owner studio
-contract flat with greystar
-  2_900 USD monthly from checking
-  area 1_000 SQFT
-  share 120 SQFT for studio
-";
+    let text = "base USD\ncommodity USD\ncommodity SQFT : measure\nkind person : entity\nentity greystar : person\nentity studio : person\n  assets/studio-bank : asset\n    owner studio\ncontract flat with greystar\n  2_900 USD monthly from checking\n  area 1_000 SQFT\n  share 120 SQFT for studio\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -863,17 +598,7 @@ contract flat with greystar
 #[test]
 fn a_share_for_a_party_is_made_as_a_flow_it_bears_and_the_book_is_told_it_owes_nothing_yet() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-kind person : entity
-entity greystar : person
-entity ben : person
-account assets/checking
-contract flat with greystar
-  2_900 USD monthly from checking
-  share 1/3 for ben
-";
+    let text = "base USD\ncommodity USD\nkind person : entity\nentity greystar : person\nentity ben : person\ncontract flat with greystar\n  2_900 USD monthly from checking\n  share 1/3 for ben\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
     let (book, diagnostics) = build(&[Source { path, file, embedded: false }]);
@@ -886,19 +611,7 @@ contract flat with greystar
 #[test]
 fn contract_area_rejects_zero_measure_before_lowering_the_contract() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-commodity SQFT : measure
-kind person : entity
-entity greystar : person
-entity studio : person
-account assets/checking
-contract flat with greystar
-  2_900 USD monthly from checking
-  area 0 SQFT
-  share 120 SQFT for studio
-";
+    let text = "base USD\ncommodity USD\ncommodity SQFT : measure\nkind person : entity\nentity greystar : person\nentity studio : person\ncontract flat with greystar\n  2_900 USD monthly from checking\n  area 0 SQFT\n  share 120 SQFT for studio\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -912,21 +625,7 @@ contract flat with greystar
 #[test]
 fn contract_deposit_keeps_its_amount_and_named_holding() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-kind person : entity
-entity me : person
-entity dana : person
-account checking
-  owner me
-account escrow
-  owner me
-contract lease with dana
-  1_200 USD monthly on 1 into checking
-  from 2025-07-01
-  deposit 2_350 USD into escrow
-";
+    let text = "base USD\ncommodity USD\nkind person : entity\nentity me : person\n  checking : asset\n    owner me\n  escrow : asset\n    owner me\nentity dana : person\ncontract lease with dana\n  1_200 USD monthly on 1 into checking\n  from 2025-07-01\n  deposit 2_350 USD into escrow\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -940,19 +639,7 @@ contract lease with dana
 #[test]
 fn contract_deposit_defaults_to_its_first_schedule_holding() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-kind person : entity
-entity me : person
-entity dana : person
-account checking
-  owner me
-contract lease with dana
-  1_200 USD monthly on 1 into checking
-  from 2025-07-01
-  deposit 2_350 USD
-";
+    let text = "base USD\ncommodity USD\nkind person : entity\nentity me : person\n  checking : asset\n    owner me\nentity dana : person\ncontract lease with dana\n  1_200 USD monthly on 1 into checking\n  from 2025-07-01\n  deposit 2_350 USD\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -973,7 +660,7 @@ fn invalid_contract_deposits_do_not_leave_active_terms() {
     ];
     for (deposit, expected) in cases {
         let text = format!(
-            "base USD\ncommodity USD\nkind person : entity\nentity me : person\nentity dana : person\naccount checking\ncontract lease with dana\n  1 USD monthly from checking\n  from 2025-07-01\n  {deposit}\n"
+            "base USD\ncommodity USD\nkind person : entity\nentity me : person\n  checking : asset\nentity dana : person\ncontract lease with dana\n  1 USD monthly from checking\n  from 2025-07-01\n  {deposit}\n"
         );
         let (file, syntax) = parse(FileId(0), &text, Folder::of(path));
         assert!(syntax.is_empty(), "{syntax:?}");
@@ -997,7 +684,7 @@ fn measured_shares_reject_missing_and_mismatched_denominators() {
     ] {
         let path = "contracts.ax";
         let text = format!(
-            "base USD\ncommodity USD\ncommodity SQFT : measure\n{extra_unit}kind person : entity\nentity greystar : person\nentity studio : person\naccount assets/checking\ncontract flat with greystar\n  2_900 USD monthly from checking\n{area}  {share}\n"
+            "base USD\ncommodity USD\ncommodity SQFT : measure\n{extra_unit}kind person : entity\nentity greystar : person\nentity studio : person\ncontract flat with greystar\n  2_900 USD monthly from checking\n{area}  {share}\nentity me\n  assets/checking : asset\n"
         );
         let (file, syntax) = parse(FileId(0), &text, Folder::of(path));
         assert!(syntax.is_empty(), "{syntax:?}");
@@ -1013,19 +700,7 @@ fn measured_shares_reject_missing_and_mismatched_denominators() {
 #[test]
 fn contract_occurrence_uses_nearest_schedule_after_grace_and_binds_inputs_in_order() {
     let path = "journal/2026/02.ax";
-    let text = "\
-base USD
-commodity USD
-kind person : entity
-entity greystar : person
-account assets/checking
-contract flat with greystar
-  2_900 USD monthly on 1 from checking
-  grace 3d
-  input water USD
-2026-02-04 flat
-  -> water = 155 USD
-";
+    let text = "base USD\ncommodity USD\nkind person : entity\nentity greystar : person\ncontract flat with greystar\n  2_900 USD monthly on 1 from checking\n  grace 3d\n  input water USD\n2026-02-04 flat\n  -> water = 155 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1049,7 +724,7 @@ contract flat with greystar
     let schedule = book.promises.schedule(contract_id, axiom_model::ScheduleKind::Regular).unwrap();
     assert_eq!(schedule.days(due_window).collect::<Vec<_>>(), [axiom_core::Day::from_ymd(2026, 2, 1).unwrap()]);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    let txn = book.txns.iter().map(|(id, txn)| (id, txn)).find(|(_, txn)| txn.contract.is_some()).unwrap();
+    let txn = book.txns.iter().find(|(_, txn)| txn.contract.is_some()).unwrap();
     assert_eq!(txn.1.contract, Some(contract_id));
     assert_eq!(txn.1.contract_schedule, Some(axiom_model::ScheduleKind::Regular));
     assert_eq!(txn.1.day, axiom_core::Day::from_ymd(2026, 2, 4).unwrap());
@@ -1066,14 +741,7 @@ contract flat with greystar
 #[test]
 fn a_written_flow_can_fall_outside_its_recognition_period() {
     let path = "journal/2025/12.ax";
-    let text = "\
-base USD
-commodity USD
-kind person : entity
-entity insurer : person
-account assets/checking
-2025-12-12 checking -> insurer 1_140 USD for 2026
-";
+    let text = "base USD\ncommodity USD\nkind person : entity\nentity insurer : person\n2025-12-12 checking -> insurer 1_140 USD for 2026\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1088,18 +756,7 @@ account assets/checking
 #[test]
 fn equally_near_regular_and_standing_occurrences_are_ambiguous() {
     let path = "journal/2026/02.ax";
-    let text = "\
-base USD
-commodity USD
-commodity VTI
-kind person : entity
-entity broker : person
-account assets/checking
-contract invest with broker
-  50 USD monthly on 1 from checking
-  buy VTI for 500 USD monthly on 1 from checking
-2026-02-01 invest
-";
+    let text = "base USD\ncommodity USD\ncommodity VTI\nkind person : entity\nentity broker : person\ncontract invest with broker\n  50 USD monthly on 1 from checking\n  buy VTI for 500 USD monthly on 1 from checking\n2026-02-01 invest\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1110,14 +767,7 @@ contract invest with broker
 #[test]
 fn a_written_contract_amount_keeps_its_due_identity_and_tail() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-contract rent with landlord
-  2_900 USD monthly on 1 from checking
-2026-01-01 rent 3_000 USD ^paid \"January rent\"
-";
+    let text = "base USD\ncommodity USD\nentity landlord\ncontract rent with landlord\n  2_900 USD monthly on 1 from checking\n2026-01-01 rent 3_000 USD ^paid \"January rent\"\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1140,16 +790,7 @@ contract rent with landlord
 #[test]
 fn a_computed_buy_occurrence_keeps_a_typed_amount_root() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-  precision 2
-commodity VTI
-account assets/checking
-contract invest with broker
-  buy VTI for 500 USD monthly on 1 from checking
-2026-01-01 invest 12% of 100 VTI
-";
+    let text = "base USD\ncommodity USD\n  precision 2\ncommodity VTI\nentity broker\ncontract invest with broker\n  buy VTI for 500 USD monthly on 1 from checking\n2026-01-01 invest 12% of 100 VTI\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1169,12 +810,7 @@ contract invest with broker
 #[test]
 fn computed_balance_assertions_keep_a_sparse_typed_program() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-2026-01-31 checking = 50% of 100 USD
-";
+    let text = "base USD\ncommodity USD\n2026-01-31 checking = 50% of 100 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1248,15 +884,7 @@ fn filed_returns_keep_reported_tallies_and_events() {
 #[test]
 fn contract_waivers_and_endings_paint_timeline_and_bound_occurrences() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-contract phone with carrier
-  100 USD monthly on 1 from checking
-2026-01-15 phone waived until 2026-02-15 ^pause \"pause\"
-2026-02-20 phone ends
-";
+    let text = "base USD\ncommodity USD\nentity carrier\ncontract phone with carrier\n  100 USD monthly on 1 from checking\n2026-01-15 phone waived until 2026-02-15 ^pause \"pause\"\n2026-02-20 phone ends\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1278,15 +906,7 @@ contract phone with carrier
 #[test]
 fn end_events_retain_codes_and_descriptions() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-kind property : thing
-asset condo : property
-2026-01-15 checking ends ^closed \"retired\"
-2026-01-20 condo ends ^disposed \"given away\"
-";
+    let text = "base USD\ncommodity USD\nkind property : thing\nasset condo : property\n2026-01-15 checking ends ^closed \"retired\"\n2026-01-20 condo ends ^disposed \"given away\"\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1309,11 +929,11 @@ fn rejected_waiver_and_early_end_do_not_change_contract_terms() {
     let path = "journal/2026/01.ax";
     let cases = [
         (
-            "base USD\ncommodity USD\ncontract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n2026-01-15 phone waived ^one ^two\n",
+            "base USD\ncommodity USD\nentity carrier\ncontract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n2026-01-15 phone waived ^one ^two\nentity me\n  checking : asset\n",
             "duplicate-waiver-code",
         ),
         (
-            "base USD\ncommodity USD\ncontract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n2025-12-31 phone ends\n",
+            "base USD\ncommodity USD\nentity carrier\ncontract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n2025-12-31 phone ends\nentity me\n  checking : asset\n",
             "end-before-contract",
         ),
     ];
@@ -1326,7 +946,7 @@ fn rejected_waiver_and_early_end_do_not_change_contract_terms() {
             "expected {expected}, got {diagnostics:?}"
         );
         let contract = &book.contracts[Id::new(0)];
-        assert_eq!(contract.days.first(), Day::from_ymd(2026, 1, 1).unwrap());
+        assert_eq!(contract.days.first(), Day::from_ymd(2026, 1, 1).unwrap(), "{expected}: {diagnostics:#?}");
         assert_eq!(contract.days.last(), Day::MAX);
         assert!(contract.waiver_on(Day::from_ymd(2026, 1, 15).unwrap()).is_none());
         assert!(contract.ended.is_none());
@@ -1337,17 +957,7 @@ fn rejected_waiver_and_early_end_do_not_change_contract_terms() {
 #[test]
 fn a_written_occurrence_replaces_matching_legs_and_adds_typed_items() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-account assets/checking
-contract flat with landlord
-  2_900 USD monthly on 1 from checking
-  -> water-company 100 USD
-2026-01-01 flat 3_000 USD
-  -> water-company 200 USD
-  + 25 USD \"usage fee\" ^fee
-";
+    let text = "base USD\ncommodity USD\nentity landlord\nentity water-company\ncontract flat with landlord\n  2_900 USD monthly on 1 from checking\n  -> water-company 100 USD\n  from 2026-01-01\n2026-01-01 flat 3_000 USD\n  -> water-company 200 USD\n  + 25 USD \"usage fee\" ^fee\nentity me\n  checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1358,6 +968,7 @@ contract flat with landlord
     assert_eq!(occurrence.groups.len(), 1);
     let overlay = occurrence.groups[0].as_ref().expect("the occurrence replaces template group 0");
     assert_eq!(overlay.legs.len(), 1);
+    assert_eq!(overlay.template_legs.as_ref(), [Some(0)], "the lowerer keeps the resolved template slot");
     let usd = book.commodity("USD").unwrap();
     assert_eq!(
         overlay.legs[0].part,
@@ -1379,17 +990,7 @@ contract flat with landlord
 #[test]
 fn contract_percentage_leg_is_a_relative_header_quantity() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-  precision 2
-entity lumen
-account assets/checking
-account assets/retirement
-contract job with lumen
-  4_600 USD twice monthly on 15, last into checking
-  -> retirement 6%
-";
+    let text = "base USD\ncommodity USD\n  precision 2\nentity lumen\ncontract job with lumen\n  4_600 USD twice monthly on 15, last into checking\n  -> retirement 6%\nentity me\n  assets/checking : asset\n  assets/retirement : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1411,22 +1012,7 @@ contract job with lumen
 #[test]
 fn a_written_occurrence_can_add_a_new_recipient_leg_to_a_split_template() {
     let path = "journal/2026/01.ax";
-    let text = "\
-base USD
-commodity USD
-kind employer : entity
-kind tax-authority : entity
-entity lumen : employer
-entity irs : tax-authority
-account assets/checking
-account assets/retirement
-contract job with lumen
-  4_600 USD monthly on 15 into checking
-  -> retirement 6%
-2026-01-15 job
-  -> retirement 276 USD
-  -> irs        498 USD
-";
+    let text = "base USD\ncommodity USD\nkind employer : entity\nkind tax-authority : entity\nentity lumen : employer\nentity irs : tax-authority\ncontract job with lumen\n  4_600 USD monthly on 15 into checking\n  -> retirement 6%\n2026-01-15 job\n  -> retirement 276 USD\n  -> irs        498 USD\nentity me\n  assets/checking : asset\n  assets/retirement : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1442,6 +1028,7 @@ contract job with lumen
     assert_eq!(written.groups.len(), 1);
     let group = written.groups[0].as_ref().expect("the occurrence replaces template group 0");
     assert_eq!(group.legs.len(), 2);
+    assert_eq!(group.template_legs.as_ref(), [Some(0), None], "only the new recipient has no template slot");
     let flows: Vec<_> = txn.flows.ids().map(|id| &book.flows[id]).collect();
     assert_eq!(flows.len(), 2);
     assert_eq!((flows[0].from, flows[0].to), (book.entities[employer].place.unwrap(), retirement));
@@ -1453,20 +1040,7 @@ contract job with lumen
 #[test]
 fn contract_loan_retains_principal_asset_debt_and_initial_rate() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-kind property : thing
-asset condo : property
-entity rocket
-account assets/checking
-contract mortgage with rocket
-  loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo
-    prepay recasts
-  monthly on 1 from checking
-2024-02-20 mortgage
-2026-01-31 mortgage = 300_000 USD
-";
+    let text = "base USD\ncommodity USD\nkind property : thing\nasset condo : property\nentity rocket\ncontract mortgage with rocket\n  loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo\n    prepay recasts\n  monthly on 1 from checking\n2024-02-20 mortgage\n2026-01-31 mortgage = 300_000 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1515,19 +1089,7 @@ contract mortgage with rocket
 #[test]
 fn contract_loan_retains_typed_index_reset_limits() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-param sofr
-  2026 5%
-entity rocket
-account assets/checking
-contract mortgage with rocket
-  loan 320_000 USD on 2024-02-20 at 5.875% over 30y
-    resets 1y from 2029-03-01 to sofr + 2.5% cap 2% life 5%
-  monthly on 1 from checking
-2024-02-20 mortgage
-";
+    let text = "base USD\ncommodity USD\nparam sofr\n  2026 5%\nentity rocket\ncontract mortgage with rocket\n  loan 320_000 USD on 2024-02-20 at 5.875% over 30y\n    resets 1y from 2029-03-01 to sofr + 2.5% cap 2% life 5%\n  monthly on 1 from checking\n2024-02-20 mortgage\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1545,19 +1107,7 @@ contract mortgage with rocket
 #[test]
 fn invalid_loan_reset_does_not_create_a_partial_contract() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-param sofr
-  2026 5%
-entity rocket
-account assets/checking
-contract mortgage with rocket
-  loan 320_000 USD on 2024-02-20 at 5.875% over 30y
-    resets 1y from 2029-03-01 to sofr + 2.5% cap 2% cap 3%
-  monthly on 1 from checking
-2024-02-20 mortgage
-";
+    let text = "base USD\ncommodity USD\nparam sofr\n  2026 5%\nentity rocket\ncontract mortgage with rocket\n  loan 320_000 USD on 2024-02-20 at 5.875% over 30y\n    resets 1y from 2029-03-01 to sofr + 2.5% cap 2% cap 3%\n  monthly on 1 from checking\n2024-02-20 mortgage\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1570,18 +1120,7 @@ contract mortgage with rocket
 #[test]
 fn loan_origination_rejects_a_second_amount_without_partial_flows() {
     let path = "contracts.ax";
-    let text = "\
-base USD
-commodity USD
-kind property : thing
-asset condo : property
-entity rocket
-account assets/checking
-contract mortgage with rocket
-  loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo
-  monthly on 1 from checking
-2024-02-20 mortgage 10 USD
-";
+    let text = "base USD\ncommodity USD\nkind property : thing\nasset condo : property\nentity rocket\ncontract mortgage with rocket\n  loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo\n  monthly on 1 from checking\n2024-02-20 mortgage 10 USD\nentity me\n  assets/checking : asset\n";
     let (file, syntax) = parse(FileId(0), text, Folder::of(path));
     assert!(syntax.is_empty(), "{syntax:?}");
 
@@ -1650,8 +1189,7 @@ fn assert_record_indices(book: &axiom_model::book::Book<'_>) {
 /// What `build` says about a ledger that has `tail` after a contract, an account, a unit of work and an entity.
 fn rejections(tail: &str) -> (Vec<String>, Vec<String>) {
     let path = "journal/2026/01.ax";
-    let head = "base USD\ncommodity USD\ncommodity HR\naccount checking\nentity me\n\
-                contract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n";
+    let head = "base USD\ncommodity USD\ncommodity HR\nentity carrier\nentity me\n  checking : asset\ncontract phone with carrier\n  100 USD monthly from checking\n  from 2026-01-01\n";
     let text = format!("{head}{tail}");
     let (file, syntax) = parse(FileId(0), &text, Folder::of(path));
     let (_, diagnostics) = build(&[Source { path, file, embedded: false }]);

@@ -1,11 +1,9 @@
 //! Parties: the entities a book has, those written and those a journal implies, and who owns what.
 
-use axiom_core::{Diagnostic, Id, Interner, Loc, Map, Set, Sym, Tree};
-use axiom_syntax::{Decl, DeclKind, ExprKind};
+use axiom_core::{Diagnostic, Id, Interner, Map, Set, Sym, Tree};
+use axiom_syntax::{Decl, DeclKind};
 
-use super::commodities::Commodities;
-use super::mentions::Mentions;
-use super::{Resolving, Said, add_path_spellings, owner_names_in, strict_path_suffixes};
+use super::{Resolving, owner_names_in};
 use crate::book::{At, Entity, Purpose, Sort};
 use crate::collect::{Collected, Written};
 use crate::errors::Word;
@@ -26,11 +24,9 @@ type Written_<'a, 's> = (Written<'a, 's, Decl<'s>>, Option<Sym>);
 
 /// Which entities there are to be made, before any is.
 pub(super) struct Parties<'a, 's> {
-    /// In the order they are made: the written, the built in, then the implied.
+    /// In the order they are made: the written, contract-named, then the built in.
     pub drafts: Vec<EntityDraft<'s>>,
     written: Map<&'s str, Written_<'a, 's>>,
-    /// Where each implied party is first mentioned.
-    implied: Map<&'s str, Loc>,
     /// The names some account, entity or asset is owned by.
     pub owner_names: Set<&'s str>,
 }
@@ -51,38 +47,32 @@ pub(super) struct Entities<'s> {
     pub purposes: Vec<(Id<Entity>, At<Id<Purpose>>)>,
 }
 
-/// The entities written, those the journal and the contracts name that nothing declares, and the built-in ones; and the
-/// names of two words or more that a journal or a contract writes as an end, in the order they sort: what a reference
-/// may be an address of.
+/// The entities written, contract names that stand for their party, and the built-in entities.
 pub(super) fn find<'a, 's>(
-    said: Said<'_, 'a, 's>,
-    resolving: &Resolving<'_>,
-    commodities: &Commodities<'s>,
+    collected: &Collected<'a, 's>,
     names: &mut Interner<'s>,
     diags: &mut Vec<Diagnostic>,
-) -> (Parties<'a, 's>, Vec<&'s str>) {
-    let (written, first_paths, owner_names) = written_entities(said.collected, names, diags);
-    let (implied, references) = implied_parties(said, resolving, commodities, names, &written);
-    // A written suffix such as `acme` can resolve to one implied path such as `vendors/acme`; a second `acme`
-    // entity would make that reference ambiguous. All full paths are kept, so genuinely ambiguous suffixes are
-    // diagnosed by the scoped entity resolver.
-    let mut implied_paths: Vec<&'s str> = implied.keys().copied().collect();
-    implied_paths.sort_unstable();
-    let shadowed = strict_path_suffixes(&implied_paths);
+) -> Parties<'a, 's> {
+    let (written, first_paths, owner_names) = written_entities(collected, names, diags);
 
     let mut drafts: Vec<_> =
         first_paths.iter().map(|&path| EntityDraft { path, home: written[path].0.home() }).collect();
+    // An unwritten contract name with no `with` is the party it names. Treat that as a declaration, as the language
+    // has always allowed, while requiring every other party to be declared explicitly.
+    for contract in &collected.contracts {
+        if contract.node.party.is_none()
+            && !written.contains_key(contract.node.name.0)
+            && !drafts.iter().any(|draft| draft.path == contract.node.name.0)
+        {
+            drafts.push(EntityDraft { path: contract.node.name.0, home: contract.home() });
+        }
+    }
     for root in BUILT_IN {
-        if !written.contains_key(root) {
+        if !written.contains_key(root) && !drafts.iter().any(|draft| draft.path == root) {
             drafts.push(EntityDraft { path: root, home: Home::Builtin });
         }
     }
-    for path in implied_paths {
-        if !written.contains_key(path) && !shadowed.contains(path) {
-            drafts.push(EntityDraft { path, home: Home::Builtin });
-        }
-    }
-    (Parties { drafts, written, implied, owner_names }, references)
+    Parties { drafts, written, owner_names }
 }
 
 /// The entities written, each once (a repeat is said), in the order written, and the names things are owned by.
@@ -115,110 +105,6 @@ fn written_entities<'a, 's>(
     (written, first_paths, owner_names)
 }
 
-/// The parties that endpoint names and claims, contracts and `for` clauses mention and nothing declares, each with
-/// where it is first mentioned: a name that is an account, an asset, a kind or any such thing is not a party. And
-/// every name of two words or more that is mentioned, whatever it is.
-fn implied_parties<'a, 's>(
-    said: Said<'_, 'a, 's>,
-    resolving: &Resolving<'_>,
-    commodities: &Commodities<'s>,
-    names: &Interner<'s>,
-    written: &Map<&'s str, Written_<'a, 's>>,
-) -> (Map<&'s str, Loc>, Vec<&'s str>) {
-    let collected = said.collected;
-    let Mentions { first: mentioned, parties, .. } = Mentions::of(said.sites);
-    let references = of_two_words(&mentioned);
-    let mut places = Set::default();
-    for decl in collected.decls.iter().filter(|decl| matches!(decl.node.what, DeclKind::Account | DeclKind::Asset)) {
-        add_path_spellings(&mut places, decl.node.name.0);
-    }
-    let mut entities = spellings(written.keys().copied());
-    entities.extend(BUILT_IN);
-    // Kinds, purposes, commodities, systems and assets.
-    let mut others = Set::default();
-    others.extend(resolving.kinds.index.names.keys(names));
-    others.extend(resolving.purposes.index.names.keys(names));
-    for &name in commodities.by_name.keys() {
-        add_path_spellings(&mut others, name);
-    }
-    for (_, system) in resolving.seeing.systems.iter() {
-        add_path_spellings(&mut others, names.name(system.path));
-    }
-    for decl in collected.decls_of(DeclKind::Asset) {
-        add_path_spellings(&mut others, decl.node.name.0);
-    }
-    let contracts = spellings(collected.contracts.iter().map(|contract| contract.node.name.0));
-    let meant = Addressed::of(collected, written);
-    let mut implied = Map::default();
-    for (&path, &loc) in &mentioned {
-        if entities.contains(path) || places.contains(path) || others.contains(path) || meant.is_an_address(path) {
-            continue;
-        }
-        // A contract may be named for its party, but is not a party for being named.
-        if matches!(path, "self" | "issuer") || (contracts.contains(path) && !parties.contains(path)) {
-            continue;
-        }
-        implied.insert(path, loc);
-    }
-    (implied, references)
-}
-
-/// Every spelling a path of `paths` is written by: the path, each prefix of it, and each suffix of those.
-fn spellings<'s>(paths: impl Iterator<Item = &'s str>) -> Set<&'s str> {
-    let mut spellings = Set::default();
-    for path in paths {
-        add_path_spellings(&mut spellings, path);
-    }
-    spellings
-}
-
-/// The names of two words or more, in the order they sort: what a reference may be an address of.
-fn of_two_words<'s>(mentioned: &Map<&'s str, Loc>) -> Vec<&'s str> {
-    let mut references: Vec<&'s str> = mentioned.keys().copied().filter(|name| name.contains('/')).collect();
-    references.sort_unstable();
-    references
-}
-
-/// What the accounts' declarations say a reference of two words or more may be meant as: the written entities that fill
-/// some account's slots (before its name, after `at`, or as an argument of one of its lines), and the names accounts
-/// are called. A path that begins with one of the first or ends in one of the second is meant as an address: if no
-/// account has it, that is for the lookup to say, and the journal brings no party into being by it. Only in a book that
-/// writes some account as an address: any other is read as it always was, and its mentions make the parties they made.
-struct Addressed<'s> {
-    fillers: Set<&'s str>,
-    names: Set<&'s str>,
-    used: bool,
-}
-
-impl<'s> Addressed<'s> {
-    fn of(collected: &Collected<'_, 's>, written: &Map<&'s str, Written_<'_, 's>>) -> Addressed<'s> {
-        let (mut fillers, mut names, mut used) = (Set::default(), Set::default(), false);
-        let is_entity = |&word: &&str| written.contains_key(word) || word == "me";
-        for decl in collected.decls_of(DeclKind::Account) {
-            let (file, node) = (decl.file(), decl.node);
-            let leading: Vec<&str> =
-                node.name.0.rsplit_once('/').map_or(Vec::new(), |(words, _)| words.split('/').collect());
-            used |= !leading.is_empty() && leading.iter().all(is_entity);
-            let lines = file[node.props].iter().flat_map(|line| file[line.args].iter());
-            let args = lines.filter_map(|&arg| match file.exprs[arg].kind {
-                ExprKind::Name(name) => Some(name.0),
-                _ => None,
-            });
-            let named = leading.into_iter().chain(node.at.map(|at| at.0)).chain(args);
-            fillers.extend(named.filter(is_entity));
-            names.extend(node.name.0.rsplit('/').next());
-        }
-        Addressed { fillers, names, used }
-    }
-
-    /// Whether a path of two words or more begins with a filler or ends in an account's name.
-    fn is_an_address(&self, path: &str) -> bool {
-        self.used
-            && (path.split_once('/').is_some_and(|(first, _)| self.fillers.contains(first))
-                || path.rsplit_once('/').is_some_and(|(_, last)| self.names.contains(last)))
-    }
-}
-
 /// The entities made from the drafts, with their kinds and purposes resolved, indexed, and owned.
 pub(super) fn declare<'a, 's>(
     collected: &Collected<'a, 's>,
@@ -227,7 +113,7 @@ pub(super) fn declare<'a, 's>(
     names: &mut Interner<'s>,
     diags: &mut Vec<Diagnostic>,
 ) -> Entities<'s> {
-    let Parties { drafts, written, implied, owner_names } = parties;
+    let Parties { drafts, written, owner_names } = parties;
     let home_of: Map<&str, Home> = drafts.iter().map(|draft| (draft.path, draft.home)).collect();
     let mut purposes: Vec<(&str, At<Id<Purpose>>)> = Vec::new();
     let (mut tree, ids) = crate::paths::build(drafts.iter().map(|draft| draft.path), |path| {
@@ -242,7 +128,7 @@ pub(super) fn declare<'a, 's>(
                 });
                 (kind, purpose, *doc, Some(file.loc(node.name.0)))
             }
-            None => (resolving.kind_roots.entity, None, None, implied.get(path).copied()),
+            None => (resolving.kind_roots.entity, None, None, None),
         };
         purposes.extend(purpose.map(|purpose| (path, purpose)));
         Entity {

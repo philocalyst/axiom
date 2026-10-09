@@ -19,7 +19,6 @@ use crate::parser::{Parse, Parser, Reported, list_words};
 /// suggestion for a misspelling and the list in a message all read it.
 #[derive(Clone, Copy)]
 enum Keyword {
-    Account,
     Entity,
     Asset,
     Purpose,
@@ -42,8 +41,7 @@ enum Keyword {
     Format,
 }
 
-const KEYWORDS: [(&str, Keyword); 21] = [
-    ("account", Keyword::Account),
+const KEYWORDS: [(&str, Keyword); 20] = [
     ("entity", Keyword::Entity),
     ("asset", Keyword::Asset),
     ("purpose", Keyword::Purpose),
@@ -149,7 +147,6 @@ impl<'s> Parser<'s> {
             return self.unknown_keyword(line, keyword, word, first);
         };
         match kind {
-            Keyword::Account => self.decl(line, DeclKind::Account),
             Keyword::Entity => self.decl(line, DeclKind::Entity),
             Keyword::Asset => self.decl(line, DeclKind::Asset),
             Keyword::Purpose => self.decl(line, DeclKind::Purpose),
@@ -207,6 +204,13 @@ impl<'s> Parser<'s> {
     /// the author probably meant.
     fn unknown_keyword(&mut self, line: &mut Line<'s>, keyword: Token<'s>, word: &str, first: bool) -> Parse<()> {
         match word {
+            "account" => {
+                return self.fail(
+                    Diagnostic::error("removed-form", "accounts are positions nested under their agent")
+                        .label(keyword.loc, "`account` is no longer a declaration")
+                        .help("write `entity chase` with an indented `checking : deposit` position"),
+                );
+            }
             "every" | "plan" => return self.fail(plan_is_a_contract(keyword.loc, word)),
             "layout" => return self.fail(layout_is_gone(self.line_loc(line))),
             _ => {}

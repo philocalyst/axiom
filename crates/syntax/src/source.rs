@@ -208,9 +208,13 @@ impl<'s> Parser<'s> {
 
     /// The rest of a `known-as` line, after the keyword: `PATTERN, …`.
     pub fn known_as(&mut self) -> Parse<()> {
+        let start = self.peek().loc.start as usize;
         self.bump();
         loop {
-            let pattern = self.pattern()?;
+            let mut pattern = self.pattern()?;
+            // Child filtering uses the indentation at the beginning of the
+            // declaration line, before the `known-as` keyword.
+            pattern.loc = self.loc_from(start);
             self.push(pattern);
             if self.eat(Punct::Comma).is_none() {
                 return self.expect_eol();
@@ -227,6 +231,7 @@ impl<'s> Parser<'s> {
         if self.depth == MAX_GROUPS {
             return self.fail(too_deep(self.peek().loc));
         }
+        let start = self.peek().loc.start as usize;
         self.depth += 1;
         let choices = self.choices();
         self.depth -= 1;
@@ -235,7 +240,7 @@ impl<'s> Parser<'s> {
         for choice in choices {
             self.push(choice);
         }
-        Ok(Pattern { choices: self.since(mark) })
+        Ok(Pattern { choices: self.since(mark), loc: self.loc_from(start) })
     }
 
     fn choices(&mut self) -> Parse<Vec<Sequence<'s>>> {

@@ -1,10 +1,10 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food
-account equity/opening
-
-2025-12-31 equity/opening -> checking 1_000 USD
-0000-01-08 checking -> food 84.20 USD
-9999-12-31 checking -> food 1.00 USD
+2025-12-31 opening-source -> checking 1_000 USD
+0000-01-08 checking -> food-store 84.20 USD #food
+9999-12-31 checking -> food-store 1.00 USD #food
+entity me : person
+  checking : deposit
+entity opening-source : org
+entity food-store : org

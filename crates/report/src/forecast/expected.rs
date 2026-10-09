@@ -182,7 +182,14 @@ mod tests {
             .into();
         let group: Vec<Posting> = buys
             .iter()
-            .map(|&(ref flow, posted)| Posting { id: PostingId::Journal(template), flow, posted, settlement: None })
+            .map(|&(ref flow, posted)| Posting {
+                id: PostingId::Journal(template),
+                flow,
+                posted,
+                settlement: None,
+                runtime: None,
+                order: None,
+            })
             .collect();
         // The last buy fetched 5.400 shares for 1,500.00: the projection buys the same 1,500.00
         // at that price, not the median share count at some other cost.
@@ -268,6 +275,8 @@ mod tests {
             buys: None,
             deposit: None,
             deposit_holding: None,
+            deposit_due: None,
+            deposit_tab: None,
             loan: None,
             rates: Vec::new(),
             ended: None,

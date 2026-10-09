@@ -1,7 +1,7 @@
 # 04 — A freelance designer
 
 A single-member design studio's books for tax year 2025, carried through the
-2026-04-15 return close. This source now uses the v4 model: parties and purposes
+2026-04-15 return close. This source uses the native v5 model: parties and purposes
 classify each flow, claims represent invoices and bills, and measurements record
 business mileage. `accounts.ax` holds accounts, kinds, purposes, parties, and
 classification laws; `tax.ax` supplies the sole-proprietor tax laws; `plans.ax`
@@ -10,7 +10,7 @@ source event and statement; `prices/prices.ax` declares the IRS mileage rate.
 
 ## Preserved independent tax calculation
 
-Run `python3 ../verify/verify04.py`. The verifier reads the current v4 journal,
+Run `python3 ../verify/verify04.py`. The verifier reads the current journal,
 claims, purpose tags, measures, and price rows directly. It does not parse with
 Axiom or copy report output. Its arithmetic reproduces the established 2025
 figures:
@@ -46,9 +46,10 @@ processor fee. Estimated payments retain their tax year even when paid in 2026.
 
 ## Verification status
 
-`outputs/` contains historical v3 snapshots and should not be treated as current
-v4 CLI evidence. A root-native model inventory currently reports 449 flows, 439
-transactions, 3 contracts, and 60 laws. One claim-waiver event still needs its
-native statement-lowering path; the source uses the documented `^claim waived`
-form, and the root inventory reports that blocker explicitly. Runtime fold,
-report, and golden-output parity have not yet been verified for this project.
+`python3 ../verify/verify04.py` passes and reproduces the independent tax figures
+above. The native v5 check completes without errors: 457 flows, 62 places, 27 laws,
+and net worth of $70,222.47, with two overdue-invoice warnings and one estimated-tax
+warning. Native `tax 2025` matches the independent calculation: expenses $13,471.01,
+net profit $61,328.99, self-employment tax $8,665.51, AGI $44,342.35, income tax
+$2,506.37, and $71.88 owed. Files under `outputs/` are historical captures and have
+not been regenerated.

@@ -14,8 +14,11 @@ entity ny-pfl : tax-authority             // paid family leave premium
 // Lenders and servicers
 entity rocket : lender
   known-as "ROCKET MORTGAGE*", "ROCKET MTG*"
+  escrow : escrow
 entity newrez : lender
   known-as "NEWREZ*", "SHELLPOINT*"
+  escrow2 : escrow
+    opened 2026-05-20
 entity sf-fcu : lender                    // the car loan
   known-as "SF FEDERAL CU*"
 entity title-co : title-company
@@ -35,9 +38,14 @@ entity smile-dental, nyu-langone, sunset-pediatrics : health-provider
 entity blue-shield : health-insurer
 entity healthequity : plan-administrator  // the HSA
   known-as "HEALTHEQUITY*"
+  hsa : hsa
+    owner jamie
+    coverage self-only
 entity benefit-admin : plan-administrator // the dependent-care FSA
   known-as "WEX*", "BENEFITWALLET*"
 
+  dcfsa : fsa // ✗ 02a1: kind `fsa` does not exist in std or us
+    owner jamie
 // Home and city
 entity pge : utility
   known-as "PG&E*"
@@ -47,7 +55,16 @@ entity west-84th : landlord               // the New York apartment
   known-as "WEST 84TH ST LLC*"
 entity alameda-county : tax-authority     // property tax on the house
 entity little-oaks : daycare
-entity ny-529, scholarshare : plan-administrator
+entity ny-529 : plan-administrator
+  529-noa : 529-plan
+    owner family
+    beneficiary noa
+    opened 2026-10-20
+entity scholarshare : plan-administrator
+
+  529-tara : 529-plan
+    owner jamie
+    beneficiary tara
 
 // People who are neither owners nor employers
 entity grandma : person                   // Priya's mother, who gives to the 529

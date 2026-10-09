@@ -532,7 +532,7 @@ pub struct Txn<'s> {
 /// one amount and a price are an exchange inside it: `fidelity -> 1.62 VTI @ 297 USD` (a sale) has the end on both
 /// sides and the amount on the source's, `fidelity <- 7 VTI @ 285.70 USD` (a purchase) has it on the target's. A flow
 /// with no date is what an `also` line of a declaration says.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Flow<'s> {
     /// What leaves.
     pub from: Side<'s>,
@@ -628,7 +628,7 @@ pub struct Body<'s> {
 }
 
 /// One side of a header: `checking`, `checking 2_000 USD`, `7 VTI`, or nothing.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Side<'s> {
     /// The end, or `None` when the side is left to the legs or to inference.
     pub end: Option<End<'s>>,
@@ -753,7 +753,7 @@ pub struct Leg<'s> {
 /// and codes. `32.10 USD #groceries` is carved out of the header's amount,
 /// `+ 12% of ^bldg-water #utilities` comes on top of it, and `- 6%
 /// #selling-costs` is taken off it.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct LineItem<'s> {
     /// The `///` block above it.
     pub doc: Option<Doc<'s>>,
@@ -930,6 +930,8 @@ pub enum Verb<'s> {
     /// the sum of the items under it when no amount is written. Which of the two
     /// is an owner is the model's to say.
     Owes { creditor: Name<'s>, amount: Option<Amount<'s>> },
+    /// `cleo owes me = 95.70 USD`: the balance of the pair's claim tab.
+    OwesValue { creditor: Name<'s>, amount: Amount<'s> },
     /// `now …`: the subject's declaration, restated from this day.
     Now(Change<'s>),
     /// `worked 6.5 HR`: work done. The tail says what for and for whom.
@@ -939,7 +941,7 @@ pub enum Verb<'s> {
     /// `waived`: the occurrence due that day, or with `until` every one in the
     /// span, is kept at nothing; a claim is forgiven, for a purpose and items if
     /// part of it is recoverable.
-    Waived,
+    Waived(Option<Amount<'s>>),
     /// `ends`: an account, promise or asset is done.
     Ends,
     /// `settled`, `void` or `returned`, of what a code names.
@@ -1080,7 +1082,7 @@ pub struct Opening<'s> {
 
 /// `contract NAME [: KIND] [with PARTY]` and its indented lines: a promise of flows with
 /// one party. The schedule lines come first; the rest come in any order.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Contract<'s> {
     pub name: Name<'s>,
     /// `contract NAME : KIND`: the kind of contract it is, whose slots its lines fill.
@@ -1131,7 +1133,7 @@ pub struct Schedule<'s> {
 
 /// `due SPAN [else ITEM]`: how long after a due day a promise is still kept,
 /// and what is added when it passes.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Deadline<'s> {
     pub span: Span,
     pub otherwise: Option<LineItem<'s>>,
@@ -1148,7 +1150,7 @@ pub struct Fill<'s> {
 
 /// `also ITEM | FLOW [when EXPR]`: what always comes with something. A flow
 /// with no date, or an item, whose amounts are expressions of the law grammar.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Also<'s> {
     /// What comes with it.
     pub line: AlsoLine<'s>,
@@ -1159,7 +1161,7 @@ pub struct Also<'s> {
 }
 
 /// What an [`Also`] adds.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum AlsoLine<'s> {
     /// `- 2.9% + 0.30 USD #fees`: an item of every flow.
     Item(LineItem<'s>),
@@ -1182,6 +1184,9 @@ pub struct Decl<'s> {
     pub kind: Option<Name<'s>>,
     /// `account NAME : KIND at NAME`: the institution the account is with.
     pub at: Option<Name<'s>>,
+    /// A position's recurring loan terms, written as `monthly on 1 from bank`.
+    /// Kept separate from its ordinary properties and only present on positions.
+    pub schedule: Option<Schedule<'s>>,
     /// `entity NAME #PURPOSE`: what flows with this party are for.
     pub purpose: Option<Name<'s>>,
     /// `budget 900 USD monthly`, under a purpose.
@@ -1226,7 +1231,7 @@ pub struct Budget<'s> {
 
 /// `NAME ARG*`: arguments are expressions, commas skipped. `has born date`,
 /// `holds USD, EUR`, `lives us/ca from 2026-01-01`, `share 120 SQFT for studio`.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Prop<'s> {
     /// The property's name: `has`, `lives`, `share`.
     pub name: Name<'s>,
@@ -1246,7 +1251,7 @@ pub struct Nested<'s>(pub Prop<'s>);
 /// `has NAME RANGE [MULT] [by WEIGHT]`: a slot that the things of a kind have, what it takes, how many it takes and
 /// what weighs them. `has beneficiary person`, `has coverage one of self-only | family`, `has owners person some by
 /// share`.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Has<'s> {
     pub name: Name<'s>,
     pub takes: Takes<'s>,
@@ -1396,6 +1401,8 @@ pub struct NamedPattern<'s> {
 pub struct Pattern<'s> {
     /// `&file[pattern.choices]`
     pub choices: Many<Sequence<'s>>,
+    /// The source extent, used to keep an enclosing declaration's direct lines separate from nested positions.
+    pub loc: Loc,
 }
 
 /// One choice of a pattern: what follows what.
@@ -1474,7 +1481,7 @@ pub enum Repeat {
 // ─── Laws ───────────────────────────────────────────────────────────────────
 
 /// `law NAME` with an indented trigger and steps.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Law<'s> {
     /// For a top-level law this is also the [`Item::doc`].
     pub doc: Option<Doc<'s>>,

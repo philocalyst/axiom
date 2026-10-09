@@ -1,17 +1,17 @@
 error[derive-cycle]: the laws of this book derive each other's flows without end
-   ╭─[105-derive-cycle.ax:11:3]
+   ╭─[105-derive-cycle.ax:13:3]
    │
- 4 │ purpose rebate : income
+ 4 │ purpose rebate
  5 │   also - 50% of amount #tip
    │   ────────────┬────────────
    │               ╰── 2. the `also` of purpose `#rebate` derives from it
    ⋮
-10 │ kind rewards : credit-card
-11 │   also issuer -> self 2% of amount #rebate
+12 │ kind rewards : credit-card
+13 │   also issuer -> self 2% of amount #rebate
    │   ──────────────────┬─┬───────────────────
    │                     │ ╰── 1. the `also` of kind `rewards` derives from it
    │                     ╰── 3. and the `also` of kind `rewards` would derive again from what that made: not made
-   ⋮
+14 │ 2025-12-31 market -> checking 1_000.00 USD
 15 │ 2026-01-05 visa -> shop 100.00 USD #groceries
    │ ──────────────────────┬──────────────────────
    │                       ╰── the flow that started it

@@ -240,6 +240,8 @@ pub enum Heading {
     Flow(u32),
     /// Only the end it names, which the legs share, and what it says of their total, when it says anything.
     Source { end: Endpoint, total: Option<Quantity> },
+    /// A gross owner-junction flow that the solver leaves whole while its split legs are rebased to the owner's holding.
+    Through { end: Endpoint, total: Option<Quantity>, gross: u32 },
 }
 
 impl Made {
@@ -248,7 +250,7 @@ impl Made {
     pub fn takes_from(&self) -> FlowSide {
         match self.header {
             Heading::Flow(_) => FlowSide::Out,
-            Heading::Source { .. } => self.side.other(),
+            Heading::Source { .. } | Heading::Through { .. } => self.side.other(),
         }
     }
 }

@@ -1,5 +1,5 @@
-warning[fun]: me: 297.01 USD in 2025-10 against a limit of 120.00 USD, over by 177.01 USD
-   ╭─[journal/2025/10.ax:6:1]
+warning[fun]: me: 323.02 USD in 2025-10 against a limit of 120.00 USD, over by 203.02 USD
+   ╭─[journal/2025/10.ax:49:1]
    │
  3 │ 2025-10-01 checking -> gym      29 USD
    │ ───────────────────┬──────────────────
@@ -7,13 +7,21 @@ warning[fun]: me: 297.01 USD in 2025-10 against a limit of 120.00 USD, over by 1
    ⋮
  6 │ 2025-10-02 checking -> jo             (240 USD)    ^check-1027
    │ ───────────────────────────────┬──────────────────────────────
-   │                                ╰── this flow: 240.00 USD from checking to jo
+   │                                ╰── 2025-10-02: 240.00 USD from checking to jo
+   ⋮
+28 │ 2025-10-15 visa     -> ?              28.01 USD    #fun
+   │ ───────────────────────────┬───────────────────────────
+   │                            ╰── 2025-10-15: 28.01 USD from visa to ?
+   ⋮
+49 │ 2025-10-24 visa     -> ?           26.01 USD    #fun
+   │ ──────────────────────────┬─────────────────────────
+   │                           ╰── this flow: 26.01 USD from visa to ?
    │
-   ├─[accounts.ax:77:1]
+   ├─[accounts.ax:69:1]
    │
-77 │ budget fun 120 USD monthly
+69 │ budget fun 120 USD monthly
    │ ─────────────┬────────────
-   │              ╰── 297.01 USD
+   │              ╰── 323.02 USD
 
 warning[dining]: me: 163.17 USD in 2025-11 against a limit of 150.00 USD, over by 13.17 USD
    ╭─[journal/2025/11.ax:57:1]
@@ -34,9 +42,9 @@ warning[dining]: me: 163.17 USD in 2025-11 against a limit of 150.00 USD, over b
    │ ────────────────────────────────┬────────────────────────────────
    │                                 ╰── this flow: 18.83 USD from visa to ?
    │
-   ├─[accounts.ax:73:1]
+   ├─[accounts.ax:65:1]
    │
-73 │ budget dining 150 USD monthly
+65 │ budget dining 150 USD monthly
    │ ──────────────┬──────────────
    │               ╰── 163.17 USD
 
@@ -59,9 +67,9 @@ warning[dining]: me: 160.00 USD in 2025-12 against a limit of 150.00 USD, over b
    │ ────────────────────────────┬───────────────────────────
    │                             ╰── this flow: 14.47 USD from visa to ?
    │
-   ├─[accounts.ax:73:1]
+   ├─[accounts.ax:65:1]
    │
-73 │ budget dining 150 USD monthly
+65 │ budget dining 150 USD monthly
    │ ──────────────┬──────────────
    │               ╰── 160.00 USD
 

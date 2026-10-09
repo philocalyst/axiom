@@ -15,19 +15,18 @@
 2024-12-26 dividend-source 44.41 USD -> fidelity 0.1549 VTI @ 286.68 USD // reinvested: 44.42 USD dividend
 2024-12-26 dividend-source -> fidelity 0.01 USD
 2024-12-28 dividend-source -> fidelity 75.53 USD
-2024-12-31 northwind -> 14_000.00 USD
-  retirement          1_958.33 USD   // 401(k) deferral
-  espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
-  irs       2_650.00 USD
-  payroll-office       1_071.00 USD   // Social Security and Medicare
-  checking            ...
+2024-12-31 me <- northwind 14_000.00 USD
+  -> retirement          1_958.33 USD #pre-tax-deferral   // 401(k) deferral
+  -> espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
+  -> irs       2_650.00 USD
+  -> payroll-office       1_071.00 USD   // Social Security and Medicare
+  -> checking            ...
 
 /// Employee stock purchase plan, July-December offering.
 /// Offering date price 116.36, purchase date price 142.47: the plan buys at 85% of the lower, 98.91.
 /// The purchase is `for me`: money the plan held becomes mine, shares I own.
-/// The discount of 4_315.92 USD is pay: it arrives from a wages place, so it counts as wages, and as a basis flow it raises the cost of these shares to their value.
-2024-12-31 espp-cash 9_799.99 USD -> etrade 99.0799 NWND @ 98.91 USD for me
-2024-12-31 northwind -> etrade[2024-12-31].basis 4_315.92 USD
+/// The purchase keeps its employee price and states the fair-market basis; tax.ax counts Northwind's reported discount as wages.
+2024-12-31 espp-cash 9_799.99 USD -> etrade 99.0799 NWND @ 98.91 USD for me basis 14_115.91 USD
 2024-12-31 interest-source -> savings 380.89 USD
 2024-12-31 interest-source -> fidelity 69.39 USD
 2024-12-31 checking = 26_817.30 USD

@@ -11,10 +11,15 @@ contract flights with airline
   1_150 USD yearly on 03-10 from trip-fund
   from 2026-03-10
 
-/// The hotel and the spending money. The trip fund will hold about 2,500.00 USD by
-/// then, so it pays what is left of it, and checking pays the rest.
+/// The trip fund has 1,500.00 USD now. After the 1,150.00 USD flight, 350.00 USD
+/// remains for the hotel. The forecast does not project the monthly transfers
+/// into the fund, so checking has an explicit contract for the other 1,000.00 USD.
 contract hotel-stay with hotel
-  1_350 USD yearly on 06-14 from trip-fund
+  350 USD yearly on 06-14 from trip-fund
+  from 2026-06-14
+
+contract hotel-balance with hotel
+  1_000 USD yearly on 06-14 from checking
   from 2026-06-14
 
 contract spending-money with hotel

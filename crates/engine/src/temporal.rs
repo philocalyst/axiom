@@ -104,6 +104,10 @@ fn hash_fault<H: Hasher>(fault: Fault, state: &mut H) {
             unit.hash(state);
             quote.hash(state);
         }
+        Fault::RatePolicyConflict { first, second } => {
+            first.hash(state);
+            second.hash(state);
+        }
         Fault::UnitMismatch { found, expected } => {
             found.hash(state);
             expected.hash(state);

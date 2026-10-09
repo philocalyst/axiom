@@ -1,44 +1,29 @@
-//! `axiom fmt --upgrade` changes how a book is spelled and never what it says.
-//!
-//! `tests/v4-syntax/examples` holds the examples as v4 wrote them. Each is upgraded in a copy, and two things are
-//! shown: the upgrade of it is the example as it is written now, and the one through every view the v4 text and its
-//! upgrade give the same answer, down to each diagnostic and each figure. Positions are the one thing allowed to differ,
-//! because the upgrade lays a file out again, and so is the warning that a file is written the v4 way, which the upgrade
-//! is for.
+//! The one-off v4 porter preserves old position ownership; `fmt --upgrade` is retired.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-/// What the examples are asked: the checks, the balance sheet at cost, the flows, the claims and a year's tax.
-const VIEWS: [&[&str]; 6] = [
-    &["check", "--json", "--all"],
-    &["balance", "--json"],
-    &["balance", "--value", "--monthly", "--json"],
-    &["flow", "--json"],
-    &["claims", "--json"],
-    &["tax", "2025", "--json"],
-];
+use std::process::{Command, Output};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("the workspace root")
 }
 
-/// The files under `dir` (or `dir` itself, when it is one), relative to it.
 fn files(dir: &Path) -> Vec<PathBuf> {
     fn walk(base: &Path, at: &Path, found: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(at).expect("a folder").flatten() {
             let path = entry.path();
-            match path.is_dir() {
-                true => walk(base, &path, found),
-                false => found.push(path.strip_prefix(base).expect("under the base").to_path_buf()),
+            if path.is_dir() {
+                walk(base, &path, found);
+            } else {
+                found.push(path.strip_prefix(base).expect("under the base").to_path_buf());
             }
         }
     }
     let mut found = Vec::new();
-    match dir.is_dir() {
-        true => walk(dir, dir, &mut found),
-        false => found.push(PathBuf::new()),
+    if dir.is_dir() {
+        walk(dir, dir, &mut found);
+    } else {
+        found.push(PathBuf::new());
     }
     found.sort();
     found
@@ -56,125 +41,106 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// What axiom writes for `args` on the project at `path`: its answer and what it says besides, without the warning that a
-/// file is written the v4 way and with every position zeroed.
-fn asked(path: &Path, args: &[&str]) -> String {
+fn run_fmt(path: &Path, check: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_axiom"));
+    command.args(["fmt", "--color", "never"]);
+    if check {
+        command.arg("--check");
+    }
+    command.args(["-C"]).arg(path);
+    command.output().expect("axiom runs")
+}
+
+fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    files(dir).into_iter().map(|path| (path.clone(), fs::read(dir.join(path)).expect("a source file"))).collect()
+}
+
+fn example_books(at: &Path, examples: &Path, found: &mut Vec<PathBuf>) {
+    if at.join("axiom.ax").is_file() {
+        found.push(at.to_path_buf());
+        return;
+    }
+    for entry in fs::read_dir(at).expect("an examples folder").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            example_books(&path, examples, found);
+        } else if path.parent() == Some(examples) && path.extension().is_some_and(|ext| ext == "ax") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn the_position_porter_has_reviewable_output_and_is_idempotent() {
+    let root = root();
+    let scratch = std::env::temp_dir().join(format!("axiom-l2-porter-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(&scratch).expect("a scratch folder");
+    let source = scratch.join("accounts.ax");
+    fs::write(
+        &source,
+        "entity me : person\nentity chase : bank\nentity wells : bank\n\
+account checking : deposit at chase\n  owner me\n\
+account checking : deposit at wells\n  owner me\n\
+account wallet at me\n",
+    )
+    .expect("the old declarations");
+
+    let porter = root.join("tools/port-l2-positions.py");
+    let first = Command::new("python3").arg(&porter).arg(&source).output().expect("python3 runs the porter");
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(
+        fs::read_to_string(&source).expect("ported source"),
+        "entity me : person\n  wallet : asset\nentity chase : bank\n  checking : deposit\n    owner me\nentity wells : bank\n  checking : deposit\n    owner me\n",
+        "positions stay under their declared agents, including repeated names and the old default kind"
+    );
+    let ported = fs::read(&source).expect("ported bytes");
+    let second = Command::new("python3").arg(&porter).arg(&source).output().expect("python3 runs the porter again");
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert_eq!(fs::read(&source).expect("porter output"), ported, "a second port changes nothing");
+    let _ = fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn formatting_is_idempotent_and_check_clean_for_every_example_book() {
+    let examples = root().join("examples");
+    let mut books = Vec::new();
+    example_books(&examples, &examples, &mut books);
+    books.sort();
+    assert!(!books.is_empty(), "the example books are discoverable");
+
+    let scratch = std::env::temp_dir().join(format!("axiom-fmt-idempotence-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    for (index, book) in books.iter().enumerate() {
+        let copied_root = scratch.join(index.to_string());
+        let copied = if book.is_dir() {
+            copy(book, &copied_root);
+            copied_root.clone()
+        } else {
+            fs::create_dir_all(&copied_root).expect("a scratch project");
+            let source = copied_root.join(book.file_name().expect("an example file"));
+            fs::copy(book, &source).expect("an example source");
+            source
+        };
+        let first = run_fmt(&copied, false);
+        assert!(first.status.success(), "{}: {}", book.display(), String::from_utf8_lossy(&first.stderr));
+        let after_first = snapshot(&copied_root);
+        let second = run_fmt(&copied, false);
+        assert!(second.status.success(), "{}: {}", book.display(), String::from_utf8_lossy(&second.stderr));
+        assert_eq!(snapshot(&copied_root), after_first, "{}: formatting twice changes the book", book.display());
+        let checked = run_fmt(&copied, true);
+        assert!(checked.status.success(), "{}: {}", book.display(), String::from_utf8_lossy(&checked.stdout));
+    }
+    let _ = fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn fmt_upgrade_is_rejected() {
     let output = Command::new(env!("CARGO_BIN_EXE_axiom"))
-        .args(args)
-        .args(["--today", "2026-03-31", "--color", "never", "-C"])
-        .arg(path)
+        .args(["fmt", "--upgrade", "--color", "never"])
         .output()
         .expect("axiom runs");
+    assert!(!output.status.success(), "`fmt --upgrade` was retired");
     let said = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let kept: Vec<&str> = said.lines().filter(|line| !line.contains("\"code\":\"v4-syntax\"")).collect();
-    // A clean book has nothing to check, and the other views always have a table to write.
-    assert!(!kept.is_empty() || args[0] == "check", "`axiom {}` said nothing, so it shows nothing", args.join(" "));
-    without_positions(&kept.join("\n"))
-}
-
-/// `json` with every number that says where in a file something is written as 0.
-fn without_positions(json: &str) -> String {
-    const WHERE: [&str; 7] = [
-        "\"start_byte\":",
-        "\"end_byte\":",
-        "\"line\":",
-        "\"column\":",
-        "\"end_line\":",
-        "\"end_column\":",
-        "\"file_id\":",
-    ];
-    let mut out = String::with_capacity(json.len());
-    let mut rest = json;
-    while let Some((at, key)) = WHERE.iter().filter_map(|key| rest.find(key).map(|at| (at, key))).min() {
-        let (head, tail) = rest.split_at(at + key.len());
-        out.push_str(head);
-        out.push('0');
-        rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
-    }
-    out.push_str(rest);
-    out
-}
-
-fn upgraded_examples_say_what_the_v4_ones_do(names: &[&str]) {
-    let (v4, now) = (root().join("tests/v4-syntax/examples"), root().join("examples"));
-    let scratch = std::env::temp_dir().join(format!("axiom-upgrade-it-{}-{}", std::process::id(), names[0]));
-    let _ = fs::remove_dir_all(&scratch);
-    for name in names {
-        let (before, after) = (scratch.join("v4").join(name), scratch.join("upgraded").join(name));
-        copy(&v4.join(name), &before);
-        copy(&v4.join(name), &after);
-        let upgrade = Command::new(env!("CARGO_BIN_EXE_axiom"))
-            .args(["fmt", "--upgrade", "--color", "never", "-C"])
-            .arg(&after)
-            .output()
-            .expect("axiom runs");
-        assert!(upgrade.status.success(), "{name}: {}", String::from_utf8_lossy(&upgrade.stderr));
-        for file in files(&v4.join(name)) {
-            let (written, upgraded) = (now.join(name).join(&file), after.join(&file));
-            let (written, upgraded) =
-                if file.as_os_str().is_empty() { (now.join(name), after.clone()) } else { (written, upgraded) };
-            assert_eq!(
-                fs::read_to_string(&upgraded).expect("an upgraded file"),
-                fs::read_to_string(&written).expect("an example"),
-                "{name}/{}: the upgrade of the v4 text is not the example as it is written now",
-                file.display()
-            );
-        }
-        for view in VIEWS {
-            assert_eq!(
-                asked(&before, view),
-                asked(&after, view),
-                "{name}: `axiom {}` says another thing",
-                view.join(" ")
-            );
-        }
-    }
-    let _ = fs::remove_dir_all(scratch);
-}
-
-#[test]
-fn the_small_examples_say_the_same_upgraded() {
-    upgraded_examples_say_what_the_v4_ones_do(&[
-        "01-first-steps.ax",
-        "03-violations.ax",
-        "02-household",
-        "10-budgeter",
-    ]);
-}
-
-#[test]
-fn the_freelancer_and_the_family_say_the_same_upgraded() {
-    upgraded_examples_say_what_the_v4_ones_do(&["04-freelancer", "05-family"]);
-}
-
-#[test]
-fn the_investor_and_the_landlord_say_the_same_upgraded() {
-    upgraded_examples_say_what_the_v4_ones_do(&["06-investor", "07-landlord"]);
-}
-
-#[test]
-fn the_expat_the_shared_house_and_sam_say_the_same_upgraded() {
-    upgraded_examples_say_what_the_v4_ones_do(&["08-expat", "09-shared", "11-sam"]);
-}
-
-#[test]
-fn an_upgrade_of_an_upgrade_changes_nothing() {
-    let now = root().join("examples");
-    let scratch = std::env::temp_dir().join(format!("axiom-upgrade-twice-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    for name in ["04-freelancer", "05-family", "06-investor"] {
-        let copied = scratch.join(name);
-        copy(&now.join(name), &copied);
-        let output = Command::new(env!("CARGO_BIN_EXE_axiom"))
-            .args(["fmt", "--upgrade", "--check", "--color", "never", "-C"])
-            .arg(&copied)
-            .output()
-            .expect("axiom runs");
-        assert!(
-            output.status.success(),
-            "{name} is not as an upgrade leaves it:\n{}",
-            String::from_utf8_lossy(&output.stdout)
-        );
-    }
-    let _ = fs::remove_dir_all(scratch);
+    assert!(said.contains("upgrade") || said.contains("unexpected argument"), "{said}");
 }

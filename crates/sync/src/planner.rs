@@ -106,6 +106,7 @@ struct WorkSource {
 /// (`root`, `today`), which sources (`wanted`), the two path tables that
 /// `FileId`s index (`project_paths` for the book's own files, `file_paths` for
 /// all of them), and the registry that gives text its ids.
+#[allow(clippy::too_many_arguments)]
 pub fn plan<'b, 's>(
     book: &'b Book<'s>,
     run: &'b EngineRun,

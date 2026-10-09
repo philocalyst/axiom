@@ -4,9 +4,9 @@ What you can spend
   In hand                       Amount
   ────────────────────────────────────
   Money in hand          23,322.89 USD
-    checking             10,025.80 USD
     collective-cash         109.00 USD
     collective-checking   2,654.61 USD
+    checking             10,025.80 USD
     savings              10,100.00 USD
     wallet                  433.48 USD
   ────────────────────────────────────

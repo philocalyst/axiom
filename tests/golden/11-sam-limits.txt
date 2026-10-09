@@ -1,0 +1,8 @@
+Limits in 2026
+
+  Who  Limit                         Window        Counted            Cap      Room left    Used
+  ──────────────────────────────────────────────────────────────────────────────────────────────
+  me   household for me              2026-01     62.40 USD     150.00 USD      87.60 USD   41.6%
+  me   dining for me                 2026-02     64.12 USD     250.00 USD     185.88 USD  25.65%
+  me   deferral-limit on retirement  2026     1,656.00 USD  24,500.00 USD  22,844.00 USD   6.76%
+  me   food for me                   2026-03     23.00 USD     900.00 USD     877.00 USD   2.56%

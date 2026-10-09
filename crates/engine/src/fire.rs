@@ -13,8 +13,8 @@
 
 use axiom_core::{Day, Days, Diagnostic, Id, Qty, Span, Sym};
 use axiom_model::{
-    Amount, Cap, CapTarget, Commodity, Effect as LawEffect, Entity, Fault, Law, Period, Rule, StepKind, Subject,
-    Trigger, Watch, Window,
+    Amount, Cap, CapTarget, Commodity, Effect as LawEffect, Entity, Fault, Law, Object, Period, Rule, StepKind,
+    Subject, Trigger, Watch, Window,
 };
 
 use crate::eval::{self, Context, Env, Occasion, Outcome};
@@ -74,6 +74,19 @@ fn law_consumes(book: &axiom_model::Book<'_>, law: Id<Law>) -> bool {
 }
 
 impl<'b, 's> Ledger<'_, 'b, 's> {
+    /// Runs purpose laws for a measure. It has an owner and purpose, but moves
+    /// no value and therefore never changes holdings or recognized flow totals.
+    pub(crate) fn fire_measure(&mut self, id: Id<axiom_model::Measure>) {
+        let book = self.plan.book;
+        let measure = &book.measures[id];
+        let Some(purpose) = measure.purpose else { return };
+        let on = Occasion::measure(id, measure.day, Some(purpose), measure.description, measure.quantity);
+        self.fire_as(book.rules.at(Watch::Purpose(purpose.purpose)), &on, Some(Subject::Entity(measure.owner)));
+        if let Some(Object::Asset(asset)) = purpose.of {
+            self.fire(book.rules.at(Watch::About(book.assets[asset].place)), &on);
+        }
+    }
+
     /// Runs every rule in `rules` that applies to this occasion, in order.
     pub(crate) fn fire(&mut self, rules: &[Rule], on: &Occasion) {
         self.fire_as(rules, on, None);
@@ -110,7 +123,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             // Purpose rules use the flow owner at run time. It must govern
             // filtering, de-duplication, headroom and diagnostics alike.
             let rule = Rule { subject: subject.unwrap_or(written.subject), ..*written };
-            if !applies(plan, &rule, &on) {
+            if !applies(plan, &rule, on) {
                 continue;
             }
             // A law that two rules bring to one subject runs once.
@@ -121,7 +134,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
                 }
                 done.push((rule.law, subject));
             }
-            self.enforce(&rule, &Context::new(subject, owner_of(book, subject), &on));
+            self.enforce(&rule, &Context::new(subject, owner_of(book, subject), on));
         }
     }
 
@@ -303,16 +316,19 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
         }
         let read = match cap.target {
             CapTarget::Total(dir) => {
-                self.world.totals.read(&self.plan.watch, rule.subject, dir, cap.window, ctx.anchor())
+                match self.world.totals.read(&self.plan.watch, rule.subject, dir, cap.window, ctx.anchor()) {
+                    Ok(read) => read,
+                    Err(_) => return false,
+                }
             }
             CapTarget::Purpose(purpose) => {
-                let (incoming, outgoing) = self.world.totals.read_purpose(ctx.owner, purpose, cap.window, ctx.anchor());
-                match self.plan.book.purposes[purpose].root {
-                    axiom_model::PurposeRoot::Income => incoming - outgoing,
-                    axiom_model::PurposeRoot::Spending
-                    | axiom_model::PurposeRoot::Capital
-                    | axiom_model::PurposeRoot::Transfer => outgoing - incoming,
-                }
+                let (incoming, outgoing) =
+                    match self.world.totals.read_purpose(ctx.owner, purpose, cap.window, ctx.anchor()) {
+                        Ok(read) => read,
+                        Err(_) => return false,
+                    };
+                let Some(net) = outgoing.0.checked_sub(incoming.0) else { return false };
+                Qty(net)
             }
         };
         let counted = Amount::new(read, self.plan.book.base);
@@ -330,9 +346,12 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             return;
         };
         let book = self.plan.book;
-        let Some(amount) = book.convert(amount, book.base, ctx.day) else {
-            self.fault(rule, ctx, step as usize, Fault::NoPrice { unit: amount.unit, quote: book.base });
-            return;
+        let amount = match (crate::calc::Calc { book, day: ctx.day, owner: ctx.owner }).convert(amount, book.base) {
+            Ok(amount) => amount,
+            Err(fault) => {
+                self.fault(rule, ctx, step as usize, fault);
+                return;
+            }
         };
         match self.consume_asset_part(asset, part, amount.qty) {
             Ok(applied) => {
@@ -386,8 +405,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             return Err(invalid);
         }
         let book = self.plan.book;
-        let amount =
-            book.convert(amount, book.base, ctx.day).ok_or(Fault::NoPrice { unit: amount.unit, quote: book.base })?.qty;
+        let amount = (crate::calc::Calc { book, day: ctx.day, owner: ctx.owner }).convert(amount, book.base)?.qty;
         let loss = realized.gain.0.checked_neg().map(Qty).ok_or(invalid)?;
         let sold =
             ctx.amount.filter(|sold| sold.unit == unit).map(|_| realized.quantity).filter(|&qty| qty > Qty::ZERO);
@@ -555,7 +573,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
         let key = (rule.law, step, rule.subject);
         let facts = self.plan.laws[rule.law.index()].steps[step as usize];
         let window = facts.reads.map_or(Days::on(ctx.anchor()), |reads| reads.window(self.plan.book, ctx));
-        if let Some(h) = self.record.headroom.get_mut(&key) {
+        if let Some(h) = self.record.current_headroom.get_mut(&key) {
             // The window of a tally is the year of what it counts, not the day a total is read.
             let day = if matches!(facts.reads, Some(Reads::Tally(_))) { ctx.over.first() } else { ctx.anchor() };
             let same_budget_segment = matches!(facts.reads, Some(Reads::Budget(_))) && h.days == window;
@@ -578,7 +596,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             warn: facts.warn,
             bound,
         };
-        if let Some(old) = self.record.headroom.insert(key, headroom) {
+        if let Some(old) = self.record.current_headroom.insert(key, headroom) {
             self.record.passed.push(old);
         }
     }
@@ -586,7 +604,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
     /// Whether a violation raised by this occasion is accepted, and how. A `!`
     /// that accepts something has done its job.
     fn waiver(&mut self, ctx: &Context) -> Option<Waiver> {
-        match ctx.motion.and_then(|m| m.waive) {
+        match ctx.motion.and_then(Motion::waive) {
             Some(waive) => {
                 self.record.waivers.insert(waive.loc, true);
                 Some(Waiver::Marked(waive))
@@ -609,10 +627,41 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             }
             _ => true,
         };
-        if !fresh {
+        if !fresh && law.budget.is_none() {
             return;
         }
         let diagnostic = explain::broken(&self.frame(rule, ctx), step as usize, warn, waiver);
+        if !fresh {
+            // A native budget reports the current window total, while keeping
+            // the first crossing as its cause and just one warning per window.
+            if law.budget.is_some() {
+                let window = facts.steps[step as usize].reads.map(|reads| reads.window(self.plan.book, ctx));
+                if let Some((at, prior_waiver)) = self
+                    .record
+                    .violations
+                    .iter()
+                    .rev()
+                    .find(|violation| {
+                        violation.law == rule.law
+                            && violation.subject == rule.subject
+                            && window.is_some_and(|days| days.contains(violation.day))
+                    })
+                    .map(|violation| {
+                        (
+                            violation.diagnostic as usize,
+                            match violation.verdict {
+                                Verdict::Waived(waiver) => Some(waiver),
+                                _ => None,
+                            },
+                        )
+                    })
+                {
+                    self.record.diagnostics[at] =
+                        explain::broken(&self.frame(rule, ctx), step as usize, warn, prior_waiver);
+                }
+            }
+            return;
+        }
         let verdict = match (waiver, warn) {
             (Some(waiver), _) => Verdict::Waived(waiver),
             (None, true) => Verdict::Warns,
@@ -631,7 +680,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
     /// A `require … else owe …` that does not hold costs what the law says,
     /// unless a `!` waives it.
     fn charge(&mut self, rule: &Rule, ctx: &Context, step: u32, (name, amount, owed): (Sym, Amount, Owed)) {
-        let waive = ctx.motion.and_then(|m| m.waive);
+        let waive = ctx.motion.and_then(Motion::waive);
         if let Some(waive) = waive {
             self.record.waivers.insert(waive.loc, true);
         }
@@ -657,7 +706,7 @@ impl<'b, 's> Ledger<'_, 'b, 's> {
             Fault::NoRow(param) => Missing::Row(param),
             Fault::UnitMismatch { .. } => Missing::Arithmetic(rule.law, step as u32),
             Fault::InvalidProgram => Missing::Arithmetic(rule.law, step as u32),
-            Fault::MissingInput(_) => Missing::Arithmetic(rule.law, step as u32),
+            Fault::MissingInput(_) | Fault::RatePolicyConflict { .. } => Missing::Arithmetic(rule.law, step as u32),
             Fault::DivideByZero | Fault::Overflow => Missing::Arithmetic(rule.law, step as u32),
         };
         let unsaid = !self.record.missing.contains(&missing);

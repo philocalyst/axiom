@@ -36,4 +36,4 @@ warning[estimate-2-2025]: estimated tax: second installment short: 2,400.00 USD 
    = help: pay the installment `for` the year to a place of kind `federal-tax`.
 
 3 warnings
-✓ 449 flows · 63 places · 25 laws enforced · net worth 70,222.47 USD
+✓ 457 flows · 62 places · 27 laws enforced · net worth 70,222.47 USD

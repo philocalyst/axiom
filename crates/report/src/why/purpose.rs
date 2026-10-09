@@ -1,5 +1,6 @@
 //! `why #PURPOSE`: the rules, budget and flows classified by a purpose.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use axiom_core::{Day, Days, Id, Qty, spread};
@@ -87,7 +88,7 @@ fn activity_sections<'s>(
     );
     let mut largest = Section::new([Column::left("Party"), Column::right("Amount")]).headed("Largest parties");
     for (name, amount) in parties.into_iter().take(10) {
-        largest.push(Row::new([Cell::Name(name), Cell::base(book, amount)]));
+        largest.push(Row::new([Cell::text(name), Cell::base(book, amount)]));
     }
     if largest.rows.is_empty() {
         largest.note("No priced flows of this purpose this year.");
@@ -102,9 +103,9 @@ fn totals<'s>(
     purpose: Id<Purpose>,
     periods: Periods,
     cutoff: Day,
-) -> (Qty, Vec<(&'s str, Qty)>, usize) {
+) -> (Qty, Vec<(Cow<'s, str>, Qty)>, usize) {
     let mut total = Qty::ZERO;
-    let mut parties: HashMap<&'s str, Qty> = HashMap::new();
+    let mut parties: HashMap<Cow<'s, str>, Qty> = HashMap::new();
     let mut unpriced = 0;
     let of_purpose =
         |_: &Flow, piece: &Piece| piece.purpose.is_some_and(|counted| book.purposes.covers(purpose, counted.purpose));
@@ -119,7 +120,8 @@ fn totals<'s>(
         let amount = spread(amount, recognized, happened);
         total += amount;
         let other = if book.places[flow.from].class == axiom_model::Class::Outside { flow.from } else { flow.to };
-        let name = flow.payee.map_or_else(|| path(book, other), |entity| book.name(book.entities[entity].path));
+        let name =
+            flow.payee.map_or_else(|| path(book, other), |entity| Cow::Borrowed(book.name(book.entities[entity].path)));
         *parties.entry(name).or_default() += amount;
     });
     let mut parties = parties.into_iter().collect::<Vec<_>>();
@@ -131,8 +133,7 @@ fn totals<'s>(
 
 fn root_name(root: PurposeRoot) -> &'static str {
     match root {
-        PurposeRoot::Income => "income",
-        PurposeRoot::Spending => "spending",
+        PurposeRoot::Ordinary => "ordinary",
         PurposeRoot::Capital => "capital",
         PurposeRoot::Transfer => "transfer",
     }

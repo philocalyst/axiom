@@ -8,14 +8,15 @@ money is actually available to spend*, and then every harder one the same way:
 - what you have promised, and been promised;
 - where it is all heading.
 
-Everything below follows from a handful of concepts that compose. There is no
-second engine for taxes, no budgeting subsystem, no liquidity model and no
-forecast language. Those are consequences.
+Everything follows from a handful of concepts that compose. Taxes, budgets,
+liquidity and forecasts use the same positions, events, promises and laws as the
+rest of the book. The language declares each in the project rather than adding
+a separate engine for it.
 
 ```text
 owner      whose money it is            me, jordan, family, studio
 party      who else                     lumen, trader-joes, irs, jo, VTI, market
-account    where money sits             checking (a deposit at chase), visa, fidelity
+position   where an agent holds value   chase/checking (deposit), chase/visa, fidelity/brokerage
 asset      a thing, with a history      condo, laptop
 unit       what is counted              USD, VTI, HR, MI, USD/MI
 purpose    what an event is for         #groceries, #wages, #improvement of condo
@@ -49,8 +50,8 @@ of Axiom takes one.
   agents; money, measures and assets are resources; flows and measures are events;
   promises are commitments; laws are policy.
 - **ValueFlows.** Custody vs rights: a bank holding your money does not make it
-  the bank's, so an account is a *position* with an institution, not a category of
-  meaning. Its actions separate moving a resource (`transfer`, `move`) from using
+  the bank's, so a deposit is a *position* held by an agent and nested under its
+  institution. Its actions separate moving a resource (`transfer`, `move`) from using
   one or working (`use`, `work`), which carry an effort quantity and move nothing.
   So hours and miles are measures that amounts are computed from, never money in
   fake accounts.
@@ -59,8 +60,8 @@ of Axiom takes one.
   and its basis is derived from them.
 - **Capital vs revenue expenditure.** What joins a thing is capitalized into it;
   what keeps it as it was is spent. Two purposes with an object replace every basis
-  flow. What only passes through (a gift, tax withheld, a partner's draw) is a
-  fourth kind, `transfer`, beside income, spending and capital.
+  flow. The roots are ordinary, `capital` and `transfer`; income and spending are
+  directions derived from which side of the owners' boundary value crosses.
 - **Cost allocation.** A mixed-use bill is shared by a declared rule, once, by a
   percent or by a measure (120 of 1,000 square feet), and a share for someone
   outside the book is what they owe.
@@ -124,6 +125,11 @@ a change, `worked`/`used` a measure, a verb an event, and a promise's name alone
 that promise kept. `axiom fmt` keeps those columns aligned, so a month reads down
 the page, and sync writes in the same style.
 
+A position is declared under the entity that holds it. For example, a bank is
+an entity kind and its `checking : deposit` position belongs inside that bank's
+declaration. The position's `owner` slot names whose wealth it is. Every other
+party is declared too; an unknown name does not silently create an entity.
+
 ```text
 01 flat
 06 visa -> trader-joes 84.20 USD
@@ -134,9 +140,11 @@ the page, and sync writes in the same style.
 
 `from -> to` balances every flow by construction, so there is no balancing account
 to invent. A leg between two parties passes through the transaction's owner:
-`lumen -> irs 498 USD` is Sam's wages, paid on to the IRS, which is how a tax reads
-a paystub. A receipt breaks down by line items: `32.10 USD #groceries` carves out
-part of a payment, `+ 4.00 USD #tip` adds to it, `- 60 USD "loyalty"` takes from it.
+`me <- lumen 8_000 USD #wages` with legs `-> irs 880 USD #withholding` and
+`-> checking 7_120 USD` records gross wages before the split; the cash position
+receives the net. A receipt breaks down by line items: `32.10 USD #groceries`
+carves out part of a payment, `+ 4.00 USD #tip` adds to it, `- 60 USD "loyalty"`
+takes from it.
 
 A line says why in three registers, each with one mark:
 - **a purpose**, `#groceries`, `#repair of condo`: structured, typed, budgeted,
@@ -148,15 +156,22 @@ A line says why in three registers, each with one mark:
 **Amounts refer to what they come from.** `+ 12% of ^bldg-water` keeps the
 building's bill and the share visible; `^inv-12[HR] @ 150 USD/HR` bills the hours
 the code names; `1/3 of ^pge-jan` is a roommate's third. Selectors (`[#purpose]`,
-`[END]`, `[UNIT]`, `[DATE]`) narrow any reference to its parts, as they narrow an
-account to its lots. A flow `against ^code` refunds or reimburses the one the code
+`[END]`, `[UNIT]`, `[DATE]`) narrow any reference to its parts, as they narrow a
+position to its lots. A flow `against ^code` refunds or reimburses the one the code
 names.
 
 **Purposes are inferred**, first match wins: what is written, the promise, the
-party, the commodity, the accounts. Disagreement is an error. So most lines say only
+party, the commodity, the positions. Disagreement is an error. So most lines say only
 who and how much, and an editor shows the rest as hints, each with where it came
 from. The journal holds nothing but authored facts: what a book implies is derived
 and shown, never generated into it.
+
+Purpose roots are ordinary, `capital` and `transfer`. Income and spending are
+the directions a flow crosses the owners' boundary, so one ordinary purpose can
+describe money both paid and received. The flow report shows gross income and
+gross spending in separate sections and their net; budget totals use spending
+minus income, while share limits compare magnitudes. Transfers between positions
+of one owner stay internal.
 
 A flow has two times: the day value moves, and the period it belongs to. A date
 says only what its context does not: in `journal/2026/01.ax`, or below a `2026-01`
@@ -173,7 +188,7 @@ made it, and whom it is held for.
 - Relief chooses which parcels leave: ties, then policy. Differing parcels with no
   policy are ambiguous, and that is an error listing each choice and its gain.
 - Realization happens when parcels change commodity, leave the owners, or leave a
-  tax-deferred account.
+  tax-deferred position.
 
 An asset is one identified thing made of parts: its acquisition, and each
 improvement. It never moves like money: flows are *about* it, through their
@@ -210,10 +225,13 @@ day, and a code lets a later statement extend or end it. The same holds for ever
 property and budget, so the book says what was true on each day, and every rule
 reads it as it stood then.
 
-There are no receivable or payable accounts. A claim lives on the party, and the
-next payment between them settles it: the ones its codes name, else the one of
-exactly its amount, else the oldest. Paying for someone (`for lumen`) is a claim on
-them, not your spending.
+There are no receivable or payable account kinds. A claim is a tab position between
+the owner and a party. The next payment between them settles it: first the claims
+its codes name, else the one of exactly its amount, else the oldest. Paying for
+someone (`for lumen`) is a claim on them, not your spending. A contract deposit
+uses the same tabs: a party-paid deposit is owed back to that party, while an
+owner-paid deposit is a claim on the party. The scheduled return or an explicit
+forfeiture settles it; moving cash between the owner's positions does not.
 
 ## 5. The implicit, made visible
 
@@ -264,21 +282,24 @@ of two laws wins.
 community system under `systems/`. They declare kinds, purposes, entities (`irs`),
 dated parameters with units, laws, their currency and rate policy, `also` lines
 (payroll taxes, sales tax collected), record formats, and the sources their data
-comes from (the IRS's yearly exchange rates, an index for rent escalations). A
-jurisdiction inherits its ancestors. The Rust core knows nothing about taxes or
+comes from. `us/yearly-rates` is an opt-in, manually maintained IRS average-rate
+table (`use us/yearly-rates`, `lives us/yearly-rates`); it is not fetched
+automatically. A law converts with the active owner's dated policy, parcel basis
+stays in the book's base currency, and owner totals use that owner's currency
+policy. A jurisdiction inherits its ancestors. The Rust core knows nothing about taxes or
 banks: the IRS's meaning, "money to it is tax paid for the flow's year", is a line
 of `us`, and OFX is a declaration in std.
 
 ## 8. Consequences, not features
 
-- **Balances**: what the owners hold (accounts and assets) and what is owed either
+- **Balances**: what the owners hold (positions and assets) and what is owed either
   way.
 - **Available to spend**: cash, less what is pending, held for others, or falling
   due. What each other holding would yield comes from running a withdrawal through
   the laws: liquidity is derived from law.
 - **Budgets** are norms on purposes, and **limits** are every cap's headroom. A
   budget can be loosened for a while, tightened (a dry January is a budget of
-  `empty`), tied to another purpose (`10% of #income`), let carry, so an overspent
+  `empty`), tied to income (`10% of income`), let carry, so an overspent
   month is a loss the next one takes, or funded, so it has money behind it.
 - **Taxes** are laws that tally purposes, measures and gains, and closing laws that
   figure the return. A filed return is kept, and later changes to it are shown as
@@ -356,7 +377,7 @@ declared in the book; a script is the fallback, never the rule.
   bank spells otherwise says so as a parsing expression (`known-as "PAYPAL *"
   payee:rest`), and a code says how its codes appear. Structured fields (a
   remittance reference, an ultimate creditor) win over memos.
-- **Reconciliation, not import.** A record matching what the account already saw
+- **Reconciliation, not import.** A record matching what the position already saw
   (a flow, a leg, a code's batch, a derived flow) is left alone: a receipt typed by
   hand and the bank's line are one flow, and a transfer seen by two feeds is
   written once.

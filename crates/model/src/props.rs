@@ -532,6 +532,13 @@ pub(crate) fn declare<'a, 's>(world: &mut World<'s>, collected: &Collected<'a, '
     missing_roles(world, collected, &filled);
 }
 
+/// Loan lines nested under a position belong to its synthesized contract, not to the account's property slots.
+fn is_nested_loan_line(written: Written<'_, '_, Decl<'_>>, name: &str) -> bool {
+    written.node.what == DeclKind::Account
+        && matches!(name, "loan" | "from")
+        && written.file()[written.node.props].iter().any(|line| line.name.0 == "loan")
+}
+
 /// The values the property lines of declarations give, from the beginning of time. A slot of several is said once,
 /// whole, however many lines fill it.
 fn stage_declared_values<'a, 's>(
@@ -549,7 +556,7 @@ fn stage_declared_values<'a, 's>(
             continue;
         };
         for line in &written.file()[written.node.props] {
-            if is_builtin_line(line.name.0) {
+            if is_builtin_line(line.name.0) || is_nested_loan_line(written, line.name.0) {
                 continue;
             }
             let Some(has) = has_named(world, target.kind, line.name.0) else {
@@ -901,7 +908,9 @@ impl NativeTarget {
 fn native_target(world: &World<'_>, written: Written<'_, '_, Decl<'_>>) -> Option<NativeTarget> {
     let word = Word { text: written.node.name.0, loc: written.item.loc };
     let holder = match written.node.what {
-        DeclKind::Account => Holder::Place(world.place(word).ok()?),
+        DeclKind::Account => Holder::Place(
+            world.declared_position(written.file().loc(written.node.name.0)).or_else(|| world.place(word).ok())?,
+        ),
         DeclKind::Entity => Holder::Entity(world.entity(written.home(), word).ok()?),
         DeclKind::Commodity => Holder::Commodity(world.commodity_of(word).ok()?),
         DeclKind::Asset => Holder::Asset(world.book.asset(word.text)?),

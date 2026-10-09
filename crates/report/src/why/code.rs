@@ -8,7 +8,7 @@ use axiom_engine::Run;
 use axiom_model::{Amount, Book, ClaimChange};
 
 use super::{event_words, flows_table};
-use crate::history::postings;
+use crate::history::all_postings;
 use crate::resolve;
 use crate::view::View;
 use crate::{Cell, Column, Report, Row, Section};
@@ -17,8 +17,8 @@ use crate::{Cell, Column, Report, Row, Section};
 pub fn report<'s>(view: View<'s, '_, '_>, pattern: &str) -> Result<Report<'s>, Diagnostic> {
     let book = view.book();
     let marked = |code: Sym| glob(pattern, book.name(code));
-    let flows: Vec<_> = postings(book, view.run)
-        .filter(|posting| view.owns_flow(posting.flow) && book.flow_view(posting.flow).codes().any(marked))
+    let flows: Vec<_> = all_postings(book, view.run)
+        .filter(|posting| view.owns_flow(posting.flow) && posting.flow_ref(book, view.run).codes().any(marked))
         .collect();
     let visible_codes = super::line::scoped_codes(book, view);
     let event_visible = |code| view.whose.is_everyone() || visible_codes.contains(&code);

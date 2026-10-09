@@ -8,6 +8,7 @@
 pub static SYSTEMS: &[(&str, &str)] = &[
     ("std.ax", include_str!("std.ax")),
     ("us.ax", include_str!("us.ax")),
+    ("us/yearly-rates.ax", include_str!("us/yearly-rates.ax")),
     ("us/401k.ax", include_str!("us/401k.ax")),
     ("us/529.ax", include_str!("us/529.ax")),
     ("us/rental.ax", include_str!("us/rental.ax")),

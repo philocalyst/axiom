@@ -66,7 +66,7 @@ pub(crate) fn read(book: &Book) -> (Events, Vec<Diagnostic>) {
     }
     let mut by_code: Map<Sym, Vec<Id<Flow>>> = Map::default();
     for (id, flow) in book.flows.iter() {
-        for code in book.flow_view(flow).codes() {
+        for code in book.flow_ref(flow).codes() {
             by_code.entry(code).or_default().push(id);
         }
     }

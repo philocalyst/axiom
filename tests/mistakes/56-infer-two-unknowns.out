@@ -1,38 +1,31 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[56-infer-two-unknowns.ax:7:9]
+error[cannot-infer]: cannot infer the amount of this flow
+  ╭─[56-infer-two-unknowns.ax:6:1]
   │
-7 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
+6 │ 2026-02-08 checking -> cash ? USD
+  │ ────────────────┬────────────────
+  │                 ╰── this amount is unknown
+7 │ 2026-02-12 checking -> ? ? USD #food
+  │ ──────────────────┬─────────────────
+  │                   ╰── also unknown
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+  = note: more than one amount is unknown between two assertions on checking; one equation cannot
+          solve them all
+  = note: also at 56-infer-two-unknowns.ax:7
+  = help: assert cash's balance after 2026-02-08 so the amount can be solved: `DATE cash = AMOUNT`
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[56-infer-two-unknowns.ax:8:9]
+note[unchecked]: checking is not checked against 800.00 USD
+  ╭─[56-infer-two-unknowns.ax:8:1]
   │
-8 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
+6 │ 2026-02-08 checking -> cash ? USD
+  │ ────────────────┬────────────────
+  │                 ╰── this amount is unknown
+7 │ 2026-02-12 checking -> ? ? USD #food
+8 │ 2026-02-28 checking = 800 USD
+  │ ──────────────┬──────────────
+  │               ╰── not checked: it depends on an amount that could not be worked out
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+  = note: the assertions on this place after it are judged from here, and only a change in the gap
+          is reported
 
-error[flow-shape]: a flow needs a named end and at least one leg
-   ╭─[56-infer-two-unknowns.ax:13:1]
-   │
-13 │ 2026-02-12 checking -> food ? USD
-   │ ────────────────┬────────────────
-   │                 ╰── no complete flow can be formed here
-   │
-   = help: write both ends in the header, or write one end and indent the other legs
-
-error[unknown-entity]: there is no entity `food`
-   ╭─[56-infer-two-unknowns.ax:13:24]
-   │
-13 │ 2026-02-12 checking -> food ? USD
-   │                        ──┬─
-   │                          ╰── not a known entity
-
-✗ 4 errors
+✗ 2 errors
 [exit status 1]

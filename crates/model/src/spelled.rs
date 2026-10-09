@@ -207,7 +207,10 @@ pub(crate) fn place_words<'a, 's>(world: &mut World<'s>, collected: &Collected<'
     let mut done = Set::default();
     for written in collected.decls_of(DeclKind::Account) {
         let path = written.node.name.0;
-        let Ok(place) = world.place(Word { text: path, loc: written.item.loc }) else { continue };
+        let place = world
+            .declared_position(written.file().loc(path))
+            .or_else(|| world.place(Word { text: path, loc: written.item.loc }).ok());
+        let Some(place) = place else { continue };
         if !world.book.is_spelled(place) || !done.insert(place) {
             continue;
         }

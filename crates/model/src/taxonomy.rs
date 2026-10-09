@@ -37,9 +37,13 @@ pub(crate) trait Node: Sized {
     const DECL: DeclKind;
     /// The built-in roots: each one's word, and the root it hangs from, if it hangs from one.
     const ROOTS: &'static [(&'static str, Option<usize>)];
+    /// A named root to suggest when a parent cycle is cut.
+    const ROOT_HINT: &'static str;
     /// The root that a node hangs from when its parent is missing, unknown or on a cycle.
     const ORPHAN: usize;
     const REPEATED_ROOT: Repeated;
+    /// Whether a declaration may omit its parent and hang from `ORPHAN` without a diagnostic.
+    const PARENTLESS: bool = false;
     /// What a declaration with no parent is asked.
     const PARENT_QUESTION: &'static str;
 
@@ -181,7 +185,14 @@ impl<'a, 's, T: Node> Drafts<'a, 's, T> {
             }
             parents[*draft] = Some(match decl.kind {
                 None => {
-                    diags.push(problem::parentless(T::NOUN, Word::of(file, decl.name.0), T::PARENT_QUESTION, &roots));
+                    if !T::PARENTLESS {
+                        diags.push(problem::parentless(
+                            T::NOUN,
+                            Word::of(file, decl.name.0),
+                            T::PARENT_QUESTION,
+                            &roots,
+                        ));
+                    }
                     T::ORPHAN
                 }
                 Some(parent) => {
@@ -204,7 +215,7 @@ impl<'a, 's, T: Node> Drafts<'a, 's, T> {
         for cycle in cycles(&self.parents) {
             let route: Vec<_> =
                 cycle.iter().map(|&at| (names.name(self.nodes[at].name()), self.nodes[at].loc())).collect();
-            diags.push(problem::cycle(T::NOUN, &route, T::ROOTS[0].0));
+            diags.push(problem::cycle(T::NOUN, &route, T::ROOT_HINT));
             for &member in &cycle {
                 self.parents[member] = Some(T::ORPHAN);
             }
@@ -316,7 +327,8 @@ mod tests {
 
         let (purposes, diags) = build::<Purpose>(&[("std.ax", "system std\npurpose income : transfer\n", true)]);
         assert!(diags.is_empty(), "{diags:?}");
-        assert_eq!(purposes.declarations, [purposes.roots[0]]);
+        let [income] = purposes.declarations[..] else { panic!("one parented purpose") };
+        assert_eq!(purposes.tree[income].root, PurposeRoot::Transfer);
     }
 
     #[test]
@@ -332,18 +344,18 @@ mod tests {
     }
 
     #[test]
-    fn purposes_take_their_root_from_the_parent_and_hang_from_transfer_when_orphaned() {
+    fn purposes_take_their_root_from_the_parent_and_are_ordinary_when_orphaned() {
         let (purposes, diags) = build::<Purpose>(&[(
             "std.ax",
-            "system std\npurpose groceries : food\npurpose food : spending\npurpose stray : nowhere\n",
+            "system std\npurpose groceries : food\npurpose food\npurpose stray : nowhere\n",
             true,
         )]);
         assert_eq!(diags.iter().map(|diag| &*diag.code).collect::<Vec<_>>(), ["unknown-purpose"]);
         let [groceries, food, stray] = purposes.declarations[..] else { panic!("three declarations") };
-        assert_eq!(purposes.tree[groceries].root, PurposeRoot::Spending);
+        assert_eq!(purposes.tree[groceries].root, PurposeRoot::Ordinary);
         assert_eq!(purposes.tree.parent(groceries), Some(food));
-        assert_eq!(purposes.tree[stray].root, PurposeRoot::Transfer);
-        assert_eq!(purposes.tree.parent(stray), Some(purposes::roots(&purposes.roots).transfer));
+        assert_eq!(purposes.tree[stray].root, PurposeRoot::Ordinary);
+        assert_ne!(purposes.tree.parent(stray), Some(purposes::roots(&purposes.roots).transfer));
     }
 
     #[test]
@@ -353,7 +365,7 @@ mod tests {
         assert_eq!(cycle.notes[0], "the chain is a -> b -> a");
         assert_eq!(
             cycle.help[0].text,
-            "give one of them a parent outside the loop, such as a root purpose like `income`"
+            "give one of them a parent outside the loop, such as a root purpose like `transfer`"
         );
         assert_eq!(cycle.labels.len(), 2, "the first member, and where the second inherits");
     }

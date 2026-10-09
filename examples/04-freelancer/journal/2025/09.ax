@@ -34,7 +34,7 @@
 2025-09-22 personal-checking -> restaurant      53.37 USD  #dining
 2025-09-26 business-checking -> sep             2_000 USD
 2025-09-27 personal-checking -> trader-joes     120.15 USD #groceries
-2025-09-30 tax-vault         <- interest-source 21.95 USD  #interest-income for vault
+2025-09-30 tax-vault         <- interest-source 21.95 USD  #interest for vault
 2025-09-30 sep               =  24_426.60 USD              via market
 2025-09-30 business-card     =  251.59 USD
 2025-09-30 business-checking =  6_060.73 USD

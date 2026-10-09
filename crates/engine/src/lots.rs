@@ -274,6 +274,8 @@ pub(crate) struct Slot {
     dead: usize,
     /// HIFO's order, by position in `holding.lots`. Entries go stale when their
     /// lot changes; a stale entry is discarded when it reaches the top.
+    /// Keep the heap behind a pointer so unranked slots do not carry its inline size.
+    #[allow(clippy::box_collection)]
     ranked: Option<Box<BinaryHeap<Ranked>>>,
     next: u32,
 }
@@ -702,6 +704,7 @@ impl Slot {
     /// Removes every exhausted lot.
     fn tidy(&mut self) {
         self.holding.lots.retain(|lot| !lot.qty.is_zero());
+        self.ties = self.holding.lots.iter().filter(|lot| lot.tied.is_some()).count() as u32;
         (self.first, self.dead, self.ranked) = (0, 0, None);
     }
 }
@@ -1342,9 +1345,9 @@ mod tests {
 
     #[test]
     fn prorata_over_plain_and_a_zero_basis_lot_splits_the_withdrawal() {
-        let mut held = slot_of(1, 6_300_00, &[lot(2_200_00, 0, 3)], Held::Money);
-        let relief = relieve(&mut held, 1_500_00, &Ask { held: Held::Money, policy: Some(Policy::Prorata), ..PLAIN });
-        assert_eq!(taken(&relief), [(1_111_76, 1_111_76), (388_24, 0)]);
+        let mut held = slot_of(1, 630_000, &[lot(220_000, 0, 3)], Held::Money);
+        let relief = relieve(&mut held, 150_000, &Ask { held: Held::Money, policy: Some(Policy::Prorata), ..PLAIN });
+        assert_eq!(taken(&relief), [(111_176, 111_176), (38_824, 0)]);
     }
 
     #[test]
@@ -1426,7 +1429,7 @@ mod tests {
         let mut names = axiom_core::Interner::default();
         let (header, local, other) = (names.intern("statement"), names.intern("purchase"), names.intern("other"));
         let mut pool = Arena::new();
-        let (header_at, local_at, other_at) = (pool.push(header), pool.push(local), pool.push(other));
+        let (header_at, local_at, _other_at) = (pool.push(header), pool.push(local), pool.push(other));
         let marks = FlowCodes { header: axiom_core::Run::new(header_at, 1), local: axiom_core::Run::new(local_at, 1) };
         let mut parcel = lot(5, 5, 10);
         parcel.txn = RuntimeTxn::ContractOccurrence {
@@ -1688,6 +1691,22 @@ mod tests {
         held.scale(Ratio::new(1, 2).unwrap());
         assert_eq!(lots(&held), [(2, 30), (2, 50)], "1.5 rounds to 2 and 2.5 to 2: half to even");
         assert_eq!(held.qty, Qty(4));
+    }
+
+    #[test]
+    fn tidying_recounts_ties_from_the_surviving_parcels() {
+        let mut held = slot_of(1, 0, &[], Held::Lots);
+        let tied = |qty, day| Parcel { tied: Some(Id::new(3)), ..lot(qty, qty * 10, day) };
+        // A rounded zero parcel can arrive tied, but must not leave a phantom tie after compaction.
+        held.land(tied(0, 1), Held::Lots, &Arena::new());
+        held.land(tied(5, 2), Held::Lots, &Arena::new());
+        held.tidy();
+        assert_eq!(held.ties, 1);
+        assert!(held.is_tied());
+        held.holding.lots[0].qty = Qty::ZERO;
+        held.tidy();
+        assert_eq!(held.ties, 0);
+        assert!(!held.is_tied());
     }
 
     /// Whatever the policy and however lots come and go, the ordered paths

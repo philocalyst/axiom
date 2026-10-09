@@ -14,7 +14,7 @@
 //! purpose when it was made, and forgiving it takes that back (`take_back`); in cash books it recognized nothing yet.
 
 use axiom_core::{Day, Id, Qty};
-use axiom_model::{Amount, ClaimChange, Flow, Place, Policy, RuntimeTxn, Select};
+use axiom_model::{Amount, ClaimChange, Flow, Place, Policy, RuntimeTxn, Select, Subject};
 
 use crate::explain;
 use crate::histories::Position;
@@ -39,7 +39,7 @@ impl Ledger<'_, '_, '_> {
         if let Some(mut header) = header {
             header.flow.to = tab;
             let book = self.plan.book;
-            let (view, amounts) = (book.runtime_flow_view(&header, &details), Amounts::written(&header.flow));
+            let (view, amounts) = (book.runtime_flow_ref(&header, &details), Amounts::written(&header.flow));
             let day = found.max(self.clock.day);
             self.post(&Motion::from_view_at(book, view, header.txn, Cause::Time, day, amounts, header.ordinal));
         }
@@ -51,10 +51,27 @@ impl Ledger<'_, '_, '_> {
     /// first line of an itemized claim takes all its parcels, and the others find nothing left.
     pub(crate) fn write_off(&mut self, at: u32) {
         let book = self.plan.book;
-        let target = book.claim_changes[at as usize].target;
+        let change = book.claim_changes[at as usize];
+        let target = change.target;
         let made = book.txns[target].flows.ids().filter_map(|id| Some((id, book.claim_made_in(&book.flows[id])?)));
-        let forgiven: usize = made.map(|(id, place)| self.forgive(at, id, place)).sum();
-        if forgiven == 0 {
+        let mut remaining = change.amount.map_or(Qty(i64::MAX), |amount| amount.qty);
+        let mut forgiven = Qty::ZERO;
+        for (id, place) in made {
+            if remaining <= Qty::ZERO {
+                break;
+            }
+            if let Some(requested) = change.amount {
+                let claim = &book.flows[id];
+                let unit = if place == claim.to { claim.arrive.unit } else { claim.out.unit };
+                if requested.unit != unit {
+                    continue;
+                }
+            }
+            let took = self.forgive(at, id, place, remaining);
+            forgiven += took;
+            remaining -= took;
+        }
+        if forgiven.is_zero() {
             self.record.report(explain::empty_write_off(book, &book.claim_changes[at as usize]));
         }
     }
@@ -62,17 +79,18 @@ impl Ledger<'_, '_, '_> {
     /// Takes the parcels the write-off `at` makes of one line of the claim out of the place that line paid into (or, for a bill,
     /// out of), gives their value back to the party's place, and says how many parcels that was. Each parcel is forgiven under
     /// the line that made it, which is what says what it was for.
-    fn forgive(&mut self, at: u32, claim: Id<Flow>, place: Id<Place>) -> usize {
+    fn forgive(&mut self, at: u32, claim: Id<Flow>, place: Id<Place>, requested: Qty) -> Qty {
         let book = self.plan.book;
         let (change, flow) = (book.claim_changes[at as usize], &book.flows[claim]);
         let unit = if place == flow.to { flow.arrive.unit } else { flow.out.unit };
         let made = [Select::Txn(change.target)];
         let open = self.world.holdings.get(place, unit).map_or(Qty::ZERO, |slot| slot.admitted(&made, &book.codes));
-        if open.is_zero() {
-            return 0;
+        if open.is_zero() || requested.is_zero() {
+            return Qty::ZERO;
         }
+        let forgiven = open.min(requested);
         let now = (change.day, RuntimeTxn::journal(change.target).expect("a written transaction"));
-        let request = Request { selectors: &made, ..Request::of(open, Some(Policy::Fifo), &book.codes, now) };
+        let request = Request { selectors: &made, ..Request::of(forgiven, Some(Policy::Fifo), &book.codes, now) };
         self.world.holdings.relieve(place, unit, &request, &mut self.scratch.relief);
         for (line, qty) in self.record_write_off(at, claim, Position { place, unit }) {
             let line = &book.flows[line];
@@ -80,7 +98,7 @@ impl Ledger<'_, '_, '_> {
             self.world.holdings.credit(party, unit, self.plan.sides.display(place, qty));
             self.take_back(change, line, place, qty);
         }
-        self.scratch.relief.slices.len()
+        self.scratch.relief.slices.iter().map(|slice| slice.lot.qty).sum()
     }
 
     /// Records the parcels just relieved as forgiven by the write-off `at`, each under the line of the claim that made it
@@ -121,7 +139,11 @@ impl Ledger<'_, '_, '_> {
             if !watch.reads_purpose(purposed.purpose) {
                 continue;
             }
-            if let Some(value) = self.base_value_on((day, change.loc), Amount::new(qty, claim.arrive.unit)) {
+            if let Some(value) = self.base_value_on(
+                (day, change.loc),
+                Amount::new(qty, claim.arrive.unit),
+                crate::scope::owner_of(self.plan.book, Subject::Place(tab)),
+            ) {
                 self.world.totals.record_purpose(watch, claim.owner, purposed.purpose, (day, recognized), dir, value);
             }
         }

@@ -148,7 +148,7 @@ impl Search {
 /// The slots in `set`, one bit each, lowest first.
 fn slots(mut set: u16) -> impl Iterator<Item = u16> {
     std::iter::from_fn(move || {
-        let lowest = set & set.wrapping_neg();
+        let lowest = set.isolate_lowest_one();
         set ^= lowest;
         (lowest != 0).then_some(lowest)
     })

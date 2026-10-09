@@ -1,4 +1,4 @@
-"""Rewrite the benchmark simulation's records into the native v4 surface.
+"""Rewrite the benchmark simulation's records into the native v5 surface.
 
 The simulation in :mod:`gen` is intentionally shared with the retained 1m
 workload: this module changes its account taxonomy and source spelling without
@@ -20,11 +20,11 @@ def _purpose(person: str, old_path: str) -> str:
     return person + "-" + "-".join(parts)
 
 
-def _purpose_parent(person: str, category: str, subgroup: str) -> str:
+def _purpose_parent(person: str, category: str, subgroup: str, full: bool) -> str:
     # The old 529 system marked only tuition destinations as qualified
     # education expenses. Keep that subtree under std/us `education`; other
     # education-category purchases remain ordinary spending.
-    if category == "edu" and subgroup == "tuition":
+    if full and category == "edu" and subgroup == "tuition":
         return "education"
     return f"{person}-{category}"
 
@@ -39,14 +39,14 @@ def _files(persons):
         k = p.k
         n = p.n
         for key, target in (
-            ("chk", f"{k}-checking"),
-            ("sav", f"{k}-savings"),
-            ("cash", f"{k}-cash"),
-            ("brok", f"{k}-brokerage"),
-            ("k401", f"{k}-401k"),
-            ("p529", f"{k}-529"),
-            ("eur", f"{k}-eur-wallet"),
-            ("visa", f"{k}-visa"),
+            ("chk", f"{k}-bank/checking"),
+            ("sav", f"{k}-bank/savings"),
+            ("cash", f"{k}/cash"),
+            ("brok", f"{k}-custodian/brokerage"),
+            ("k401", f"{k}-custodian/401k"),
+            ("p529", f"{k}/college"),
+            ("eur", f"{k}-bank/eur-wallet"),
+            ("visa", f"{k}-bank/visa"),
         ):
             places[n[key]] = target
         parties[n["salary"]] = p.acme
@@ -81,7 +81,7 @@ def _files(persons):
 
 
 def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> str:
-    out = ["// Native v4 purposes, positions and counterparties.", ""]
+    out = ["// Native v5 purposes, nested positions and counterparties.", ""]
     if full:
         out.extend(["kind gold-share : security", "", "// Traded units retain their baseline price process and precision."])
         for sym, kind, precision, _start, _drift, _vol, name in _commodities():
@@ -94,6 +94,7 @@ def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> s
             out.append("")
         out.extend(["code chk-*", "  on bank", ""])
     else:
+        out.extend(["kind benchmark-place : asset", ""])
         for sym, _kind, precision, *_rest in _commodities():
             out.extend([f"commodity {sym}", f"  precision {precision}", ""])
     out.extend(["entity vti-issuer #dividend", ""])
@@ -101,16 +102,14 @@ def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> s
     for p in persons:
         k = p.k
         out.extend([
-            f"entity {k}-bank" + (" : org" if full else ""),
-            f"entity {k}-custodian" + (" : org" if full else ""),
             f"entity {k}-market" + (" : org #gain" if full else " #gain"),
-            f"entity {k}-interest-source" + (f" : org #interest-income" if full else " #interest-income"),
+            f"entity {k}-interest-source" + (f" : org #interest" if full else " #interest"),
             f"entity {k}-other" + (f" : org #{k}-other-income" if full else f" #{k}-other-income"),
-            f"purpose {k}-other-income : income",
+            f"purpose {k}-other-income",
             f"entity {k}-federal-tax" + (" : tax-authority" if full else " #tax-paid"),
             f"entity {k}-state-tax" + (" : tax-authority" if full else " #tax-paid"),
             f"entity {k}-payroll-tax" + (f" : org #{k}-payroll-withholding" if full else f" #{k}-payroll-withholding"),
-            f"purpose {k}-payroll-withholding : spending",
+            f"purpose {k}-payroll-withholding",
         ])
         if p.has_city:
             out.append(f"entity {k}-city-tax" + (" : tax-authority" if full else " #tax-paid"))
@@ -141,7 +140,7 @@ def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> s
                 import math
                 budget = max(200, int(math.ceil(mean * budget_factor / 100.0)) * 100)
             parent = f"{k}-{category}"
-            out.append(f"purpose {parent} : spending")
+            out.append(f"purpose {parent}")
             if p.full and category != "edu":
                 out.append(f"  budget {budget} USD monthly")
             if p.full and category == "edu":
@@ -157,7 +156,7 @@ def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> s
                 sub = parts[3]
                 parent_sub = f"{k}-{category}-{sub}"
                 if parent_sub not in seen:
-                    out.append(f"purpose {parent_sub} : {_purpose_parent(k, category, sub)}")
+                    out.append(f"purpose {parent_sub} : {_purpose_parent(k, category, sub, full)}")
                     if p.full and category == "edu" and sub == "tuition":
                         out.extend([
                             f"  law {k}-edu-budget-tuition",
@@ -178,51 +177,89 @@ def _native_accounts(persons, full: bool, years: int, budget_factor: float) -> s
             out.append(f"entity {party}" + (f" : merchant #{purpose}" if full else f" #{purpose}"))
 
         if full:
-            accounts = [
-                ("checking", "bank", "at {k}-bank"),
-                ("savings", "bank", "at {k}-bank"),
-                ("cash", "cash", ""),
-                ("brokerage", "brokerage", "at {k}-custodian"),
-                ("401k", "401k", "at {k}-custodian"),
-                ("529", "529-plan", ""),
-                ("eur-wallet", "bank", "at {k}-bank"),
-                ("visa", "credit-card", "at {k}-bank"),
-            ]
-            for suffix, kind, holder in accounts:
-                place = f"{k}-{suffix}"
-                out.append(f"account {place} : {kind} {holder.format(k=k)}".rstrip())
-                out.append(f"  owner {k}")
-                if suffix == "brokerage":
-                    out.append("  holds " + ", ".join(sym for sym, *_ in _commodities()))
-                    out.append(f"  select {p.policy}")
-                elif suffix == "eur-wallet":
-                    out.append("  holds EUR")
-                    out.append("  select fifo")
-                elif suffix == "401k":
-                    out.append(f"  employer {p.acme}")
-                elif suffix == "529":
-                    out.append(f"  beneficiary {k}")
-                out.append("")
+            out.extend([
+                f"entity {k}-bank : bank",
+                "  checking : deposit",
+                f"    owner {k}",
+                "  savings : deposit",
+                f"    owner {k}",
+                "  eur-wallet : deposit",
+                f"    owner {k}",
+                "    holds EUR",
+                "    select fifo",
+                "  visa : credit-card",
+                f"    owner {k}",
+                "",
+                f"entity {k}-custodian : broker",
+                "  brokerage : brokerage",
+                f"    owner {k}",
+                "    holds " + ", ".join(sym for sym, *_ in _commodities()),
+                f"    select {p.policy}",
+                "  401k : 401k",
+                f"    owner {k}",
+                f"    employer {p.acme}",
+                "",
+            ])
         else:
-            for suffix in ("checking", "savings", "cash", "brokerage", "401k", "529", "eur-wallet", "visa"):
-                out.append(f"account {k}-{suffix}")
-                out.append(f"  owner {k}")
-                if suffix == "eur-wallet":
-                    out.append("  holds EUR")
-                if suffix == "brokerage":
-                    out.append("  holds " + ", ".join(sym for sym, *_ in _commodities()))
+            for agent, names in (
+                (f"{k}-bank", ("checking", "savings", "eur-wallet", "visa")),
+                (f"{k}-custodian", ("brokerage", "401k")),
+            ):
+                out.append(f"entity {agent}")
+                for name in names:
+                    out.extend([f"  {name} : benchmark-place", f"    owner {k}"])
+                    if name == "eur-wallet":
+                        out.append("    holds EUR")
+                    elif name == "brokerage":
+                        out.append("    holds " + ", ".join(sym for sym, *_ in _commodities()))
+                        out.append(f"    select {p.policy}")
                 out.append("")
 
         for year in range(2024, 2024 + years):
-            if p.grants and full:
-                out.extend([
-                    f"entity scholarship-{k}-{year} : grant",
-                    f"  purpose {k}-edu",
-                    f"  until {year}-12-31",
-                    "",
-                ])
+            if p.grants:
+                if full:
+                    out.extend([
+                        f"entity scholarship-{k}-{year} : grant",
+                        f"  grant-purpose {k}-edu-tuition-university",
+                        f"  until {year}-12-31",
+                        "",
+                    ])
+                else:
+                    out.extend([f"entity scholarship-{k}-{year} : org", ""])
         out.append("")
     return "\n".join(out) + "\n"
+
+
+def _nest_owner_positions(root, persons, full: bool) -> None:
+    """Put positions held by the owner under the owner's entity declaration."""
+    path = os.path.join(root, "axiom.ax")
+    with open(path, encoding="utf-8") as source:
+        lines = source.read().splitlines()
+    for person in persons:
+        header = next(
+            (i for i, line in enumerate(lines) if re.match(rf"^entity {re.escape(person.k)}(?:\s|$)", line)),
+            None,
+        )
+        if header is None:
+            raise ValueError(f"missing owner entity declaration for {person.k}")
+        end = header + 1
+        while end < len(lines) and lines[end].strip():
+            if not lines[end].startswith("  "):
+                break
+            end += 1
+        kind = "cash" if full else "benchmark-place"
+        plan_kind = "529-plan" if full else "benchmark-place"
+        children = [
+            f"  cash : {kind}",
+            f"    owner {person.k}",
+            f"  college : {plan_kind}",
+            f"    owner {person.k}",
+        ]
+        if full:
+            children.append(f"    beneficiary {person.k}")
+        lines[end:end] = children
+    with open(path, "w", encoding="utf-8") as output:
+        output.write("\n".join(lines) + "\n")
 
 
 def _commodity_data():
@@ -282,7 +319,7 @@ def _purpose_for_endpoint(value: str, leaves, payees):
     return None
 
 
-def _native_line(line, places, parties, leaves, payees, account_names):
+def _native_line(line, places, parties, leaves, payees, account_names, full=True):
     indent = line[: len(line) - len(line.lstrip())]
     body = line.strip()
     if not body or body.startswith("//"):
@@ -374,7 +411,10 @@ def _native_line(line, places, parties, leaves, payees, account_names):
         if left_unit:
             add_purpose = f"sale of {left_unit}"
 
-    return indent + _written(left, right, add_purpose, has_target, frozenset(parties.values()))
+    written = indent + _written(left, right, add_purpose, has_target, frozenset(parties.values()))
+    if not full:
+        written = re.sub(r"\s+#[\w*-]+(?=\s|$)", "", written)
+    return written
 
 
 def _written(left, right, purpose, has_target, party_names):
@@ -432,7 +472,7 @@ def _native_prices(root):
             output.write("\n".join(rows) + "\n")
 
 
-def _native_plans(root, persons, places, parties, leaves, payees):
+def _native_plans(root, persons, places, parties, leaves, payees, full=True):
     source = os.path.join(root, "plans.ax")
     if not os.path.exists(source):
         return
@@ -453,6 +493,7 @@ def _native_plans(root, persons, places, parties, leaves, payees):
             continue
         cadence, on, start, until, raw_source, raw_tail = match.groups()
         raw_source = _endpoint(raw_source, places, parties, leaves, payees)
+        person = next((person for person in persons if raw_source == person.acme), None)
         parts = raw_tail.split()
         if len(parts) < 2:
             raise ValueError(f"incomplete legacy benchmark plan: {line}")
@@ -479,8 +520,18 @@ def _native_plans(root, persons, places, parties, leaves, payees):
                 f"contract {contract} with {raw_source}",
                 f"  {amount} {period} on {on} into {target}",
             ])
-            out.extend("  " + _native_line(child, places, parties, leaves, payees, set(places.values())).strip()
-                       for child in children if not child.strip().endswith(" ..."))
+            for child in children:
+                if child.strip().endswith(" ..."):
+                    continue
+                target = child.strip().split()[0]
+                purpose = None
+                if person and full and target in {person.n["fed"], person.n["state"], person.n["city"]}:
+                    purpose = "tax-paid"
+                elif person and full and target == person.n["payroll"]:
+                    purpose = f"{person.k}-payroll-withholding"
+                if purpose:
+                    child = child.rstrip() + f" #{purpose}"
+                out.append("  " + _native_line(child, places, parties, leaves, payees, set(places.values()), full).strip())
         else:
             raw_target = parts[0]
             target = _endpoint(raw_target, places, parties, leaves, payees)
@@ -513,7 +564,7 @@ _OPENING_ROW = re.compile(
 )
 
 
-def _native_journal_lines(lines, places, parties, leaves, payees, opening_sources):
+def _native_journal_lines(lines, places, parties, leaves, payees, opening_sources, full=True):
     """Rewrite rows and represent seed balances as native opening holdings."""
     account_names = set(places.values())
     output = []
@@ -522,7 +573,7 @@ def _native_journal_lines(lines, places, parties, leaves, payees, opening_source
     while i < len(lines):
         match = _OPENING_ROW.fullmatch(lines[i].strip())
         if match is None or match.group("source") not in opening_sources:
-            output.append(_native_line(lines[i], places, parties, leaves, payees, account_names))
+            output.append(_native_line(lines[i], places, parties, leaves, payees, account_names, full))
             i += 1
             continue
 
@@ -546,7 +597,7 @@ def _native_journal_lines(lines, places, parties, leaves, payees, opening_source
     return output, opened
 
 
-def _rewrite_journals(root, places, parties, leaves, payees, opening_sources):
+def _rewrite_journals(root, places, parties, leaves, payees, opening_sources, full=True):
     journal = os.path.join(root, "journal")
     opened = 0
     if os.path.isdir(journal):
@@ -555,7 +606,7 @@ def _rewrite_journals(root, places, parties, leaves, payees, opening_sources):
                 path = os.path.join(base, name)
                 with open(path, encoding="utf-8") as source:
                     lines = source.read().splitlines()
-                output, count = _native_journal_lines(lines, places, parties, leaves, payees, opening_sources)
+                output, count = _native_journal_lines(lines, places, parties, leaves, payees, opening_sources, full)
                 opened += count
                 with open(path, "w", encoding="utf-8") as dest:
                     dest.write("\n".join(output) + "\n")
@@ -563,7 +614,7 @@ def _rewrite_journals(root, places, parties, leaves, payees, opening_sources):
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as source:
             lines = source.read().splitlines()
-        output, count = _native_journal_lines(lines, places, parties, leaves, payees, opening_sources)
+        output, count = _native_journal_lines(lines, places, parties, leaves, payees, opening_sources, full)
         opened += count
         with open(path, "w", encoding="utf-8") as dest:
             dest.write("\n".join(output) + "\n")
@@ -579,10 +630,11 @@ def nativeize_project(root, persons, full: bool, years: int, budget_factor: floa
     places, parties, leaves, payees = _files(persons)
     with open(os.path.join(root, "accounts.ax"), "w", encoding="utf-8") as output:
         output.write(_native_accounts(persons, full, years, budget_factor))
+    _nest_owner_positions(root, persons, full)
     _native_prices(root)
-    _native_plans(root, persons, places, parties, leaves, payees)
+    _native_plans(root, persons, places, parties, leaves, payees, full)
     opening_sources = {p.n["opening"] for p in persons}
-    opened = _rewrite_journals(root, places, parties, leaves, payees, opening_sources)
+    opened = _rewrite_journals(root, places, parties, leaves, payees, opening_sources, full)
     expected_opening_rows = 4 * len(persons)
     if opened != expected_opening_rows:
         raise ValueError(f"converted {opened} opening holdings; expected {expected_opening_rows}")

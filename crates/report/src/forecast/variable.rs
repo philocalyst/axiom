@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use axiom_core::{Day, Days, Id, spread};
+use axiom_core::{Day, Days, Id, Qty, spread};
 use axiom_engine::Piece;
-use axiom_model::{Book, Flow, Period, Purpose, PurposeRoot};
+use axiom_model::{Book, Dir, Flow, Period, Purpose, PurposeRoot};
 
 use crate::calendar::Periods;
 use crate::flow::for_each_counted;
@@ -37,12 +37,15 @@ impl Variable {
 fn purpose_history(view: View, explained: impl Fn(&Flow) -> bool) -> Variable {
     let book = view.book();
     let none = Variable { amounts: Vec::new(), categories: Vec::new(), months: 0 };
-    let spent = |flow: &Flow, piece: &Piece| {
+    let relevant = |flow: &Flow, piece: &Piece| {
         let category = piece.purpose.and_then(|purpose| spending_category(book, purpose.purpose));
         category.is_some() && !explained(flow)
     };
     let mut first = None::<Day>;
-    for_each_counted(view, view.run.today, spent, |counted| {
+    for_each_counted(view, view.run.today, relevant, |counted| {
+        if counted.direction != Dir::Out {
+            return;
+        }
         let day = counted.recognized.first();
         first = Some(first.map_or(day, |first| first.min(day)));
     });
@@ -55,15 +58,19 @@ fn purpose_history(view: View, explained: impl Fn(&Flow) -> bool) -> Variable {
     let months = Periods::covering(Period::Month, first, last_full_month);
     let mut categories: BTreeMap<Id<Purpose>, usize> = BTreeMap::new();
     let mut amounts = Vec::new();
-    for_each_counted(view, last_full_month, spent, |counted| {
+    for_each_counted(view, last_full_month, relevant, |counted| {
+        if counted.direction != Dir::Out {
+            return;
+        }
         let (Some(purpose), Some(amount)) = (counted.purpose, counted.amount) else { return };
         let Some(category) = spending_category(book, purpose.purpose) else { return };
+        let Some(cost) = amount.0.checked_abs() else { return };
         for month in months.overlapping(counted.recognized.first(), counted.recognized.last()) {
             let window = months.window(month).days();
             let Some(happened) = Days::new(window.first(), window.last().min(last_full_month)) else {
                 continue;
             };
-            let part = spread(amount, counted.recognized, happened);
+            let part = spread(Qty(cost), counted.recognized, happened);
             let index = *categories.entry(category).or_insert_with(|| {
                 let index = amounts.len() / months.len();
                 amounts.resize((index + 1) * months.len(), 0);
@@ -75,15 +82,14 @@ fn purpose_history(view: View, explained: impl Fn(&Flow) -> bool) -> Variable {
     Variable { amounts, categories: categories.into_values().collect(), months: months.len() }
 }
 
-/// The first purpose beneath `spending` that `purpose` is, if it is a spending one.
+/// The first ordinary purpose beneath the hidden ordinary root: the category of an outflow.
 fn spending_category(book: &Book<'_>, purpose: Id<Purpose>) -> Option<Id<Purpose>> {
-    let spending = book.roots.purposes.spending;
-    if book.purposes[purpose].root != PurposeRoot::Spending {
+    if book.purposes[purpose].root != PurposeRoot::Ordinary {
         return None;
     }
     let mut category = purpose;
     while let Some(parent) = book.purposes.parent(category) {
-        if parent == spending {
+        if book.purposes.parent(parent).is_none() {
             break;
         }
         category = parent;
@@ -106,9 +112,9 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
 entity grocer
-account checking : asset
-purpose food : spending
+purpose food
 purpose groceries : food
 
 opening 2026-01-01
@@ -136,11 +142,11 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
+    owner me 60%, theo 40%
 entity theo
 entity grocer
-account checking : asset
-  owner me 60%, theo 40%
-purpose groceries : spending
+purpose groceries
 opening 2026-01-01
   checking 1.00 USD
 2026-01-10 checking -> grocer 0.01 USD #groceries

@@ -11,14 +11,17 @@
 //! Each place is independent, so places are solved in parallel and merged in
 //! place order, which keeps the result deterministic.
 
-use axiom_core::{Diagnostic, Groups, Id, Map, Qty, par};
-use axiom_model::{Assert, Book, Commodity, End, Flow, Gap, Infer, Place};
+use axiom_core::{Arena, Diagnostic, Groups, Id, Map, Qty, par};
+use axiom_model::{
+    Assert, Book, Commodity, Cut, End, Expr, Flow, Gap, Infer, Mode, Part, Place, Quantity, RuntimeDetail, RuntimeFlow,
+    ScheduleKind, Terms, Txn,
+};
 
-use crate::State;
 use crate::events::Events;
 use crate::motion::Amounts;
 use crate::sides::Sides;
 use crate::timeline::{Fact, Moment, SourceFact, SourceOrder};
+use crate::{Options, Plan, State};
 
 /// What the solve pass found.
 pub(crate) struct Solution {
@@ -31,17 +34,44 @@ pub(crate) struct Solution {
 }
 
 /// Solves every `?` amount it can.
+#[cfg(test)]
 pub(crate) fn solve(book: &Book, events: &Events, sides: &Sides) -> Solution {
-    let unknown: Vec<Id<Flow>> = book
-        .flows
+    let unknown = unknown_flows(book, events);
+    solve_with_occurrences(book, events, sides, &[], unknown)
+}
+
+pub(crate) fn solve_plan(plan: &Plan<'_, '_>) -> Solution {
+    let unknown = unknown_flows(plan.book, &plan.events);
+    if unknown.is_empty() {
+        return empty_solution();
+    }
+    let occurrences = kept_occurrence_steps(plan);
+    solve_with_occurrences(plan.book, &plan.events, &plan.sides, &occurrences, unknown)
+}
+
+fn empty_solution() -> Solution {
+    Solution { amounts: Map::default(), unsolved: Vec::new(), problems: Vec::new() }
+}
+
+fn unknown_flows(book: &Book, events: &Events) -> Vec<Id<Flow>> {
+    book.flows
         .iter()
         .filter(|(id, flow)| {
             flow.infer == Infer::Unknown && book.txns[flow.txn].occurrence.is_none() && is_real(events.state(*id, flow))
         })
         .map(|(id, _)| id)
-        .collect();
+        .collect()
+}
+
+fn solve_with_occurrences(
+    book: &Book,
+    events: &Events,
+    sides: &Sides,
+    occurrences: &[OccurrenceStep],
+    unknown: Vec<Id<Flow>>,
+) -> Solution {
     if unknown.is_empty() {
-        return Solution { amounts: Map::default(), unsolved: Vec::new(), problems: Vec::new() };
+        return empty_solution();
     }
     let mut places: Vec<Id<Place>> = unknown.iter().flat_map(|&id| [book.flows[id].from, book.flows[id].to]).collect();
     places.sort_unstable();
@@ -57,7 +87,7 @@ pub(crate) fn solve(book: &Book, events: &Events, sides: &Sides) -> Solution {
             .map(|(i, assertion)| (assertion.place, i as u32)),
     );
 
-    let world = Stretches { book, events, sides, anchors: &anchors };
+    let world = Stretches { book, events, sides, anchors: &anchors, occurrences };
     let results = par::map(&places, |&place| world.solve_place(place));
 
     let mut solved: Map<Id<Flow>, Amounts> = Map::default();
@@ -78,6 +108,132 @@ pub(crate) fn solve(book: &Book, events: &Events, sides: &Sides) -> Solution {
 
 fn is_real(state: State) -> bool {
     matches!(state, State::Actual | State::Settled(_) | State::Returned(_))
+}
+
+/// Adds kept contract occurrences to the journal facts the balance solver
+/// sees. The occurrence materializer is the same one the fold uses. We only
+/// evaluate terms whose quantities are statically literal/share/residual;
+/// anything that can read the evolving ledger remains opaque to inference.
+fn kept_occurrence_steps(plan: &Plan<'_, '_>) -> Vec<OccurrenceStep> {
+    let book = plan.book;
+    let mut steps = Vec::new();
+    // Materialization uses only this ledger's read-only world and reusable
+    // evaluation scratch. It does not post flows or advance the timeline, so
+    // one blank ledger serves every statically materializable occurrence.
+    let mut ledger = None;
+    let (mut flows, mut details, mut missing) = (Vec::new(), Arena::<RuntimeDetail>::new(), Vec::new());
+    for (txn_id, txn) in book.txns.iter() {
+        let Some(written_id) = txn.occurrence else { continue };
+        let Some(occurrence) = book.written_occurrences.get(written_id) else { continue };
+        let Some(contract_id) = txn.contract else { continue };
+        let contract = &book.contracts[contract_id];
+        let terms = match occurrence.schedule {
+            ScheduleKind::Regular => contract.terms.as_ref(),
+            ScheduleKind::Standing => contract.standing.as_ref(),
+            ScheduleKind::DepositReturn => None,
+        };
+        let eligible = occurrence.schedule != ScheduleKind::DepositReturn
+            && occurrence.amount.is_none_or(|amount| matches!(amount, Expr::Literal(_)))
+            && occurrence.program.is_none()
+            && occurrence.groups.iter().all(Option::is_none)
+            && occurrence.tail.basis.is_none()
+            && contract.buys.is_none()
+            && contract.deposit.is_none()
+            && contract.loan.is_none()
+            && contract.laws.is_empty()
+            && terms_are_static(terms);
+
+        if eligible {
+            let schedule = occurrence.schedule;
+            let ordinal =
+                book.promises.schedule(contract_id, schedule).and_then(|schedule| schedule.ordinal(occurrence.due));
+            if let Some(ordinal) = ordinal
+                && let Ok(output) = ledger
+                    .get_or_insert_with(|| plan.start(Options { today: txn.day, relaxed: false }))
+                    .instantiate_occurrence(
+                        contract_id,
+                        schedule,
+                        occurrence.due,
+                        ordinal,
+                        Some(txn_id),
+                        &mut flows,
+                        &mut details,
+                        &mut missing,
+                    )
+            {
+                for runtime in output.flows(&flows).unwrap_or(&[]) {
+                    append_occurrence_flow(&mut steps, txn_id, runtime);
+                }
+                flows.clear();
+                details.truncate(0);
+                missing.clear();
+                continue;
+            }
+        }
+
+        // A computed, pending, loan-derived, deposit-return, or failed
+        // occurrence can change these balances, but its value depends on the
+        // fold's world. Keep that fact in the stretch as an opaque movement.
+        // The source occurrence can contain exchanges whose two ends use
+        // different units; retain one opaque mark on every real endpoint.
+        for (local, flow) in book.flows[book.txns[txn_id].flows].iter().enumerate() {
+            let source_order = SourceOrder {
+                txn: u32::try_from(txn_id.index()).unwrap_or(u32::MAX),
+                flow: u32::try_from(local).unwrap_or(u32::MAX),
+            };
+            let moment = Moment { day: txn.day, fact: Fact::Source(source_order, SourceFact::Occurrence(txn_id)) };
+            for (place, unit) in [(flow.from, flow.out.unit), (flow.to, flow.arrive.unit)] {
+                steps.push(OccurrenceStep { place, unit, moment, step: Step::Opaque });
+            }
+        }
+    }
+    steps
+}
+
+fn append_occurrence_flow(steps: &mut Vec<OccurrenceStep>, source: Id<Txn>, runtime: &RuntimeFlow) {
+    let flow = &runtime.flow;
+    let moment = Moment {
+        day: flow.day,
+        fact: Fact::Source(
+            SourceOrder { txn: u32::try_from(source.index()).unwrap_or(u32::MAX), flow: runtime.ordinal },
+            SourceFact::Occurrence(source),
+        ),
+    };
+    for (place, unit, sign) in [(flow.from, flow.out.unit, -1), (flow.to, flow.arrive.unit, 1)] {
+        let step = if flow.mode == Mode::Actual && flow.infer == Infer::Known {
+            let qty = if flow.is_exchange() {
+                if place == flow.from { flow.out.qty } else { flow.arrive.qty }
+            } else {
+                flow.out.qty
+            };
+            Step::Delta(Qty(sign * qty.0))
+        } else {
+            Step::Opaque
+        };
+        steps.push(OccurrenceStep { place, unit, moment, step });
+    }
+}
+
+fn terms_are_static(terms: Option<&Terms>) -> bool {
+    let Some(terms) = terms else { return false };
+    terms.escalation.is_none()
+        && terms.template.iter().all(|group| {
+            static_quantity(group.header.out)
+                && static_quantity(group.header.arrive)
+                && group.legs.iter().all(|leg| match leg.part {
+                    Part::Share(_) | Part::Rest => true,
+                    Part::Of(quantity) => static_quantity(quantity),
+                })
+                && group.items.iter().all(|item| match item.amount {
+                    Cut::Share(_) => true,
+                    Cut::Of(Expr::Literal(_)) => true,
+                    Cut::Of(Expr::Computed(_)) => false,
+                })
+        })
+}
+
+fn static_quantity(quantity: Quantity) -> bool {
+    matches!(quantity, Quantity::Amount(Expr::Literal(_)))
 }
 
 /// The flow's quantities with `qty` at the solved end. A transfer has one
@@ -153,6 +309,15 @@ struct Stretches<'a> {
     events: &'a Events,
     sides: &'a Sides,
     anchors: &'a Groups<Place, u32>,
+    occurrences: &'a [OccurrenceStep],
+}
+
+#[derive(Clone, Copy)]
+struct OccurrenceStep {
+    place: Id<Place>,
+    unit: Id<Commodity>,
+    moment: Moment,
+    step: Step,
 }
 
 impl Stretches<'_> {
@@ -210,6 +375,12 @@ impl Stretches<'_> {
                 }
             }
         }
+        steps.extend(
+            self.occurrences
+                .iter()
+                .filter(|step| step.place == place && step.unit == unit)
+                .map(|step| (step.moment, step.step)),
+        );
         for &index in &self.anchors[place] {
             let Assert { day, amount, gap, .. } = self.book.asserts[index as usize];
             if amount.unit == unit {
@@ -392,25 +563,25 @@ mod tests {
     #[test]
     fn one_unknown_between_assertions_is_the_difference() {
         let mut f = Fixture::new();
-        f.flow(1, f.equity, f.checking, 1_000_00);
-        f.assert(2, f.checking, 1_000_00);
+        f.flow(1, f.equity, f.checking, 100_000);
+        f.assert(2, f.checking, 100_000);
         let atm = f.unknown(3, f.checking, f.cash);
-        f.flow(4, f.checking, f.food, 20_00);
-        f.assert(5, f.checking, 700_00);
+        f.flow(4, f.checking, f.food, 2_000);
+        f.assert(5, f.checking, 70_000);
         let book = f.book();
         let Solution { amounts: solved, problems, .. } = solve(&book, &Events::default(), &Sides::of(&book));
         assert!(problems.is_empty());
-        assert_eq!(solved[&atm], Amounts { out: Qty(280_00), arrive: Qty(280_00) });
+        assert_eq!(solved[&atm], Amounts { out: Qty(28_000), arrive: Qty(28_000) });
         let _ = Day(0);
     }
 
     #[test]
     fn two_unknowns_in_one_stretch_are_reported_together() {
         let mut f = Fixture::new();
-        f.flow(1, f.equity, f.checking, 500_00);
+        f.flow(1, f.equity, f.checking, 50_000);
         let a = f.unknown(2, f.checking, f.cash);
         let b = f.unknown(3, f.checking, f.food);
-        f.assert(4, f.checking, 100_00);
+        f.assert(4, f.checking, 10_000);
         let book = f.book();
         let Solution { amounts: solved, problems, .. } = solve(&book, &Events::default(), &Sides::of(&book));
         assert!(solved.is_empty());

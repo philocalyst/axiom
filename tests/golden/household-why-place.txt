@@ -1,17 +1,3 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Why college
 
 Composition
@@ -38,7 +24,7 @@ Governed by
   Prices
     nonqualified-529-penalty  on gain  A withdrawal that did not pay a qualified education expense owes an…         us/529.ax:55
     transfer-tax              on gain  Selling real property in San Francisco owes the city a transfer tax on the…  us/ca/san-francisco.ax:37
-  · 13 more laws only count, into adjustments, ca-withheld, distributions, dividends, interest,
+  · 14 more laws only count, into adjustments, ca-withheld, distributions, dividends, interest,
     investment-income, itemized, long-term-gains, payments, pretax, salt, short-term-gains,
     total-income, wages.
 

@@ -8,14 +8,14 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account assets/retirement : 401k
-  employer acme
-account income/salary : wages
+  retirement : 401k
+    employer acme
 
 entity acme : employer
-  via income/salary
 
 2023-01-13 me <- acme 6_000 USD
   -> retirement 800 USD
   -> checking   ...
+
+entity chase : bank
+  checking : deposit

@@ -25,8 +25,10 @@ const COVERS: &str = "covers SPAN|the month|the quarter|the year";
 const RISING: &str = "rising PERCENT yearly";
 const INDEXED: &str = "indexed to PARAM yearly";
 const AREA: &str = "area AMOUNT";
-const DEPOSIT: &str = "deposit AMOUNT [into HOLDING]";
+const DEPOSIT: &str = "deposit AMOUNT [into HOLDING] [due DATE]";
 const SHARE: &str = "share RATE for ENTITY [RATE for ENTITY ...]";
+
+pub(super) type Deposit = (Amount, Id<Place>, Option<Day>);
 
 /// The one line named `name` among `props`, if one is written: a second is a mistake, said as `what` written twice.
 fn only<'a, 's>(
@@ -298,7 +300,7 @@ pub(super) fn deposit<'s>(
     world: &World<'s>,
     contract: WrittenContract<'_, 's>,
     keeping: Keeping<'s>,
-) -> Result<Option<(Amount, Id<Place>)>, Diagnostic> {
+) -> Result<Option<Deposit>, Diagnostic> {
     let file = contract.file();
     let Some(line) = only(file, contract.node.props, "deposit", "deposit")? else { return Ok(None) };
     let mut a = Args::shaped(file, line, "contract-deposit", DEPOSIT);
@@ -308,9 +310,10 @@ pub(super) fn deposit<'s>(
     if amount.qty.0 <= 0 {
         return Err(a.refuse_as("contract-deposit-positive", at, "a deposit above zero"));
     }
-    let holding = match a.peek() {
-        Some(_) => a.with("contract-deposit-holding", |a| a.word(&["into"]).and_then(|_| a.name("an account")))?,
-        None => match keeping.default_holding {
+    let says_holding = a.peek().is_some_and(|expr| matches!(expr.kind, ExprKind::Name(name) if name.0 == "into"));
+    let holding = match says_holding {
+        true => a.with("contract-deposit-holding", |a| a.word(&["into"]).and_then(|_| a.name("an account")))?,
+        false => match keeping.default_holding {
             Some((name, loc)) => Word { text: name.0, loc },
             None => {
                 return Err(Diagnostic::error(
@@ -321,13 +324,19 @@ pub(super) fn deposit<'s>(
             }
         },
     };
+    let due = if a.peek().is_some() {
+        a.word(&["due"])?;
+        Some(a.with("contract-deposit-due", Args::day)?)
+    } else {
+        None
+    };
     a.done()?;
     let place = kept_in(world, contract, keeping, holding)?;
     if world.book.holds(place).is_some_and(|mut units| !units.any(|unit| unit == amount.unit)) {
         return Err(Diagnostic::error("contract-deposit-unit", "the deposit holding does not accept this unit")
             .label(at, "choose a unit the holding can keep"));
     }
-    Ok(Some((amount, place)))
+    Ok(Some((amount, place, due)))
 }
 
 /// The account a deposit is kept in, which must be an account of the owner's.

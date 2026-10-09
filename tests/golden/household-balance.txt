@@ -1,39 +1,25 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Balances at 2026-03-31
 
   Place             Balance
   ─────────────────────────
+  checking    10,332.70 USD
+  ─────────────────────────
+  savings     16,647.05 USD
+  ─────────────────────────
+  visa           452.00 USD
+  ─────────────────────────
   brokerage        1.88 USD
                       2 VTI
-  ─────────────────────────
-  cash            63.00 USD
-  ─────────────────────────
-  checking    10,432.70 USD
   ─────────────────────────
   college      6,700.00 USD
   ─────────────────────────
   retirement  43,700.00 USD
   ─────────────────────────
-  savings     16,647.05 USD
-  ─────────────────────────
-  visa           452.00 USD
+  cash            63.00 USD
 
   Net worth      Value (USD)
   ──────────────────────────
-  Assets       78,149.73 USD
+  Assets       78,049.73 USD
   Liabilities     452.00 USD
   ──────────────────────────
-  Net worth    77,697.73 USD
+  Net worth    77,597.73 USD

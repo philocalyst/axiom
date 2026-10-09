@@ -62,14 +62,14 @@ for scale in $scales; do
     measure balance balance
     measure balance-value balance --value
     measure balance-monthly balance --monthly
-    measure register register p1-checking
+    measure register register p1-bank/checking
     measure flow flow
     measure available available
     measure budget budget "$last_month"
     measure tax tax "$last_year" --for p1
-    measure lots lots p1-brokerage
+    measure lots lots p1-custodian/brokerage
     measure forecast forecast
-    measure why-place why p1-checking
+    measure why-place why p1-bank/checking
     measure why-law why deferral-limit
     measure why-code why '^chk-p1-000010'
     measure why-line why journal/2024/03.ax:100

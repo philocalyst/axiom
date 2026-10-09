@@ -51,6 +51,7 @@ class Occurrence:
 
 def read_source():
     contracts = open(os.path.join(ROOT, "contracts.ax")).read()
+    accounts = open(os.path.join(ROOT, "accounts.ax")).read()
     assets = open(os.path.join(ROOT, "assets.ax")).read()
     flows, occurrences, statements = [], [], []
     for path in sorted(glob.glob(os.path.join(ROOT, "journal", "**", "*.ax"), recursive=True)):
@@ -75,7 +76,7 @@ def read_source():
                 sale_header = None
                 occurrences.append(Occurrence(date.fromisoformat(occ.group(1)), occ.group(2), money(occ.group(3)) if occ.group(3) else None))
                 continue
-            stmt = re.match(r"^(\d{4}-\d\d-\d\d) (checking|rental-bank|deposit-bank|home-loan|bills|deposits) = (empty|[\d_,.]+ USD)$", line)
+            stmt = re.match(r"^(\d{4}-\d\d-\d\d) (.+?) = (empty|[\d_,.]+ USD)$", line)
             if stmt:
                 sale_header = None
                 value = D(0) if stmt.group(3) == "empty" else money(stmt.group(3).split()[0])
@@ -91,7 +92,9 @@ def read_source():
                 sale_header = flow if flow.purpose == "sale" else None
                 continue
             sale_header = None
-    return contracts, assets, flows, occurrences, statements
+    # Loan terms now belong to the lender's nested position, while leases and
+    # other recurring agreements remain in contracts.ax.
+    return accounts + "\n" + contracts, assets, flows, occurrences, statements
 
 
 contracts, assets, flows, occ, statements = read_source()
@@ -258,7 +261,7 @@ print("sale: costs", costs, "amount realized", amount_realized, "adjusted basis"
 
 # Tax formulas retain the independent 2025 table used by the original example.
 paycheck_section = contracts.split("contract paycheck with acme", 1)[1].split("contract rent-a with tenant-a", 1)[0]
-gross_pay = money(read_num(r"([\d_,.]+) USD monthly on 28 into checking", paycheck_section, "gross wages").group(1))
+gross_pay = money(read_num(r"([\d_,.]+) USD monthly on 28 into me", paycheck_section, "gross wages").group(1))
 federal_withholding = money(read_num(r"irs ([\d_,.]+) USD #federal-tax", paycheck_section, "federal withholding").group(1))
 payroll_withholding = money(read_num(r"payroll-office ([\d_,.]+) USD #tax-paid", paycheck_section, "payroll withholding").group(1))
 wages = sum((gross_pay for o in occ if o.name == "paycheck"), D(0))
@@ -290,7 +293,7 @@ print("AGI", agi, "taxable", taxable, "tax", total_tax, "withheld", withheld, "o
 
 # ── Reconcile every dated bank, loan-contract, bill and deposit statement. ───────
 cash = {"checking": D(128000), "rental-bank": D(0), "deposit-bank": D(0)}
-claims = {"home-loan": D(0), "bills": D(0), "deposits": D(0)}
+claims = {"home-loan": D(0), "summit-roofing": D(0), "tenant-a": D(0), "tenant-b": D(0)}
 def add(place, amount):
     cash[place] = cash.get(place, D(0)) + amount
 
@@ -301,7 +304,7 @@ for f in flows:
     events.append((f.day, "flow", f))
 lease_a_start = date.fromisoformat(read_num(r"contract rent-a with tenant-a[\s\S]*?from (\d{4}-\d\d-\d\d)", contracts, "lease A start").group(1))
 lease_b_start = date.fromisoformat(read_num(r"contract rent-b with tenant-b[\s\S]*?from (\d{4}-\d\d-\d\d)", contracts, "lease B start").group(1))
-events.extend([(lease_a_start, "deposit", deposit_a), (lease_b_start, "deposit", deposit_b),
+events.extend([(lease_a_start, "deposit", ("tenant-a", deposit_a)), (lease_b_start, "deposit", ("tenant-b", deposit_b)),
                (roof_start, "invoice", ROOF)])
 for day, place, expected in statements:
     events.append((day, "statement", (place, expected)))
@@ -326,30 +329,33 @@ for day, kind, item in events:
         elif o.name == "manager-fee":
             add("rental-bank", -(o.amount if o.amount is not None else manager_default))
     elif kind == "deposit":
-        add("deposit-bank", item)
-        claims["deposits"] += item
+        party, amount = item
+        add("deposit-bank", amount)
+        claims[party] += amount
     elif kind == "invoice":
-        claims["bills"] += item
+        claims["summit-roofing"] += item
     elif kind == "flow":
         f = item
         if f.src in cash: add(f.src, -f.amount)
         if f.dst in cash: add(f.dst, f.amount)
         if f.code == "inv-roof" and f.day > roof_start:
-            claims["bills"] -= f.amount
+            claims["summit-roofing"] -= f.amount
         if f.dst == "home-loan":
             claims["home-loan"] -= f.amount
-        if f.purpose == "deposit-return": claims["deposits"] -= f.amount
-        if f.purpose == "forfeited-deposit": claims["deposits"] -= f.amount
-        if f.purpose == "deposit" and f.src == "rental-bank": claims["deposits"] -= f.amount
+        if f.purpose == "deposit-return": claims[f.dst] -= f.amount
+        if f.src == "deposit-bank" and f.dst == "rental-bank" and "for me" in f.raw:
+            claims["tenant-a" if f.day < lease_b_start else "tenant-b"] -= f.amount
     else:
         place, expected = item
+        if place.startswith("me owes "):
+            place = place.removeprefix("me owes ")
         actual = cash[place] if place in cash else claims[place]
         assert actual == expected, (day, place, actual, expected)
 
 assert cash["checking"] == D("173866.60"), cash
 assert cash["rental-bank"] == D("0.00"), cash
 assert cash["deposit-bank"] == D("0.00"), cash
-assert claims == {"home-loan": D(0), "bills": D(0), "deposits": D(0)}, claims
+assert claims == {"home-loan": D(0), "summit-roofing": D(0), "tenant-a": D(0), "tenant-b": D(0)}, claims
 print("cash: checking", cash["checking"], "rental-bank", cash["rental-bank"], "deposit-bank", cash["deposit-bank"])
 print("net worth on 2026-04-16 (all of it cash)", cash["checking"] + cash["rental-bank"] + cash["deposit-bank"])
 print("paid to lender in 2025", payment * 11 + payoff + accrued)

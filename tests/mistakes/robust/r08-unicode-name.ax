@@ -1,5 +1,6 @@
 base USD
 use std
-account assets/café : bank
-account expenses/food
-2026-01-08 café -> food 84.20 USD
+2026-01-08 café -> food-store 84.20 USD #food
+entity me : person
+  café : deposit
+entity food-store : org

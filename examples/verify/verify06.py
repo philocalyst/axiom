@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from collections import defaultdict
+from datetime import date, timedelta
 from decimal import Decimal as D, ROUND_HALF_EVEN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +23,15 @@ TODAY = "2026-04-16"
 all_flows = read_journal(ROOT)
 flows = [f for f in all_flows if f.day.year == 2025]
 oracle = json.load(open(os.path.join(HERE, "oracle06.json")))
+
+# Closing prices by day support an independent reconstruction of ESPP compensation:
+# fair-market share value less what the employee paid.
+market_prices = {}
+for name in sorted(os.listdir(os.path.join(ROOT, "prices"))):
+    for line in open(os.path.join(ROOT, "prices", name)):
+        match = re.match(r"^(\d{4}-\d\d-\d\d) ([A-Z]+) = ([\d_.]+) USD", line)
+        if match:
+            market_prices[(match.group(1), match.group(2))] = D(match.group(3).replace("_", ""))
 
 
 def cents(x):
@@ -47,8 +57,10 @@ for f in flows:
                 pretax += amt
             elif place == "irs":
                 federal += amt
-    elif f.src == "northwind" and f.dst.endswith(".basis"):
-        espp_discount += f.into
+    elif f.src == "espp-cash" and f.dst == "etrade" and f.into_unit == "NWND" and f.price:
+        paid = f.out if f.out is not None else cents(f.into * f.price[0])
+        fair = cents(f.into * market_prices[(f.day.isoformat(), "NWND")])
+        espp_discount += fair - paid
     elif f.src == "northwind":
         rsu += value(f)
     elif f.dst == "irs":
@@ -64,7 +76,28 @@ wages += rsu + espp_discount
 realized = [r for r in oracle["realized"] if r[0].startswith("2025")]
 st = sum((D(r[4]) - D(r[5]) for r in realized if r[7] == "ST"), D(0))
 lt = sum((D(r[4]) - D(r[5]) for r in realized if r[7] == "LT"), D(0))
-wash = D(oracle["wash_disallowed"])
+# Independently calculate the disallowed share of each loss from journal
+# replacement purchases in the 30-day-after window. The tax law's stated amount
+# is checked against this result below; it is not the verifier's input.
+accounts_source = open(os.path.join(ROOT, "accounts.ax")).read()
+wash_units = set(re.findall(r"^commodity (\S+) : (?:fund|stock)$", accounts_source, re.M))
+wash = D(0)
+for sale in realized:
+    sold_day, account, unit = date.fromisoformat(sale[0]), sale[1], sale[2]
+    sold_qty, proceeds, basis = D(sale[3]), D(sale[4]), D(sale[5])
+    if unit not in wash_units or sale[7] != "ST" or proceeds >= basis or sold_qty <= 0:
+        continue
+    replacement_qty = sum((
+        f.into for f in all_flows
+        if f.dst == account
+        and f.into_unit == unit
+        and sold_day < f.day <= sold_day + timedelta(days=30)
+        and f.into is not None
+    ), D(0))
+    matched_qty = min(sold_qty, replacement_qty)
+    wash += cents((basis - proceeds) * matched_qty / sold_qty)
+wash = cents(wash)
+assert wash == D(oracle["wash_disallowed"]), (wash, oracle["wash_disallowed"])
 st_counted = st + wash                       # the wash sale's loss is added back
 
 # gains and losses net across terms before they are taxed
@@ -158,11 +191,9 @@ for f in all_flows:
     held[dst][f.into_unit if f.into is not None else f.out_unit] += f.into if f.into is not None else f.out
 
 prices = {}
-for name in sorted(os.listdir(os.path.join(ROOT, "prices"))):
-    for l in open(os.path.join(ROOT, "prices", name)):
-        m = re.match(r"^(\d{4}-\d\d-\d\d) ([A-Z]+) = ([\d_.]+) USD", l)
-        if m and m.group(1) <= TODAY:
-            prices[m.group(2)] = D(m.group(3).replace("_", ""))
+for (day, unit), price in sorted(market_prices.items()):
+    if day <= TODAY:
+        prices[unit] = price
 units = defaultdict(D)
 for place in ASSETS:
     for unit, qty in held[place].items():

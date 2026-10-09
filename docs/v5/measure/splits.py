@@ -792,7 +792,7 @@ def run_project(baseline, new, path):
     said = baseline_outputs(baseline, path, work)
     for index, (args, before) in enumerate(zip(work, said)):
         after = quiet(sh(new, args, path))
-        if before != after:
+        if quiet(before) != after:
             differences.append((args, before, after))
         if index == 0:
             summary["clean"] = before[0] == 0 and "error[" not in before[1] + before[2]

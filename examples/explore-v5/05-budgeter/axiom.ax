@@ -28,13 +28,13 @@ purpose rent          : home
 purpose utilities     : home
 purpose groceries     : food
 purpose dining        : food
-purpose transport     : spending
-purpose fun           : spending
-purpose clothing      : spending
-purpose subscriptions : spending
-purpose gifts         : spending
-purpose medical       : spending
-purpose travel        : spending
+purpose transport
+purpose fun
+purpose clothing
+purpose subscriptions
+purpose gifts
+purpose medical
+purpose travel
 purpose car           : transport
 purpose household     : home
 purpose rebate                                // ✗ 05a1: cash back and miles are not income, not spending, not a refund

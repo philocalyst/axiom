@@ -1281,12 +1281,14 @@ nothing in U.
 place to subjects). *Lines:* engine −120 / +50 / **−70**. *Behaviour:* none. *Proof:* goldens with laws; fuzz `diff`.
 *Risk:* low. *Needs:* nothing.
 
-**U32. A loan's disagreement as data (K12b, K5d's leftover).** *Goes:* `loan_balance.rs`'s prose built in the engine
-(191 lines, "prose in code"), and `Cause::Short` papering over the difference between the book's payment and the schedule's.
-*Becomes:* the structured disagreement in `Run` (statement, schedule, day, the candidate causes); the report words it, with
-today's words. *Lines:* engine −230 / +40 / **−190**; report +50. *Behaviour:* none in the output. `loans.py` reads the
-structure through `docs/v5/measure/loans/` instead of parsing a note. *Proof:* `loans.py` and its mutants; goldens with loans.
-*Risk:* low. *Needs:* U26.
+**U32. A loan's disagreement as data (K12b, K5d's leftover).** *Goes:* `docs/v5/measure/loans/` parsing a diagnostic note to
+recover the cause. *Becomes:* `Run`'s typed loan evidence (assertion, contract, day, statement, schedule and candidate cause),
+which the measure reads directly. `loan_balance.rs` keeps building the diagnostic with today's words and fixes: engine
+diagnostics are indexed records that session and check consume directly, and violations refer to those indices, so wording a
+loan later in `report` would require a broader diagnostic-index redesign. The structured record preserves the `Short` cause's
+day and unpaid principal alongside the two balances. *Lines:* engine +25; report +0. *Behaviour:* none in the output.
+*Proof:* the run-evidence test and loan goldens; `loans.py` on 100 current-shape and 100 pre-book projects, 0 disagreements;
+mutants 61 and 63 are killed by the oracle. *Risk:* low. *Needs:* U26.
 
 **U33. Code nothing calls.** *Goes:* 2.34's list: `core/src/trail.rs` (138), `sync/src/diff.rs` (67), `nearest_acquisition`/
 `nearest_from`/`shift`, `basis_shortfall`, `Motion::from_view`, `Context::for_purpose`, `into_states`, `Rank::Alias`,
@@ -2066,9 +2068,33 @@ K lanes and C1 to C3 delivered against their plans. Unification ends in the 53,0
 the v3/v4 readers, relators and addresses, user-written laws, contracts and loans, lots and basis), not a further pass of
 this kind.
 
-A later session starts from here:
+The handoff written on 2026-10-04 was:
 
 - merge U-E's C4 and U-C6's C6 when the coordinator has reviewed them;
 - C5, with U29 and U30 against a benchmark;
 - L2/L3 from its map, once the user has answered its section 10;
 - U36 (the habit forecast as a source of flows) and C7.
+
+
+## 16. Finish dispositions (2026-10-09)
+
+The finish pulled the newest remote branch at `fed4762`. C4 and the earlier outer-crate C6 pass were already integrated;
+their savings are part of the 54,016-line starting tree, not savings to count again. The user authorized finishing the design,
+and the adopted decision preserves features and retires the 27,000-line ceiling. All eleven L2/L3 recommendations are adopted
+in [the language map](lanes/L2L3-map.md#10-decisions-adopted-in-the-finish-pass-2026-10-09).
+
+| checkpoint | delivered or retained |
+|---|---|
+| C5 | U24 borrowed flow metadata, U26 owned fold records, U27 stable dated streams, U28 stored template correspondence, U29 recognized series, U31 subject/place indexes, U32 typed disagreement evidence, U33 unused API deletion. U25's distinct solver contexts and U34's distinct derive phases remain. U30 sampling remains because the independent intraday oracle proves end-of-day histories cannot replace it. |
+| C6 remainder | U36 habits posted through the ordinary fold, shared labels and column construction from U40, U47 memo reading with an error policy, and U48 direct memo groups. The earlier measured rejections of U37/U41/U42/U44/U45 remain. A universal wording trait, generic JSON field writer and second section language do not remove enough duplication to justify them. |
+| L2/L3 | Nested positions and loan promises, explicit parties, optional counterparties, ordinary purposes without direction roots, gross owner junctions, shortest unique labels and scheduled maturity. The six language/engine gaps and refundable deposits are implemented. `fmt --upgrade` is replaced by the reviewed one-off porter. |
+| C7 | A fresh census and review, deletion of unused trail/diff/rank wrappers, shared labels/columns, and lowering functions separated at their existing phases. No features are removed to meet a projected count. |
+| layouts | K4c and K3e are closed without column migration: the parcel cost already measured was identity comparison, and no current memory requirement calls for changing flow storage. |
+
+Decision 18 is live: law and gain conversion ask the owner's rate policy. `use us/yearly-rates` supplies published 2024/2025
+IRS averages; existing `use us` books retain spot conversion. Missing policy rows diagnose the missing data. `fearless_simd`
+source access is available in the local registry.
+
+The actual census, verification and the reasons for retained structures are recorded in
+[the finish audit](measure/finish-audit.md) and [STATUS](STATUS.md). The old 1,900-line projection is not a delivered saving;
+new language behavior and the integration fixes also add production code.

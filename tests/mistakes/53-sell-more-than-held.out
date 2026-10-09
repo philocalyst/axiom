@@ -1,34 +1,13 @@
-error[unknown-kind]: there is no kind `broker`
-  ╭─[53-sell-more-than-held.ax:8:28]
+error[insufficient-holding]: brokerage does not hold 10 VTI
+  ╭─[53-sell-more-than-held.ax:9:1]
   │
-8 │ account assets/brokerage : broker
-  │                            ───┬──
-  │                               ╰── not a known kind
+9 │ 2026-03-02 brokerage 10 VTI -> checking                 @ 305.00 USD
+  │ ──────────────────────────────────┬─────────────────────────────────
+  │                                   ╰── 3 VTI more than brokerage has
   │
-  = help: did you mean `grocer`?
-8 - account assets/brokerage : broker
-8 + account assets/brokerage : grocer
+  = note: brokerage holds 7 VTI
+  = help: record the purchase before this flow, or check the quantity; the missing amount is left as
+          a negative balance so the rest of the ledger stays consistent
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[53-sell-more-than-held.ax:10:9]
-   │
-10 │ account equity/opening
-   │         ───────┬──────
-   │                ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
-
-error[insufficient-holding]: assets/brokerage does not hold 10 VTI
-   ╭─[53-sell-more-than-held.ax:14:1]
-   │
-14 │ 2026-03-02 brokerage 10 VTI -> checking                 @ 305.00 USD
-   │ ──────────────────────────────────┬─────────────────────────────────
-   │                                   ╰── 3 VTI more than assets/brokerage has
-   │
-   = note: assets/brokerage holds 7 VTI
-   = help: record the purchase before this flow, or check the quantity; the missing amount is left
-           as a negative balance so the rest of the ledger stays consistent
-
-✗ 3 errors
+✗ 1 error
 [exit status 1]

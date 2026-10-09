@@ -1,40 +1,24 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Available on 2026-03-31
 
 What you can spend
-  In hand                        Amount
-  ─────────────────────────────────────
-  Money in hand           27,144.63 USD
-    brokerage                  1.88 USD
-    cash                      63.00 USD
-    checking              10,432.70 USD
-    savings               16,647.05 USD
-  Held for others         -1,200.00 USD
-    held for scholarship  -1,200.00 USD
-  ─────────────────────────────────────
-  Available to spend      25,944.63 USD
+  In hand                    Amount
+  ─────────────────────────────────
+  Money in hand       27,044.63 USD
+    checking          10,332.70 USD
+    savings           16,647.05 USD
+    brokerage              1.88 USD
+    cash                  63.00 USD
+  ─────────────────────────────────
+  Available to spend  27,044.63 USD
 
 What it would take to reach the rest
   Holding                         Liquid in          Value           Cost            Net  Because
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   brokerage (2 VTI)               2d            605.10 USD       2.68 USD     602.42 USD  driven by federal-income-tax 2.24 USD, ca-income-tax 0.44 USD
-  college                         5d          6,700.00 USD     343.31 USD   6,356.69 USD  driven by federal-income-tax 156.05 USD, nonqualified-529-penalty 156.05 USD, ca-income-tax 31.21 USD
-  retirement                      5d         43,700.00 USD  11,184.01 USD  32,515.99 USD  driven by federal-income-tax 5,040.86 USD, early-withdrawal-penalty 4,370.00 USD, ca-income-tax 1,773.15 USD
+  college                         5d          6,700.00 USD     343.32 USD   6,356.68 USD  driven by federal-income-tax 156.06 USD, nonqualified-529-penalty 156.05 USD, ca-income-tax 31.21 USD
+  retirement                      5d         43,700.00 USD  11,559.66 USD  32,140.34 USD  driven by federal-income-tax 5,158.79 USD, early-withdrawal-penalty 4,370.00 USD, ca-income-tax 2,030.87 USD
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  If everything were drawn today             51,005.10 USD  11,530.00 USD  39,475.10 USD
+  If everything were drawn today             51,005.10 USD  11,905.66 USD  39,099.44 USD
   · Each line withdraws that owner's share of a holding into savings on 2026-03-31 and runs the
     books the books on to 2027-04-15, when the year's return closes, through the laws. Cost is what
     they would then owe beyond what they already will: penalties, and the tax on any income it

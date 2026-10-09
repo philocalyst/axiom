@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use axiom_core::{Day, Id, Qty, Ratio};
-use axiom_engine::{Holding, Ledger, Options};
+use axiom_engine::{FoldEvent, Holding, Ledger, Options, Planned};
 use axiom_model::{Book, Class, Commodity, Flow, Place};
 
 use super::Past;
@@ -51,10 +51,10 @@ impl<'p, 'b, 's> Trace<'p, 'b, 's> {
         let (mut liquid, mut worth) = (Vec::new(), Vec::new());
         let mut coming = habits.into_iter().peekable();
         for &checkpoint in checkpoints {
-            while let Some(flow) = coming.next_if(|flow| flow.day <= checkpoint) {
-                apply_habit(view, &mut ledger, flow, &mut overdrawn);
-            }
-            note_promised(view, &mut ledger, checkpoint, &mut overdrawn);
+            ledger.apply_sources_through(&mut coming, checkpoint, |ledger, event| match event {
+                FoldEvent::Source(flow) => apply_habit(view, ledger, flow, &mut overdrawn),
+                FoldEvent::Promised(planned) => note_promised(view, ledger, planned, &mut overdrawn),
+            });
             ledger.advance(checkpoint);
             let months = checkpoint.since(today).months;
             let position = |pick: &dyn Fn(&Holding) -> Qty| grown(view, months, &ledger, pick);
@@ -86,19 +86,16 @@ fn promising<'p, 'b, 's>(
 /// Applies a flow a habit expects, after every occurrence the contracts promise by its day, unless the means to make it are
 /// not there.
 fn apply_habit(view: View, ledger: &mut Ledger, flow: Flow, overdrawn: &mut BTreeMap<Id<Place>, Overdraft>) {
-    note_promised(view, ledger, flow.day, overdrawn);
     let Some(flow) = within_means(view, ledger, flow) else { return };
     ledger.apply(&flow);
     note_overdrafts(view, ledger, &flow, overdrawn);
 }
 
-/// Takes every occurrence the contracts promise by `day`, one at a time, and notes where each left a cash place.
-fn note_promised(view: View, ledger: &mut Ledger, day: Day, overdrawn: &mut BTreeMap<Id<Place>, Overdraft>) {
-    while let Some(planned) = ledger.promise_through(day) {
-        let Ok(made) = planned.made else { continue };
-        for flow in made.flows(ledger.recorded().promised_flows).unwrap_or_default() {
-            note_overdrafts(view, ledger, &flow.flow, overdrawn);
-        }
+/// Notes the cash places an occurrence left below zero, at the point it posts.
+fn note_promised(view: View, ledger: &Ledger, planned: Planned, overdrawn: &mut BTreeMap<Id<Place>, Overdraft>) {
+    let Ok(made) = planned.made else { return };
+    for flow in made.flows(ledger.recorded().promised_flows.as_slice()).unwrap_or_default() {
+        note_overdrafts(view, ledger, &flow.flow, overdrawn);
     }
 }
 
@@ -261,9 +258,9 @@ base USD
 commodity USD
   precision 2
 entity me
+  shared : asset
+    owner me 60%, jordan 40%
 entity jordan
-account assets/shared
-  owner me 60%, jordan 40%
 opening 2026-01-01
   shared 100 USD
 ";
@@ -272,7 +269,7 @@ opening 2026-01-01
             let place = book
                 .places
                 .iter()
-                .find(|(_, place)| book.name(place.path) == "assets/shared")
+                .find(|(_, place)| book.name(place.path).ends_with("shared"))
                 .map(|(id, _)| id)
                 .unwrap();
             let owner = |name| {

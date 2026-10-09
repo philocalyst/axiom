@@ -82,7 +82,7 @@
 2025-01-31 joint-checking -> ssa 282.46 USD #payroll-tax // Social Security + Medicare
 2025-01-31 joint-checking -> edd 44.31 USD #state-disability // CA SDI
 2025-01-31 bluefin -> jordan-401k 110.77 USD #contribution
-2025-01-31 interest-source -> joint-savings 150.50 USD #interest-income
+2025-01-31 interest-source -> joint-savings 150.50 USD #interest
 2025-01-31 mortgage = 411_962.94 USD
 2025-01-31 car-loan = 22_699.72 USD
 2025-01-31 card = 2_028.75 USD

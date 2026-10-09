@@ -36,7 +36,7 @@
 2025-08-22 personal-checking ->   restaurant      59.36 USD  #dining
 2025-08-27 personal-checking ->   trader-joes     114.02 USD #groceries
 2025-08-27 car               used 35 MI                      #business-mile for fernhill
-2025-08-31 tax-vault         <-   interest-source 28.01 USD  #interest-income for vault
+2025-08-31 tax-vault         <-   interest-source 28.01 USD  #interest for vault
 2025-08-31 business-card     =    352.18 USD
 2025-08-31 business-checking =    8_802.91 USD
 2025-08-31 personal-checking =    3_744.32 USD

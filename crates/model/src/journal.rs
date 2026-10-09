@@ -10,6 +10,25 @@ use crate::book::{
 use crate::law::{Law, Node, NodeId, Subject};
 use crate::split::{Expr, Made};
 
+/// What a written contract occurrence changed of one template group, with the
+/// template leg each written leg replaces. `None` marks a new leg appended to
+/// the group. Keeping this match with the written lines lets materialization
+/// preserve their resolved meaning without comparing flow ends again.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct OccurrenceGroup {
+    pub group: Made,
+    /// Aligned with `group.legs`; indices refer to the template's legs.
+    pub template_legs: Box<[Option<u32>]>,
+}
+
+impl std::ops::Deref for OccurrenceGroup {
+    type Target = Made;
+
+    fn deref(&self) -> &Self::Target {
+        &self.group
+    }
+}
+
 /// Value moving once, from one place to another. Balanced by construction.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Flow {
@@ -47,7 +66,7 @@ pub struct Flow {
     /// is synthetic.
     pub header_codes: Run<Sym>,
     /// Codes written on the leg or item. Transaction codes are shared by all
-    /// its flows and are read through [`FlowView::codes`].
+    /// its flows and are read through [`FlowRef::codes`].
     pub codes: Run<Sym>,
     /// The leg, or the header for a flow without legs.
     pub loc: Loc,
@@ -285,11 +304,10 @@ mod runtime_txn_tests {
     }
 }
 
-/// A borrowed view of a flow and its pooled metadata. Cloning the `Flow` is
-/// constant-size; this view gives readers the original codes, selectors and
-/// rare detail without allocating or copying them.
+/// A borrowed flow and its pooled metadata. This gives readers the original
+/// codes, selectors and rare detail without allocating or copying them.
 #[derive(Clone, Copy)]
-pub struct FlowView<'a> {
+pub struct FlowRef<'a> {
     flow: &'a Flow,
     transaction_codes: &'a [Sym],
     local_codes: &'a [Sym],
@@ -297,15 +315,15 @@ pub struct FlowView<'a> {
     detail: &'a Detail,
 }
 
-impl<'a> FlowView<'a> {
+impl<'a> FlowRef<'a> {
     pub(crate) fn new(
         flow: &'a Flow,
         transaction_codes: &'a [Sym],
         local_codes: &'a [Sym],
         selectors: &'a [Select],
         detail: &'a Detail,
-    ) -> FlowView<'a> {
-        FlowView { flow, transaction_codes, local_codes, selectors, detail }
+    ) -> FlowRef<'a> {
+        FlowRef { flow, transaction_codes, local_codes, selectors, detail }
     }
 
     /// Codes in source order: transaction header first, then this leg or item.
@@ -330,7 +348,7 @@ impl<'a> FlowView<'a> {
     }
 }
 
-impl std::ops::Deref for FlowView<'_> {
+impl std::ops::Deref for FlowRef<'_> {
     type Target = Flow;
     fn deref(&self) -> &Flow {
         self.flow
@@ -338,7 +356,7 @@ impl std::ops::Deref for FlowView<'_> {
 }
 
 #[cfg(test)]
-mod flow_view_tests {
+mod flow_ref_tests {
     use super::*;
     use crate::book::Amount;
 
@@ -371,7 +389,7 @@ mod flow_view_tests {
             detail: None,
         };
 
-        let view = FlowView::new(&flow, &header, &local, &[], &Detail::NONE);
+        let view = FlowRef::new(&flow, &header, &local, &[], &Detail::NONE);
         assert_eq!(view.codes().collect::<Vec<_>>(), [header[0], header[1], local[0]]);
         assert_eq!(view.code_runs(), FlowCodes { header: flow.header_codes, local: flow.codes });
         let mut by_codes = std::collections::HashMap::new();
@@ -445,8 +463,8 @@ impl Provenance {
     }
 }
 
-/// Which flow caused something: one in the journal, one a contract's occurrence made, one handed to the fold that the
-/// journal does not hold, the passing of time, or one a law derived from another.
+/// Which event caused something: a flow in the journal, one a contract's occurrence made, one handed to the fold that
+/// the journal does not hold, a measure, the passing of time, or one a law derived from another.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cause {
     Flow(Id<Flow>),
@@ -456,6 +474,8 @@ pub enum Cause {
     Transaction(Id<Txn>),
     /// A flow handed to the fold that the journal does not hold, numbered in the order applied.
     Applied(u32),
+    /// A journal measure that fired a purpose law without moving value.
+    Measure(Id<Measure>),
     /// A period ending or a deadline passing.
     Time,
     /// A flow a law derived from one that had posted: the edge from a consequence to the offspring that caused it.
@@ -467,7 +487,7 @@ impl Cause {
     pub fn flow(self) -> Option<Id<Flow>> {
         match self {
             Cause::Flow(flow) => Some(flow),
-            Cause::Transaction(_) | Cause::Applied(_) | Cause::Time | Cause::Derived(_) => None,
+            Cause::Transaction(_) | Cause::Applied(_) | Cause::Measure(_) | Cause::Time | Cause::Derived(_) => None,
         }
     }
 }
@@ -709,7 +729,7 @@ pub struct WrittenOccurrence {
     pub program: Option<Id<Program>>,
     /// What it replaces of each of the terms' template groups, by position: a group it says nothing of is `None`
     /// and inherits the terms. Offsets in a group address the source transaction's flows.
-    pub groups: Box<[Option<Made>]>,
+    pub groups: Box<[Option<OccurrenceGroup>]>,
     /// Partial header metadata applied to the inherited or replaced groups.
     pub tail: OccurrenceTail,
 }
@@ -939,6 +959,8 @@ pub enum EndTarget {
 pub struct ClaimChange {
     pub day: Day,
     pub target: Id<Txn>,
+    /// Amount to forgive, or `None` to forgive the entire remaining claim.
+    pub amount: Option<crate::book::Amount>,
     pub action: ClaimChangeAction,
     pub description: Option<Text>,
     pub loc: Loc,

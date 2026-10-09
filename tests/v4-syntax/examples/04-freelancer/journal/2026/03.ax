@@ -33,7 +33,7 @@
   business-checking 4_660.50 USD
   stripe 139.50 USD #business-fees // Stripe fee
 2026-03-30 business-checking -> tax-vault 932.10 USD for vault
-2026-03-31 interest-source -> tax-vault 44.35 USD #interest-income for vault
+2026-03-31 interest-source -> tax-vault 44.35 USD #interest for vault
 2026-03-31 sep = 29_586.06 USD via market
 2026-03-31 business-card = 100.50 USD
 2026-03-31 business-checking = 15_714.46 USD

@@ -1,24 +1,3 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-warning[purpose-of-its-own]: `purpose` is what the flows with `scholarship` are for, not the grant's own `grant-purpose`
-   ╭─[accounts.ax:36:3]
-   │
-35 │ entity scholarship : grant
-36 │   purpose education
-   │   ───┬───
-   │      ╰── the purpose of the flows with this party
-   │
-   = help: for the grant's own, write `grant-purpose education`
-
 warning[food]: me: 681.00 USD in 2026-02 against a limit of 650.00 USD, over by 31.00 USD
    ╭─[journal/2026/02.ax:46:1]
    │
@@ -38,9 +17,9 @@ warning[food]: me: 681.00 USD in 2026-02 against a limit of 650.00 USD, over by 
    │ ──────────────────┬─────────────────
    │                   ╰── this flow: 128.10 USD from visa to trader-joes
    │
-   ├─[accounts.ax:18:1]
+   ├─[accounts.ax:8:1]
    │
-18 │ budget food 650 USD monthly
+ 8 │ budget food 650 USD monthly
    │ ─────────────┬─────────────
    │              ╰── 681.00 USD
 
@@ -65,25 +44,12 @@ note[nonqualified-529-penalty]: 34.94 USD owed to irs as nonqualified-529-penalt
            applies (a scholarship, a death or disability of the beneficiary), keep the withdrawal
            and mark it `!` with the reason.
 
-note[unchecked]: checking is not checked against 10,646.20 USD
-   ╭─[journal/2026/02.ax:31:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   ⋮
-31 │ 14 checking =  10_646.20 USD
-   │ ──────────────┬─────────────
-   │               ╰── not checked: it depends on an amount that could not be worked out
-   │
-   = note: the assertions on this place after it are judged from here, and only a change in the gap
-           is reported
-
 note[pad]: accepted a gap on cash
    ╭─[journal/2026/03.ax:34:1]
    │
 34 │ 31 cash = 63.00 USD !
    │ ──────────┬──────────
-   │           ╰── 85.50 USD moved from unknown into cash
+   │           ╰── 14.50 USD moved out of cash into unknown
 
-✗ 1 error · 2 warnings · 1 priced · 1 waived
+1 warning · 1 priced · 1 waived
+✓ 51 flows · 31 places · 15 laws enforced · net worth 77,597.73 USD

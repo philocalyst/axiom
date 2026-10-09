@@ -91,7 +91,13 @@ impl<'s> Parser<'s> {
             (ExprKind::Amount(literal), true) => Some(Amount::Literal(*literal)),
             _ => None,
         };
-        Ok(simple.inspect(|_| drop(self.exprs.pop())).unwrap_or(Amount::Computed(root)))
+        match simple {
+            Some(simple) => {
+                let _ = self.exprs.pop();
+                Ok(simple)
+            }
+            None => Ok(Amount::Computed(root)),
+        }
     }
 
     /// The journal's amounts: `TERM [up to TERM]…`.

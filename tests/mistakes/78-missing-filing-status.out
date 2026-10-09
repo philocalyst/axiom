@@ -1,33 +1,32 @@
-error[chart-account]: `income/salary` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[78-missing-filing-status.ax:11:9]
-   │
-11 │ account income/salary : wages
-   │         ──────┬──────
-   │               ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
+error[missing-role]: `me` has no `filing`
+  ╭─[78-missing-filing-status.ax:6:8]
+  │
+6 │ entity me : taxpayer
+  │        ─┬
+  │         ╰── a taxpayer takes one of `single` or `joint` as its `filing`
+  │
+  = note: a slot that is not `optional` is filled by the thing or by its kind
+  = note: it could be `single` or `joint`
+  = help: add a line giving one of `single` or `joint`, as in `filing single`
 
-error[chart-account]: `expenses/taxes/federal` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[78-missing-filing-status.ax:12:9]
-   │
-12 │ account expenses/taxes/federal : federal-tax
-   │         ───────────┬──────────
-   │                    ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
+error[unset-property]: `filing` is not set on `me`, so `cap-salt` cannot be checked
+    ╭─[78-missing-filing-status.ax:6:8]
+    │
+  6 │ entity me : taxpayer
+    │        ─┬
+    │         ╰── `me` has no `filing`
+    │
+    ├─[us.ax:305:1] (built in)
+    │
+305 │ law cap-salt
+    │ ──────┬─────
+    │       ╰── checked for me on 2026-04-15
+306 │   each year closing 04-15
+307 │   count min(value(tally(salt), USD), salt-cap[year, owner.filing]) as itemized
+    │                                                     ──────┬─────
+    │                                                           ╰── `cap-salt` reads it here
+    │
+    = help: add a `filing …` line under the declaration of `me`
 
-error[unknown-place]: there is no place `income/salary`
-   ╭─[78-missing-filing-status.ax:14:7]
-   │
-13 │ entity acme : employer
-14 │   via income/salary
-   │       ──────┬──────
-   │             ╰── not a known place
-   │
-   = note: assets, liabilities, income, expenses and equity are not special account roots
-   = help: declare a full account path and its kind: `account income/salary`
-
-✗ 3 errors
+✗ 2 errors
 [exit status 1]

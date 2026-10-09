@@ -17,8 +17,7 @@ use axiom_syntax::Folder;
 
 use crate::{Options, Run};
 
-const BOOK: &str = "\
-base USD
+const BOOK: &str = r"base USD
 commodity USD
   precision 2
 commodity BOX
@@ -28,16 +27,19 @@ kind receivable : asset
 kind fifo-receivable : asset
   claim
   select fifo
-purpose design : income
-account assets/checking
-account assets/stock
-account assets/owed : receivable
-account assets/queue : fifo-receivable
+purpose design
 entity ann
 entity bob
+entity cleo
+entity stockroom
 opening 2026-01-01
   checking 1_000 USD
 2026-01-01 BOX = 10 USD
+entity me
+  assets/checking : asset
+  assets/stock : asset
+  assets/owed : receivable
+  assets/queue : fifo-receivable
 ";
 
 /// Three claims in `owed`, the oldest not the one that is exactly 200.00: 300.00, 200.00, 300.00.
@@ -59,7 +61,11 @@ fn with_run<R>(lines: &str, then: impl FnOnce(&Book, &Run) -> R) -> R {
 /// Folds the standard book and `lines` through `today`.
 fn with_run_on<R>(today: Day, lines: &str, then: impl FnOnce(&Book, &Run) -> R) -> R {
     let text = format!("{BOOK}{lines}");
-    let (file, parsed) = axiom_syntax::parse(FileId(0), &text, Folder::default());
+    with_source_on(today, &text, then)
+}
+
+fn with_source_on<R>(today: Day, text: &str, then: impl FnOnce(&Book, &Run) -> R) -> R {
+    let (file, parsed) = axiom_syntax::parse(FileId(0), text, Folder::default());
     assert!(parsed.is_empty(), "the source does not parse: {parsed:?}");
     let (book, built) = axiom_model::build(&[Source { path: "axiom.ax", file, embedded: false }]);
     assert!(built.iter().all(|diagnostic| !diagnostic.is_error()), "the book has errors: {built:?}");
@@ -72,6 +78,17 @@ fn built(lines: &str) -> Vec<axiom_core::Diagnostic> {
     let (file, parsed) = axiom_syntax::parse(FileId(0), &text, Folder::default());
     assert!(parsed.is_empty(), "the source does not parse: {parsed:?}");
     axiom_model::build(&[Source { path: "axiom.ax", file, embedded: false }]).1
+}
+
+#[test]
+fn due_flow_to_party_creates_an_assertable_claim_tab() {
+    let posting = "2026-01-02 assets/checking -> cleo 95.70 USD due 2026-02-01\n";
+    with_run_on(day(2026, 1, 31), &format!("{posting}2026-01-31 cleo owes me = 95.70 USD\n"), |_, run| {
+        assert!(run.diagnostics.iter().all(|diagnostic| diagnostic.code != "assertion"), "{:?}", run.diagnostics);
+    });
+    with_run_on(day(2026, 1, 31), &format!("{posting}2026-01-31 cleo owes me = 95.69 USD\n"), |_, run| {
+        assert!(run.diagnostics.iter().any(|diagnostic| diagnostic.code == "assertion"));
+    });
 }
 
 /// What `place` holds, oldest first: each parcel's codes and what is left of it, in quanta.
@@ -352,6 +369,16 @@ fn a_write_off_forgives_what_the_claim_still_owed_and_nothing_else() {
     });
 }
 
+#[test]
+fn a_partial_write_off_forgives_only_the_named_amount_of_the_claim() {
+    let lines = format!("{OWES}2026-02-15 ^i1 waived 100 USD \"not collected\"\n");
+    with_run(&lines, |book, run| {
+        assert_eq!(tab(book, run, "ann"), claims(&[("i1", 200_00), ("i2", 200_00)]));
+        let [off] = run.written_off[..] else { panic!("one partial parcel was forgiven: {:?}", run.written_off) };
+        assert_eq!(off.qty.0, 100_00);
+    });
+}
+
 /// The write-off is recorded: which statement, where, and what was open of the claim.
 #[test]
 fn a_write_off_is_recorded_with_the_statement_and_what_was_forgiven() {
@@ -583,7 +610,7 @@ fn an_occurrence_that_cannot_be_made_is_warned_of_and_claims_nothing() {
 /// books (the default), and by what pays it. A law that counts the purpose's flows counts nothing until then.
 #[test]
 fn a_claim_the_monitor_made_counts_nothing_when_made_in_cash_books() {
-    let text = "purpose gigs : income\n  law per-flow\n    on flow\n    owe 1 USD to treasury by date(2026, 12, 31) as per-flow\nentity treasury\ncontract rent with ann\n  1_000 USD monthly on 1 into checking #gigs\n  from 2026-01-01\n  due 5d\n";
+    let text = "purpose gigs\n  law per-flow\n    on flow\n    owe 1 USD to treasury by date(2026, 12, 31) as per-flow\nentity treasury\ncontract rent with ann\n  1_000 USD monthly on 1 into checking #gigs\n  from 2026-01-01\n  due 5d\n";
     with_run(text, |book, run| {
         assert_eq!(tab_parcels(book, run), 2, "January and February");
         assert!(run.effects.is_empty(), "no law counted a claim: {:?}", run.effects);
@@ -592,10 +619,15 @@ fn a_claim_the_monitor_made_counts_nothing_when_made_in_cash_books() {
 
 /// What a law that counts `gigs` counted, by day and quantity, in a book whose owner keeps `books`.
 fn counted_gigs(books: &str, lines: &str) -> Vec<(String, i64)> {
-    let text = format!(
-        "purpose gigs : income\n  law counted\n    on flow\n    count amount as gigs\nentity me\n  books {books}\ncontract rent with ann\n  1_000 USD monthly on 1 into checking #gigs\n  from 2026-01-01\n  due 5d\n{lines}"
+    let suffix = format!(
+        "purpose gigs\n  law counted\n    on flow\n    count amount as gigs\ncontract rent with ann\n  1_000 USD monthly on 1 into checking #gigs\n  from 2026-01-01\n  due 5d\n{lines}"
     );
-    with_run(&text, |book, run| {
+    let text = format!("{BOOK}{suffix}").replacen(
+        "entity me\n  assets/checking",
+        &format!("entity me\n  books {books}\n  assets/checking"),
+        1,
+    );
+    with_source_on(day(2026, 3, 1), &text, |book, run| {
         let counted = run.effects.iter().filter(|effect| book.name(effect.name) == "gigs");
         counted.map(|effect| (effect.day.to_string(), effect.amount.qty.0)).collect()
     })

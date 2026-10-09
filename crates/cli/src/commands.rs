@@ -1,7 +1,6 @@
 //! What each command does: load the project, open a session on it, and show what
 //! was asked for.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -79,7 +78,7 @@ fn check_memos(
     book: &Book<'_>,
     project: &Project,
     sources: &mut Sources<'_>,
-) -> (Vec<Diagnostic>, Vec<MemoSuggestion>) {
+) -> (Vec<Diagnostic>, Vec<axiom_sync::Group>) {
     let mut files = LocalFiles::new(project, sources);
     let mut inputs = Vec::new();
     for (source_index, source) in book.sources.iter().enumerate() {
@@ -107,7 +106,7 @@ fn check_memos(
             Err(problems) => diagnostics.extend(problems),
         }
     }
-    (diagnostics, MemoSuggestion::of_unrecognized(&memos))
+    (diagnostics, axiom_sync::unrecognized(memos.iter().map(|memo| memo.as_ref())))
 }
 
 /// The local files that `read` sources name, each registered once so that its text can be borrowed.
@@ -151,47 +150,21 @@ impl<'p, 'a, 't> LocalFiles<'p, 'a, 't> {
     }
 }
 
-#[derive(Clone, Debug)]
-struct MemoSuggestion {
-    stem: String,
-    count: usize,
-    example: String,
-    pattern: String,
-    known_as: String,
-}
-
-impl MemoSuggestion {
-    /// A suggestion for each group of memos that nothing recognized.
-    fn of_unrecognized(memos: &[Cow<'_, str>]) -> Vec<MemoSuggestion> {
-        let groups = axiom_sync::unrecognized(memos.iter().map(|memo| memo.as_ref()));
-        groups
-            .into_iter()
-            .map(|group| MemoSuggestion {
-                stem: group.stem.to_owned(),
-                count: group.count,
-                example: group.example.to_owned(),
-                pattern: group.pattern(),
-                known_as: group.known_as(),
-            })
-            .collect()
-    }
-}
-
-fn suggestion_lines(suggestions: &[MemoSuggestion]) -> Vec<String> {
+fn suggestion_lines(suggestions: &[axiom_sync::Group]) -> Vec<String> {
     if suggestions.is_empty() {
         return Vec::new();
     }
     let mut lines = vec!["Memos nothing recognized:".to_string()];
     for group in suggestions {
-        lines.push(format!("  {} ({} records)", group.example.replace('\n', " ").replace('\r', " "), group.count));
-        lines.push(format!("    {}", group.known_as));
+        lines.push(format!("  {} ({} records)", group.example.replace(['\n', '\r'], " "), group.count));
+        lines.push(format!("    {}", group.known_as()));
     }
     lines
 }
 
 /// A separate NDJSON record keeps diagnostic objects unchanged while
 /// returning the memo groups as machine-readable data.
-fn json_suggestions(suggestions: &[MemoSuggestion]) -> String {
+fn json_suggestions(suggestions: &[axiom_sync::Group]) -> String {
     if suggestions.is_empty() {
         return String::new();
     }
@@ -205,9 +178,9 @@ fn json_suggestions(suggestions: &[MemoSuggestion]) -> String {
         let _ = write!(out, ",\"count\":{},\"example\":", group.count);
         json_string(&mut out, &group.example);
         out.push_str(",\"pattern\":");
-        json_string(&mut out, &group.pattern);
+        json_string(&mut out, &group.pattern());
         out.push_str(",\"known_as\":");
-        json_string(&mut out, &group.known_as);
+        json_string(&mut out, &group.known_as());
         out.push('}');
     }
     out.push_str("]}\n");
@@ -406,7 +379,7 @@ impl<'a, 't> Presenter<'a, 't> {
     }
 
     /// Every diagnostic; and if none is an error, the book in one line.
-    fn check(&self, suggestions: &[MemoSuggestion]) -> Outcome {
+    fn check(&self, suggestions: &[axiom_sync::Group]) -> Outcome {
         let (diagnostics, tally) = self.show(&self.diagnostics);
         if self.shown.form == Form::Json {
             let mut answer = diagnostics;
@@ -424,7 +397,7 @@ impl<'a, 't> Presenter<'a, 't> {
         Outcome { answer, diagnostics, failed: false }
     }
 
-    fn suggestions(&self, suggestions: &[MemoSuggestion], terminal: crate::style::Terminal) -> String {
+    fn suggestions(&self, suggestions: &[axiom_sync::Group], terminal: crate::style::Terminal) -> String {
         let lines = suggestion_lines(suggestions);
         if lines.is_empty() {
             return String::new();
@@ -551,7 +524,7 @@ mod tests {
         let (read_problems, suggestions) = check_memos(&book, &project, &mut sources);
         assert!(read_problems.is_empty(), "{read_problems:?}");
         assert!(suggestions.iter().any(|group| group.count == 2));
-        assert!(suggestions.iter().any(|group| group.known_as == "known-as \"TRADER JOE'S\""));
+        assert!(suggestions.iter().any(|group| group.known_as() == "known-as \"TRADER JOE'S\""));
         assert!(!marker.exists(), "check must never execute a declared run command");
     }
 

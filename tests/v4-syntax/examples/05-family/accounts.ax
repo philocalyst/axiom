@@ -5,20 +5,25 @@ kind dependent-care-fsa : tax-deferred
   basis zero
   liquidity 5d
   pays childcare
+  law qualified-childcare-benefit
+    on gain
+    when purpose is #childcare
+    count -gain as distributions
+    count -gain as total-income
   law contribution-limit
     on in
     when purpose is #household-pre-tax
     count amount as dcfsa-contributions
     require value(tally(dcfsa-contributions), USD) <= dependent-care-limit[year] "dependent-care FSA over the yearly cap"
 
-purpose childcare : spending
-purpose payroll-tax : spending
-purpose school-expense : spending
-purpose auto-expense : spending
-purpose shopping : spending
-purpose kids : spending
-purpose subscriptions : spending
-purpose dcfsa-contributions : spending
+purpose childcare
+purpose payroll-tax
+purpose school-expense
+purpose auto-expense
+purpose shopping
+purpose kids
+purpose subscriptions
+purpose dcfsa-contributions
 purpose state-disability : tax-paid
   law itemize-sdi
     on flow
@@ -32,7 +37,6 @@ purpose household-deferral : pre-tax-deferral
   law household-deferral
     on flow
     count amount as pretax
-    count -amount as total-income
 
 commodity HOME : real-estate
   name "the house"
@@ -41,45 +45,52 @@ commodity CRV : commodity
   name "the car"
   precision 0
 
-account joint-checking : deposit at chase
-  owner family
-account joint-savings : deposit at chase
-  owner family
-account escrow : escrow at lender
-  owner family
-
-account alex-401k : 401k at fidelity
-  employer acme
-account jordan-401k : 401k at fidelity
-  owner jordan
-  employer bluefin
-account hsa : hsa at fidelity
-  owner me
-  coverage family
-account dcfsa : dependent-care-fsa at acme
-  owner family
-account riley-529 : 529-plan at fidelity
-  owner family
-  beneficiary riley
-
 asset house : home
   owner family
 asset crv : vehicle
   owner family
 
-account mortgage : mortgage at lender
-  owner family
-account car-loan : loan at honda-finance
-  owner family
-account card : credit-card at chase
-  owner family
+entity chase : bank
+  joint-checking : deposit
+    owner family
+  joint-savings : deposit
+    owner family
+  card : credit-card
+    owner family
 
-entity chase : org
-entity fidelity : org
+entity fidelity : broker
+  alex-401k : 401k
+    employer acme
+  jordan-401k : 401k
+    owner jordan
+    employer bluefin
+  hsa : hsa
+    owner me
+    coverage family
+  riley-529 : 529-plan
+    owner family
+    beneficiary riley
+
 entity acme : employer
+  dcfsa : dependent-care-fsa
+    owner family
 entity bluefin : employer
 entity lender : lender
+  escrow : escrow
+    owner family
+
+  mortgage : mortgage
+    owner family
+    loan 406_692.02 USD on 2025-12-31 at 5.875% over 27y6m for house
+    monthly on 1 from joint-checking
+    from 2026-01-01
+    also -> escrow 705 USD #contribution
 entity honda-finance : lender
+  car-loan : loan
+    owner family
+    loan 16_976.91 USD on 2025-12-31 at 4.9% over 30m for crv
+    monthly on 5 from joint-checking
+    from 2026-01-01
 entity county : government
 entity homeguard : insurer
 entity costco : grocer
@@ -104,7 +115,7 @@ entity smile-dental #medical
 entity cvs #medical
 entity er-clinic #medical
 entity grandma : org
-entity interest-source #interest-income
+entity interest-source #interest
 entity payroll-office #payroll-tax
 entity ssa #payroll-tax
 entity edd #payroll-tax

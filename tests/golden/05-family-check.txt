@@ -1,29 +1,30 @@
-warning[missed-occurrence]: `mortgage-payment` was due 3 times since 2026-01-01 and no occurrence was written (the last on 2026-03-01)
-  ╭─[contracts.ax:5:1]
-  │
-5 │ contract mortgage-payment with lender
-  │ ──────────────────┬──────────────────
-  │                   ╰── last due 46 days ago, on 2026-03-01
-  │
-  = note: not kept: 2026-01-01, 2026-02-01, 2026-03-01
-  = help: write what happened: `2026-03-01 mortgage-payment`, with its own amount if it was another
-  = help: or say it was not owed: `2026-03-01 mortgage-payment waived`
-
-warning[missed-occurrence]: `car-payment` was due 3 times since 2026-01-05 and no occurrence was written (the last on 2026-03-05)
-   ╭─[contracts.ax:12:1]
+warning[missed-occurrence]: `mortgage` was due 3 times since 2026-01-01 and no occurrence was written (the last on 2026-03-01)
+   ╭─[accounts.ax:82:3]
    │
-12 │ contract car-payment with honda-finance
-   │ ───────────────────┬───────────────────
-   │                    ╰── last due 42 days ago, on 2026-03-05
+82 │   mortgage : mortgage
+   │   ────┬───
+   │       ╰── last due 46 days ago, on 2026-03-01
+   │
+   = note: not kept: 2026-01-01, 2026-02-01, 2026-03-01
+   = help: write what happened: `2026-03-01 mortgage`, with its own amount if it was another
+   = help: or say it was not owed: `2026-03-01 mortgage waived`
+
+warning[missed-occurrence]: `car-loan` was due 3 times since 2026-01-05 and no occurrence was written (the last on 2026-03-05)
+   ╭─[accounts.ax:89:3]
+   │
+88 │ entity honda-finance : lender
+89 │   car-loan : loan
+   │   ────┬───
+   │       ╰── last due 42 days ago, on 2026-03-05
    │
    = note: not kept: 2026-01-05, 2026-02-05, 2026-03-05
-   = help: write what happened: `2026-03-05 car-payment`, with its own amount if it was another
-   = help: or say it was not owed: `2026-03-05 car-payment waived`
+   = help: write what happened: `2026-03-05 car-loan`, with its own amount if it was another
+   = help: or say it was not owed: `2026-03-05 car-loan waived`
 
 warning[missed-occurrence]: `alex-pay` was due 6 times since 2026-01-15 and no occurrence was written (the last on 2026-03-31)
-   ╭─[contracts.ax:38:1]
+   ╭─[contracts.ax:25:1]
    │
-38 │ contract alex-pay with acme
+25 │ contract alex-pay with acme
    │ ─────────────┬─────────────
    │              ╰── last due 16 days ago, on 2026-03-31
    │
@@ -32,9 +33,9 @@ warning[missed-occurrence]: `alex-pay` was due 6 times since 2026-01-15 and no o
    = help: or say it was not owed: `2026-03-31 alex-pay waived`
 
 warning[missed-occurrence]: `jordan-pay` was due 7 times since 2026-01-02 and no occurrence was written (the last on 2026-03-27)
-   ╭─[contracts.ax:52:1]
+   ╭─[contracts.ax:39:1]
    │
-52 │ contract jordan-pay with bluefin
+39 │ contract jordan-pay with bluefin
    │ ────────────────┬───────────────
    │                 ╰── last due 20 days ago, on 2026-03-27
    │
@@ -106,4 +107,4 @@ note[nonqualified-hsa-penalty]: waived: 124.00 USD would be owed to irs as nonqu
    = note: waived: reimburses 2025-05-09 dentist, receipt kept
 
 4 warnings · 2 priced · 1 waived
-✓ 864 flows · 67 places · 24 laws enforced · net worth 46,463.25 USD · 2 holdings unpriced
+✓ 864 flows · 65 places · 27 laws enforced · net worth 46,463.25 USD · 2 holdings unpriced

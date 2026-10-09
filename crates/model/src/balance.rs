@@ -111,10 +111,10 @@ impl Statement<'_> {
         });
         match (self.group.header, rest) {
             (Heading::Flow(_), _) => (left < 0).then_some(Unbalanced::Over),
-            (Heading::Source { .. }, Some((rest, _))) if rest < 0 => Some(Unbalanced::Over),
-            (Heading::Source { .. }, Some((0, true))) => Some(Unbalanced::Unfunded),
-            (Heading::Source { .. }, Some(_)) => None,
-            (Heading::Source { .. }, None) => match left {
+            (Heading::Source { .. } | Heading::Through { .. }, Some((rest, _))) if rest < 0 => Some(Unbalanced::Over),
+            (Heading::Source { .. } | Heading::Through { .. }, Some((0, true))) => Some(Unbalanced::Unfunded),
+            (Heading::Source { .. } | Heading::Through { .. }, Some(_)) => None,
+            (Heading::Source { .. } | Heading::Through { .. }, None) => match left {
                 0 => None,
                 left if left > 0 => Some(Unbalanced::Short),
                 _ => Some(Unbalanced::Over),

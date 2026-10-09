@@ -38,7 +38,7 @@
   stripe 15.00 USD #business-fees // incoming wire fee
 2025-11-26 business-checking -> tax-vault 837 USD for vault
 2025-11-27 personal-checking -> trader-joes 105.25 USD #groceries
-2025-11-30 interest-source -> tax-vault 37.88 USD #interest-income for vault
+2025-11-30 interest-source -> tax-vault 37.88 USD #interest for vault
 2025-11-30 business-card = 271.39 USD
 2025-11-30 business-checking = 17_217.77 USD
 2025-11-30 personal-checking = 4_385.92 USD

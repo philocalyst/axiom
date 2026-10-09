@@ -13,19 +13,19 @@ use crate::Run;
 use crate::claim_tests::{claims, said, tab};
 use crate::source_tests::{day, with_run};
 
-const PRELUDE: &str = "\
-base USD
+const PRELUDE: &str = r"base USD
 commodity USD
   precision 2
-purpose design : income
-purpose fees : spending
-account checking
-account savings
+purpose design
+purpose fees
 entity ann
 entity bob
 entity stripe
 opening 2026-01-01
   checking 1_000 USD
+entity me
+  checking : asset
+  savings : asset
 ";
 
 /// Folds the prelude and `lines` through the first of March.

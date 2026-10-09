@@ -1,4 +1,4 @@
-"""Independent v4-source check for examples/04-freelancer.
+"""Independent native-source check for examples/04-freelancer.
 
 This reads the typed flow, claim, measure, price, and `for YEAR` records from
 source text directly. It does not use Axiom parsing, engine output, or saved
@@ -226,7 +226,7 @@ actual = {
 for key, wanted in expected.items():
     if actual[key] != wanted:
         raise SystemExit(f"{key}: {actual[key]} != independently retained v3 oracle {wanted}")
-print(f"PASS v4 source oracle: {payments_n} client receipts, {miles} business miles, fee legs {fee_legs}")
+print(f"PASS native source arithmetic oracle: {payments_n} client receipts, {miles} business miles, fee legs {fee_legs}")
 for key, value in actual.items():
     print(f"{key}: {value}")
 print(f"SEP room: {sep_cap - sep}")

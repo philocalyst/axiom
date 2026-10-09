@@ -1,35 +1,14 @@
-error[unknown-kind]: there is no kind `broker`
-  ╭─[88-lot-selector-nothing.ax:8:28]
-  │
-8 │ account assets/brokerage : broker
-  │                            ───┬──
-  │                               ╰── not a known kind
-  │
-  = help: did you mean `grocer`?
-8 - account assets/brokerage : broker
-8 + account assets/brokerage : grocer
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[88-lot-selector-nothing.ax:10:9]
+error[insufficient-holding]: brokerage does not hold 3 VTI
+   ╭─[88-lot-selector-nothing.ax:10:1]
    │
-10 │ account equity/opening
-   │         ───────┬──────
-   │                ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
-
-error[insufficient-holding]: assets/brokerage does not hold 3 VTI
-   ╭─[88-lot-selector-nothing.ax:15:1]
-   │
-15 │ 2026-03-02 brokerage[2026-01-23] 3 VTI -> checking                 @ 300.00 USD
+10 │ 2026-03-02 brokerage[2026-01-23] 3 VTI -> checking                 @ 300.00 USD
    │ ───────────────────────────────────────┬───────────────────────────────────────
-   │                                        ╰── 3 VTI more than assets/brokerage has
+   │                                        ╰── 3 VTI more than brokerage has
    │
-   = note: assets/brokerage holds 12 VTI
+   = note: brokerage holds 12 VTI
    = note: the selectors match 0 VTI of it
    = help: record the purchase before this flow, or check the quantity; the missing amount is left
            as a negative balance so the rest of the ledger stays consistent
 
-✗ 3 errors
+✗ 1 error
 [exit status 1]

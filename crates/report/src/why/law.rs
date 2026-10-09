@@ -5,6 +5,7 @@ use axiom_engine::{Run, Violation};
 use axiom_model::{Book, Law, Owner};
 
 use super::{effects_table, recent, trigger_words};
+use crate::places::path;
 use crate::table::{cause_cell, doc_headline, doc_lines, headline, plural};
 use crate::view::View;
 use crate::{Cell, Column, Report, Row, Section, Style};
@@ -90,10 +91,10 @@ pub fn which<'s>(book: &'s Book<'_>, candidates: &[Id<Law>]) -> Report<'s> {
 }
 
 /// Who a law governs, as the sentence that explains it.
-fn governs<'s>(book: &'s Book<'_>, owner: Owner) -> String {
+fn governs(book: &Book<'_>, owner: Owner) -> String {
     match owner {
         Owner::Kind(kind) => format!("every {}", book.name(book.kinds[kind].name)),
-        Owner::Place(place) => format!("{} and everything beneath it", book.name(book.places[place].path)),
+        Owner::Place(place) => format!("{} and everything beneath it", path(book, place)),
         Owner::Entity(entity) => book.name(book.entities[entity].path).to_string(),
         Owner::Purpose(purpose) => format!("every flow of {}, and beneath it", book.name(book.purposes[purpose].name)),
         Owner::Asset(asset) => book.name(book.assets[asset].name).to_string(),

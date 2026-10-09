@@ -1,19 +1,6 @@
 // The original statement rows remain in the journal. These agreements supply
 // the forward schedule from the 2025-12-31 closing balances.
 
-/// The remaining mortgage term begins with the independently stated balance.
-contract mortgage-payment with lender
-  loan 406_692.02 USD on 2025-12-31 at 5.875% over 27y6m for house
-  monthly on 1 from joint-checking
-  from 2026-01-01
-  also -> escrow 705 USD #contribution
-
-/// The remaining car note begins with the year-end lender statement.
-contract car-payment with honda-finance
-  loan 16_976.91 USD on 2025-12-31 at 4.9% over 30m for crv
-  monthly on 5 from joint-checking
-  from 2026-01-01
-
 /// County tax installments and the annual house-policy renewal are paid from
 /// the servicer's escrow account.
 contract property-tax-spring with county

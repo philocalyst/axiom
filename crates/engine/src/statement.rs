@@ -218,7 +218,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
                     arrive: Amount::new(amounts.arrive, flow.arrive.unit),
                 }));
             }
-            Heading::Source { total, .. } => total,
+            Heading::Source { total, .. } | Heading::Through { total, .. } => total,
         };
         Ok(match total {
             Some(Quantity::Amount(Expr::Literal(amount)) | Quantity::Pending(Expr::Literal(amount))) => {
@@ -229,7 +229,7 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
                 flow.day = day;
                 Some(counted(self.amount_of(at(0), &flow, program, root, day)?))
             }
-            Some(Quantity::All(_)) => self.all_of(&statement, day),
+            Some(Quantity::All(_)) => self.all_of(statement, day),
             _ => None,
         })
     }
@@ -265,6 +265,7 @@ impl Reads<'_, '_, '_, '_> {
         let header = match group.header {
             Heading::Flow(offset) => offset,
             Heading::Source { .. } => group.legs.first().map_or(0, |leg| leg.flow),
+            Heading::Through { gross, .. } => gross,
         };
         match at {
             Line::Leg(index) => group.legs[index].flow,
@@ -332,7 +333,7 @@ pub(crate) fn exchange_of(flows: &[Flow], group: &Made) -> Option<u32> {
     let exchanges = |offset: &u32| flows[*offset as usize].is_exchange();
     match group.header {
         Heading::Flow(header) => Some(header).filter(exchanges),
-        Heading::Source { .. } => group.legs.iter().map(|leg| leg.flow).find(exchanges),
+        Heading::Source { .. } | Heading::Through { .. } => group.legs.iter().map(|leg| leg.flow).find(exchanges),
     }
 }
 
@@ -347,7 +348,7 @@ pub(crate) fn exchange_costs_of<'a>(
     let exchange = exchange_of(flows, group);
     let spends = move |offset: &u32| {
         let purpose = flows[*offset as usize].purpose;
-        purpose.is_some_and(|purpose| book.purposes[purpose.purpose].root == PurposeRoot::Spending)
+        purpose.is_some_and(|purpose| book.purposes[purpose.purpose].root == PurposeRoot::Ordinary)
     };
     let (headed, paying) = (matches!(group.header, Heading::Flow(_)), group.side == FlowSide::Out);
     let items = group.items.iter().filter(move |item| headed && item.sign == Sign::Less).filter_map(|item| item.flow);

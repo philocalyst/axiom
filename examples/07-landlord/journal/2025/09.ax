@@ -20,7 +20,7 @@
 /// the money Jamie keeps is released from the tenant (`for me`) into the rental account.
 2025-09-12 deposit-bank -> tenant-a 2_050 USD #deposit-return
 // Forfeiture is recognized on the native tagged cash release below.
-2025-09-12 deposit-bank -> rental-bank 350 USD    #forfeited-deposit of house
+2025-09-12 deposit-bank -> rental-bank 350 USD    #forfeited-deposit of house for me
 2025-09-15 checking     -> trader-joes 127.53 USD #groceries
 
 /// IMPROVEMENT: a new roof, 14,200.00 USD. It restores the house past what it was and lasts decades, so it is not an
@@ -37,8 +37,9 @@
 /// The roof is depreciated as well, from mid-September: 14,200 USD over 27.5 years, a half month in the first.
 // Previous hand-entered depreciation: 935.09 USD on 2025-09-30. v4 derives this from the house parts.
 2025-09-30 home-loan    = 277_040.01 USD
-2025-09-30 bills        = 14_200 USD
+2025-09-30 me owes summit-roofing = 14_200 USD
 2025-09-30 rental-bank  = 1_601.38 USD
 2025-09-30 checking     = 50_656.63 USD
 2025-09-30 deposit-bank = 0.00 USD
-2025-09-30 deposits     = 0.00 USD
+2025-09-30 me owes tenant-a = 0.00 USD
+2025-09-30 me owes tenant-b = 0.00 USD

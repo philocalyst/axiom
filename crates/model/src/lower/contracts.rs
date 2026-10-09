@@ -19,7 +19,7 @@ use crate::book::{
 use crate::collect::Collected;
 use crate::declare::World;
 use crate::errors::{Reported, Word};
-use crate::journal::{Flow, Infer, Mode, Object, Origin, Program, Provenance, Purposed, TEMPLATE_TXN};
+use crate::journal::{Detail, Flow, Infer, Mode, Object, Origin, Program, Provenance, Purposed, TEMPLATE_TXN};
 use crate::law::{Owner, Ty};
 use crate::laws::{Placement, Positions};
 use crate::problem::{self, Noun};
@@ -34,10 +34,12 @@ use crate::split::{Cut, FlowSide, Header, Item, Leg, Part, Promised, Quantity, S
 struct WrittenContract<'a, 's> {
     site: &'a Site<'a, 's>,
     item: &'a ast::Item<'s>,
-    node: &'a ast::Contract<'s>,
+    node: ast::Contract<'s>,
     id: Id<Contract>,
     name: Sym,
     loc: Loc,
+    /// A loan written under its own position already has a debt place; a standalone loan contract still creates a tab.
+    debt: Option<Id<Place>>,
 }
 
 impl<'a, 's> WrittenContract<'a, 's> {
@@ -54,6 +56,16 @@ impl<'a, 's> WrittenContract<'a, 's> {
 /// their computed roots are then compiled against the complete contract
 /// namespace, while occurrences are handled by [`super::record`].
 pub(crate) fn contracts<'a, 's>(world: &mut World<'s>, collected: &Collected<'a, 's>) {
+    let (written, positions) = reserve_contracts(world, collected);
+    register_contract_endpoints(world, &written, &positions);
+    lower_contracts(world, collected, &written, positions);
+}
+
+/// Reserve ids for both written contracts and loans nested under positions before lowering any body.
+fn reserve_contracts<'a, 's>(
+    world: &mut World<'s>,
+    collected: &Collected<'a, 's>,
+) -> (Vec<WrittenContract<'a, 's>>, Vec<WrittenPosition<'a, 's>>) {
     let mut written = Vec::new();
     for contract in &collected.contracts {
         let (site, node, loc) = (contract.site, contract.node, contract.item.loc);
@@ -65,17 +77,70 @@ pub(crate) fn contracts<'a, 's>(world: &mut World<'s>, collected: &Collected<'a,
         }
         let id = world.book.contracts.push(empty_contract(name, loc, world.book.roots.me));
         world.book.lookup.contracts.insert(name, id);
-        written.push(WrittenContract { site, item: contract.item, node, id, name, loc });
+        written.push(WrittenContract { site, item: contract.item, node: *node, id, name, loc, debt: None });
     }
+    let positions: Vec<_> = collected
+        .decls_of(ast::DeclKind::Account)
+        .filter_map(|position| {
+            let (file, decl) = (position.file(), position.node);
+            let loan = file[decl.props].iter().any(|prop| prop.name.0 == "loan");
+            if !loan {
+                return None;
+            }
+            let name = world.book.names.intern(decl.name.0);
+            if let Some(first) = world.book.lookup.contracts.get(&name).copied() {
+                let first = Some(world.book.contracts[first].loc);
+                world.diags.push(problem::duplicate(Noun::Contract, Word::of(file, decl.name.0), first));
+                return None;
+            }
+            let loc = file.loc(decl.name.0);
+            let place = position_place(world, position)?;
+            let id = world.book.contracts.push(empty_contract(name, loc, world.book.places[place].owner));
+            world.book.lookup.contracts.insert(name, id);
+            Some(WrittenPosition { site: position.site, item: position.item, decl, id, name, loc, place })
+        })
+        .collect();
+    (written, positions)
+}
+
+/// Register endpoints once all standalone and nested loan ids are reserved.
+fn register_contract_endpoints<'a, 's>(
+    world: &mut World<'s>,
+    written: &[WrittenContract<'a, 's>],
+    positions: &[WrittenPosition<'a, 's>],
+) {
     for written in written.iter().copied() {
         if let Some(end) = loan_endpoint(world, written) {
             world.contract_endpoints.insert(written.name, end);
         }
     }
+    for position in positions.iter().copied() {
+        let decl = position.decl;
+        let agent = decl
+            .at
+            .and_then(|agent| world.entity(position.site.home, Word::of(position.file(), agent.0)).or_report(world));
+        if let Some(agent) = agent {
+            world.contract_endpoints.insert(position.name, End { place: position.place, entity: Some(agent) });
+        }
+    }
+}
 
+/// Lower both phases, then attach laws after every contract body and endpoint is available.
+fn lower_contracts<'a, 's>(
+    world: &mut World<'s>,
+    collected: &Collected<'a, 's>,
+    written: &[WrittenContract<'a, 's>],
+    positions: Vec<WrittenPosition<'a, 's>>,
+) {
     for written in written.iter().copied() {
         if let Some(contract) = lower_contract(world, written) {
             world.book.contracts[written.id] = contract;
+        }
+    }
+
+    for position in positions.iter().copied() {
+        if let Some(contract) = lower_position_contract(world, position) {
+            world.book.contracts[position.id] = contract;
         }
     }
 
@@ -94,6 +159,79 @@ pub(crate) fn contracts<'a, 's>(world: &mut World<'s>, collected: &Collected<'a,
         }
         world.book.contracts[written.id].laws = laws.into_boxed_slice();
     }
+    for position in positions {
+        let node = position.node();
+        let file = position.file();
+        let placement =
+            Placement { file, home: position.site.home, owner: Owner::Contract(position.id), subject: Ty::Flow };
+        let mut laws = Vec::new();
+        for also in &file[node.alsos] {
+            laws.extend(crate::laws::compile_also(world, &placement, also, Positions::NONE));
+        }
+        laws.extend(relator::legs(world, collected, position.written_contract(node)));
+        for law in &file[node.laws] {
+            laws.extend(crate::laws::compile_native(world, &placement, law));
+        }
+        world.book.contracts[position.id].laws = laws.into_boxed_slice();
+    }
+}
+
+/// A nested position whose `loan` line makes it a promise as well as a place.
+#[derive(Clone, Copy)]
+struct WrittenPosition<'a, 's> {
+    site: &'a Site<'a, 's>,
+    item: &'a ast::Item<'s>,
+    decl: &'a ast::Decl<'s>,
+    id: Id<Contract>,
+    name: Sym,
+    loc: Loc,
+    place: Id<Place>,
+}
+
+impl<'a, 's> WrittenPosition<'a, 's> {
+    fn file(self) -> &'a ast::File<'s> {
+        &self.site.source.file
+    }
+
+    fn node(self) -> ast::Contract<'s> {
+        ast::Contract {
+            name: self.decl.name,
+            kind: None,
+            party: self.decl.at,
+            schedule: self.decl.schedule,
+            standing: None,
+            purpose: None,
+            description: None,
+            deadline: None,
+            alsos: self.decl.alsos,
+            fills: ast::Many::EMPTY,
+            props: self.decl.props,
+            body: ast::Body { legs: ast::Many::EMPTY, items: ast::Many::EMPTY },
+            laws: self.decl.laws,
+            damaged: false,
+        }
+    }
+
+    fn written_contract(self, node: ast::Contract<'s>) -> WrittenContract<'a, 's> {
+        WrittenContract {
+            site: self.site,
+            item: self.item,
+            node,
+            id: self.id,
+            name: self.name,
+            loc: self.loc,
+            debt: Some(self.place),
+        }
+    }
+}
+
+fn position_place(world: &World<'_>, position: &crate::collect::Written<'_, '_, ast::Decl<'_>>) -> Option<Id<Place>> {
+    world.declared_position(position.file().loc(position.node.name.0))
+}
+
+fn lower_position_contract<'a, 's>(world: &mut World<'s>, position: WrittenPosition<'a, 's>) -> Option<Contract> {
+    let written = position.written_contract(position.node());
+    lower_contract(world, written)
 }
 
 fn empty_contract(name: Sym, loc: Loc, me: axiom_core::Id<Entity>) -> Contract {
@@ -113,6 +251,8 @@ fn empty_contract(name: Sym, loc: Loc, me: axiom_core::Id<Entity>) -> Contract {
         buys: None,
         deposit: None,
         deposit_holding: None,
+        deposit_due: None,
+        deposit_tab: None,
         loan: None,
         rates: Vec::new(),
         ended: None,
@@ -176,7 +316,7 @@ fn lower_contract<'a, 's>(world: &mut World<'s>, written: WrittenContract<'a, 's
     let (node, file, home) = (written.node, written.file(), written.home());
     let Facts { party, days, area, purpose, description, inputs: contract_inputs } = contract_facts(world, written)?;
     let anchor = days.first();
-    let roots = contract_roots(file, node);
+    let roots = contract_roots(file, &node);
     let compile = |world: &mut World<'s>, roots: &_| {
         compile_roots(world, file, home, Ty::Flow, written.name, &contract_inputs, roots)
     };
@@ -191,7 +331,10 @@ fn lower_contract<'a, 's>(world: &mut World<'s>, written: WrittenContract<'a, 's
     let loan = contract_loan(world, written, party, owner)?;
     let (kind, fillers) =
         relator::relation(world, written).map_or((None, Box::default()), |(kind, fillers)| (Some(kind), fillers));
-    let (deposit, deposit_holding) = deposit.unzip();
+    let (deposit, deposit_holding, deposit_due) = match deposit {
+        Some((amount, holding, due)) => (Some(amount), Some(holding), due),
+        None => (None, None, None),
+    };
     let doc = written.item.doc.map(|doc| world.book.names.intern(doc.0));
     let buys = node.standing.and_then(|schedule| match schedule.terms.payment {
         Some(ast::Payment::Buy { unit, .. }) => world.commodity_of(Word::of(file, unit.0)).or_report(world),
@@ -207,6 +350,7 @@ fn lower_contract<'a, 's>(world: &mut World<'s>, written: WrittenContract<'a, 's
         area,
         deposit,
         deposit_holding,
+        deposit_due,
         loan: loan.map(|(loan, _)| loan),
         doc,
         buys,
@@ -220,6 +364,7 @@ fn lower_contract<'a, 's>(world: &mut World<'s>, written: WrittenContract<'a, 's
     if let (Some(schedule), Some((program, ids))) = (node.standing, standing) {
         contract.standing = Some(lower_terms(world, &cx, schedule, program, ids)?);
     }
+    contract.deposit_tab = contract.deposit.map(|_| deposit_tab(world, &contract));
     for share in lines::shares(world, &cx) {
         if !bears(&world.book, share.entity) {
             world.diags.push(share_for_a_party(&world.book, &share));
@@ -228,6 +373,22 @@ fn lower_contract<'a, 's>(world: &mut World<'s>, written: WrittenContract<'a, 's
     }
     owed_by_party(world, &contract);
     Some(contract)
+}
+
+/// A refundable deposit follows the contract's cash direction. The party owes it back if the owner pays the party;
+/// when the party pays the owner, the owner owes it back. `Blame` describes missed due occurrences, not this direction.
+fn deposit_tab(world: &mut World<'_>, contract: &Contract) -> Id<Place> {
+    let terms = contract.terms.as_ref().or(contract.standing.as_ref());
+    let party_pays_owner = terms.and_then(|terms| terms.template.first()).is_some_and(|group| {
+        let flow = &group.header.flow;
+        let from = &world.book.places[flow.from];
+        let to = &world.book.places[flow.to];
+        matches!(from.role, Role::Outside(Some(party)) if party == contract.party)
+            && to.owner == contract.owner
+            && matches!(to.role, Role::Account { .. } | Role::Holding(_))
+    });
+    let kind = if party_pays_owner { world.book.roots.kinds.debt_claim } else { world.book.roots.kinds.claim };
+    world.tab(contract.party, contract.owner, kind, contract.loc)
 }
 
 /// A party that is to pay the owner by a deadline can fail to, and what it then owes is a claim, held in the tab the owner
@@ -271,7 +432,7 @@ fn contract_loan<'s>(
         );
         return None;
     }
-    let debt = world.tab(party, owner, world.book.roots.kinds.debt, line.loc);
+    let debt = contract.debt.unwrap_or_else(|| world.tab(party, owner, world.book.roots.kinds.debt, line.loc));
     let lines::LoanLine { principal, on, rate, term, asset, resets, prepay, .. } = line;
     Some(Some((Loan { principal, on, term, asset, debt, resets, prepay }, rate)))
 }
@@ -355,7 +516,8 @@ fn template_header<'a, 's>(
 ) -> Option<HeaderCx> {
     let (file, party) = (cx.file, cx.party);
     let hold = schedule.terms.holding?;
-    let holding = resolve_endpoint(world, cx.written.site.home, file, hold.name)?;
+    let source = world.end(cx.written.site.home, Word::of(file, hold.name.0)).or_report(world)?;
+    let holding = source.place;
     let Some(party_place) = world.book.entities[party].place else {
         world.diags.push(
             Diagnostic::error("contract-party-place", "the contract party has no usable place")
@@ -370,6 +532,17 @@ fn template_header<'a, 's>(
     let owner = world.book.places[holding].owner;
     let ScheduleAmount { quantity, amount, buys } = schedule_amount(world, file, schedule, roots)?;
     let mut flow = cx.flow(from, to, amount, owner, schedule.at);
+    if let Some(fund) = source.entity.filter(|&entity| {
+        world
+            .book
+            .kind("envelope")
+            .ok()
+            .is_some_and(|envelope| world.book.is_a(world.book.entities[entity].kind, envelope))
+    }) {
+        let mut detail = Detail::NONE;
+        detail.spender = Some(fund);
+        flow.detail = Some(world.book.details.push(detail));
+    }
     let (from_party, to_party) = match hold.direction {
         Direction::From => (None, Some(party)),
         Direction::Into => (Some(party), None),
@@ -413,15 +586,27 @@ fn template_legs<'a, 's>(
     roots: &Map<ast::ExprId, crate::law::NodeId>,
 ) -> Option<Vec<Leg<Flow>>> {
     let (file, home) = (cx.file, cx.written.site.home);
+    // A schedule paid `into me` crosses into the owner's holding as its gross
+    // header. Its split legs then leave that holding for their recipients.
+    // Other incoming schedules (such as `into checking`) retain their named
+    // endpoints and existing split semantics.
+    let owner_junction = matches!(
+        world.book.places[header.flow.to].role,
+        Role::Holding(owner) if owner == header.owner
+    );
+    let (source, source_party) = if owner_junction { (header.flow.to, None) } else { (header.from, header.from_party) };
     let mut lowered = Vec::new();
     for leg in &file[legs] {
         let to = resolve_endpoint(world, home, file, leg.end.name)?;
         let (part, amount) = template_quantity(world, file, leg.amount, roots, header.unit)?;
-        let mut flow = cx.flow(header.from, to, amount, header.owner, leg.loc);
+        let mut flow = cx.flow(source, to, amount, header.owner, leg.loc);
+        if owner_junction {
+            flow.payee = None;
+        }
         let (codes, tail) = read_tail(world, home, file, Line::Term, leg.tail);
         (flow.codes, flow.select, flow.waive) = (codes, no_selectors(world), tail.waive);
         let written = tail.purpose.or(cx.purpose.map(|at| at.value));
-        let ends = (End { place: header.from, entity: header.from_party }, End { place: to, entity: None });
+        let ends = (End { place: source, entity: source_party }, End { place: to, entity: None });
         flow.purpose = classify(world, ends.0, ends.1, written, leg.loc).ok()?;
         flow.description = tail.description.or(flow.description);
         lowered.push(Leg { flow, part });

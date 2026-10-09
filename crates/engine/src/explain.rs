@@ -78,6 +78,14 @@ impl<'a, 'b, 's> Frame<'a, 'b, 's> {
     /// fired by time.
     fn cause_label(&self) -> (Loc, String) {
         let (book, ctx) = (self.book(), self.ctx);
+        if let Cause::Measure(measure) = ctx.cause {
+            let measure = &book.measures[measure];
+            let action = match measure.action {
+                axiom_model::Action::Work => "worked",
+                axiom_model::Action::Use => "used",
+            };
+            return (measure.loc, format!("this measure: {action} {}", self.money(measure.quantity)));
+        }
         let Some(motion) = ctx.motion else {
             let what = format!("checked for {} on {}", show::subject(book, ctx.subject), ctx.day);
             return (self.law.loc, what);
@@ -95,14 +103,15 @@ impl<'a, 'b, 's> Frame<'a, 'b, 's> {
             }
             _ => format!("{} from {from} to {to}", self.money(motion.out)),
         };
-        (motion.loc, format!("this flow: {what}"))
+        (motion.loc(), format!("this flow: {what}"))
     }
 
     /// The comparison a step failed on, when it compares amounts.
     fn comparison(&self, cond: NodeId) -> Option<Comparison> {
         let (cmp, counted, limit) = compared(self.law, self.values, cond)?;
         let upper = matches!(cmp, BinOp::Lt | BinOp::Le);
-        let counted_in_limit = Calc { book: self.book(), day: self.ctx.day }.convert(counted, limit.unit).ok()?;
+        let counted_in_limit =
+            Calc { book: self.book(), day: self.ctx.day, owner: self.ctx.owner }.convert(counted, limit.unit).ok()?;
         let off = if upper { counted_in_limit.qty - limit.qty } else { limit.qty - counted_in_limit.qty };
         Some(Comparison { counted, limit, upper, off: Amount::new(off, limit.unit) })
     }
@@ -220,7 +229,7 @@ impl<'a, 'b, 's> Frame<'a, 'b, 's> {
     /// The purposes the purpose totals under `cond` read.
     fn purpose_scopes(&self, cond: NodeId) -> Vec<Id<Purpose>> {
         let scope = |at| match self.law.nodes[node_id(at)].op {
-            Op::Call(axiom_model::Func::PurposeTotal { purpose, .. }, _) => purpose.or_else(|| match self.law.owner {
+            Op::Call(axiom_model::Func::PurposeTotal { purpose, .. }, _) => purpose.or(match self.law.owner {
                 axiom_model::Owner::Purpose(purpose) => Some(purpose),
                 _ => None,
             }),
@@ -295,7 +304,10 @@ impl<'a, 'b, 's> Frame<'a, 'b, 's> {
             arrive: amounts.map_or(flow.arrive.qty, |amounts| amounts.arrive),
             state,
         };
-        Counting::posted(self.plan, flow, &posted, self.record.settled.get(&id)).pieces(self.book(), pieces);
+        let through_claimed =
+            crate::recognition::through_claimed(self.book(), id, |flow| self.record.settled.get(&flow));
+        Counting::posted(self.plan, flow, &posted, self.record.settled.get(&id), through_claimed)
+            .pieces(self.book(), pieces);
         let counted =
             |piece: &Piece| piece.recognized.overlaps(read_days) && self.piece_counts(flow, &posted, piece, scopes);
         pieces.iter().any(counted)
@@ -332,7 +344,9 @@ impl<'a, 'b, 's> Frame<'a, 'b, 's> {
             Dir::In => Amount::new(posted.arrive, flow.arrive.unit),
         };
         let amount = Amount::new(if let Share::Part(qty) = piece.share { qty } else { side.qty }, side.unit);
-        let Ok(amount) = (Calc { book, day: flow.day }).convert(amount, book.base) else { return false };
+        let Ok(amount) = (Calc { book, day: flow.day, owner: ctx.owner }).convert(amount, book.base) else {
+            return false;
+        };
         self.plan.allocate(place, amount.qty).any(|(owner, qty)| owner.owner == ctx.owner && !qty.is_zero())
     }
 
@@ -471,6 +485,7 @@ pub(crate) fn faulted(f: &Frame, fault: Fault, origin: Option<usize>, holder: Op
         Fault::UnitMismatch { .. } => "unit-mismatch",
         Fault::Unset(_) => "unset-property",
         Fault::NoRow(_) => "no-param-row",
+        Fault::RatePolicyConflict { .. } => "rate-policy-conflict",
         Fault::DivideByZero | Fault::Overflow => "arithmetic",
     };
     let (cause, text) = f.cause_label();
@@ -536,6 +551,7 @@ pub(crate) fn journal_expression_fault(
         Fault::UnitMismatch { .. } => "unit-mismatch",
         Fault::Unset(_) => "unset-property",
         Fault::NoRow(_) => "no-param-row",
+        Fault::RatePolicyConflict { .. } => "rate-policy-conflict",
         Fault::DivideByZero | Fault::Overflow => "arithmetic",
     };
     let diagnostic = Diagnostic::error(code, format!("cannot post this flow: {what}"))
@@ -598,7 +614,7 @@ fn origin(f: &Frame, root: NodeId) -> Option<usize> {
 fn suggestion(f: &Frame, step: usize, cond: NodeId) -> Option<String> {
     let bound = f.comparison(cond)?;
     let moves = f.facts.steps[step].follows?;
-    let calc = Calc { book: f.plan.book(), day: f.ctx.day };
+    let calc = Calc { book: f.plan.book(), day: f.ctx.day, owner: f.ctx.owner };
     let flow = calc.convert(f.ctx.amount?, bound.limit.unit).ok()?.qty;
     let show = |qty: Qty| f.money(Amount::new(qty, bound.limit.unit));
     // How far the counted side is beyond the bound, or short of it.
@@ -876,7 +892,7 @@ pub(crate) fn ambiguous(book: &Book, m: &Motion, candidates: &[Candidate], proce
     let base = |qty: Qty| book.show(Amount::new(qty, book.base)).to_string();
     let headline = format!("ambiguous lot: {place} holds {} lots that differ and no policy applies", candidates.len());
     let mut d = Diagnostic::error("ambiguous-lots", headline)
-        .label(m.loc, format!("{} could come from any of them", money(m.out.qty)));
+        .label(m.loc(), format!("{} could come from any of them", money(m.out.qty)));
     for candidate in candidates.iter().take(SHOWN) {
         let part = candidate.qty.min(m.out.qty);
         let basis = candidate.basis.share(part, candidate.qty).unwrap_or(candidate.basis);
@@ -932,7 +948,7 @@ pub(crate) fn shortfall(book: &Book, m: &Motion, held: Qty, admitted: Qty, short
     let (place, unit) = (show::place(book, m.from), m.out.unit);
     let money = |qty: Qty| book.show(Amount::new(qty, unit)).to_string();
     let mut d = Diagnostic::error("insufficient-holding", format!("{place} does not hold {}", money(m.out.qty)))
-        .label(m.loc, format!("{} more than {place} has", money(short)))
+        .label(m.loc(), format!("{} more than {place} has", money(short)))
         .note(format!("{place} holds {}", money(held)));
     if !m.select().is_empty() {
         d = d.note(format!("the selectors match {} of it", money(admitted)));

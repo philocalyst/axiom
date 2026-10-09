@@ -14,8 +14,7 @@ use std::hash::{Hash, Hasher};
 use axiom_core::hash::FxHasher;
 use axiom_core::{Arena, Day, Diagnostic, Id, Loc, Map, Qty, Set, Sym};
 use axiom_model::{
-    Amount, Book, Commodity, Entity, Flow, Law, Offspring, Param, Place, Rule, RuntimeDetail, RuntimeFlow, Select,
-    Subject, Value,
+    Amount, Book, Commodity, Entity, Flow, Law, Param, Place, Rule, RuntimeDetail, RuntimeFlow, Select, Subject, Value,
 };
 
 use crate::assets::Assets;
@@ -28,7 +27,7 @@ use crate::offspring::{Brood, Chain, Lineage};
 use crate::recognition::{Piece, Settlement};
 use crate::temporal::History as TemporalHistory;
 use crate::totals::{Tallies, Totals, Watch};
-use crate::{Adjustment, Applied, Effect, Gain, Headroom, Pad, Violation, WriteOff};
+use crate::{Applied, Headroom, Records};
 
 #[derive(Clone)]
 pub(crate) struct World {
@@ -70,6 +69,9 @@ pub(crate) struct LastCheck {
 
 #[derive(Clone, Default)]
 pub(crate) struct Record {
+    /// The fold's append-only output. Keeping the lists together gives views,
+    /// ranges and the final run one vocabulary for what the fold recorded.
+    pub records: Records,
     /// The quantities the fold resolved when it reached the flows (`=` and
     /// `all` depend on the balance), remembered because a reversal must undo
     /// exactly what was done. The plan holds the `?` amounts solved before it began.
@@ -83,27 +85,13 @@ pub(crate) struct Record {
     /// The claims each flow settled, a party's payment of what it owes or the owner's of a bill, as the parcels they were: a
     /// flow that is returned puts them back.
     pub settled: Map<Id<Flow>, Settlement>,
-    /// What each journal flow settled, in the order the fold did it, and kept after a return forgets it from `settled`:
-    /// the readers of a day before the return see the flow as it was.
-    pub settlements: Vec<(Id<Flow>, Settlement)>,
-    pub gains: Vec<Gain>,
-    pub effects: Vec<Effect>,
-    /// Basis changes caused by timed asset laws and deferred-loss matching.
-    pub adjustments: Vec<Adjustment>,
-    /// The claim parcels forgiven by `waived` statements.
-    pub written_off: Vec<WriteOff>,
-    pub violations: Vec<Violation>,
-    pub pads: Vec<Pad>,
     /// Every time a position's balance moved, for the histories the run ends with.
     pub balances: Changes,
-    pub diagnostics: Vec<Diagnostic>,
-    /// How many times each law ran past its `when` filters.
-    pub checks: Vec<u32>,
     pub checkpoints: Map<(Id<Place>, Id<Commodity>), LastCheck>,
     /// A limit's latest reading in its window, by law, step and subject: updated
     /// in place while the window lasts, and set aside in `passed` when a reading
     /// falls in the next one.
-    pub headroom: Map<(Id<Law>, u32, Subject), Headroom>,
+    pub current_headroom: Map<(Id<Law>, u32, Subject), Headroom>,
     /// Readings of windows that have passed.
     pub passed: Vec<Headroom>,
     /// Every `!` a posted flow carried, and whether it waived anything.
@@ -119,25 +107,11 @@ pub(crate) struct Record {
     pub ambiguous: Set<Id<Place>>,
     /// What was already reported missing.
     pub missing: Set<Missing>,
-    /// The flows laws derived from flows that had posted, in the order they were posted, numbered from
-    /// `first_offspring`: where the record this one was forked from ended.
-    pub offspring: Vec<Offspring>,
-    pub first_offspring: u32,
     /// What a flow the plan says is returned derived, numbered, for its return to post backwards. A fork keeps it: a
     /// return dated after a checkpoint reverses what was derived before it.
     pub returnable: Map<Id<Flow>, Chain>,
     /// The chains that could not go on, each said once: the laws so far, and the law that would not be derived again.
     pub stopped: Set<(Lineage, Id<Law>)>,
-    /// Native contract occurrences already kept by a journal transaction.
-    pub promises: Vec<crate::Promise>,
-    /// The occurrences a forecast ledger posted as they fell due.
-    pub planned: Vec<crate::Planned>,
-    /// Shared item-level flows for the kept promise ranges.
-    pub promised_flows: Vec<RuntimeFlow>,
-    /// Runtime detail overrides referenced by `promised_flows`.
-    pub promise_runtime_details: Arena<RuntimeDetail>,
-    /// Missing required template inputs, in declaration order within each promise.
-    pub promise_missing_inputs: Vec<u16>,
 }
 
 /// What a value could not be computed without. A report is about this, not
@@ -161,7 +135,7 @@ pub(crate) enum Missing {
 
 impl Record {
     pub fn new(laws: usize, diagnostics: Vec<Diagnostic>) -> Record {
-        Record { diagnostics, checks: vec![0; laws], ..Record::default() }
+        Record { records: Records { diagnostics, checks: vec![0; laws], ..Records::default() }, ..Record::default() }
     }
 
     /// What the future depends on, without what happened so far: the resolved
@@ -169,17 +143,20 @@ impl Record {
     /// again), and empty records.
     pub fn forked(&self) -> Record {
         Record {
+            records: Records {
+                first_offspring: self.first_offspring + self.offspring.len() as u32,
+                checks: vec![0; self.checks.len()],
+                ..Records::default()
+            },
             resolved: self.resolved.clone(),
             computed_basis: self.computed_basis.clone(),
             unsolved: self.unsolved.clone(),
             settled: self.settled.clone(),
-            checks: vec![0; self.checks.len()],
             checkpoints: self.checkpoints.clone(),
             failing: self.failing.clone(),
             reported: self.reported.clone(),
             ambiguous: self.ambiguous.clone(),
             missing: self.missing.clone(),
-            first_offspring: self.first_offspring + self.offspring.len() as u32,
             returnable: self.returnable.clone(),
             stopped: self.stopped.clone(),
             ..Record::default()
@@ -194,26 +171,27 @@ impl Record {
 
     /// Where each record ends now, as the empty ranges [`since`](Record::since) grows.
     pub fn marks(&self) -> Applied {
-        let end = |len: usize| len..len;
-        Applied {
-            gains: end(self.gains.len()),
-            effects: end(self.effects.len()),
-            adjustments: end(self.adjustments.len()),
-            violations: end(self.violations.len()),
-            diagnostics: end(self.diagnostics.len()),
-        }
+        let lengths = self.records.applied_lengths();
+        Applied::from_lengths(lengths, lengths)
     }
 
     /// Everything recorded since `marks`.
     pub fn since(&self, marks: Applied) -> Applied {
-        let to = |start: std::ops::Range<usize>, len: usize| start.start..len;
-        Applied {
-            gains: to(marks.gains, self.gains.len()),
-            effects: to(marks.effects, self.effects.len()),
-            adjustments: to(marks.adjustments, self.adjustments.len()),
-            violations: to(marks.violations, self.violations.len()),
-            diagnostics: to(marks.diagnostics, self.diagnostics.len()),
-        }
+        Applied::from_lengths(marks.lengths(), self.records.applied_lengths())
+    }
+}
+
+impl std::ops::Deref for Record {
+    type Target = Records;
+
+    fn deref(&self) -> &Self::Target {
+        &self.records
+    }
+}
+
+impl std::ops::DerefMut for Record {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.records
     }
 }
 
@@ -297,7 +275,7 @@ impl Hash for Record {
         unordered(&self.unsolved).hash(state);
         unordered(&self.settled).hash(state);
         unordered(&self.checkpoints).hash(state);
-        unordered(&self.headroom).hash(state);
+        unordered(&self.current_headroom).hash(state);
         unordered(&self.waivers).hash(state);
         unordered(&self.failing).hash(state);
         unordered(&self.reported).hash(state);

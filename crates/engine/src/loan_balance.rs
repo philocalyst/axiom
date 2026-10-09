@@ -15,7 +15,7 @@
 
 use axiom_core::{Day, Diagnostic, Id, Loc, Qty};
 use axiom_model::promise::{Cause, Disagreement, Entry, Kind};
-use axiom_model::{Amount, Assert, Book, Contract, Gap, Role};
+use axiom_model::{Amount, Assert, Book, Contract, Gap};
 
 use crate::ledger::Ledger;
 use crate::show;
@@ -25,7 +25,7 @@ impl Ledger<'_, '_, '_> {
     /// statement has not accepted its gap.
     pub(crate) fn schedule_disagrees(&self, assert: &Assert) -> Option<(Id<Contract>, Disagreement)> {
         let book = self.plan.book;
-        if !matches!(assert.gap, Gap::Refused) || !matches!(book.places[assert.place].role, Role::Tab(_)) {
+        if !matches!(assert.gap, Gap::Refused) {
             return None;
         }
         let loan_of = |(id, contract): (Id<Contract>, &Contract)| {

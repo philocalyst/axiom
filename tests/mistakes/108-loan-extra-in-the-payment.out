@@ -1,7 +1,7 @@
 error[loan-balance]: `mortgage` owes 115,949.37 USD on 2026-02-28 by its schedule, and the statement says 116,949.37 USD
-   ╭─[108-loan-extra-in-the-payment.ax:21:1]
+   ╭─[108-loan-extra-in-the-payment.ax:20:1]
    │
-21 │ 2026-02-28 mortgage = 116_949.37 USD
+20 │ 2026-02-28 mortgage = 116_949.37 USD
    │ ──────────────────┬─────────────────
    │                   ╰── 1,000.00 USD more than the schedule
    │

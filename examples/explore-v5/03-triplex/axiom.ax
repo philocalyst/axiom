@@ -28,10 +28,10 @@ entity rental-c : rental-business
   owner   me
 
 // What Marta's money is for, beyond std.
-purpose leasing-fee     : spending
-purpose management      : spending
-purpose cleaning        : spending
-purpose late-fees       : income
-purpose utilities       : spending
-purpose property-tax    : spending
-purpose interest        : spending
+purpose leasing-fee
+purpose management
+purpose cleaning
+purpose late-fees
+purpose utilities
+purpose property-tax
+purpose interest

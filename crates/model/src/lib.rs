@@ -101,9 +101,8 @@ pub fn build<'s>(sources: &[Source<'s>]) -> (Book<'s>, Vec<Diagnostic>) {
     let collected = Collected::of(&sites);
     let settings = declare::settings(&collected, &mut diags);
     let scopes = declare::scopes(&collected, &systems, &systems_tree, &mut diags);
-    let said = declare::Said { sites: &sites, collected: &collected };
     let systems = declare::Systems { tree: systems_tree, index: systems, scopes };
-    let mut world = declare::declare(said, &settings, names, systems, &mut diags);
+    let mut world = declare::declare(&collected, &settings, names, systems, &mut diags);
     // From here on the world says what is wrong, after what was said before it was made.
     world.diags = diags;
     slots::declare(&mut world, &collected);
@@ -117,7 +116,6 @@ pub fn build<'s>(sources: &[Source<'s>]) -> (Book<'s>, Vec<Diagnostic>) {
     laws::declare(&mut world, &sites);
     lower::contracts(&mut world, &collected);
     let order = laws::register_native(&mut world);
-    world.settle_addresses();
     lower::record(&mut world, &collected);
     // What watches a place is worked out when the last claim tab has been made: a claim makes its tab while the
     // journal is lowered.

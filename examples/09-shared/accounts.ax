@@ -14,16 +14,8 @@ kind friend : entity
 
 // ─── Me: money ──────────────────────────────────────────────────────────────
 
-account checking : bank
-account savings  : bank
-
 /// Cash in the wallet: tips in, small things out.
-account wallet : cash
-
 /// One card for everything, paid in full on the 22nd.
-account visa : credit-card
-
-
 // ─── What money is for ──────────────────────────────────────────────────────
 //
 // std and `us` declare rent, utilities, groceries, dining, transport, phone, fun, travel,
@@ -33,26 +25,25 @@ account visa : credit-card
 /// to the IRS on the return, so the wage laws count them.
 purpose tips : wages
 
-purpose car : spending
-purpose clothing : spending
-purpose gifts : spending
-purpose payroll-tax : spending
+purpose car
+purpose clothing
+purpose gifts
+purpose payroll-tax
 
 /// What leaves one owner for another and comes back: a loan to a friend is a transfer, not spending.
-purpose loan : transfer
 
 /// What I buy for the job and am paid back for: spending that the claim on the Lantern takes back, so it is nobody's expense.
-purpose job-supplies : spending
+purpose job-supplies
 
 /// What comes back from someone who owes it, or from the collective: it settles a claim and is not income. (The
 /// Lantern's party kind says its payments are wages, so a payment that is not says so.)
 purpose reimbursement : transfer
 
 /// What the collective is given.
-purpose donations : income
+purpose donations
 
 /// What a garden grant may pay for: the purpose the grant names, and everything under it.
-purpose garden : spending
+purpose garden
 purpose soil : garden
 purpose seeds : garden
 purpose lumber : garden
@@ -62,7 +53,7 @@ purpose fencing : garden
 purpose water : garden
 
 /// Not a garden supply: the grant may not pay for it.
-purpose volunteer-food : spending
+purpose volunteer-food
 
 
 // ─── The collective ─────────────────────────────────────────────────────────
@@ -73,13 +64,7 @@ purpose volunteer-food : spending
 // the purpose `garden`, before the deadline.
 
 /// The collective's account, opened with what earlier plant sales left.
-account collective-checking : bank
-  owner green-table
-
 /// The cash box at events.
-account collective-cash : cash
-  owner green-table
-
 /// The Riverfront Foundation's grant: 6,000.00 USD for garden supplies and
 /// tools, to be spent by 2025-10-31. Money from it stays tied to it wherever it
 /// lands; what is left at the deadline is owed back.
@@ -125,11 +110,11 @@ entity drip-depot #irrigation
 /// A month's rent share, a month's small shared bills (groceries and internet), a loan and a trip: each
 /// code ties a payment to the claim it settles.
 code rent-* shared-* trip-* loan-*
-  on receivable
+  on claim
 
 code power-* costco-*
-  on payable
+  on debt-claim
 
 /// Something bought for the job and waiting to be paid back.
 code expense-*
-  on receivable
+  on claim

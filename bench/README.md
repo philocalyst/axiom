@@ -1,15 +1,15 @@
 # Native benchmark generator
 
 `gen.py` retains the seeded v3 financial simulation and passes its output through
-`nativeize.py` to write native v4 purposes, parties, contracts, prices, and
-journal syntax. Run it with the commands in `run.sh`; the old `REPORT.md` is a
-historical v3 measurement and does not claim v4 performance.
+`nativeize.py` to write native v5 purposes, parties, nested positions, contracts,
+prices, and journal syntax. Run it with the commands in `run.sh`; the old
+`REPORT.md` is a historical v3 measurement and does not claim v5 performance.
 
 ## Opening balances
 
 The source simulation starts each person with four USD balances: $30,000 in
 checking, $20,000 in savings, $60,000 in the 401(k), and $10,000 in the 529
-account. It represented these as four ordinary flows from a synthetic
+position. It represented these as four ordinary flows from a synthetic
 `equity/.../opening` source. `nativeize.py` writes them as four holding lines
 under one `opening DATE` block. This preserves the seeded amounts and keeps
 opening state out of ordinary laws, as required by the language semantics.
@@ -49,5 +49,5 @@ build, and run the project; `sync` also plans declared sync sources. Report
 commands add their query and rendering to a fresh run, so subtracting `check`
 does not isolate report or engine time. The laws-free twin has the same
 generated journal but a different model; its comparison can indicate the cost
-of laws without isolating one execution phase. `run.sh` uses native account
-names (`p1-checking`, `p1-brokerage`) emitted by the converter.
+of laws without isolating one execution phase. `run.sh` uses native nested
+positions (`p1-bank/checking`, `p1-custodian/brokerage`) emitted by the converter.

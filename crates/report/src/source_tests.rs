@@ -99,9 +99,9 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
 entity grocer
-purpose food : spending
-account checking : asset
+purpose food
 opening 2026-01-01
   checking 100 USD
 2026-01-02 checking -> grocer 5 USD #food
@@ -124,18 +124,18 @@ opening 2026-01-01
 /// A parent purpose's total can be zero while two child purposes remain useful
 /// facts. Keep the hierarchy visible from those nonzero child rows.
 #[test]
-fn purpose_tree_keeps_offsetting_children_when_the_parent_nets_to_zero() {
+fn purpose_tree_keeps_offsetting_children_in_separate_directions() {
     let source = "\
 base USD
 commodity USD
   precision 2
 
 entity me
+  checking : asset
 entity grocer
 entity diner
-account checking : asset
 
-purpose food : spending
+purpose food
 purpose groceries : food
 purpose dining : food
 
@@ -154,22 +154,35 @@ opening 2026-01-01
             None,
         )
         .unwrap();
-        let rows = &report.sections[0].rows;
-        let amount = |purpose: &str| {
-            rows.iter()
+        let amount = |direction: &str, purpose: &str| {
+            let section = report
+                .sections
+                .iter()
+                .find(|section| {
+                    section.heading.as_ref().is_some_and(|heading| crate::tests::cell(heading) == direction)
+                })
+                .expect("direction section");
+            section
+                .rows
+                .iter()
                 .find(|row| {
                     row.cells.first().is_some_and(|cell| matches!(cell, crate::Cell::Name(name) if *name == purpose))
                 })
                 .and_then(|row| row.cells.get(1))
         };
-        let crate::Cell::Amount { qty: groceries, .. } = amount("groceries").unwrap() else {
+        let crate::Cell::Amount { qty: groceries, .. } = amount("Spending", "groceries").unwrap() else {
             panic!("groceries has a nonzero amount cell")
         };
-        let crate::Cell::Amount { qty: dining, .. } = amount("dining").unwrap() else {
+        let crate::Cell::Amount { qty: dining, .. } = amount("Income", "dining").unwrap() else {
             panic!("dining has a nonzero amount cell")
         };
-        assert_eq!((*groceries, *dining), (Qty(5_000), Qty(-5_000)));
-        assert!(amount("food").is_none_or(|cell| matches!(cell, crate::Cell::Blank)));
+        assert_eq!((*groceries, *dining), (Qty(5_000), Qty(5_000)));
+        for direction in ["Income", "Spending"] {
+            let crate::Cell::Amount { qty: parent, .. } = amount(direction, "food").unwrap() else {
+                panic!("food has a nonzero direction subtotal")
+            };
+            assert_eq!(*parent, Qty(5_000));
+        }
     });
 }
 
@@ -183,12 +196,12 @@ commodity USD
   precision 2
 
 entity me
+  checking : asset
+    owner me 60%, theo 40%
 entity theo
 entity grocer
-account checking : asset
-  owner me 60%, theo 40%
 
-purpose groceries : spending
+purpose groceries
 
 opening 2026-01-01
   checking 500.00 USD
@@ -206,10 +219,11 @@ opening 2026-01-01
                 Some("theo"),
             )
             .unwrap();
-            let fact = report.sections[0]
-                .facts
+            let fact = report
+                .sections
                 .iter()
-                .find(|fact| fact.of == Some(expected_of))
+                .flat_map(|section| &section.facts)
+                .find(|fact| fact.of.as_deref() == Some(expected_of))
                 .expect("the scoped owner has one purpose/party fact");
             assert_eq!(fact.entity, "theo");
             assert_eq!(fact.value.qty, Qty(4_000));
@@ -222,7 +236,13 @@ opening 2026-01-01
             None,
         )
         .unwrap();
-        assert_eq!(everyone.sections[0].facts[0].value.qty, Qty(10_000));
+        let gross = everyone
+            .sections
+            .iter()
+            .flat_map(|section| &section.facts)
+            .find(|fact| fact.of.as_deref() == Some("groceries"))
+            .expect("the everyone view has the same groceries fact");
+        assert_eq!(gross.value.qty, Qty(10_000));
 
         let theo = crate::tests::report(book, run, &Query::Why { target: "theo" }, None).unwrap();
         assert_eq!(
@@ -240,11 +260,11 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
+    owner me 60%, theo 40%
 entity theo
 entity grocer
-account checking : asset
-  owner me 60%, theo 40%
-purpose groceries : spending
+purpose groceries
 opening 2026-01-01
   checking 1.00 USD
 2026-01-10 checking -> grocer 0.01 USD #groceries
@@ -265,10 +285,11 @@ opening 2026-01-01
             Some("theo"),
         )
         .unwrap();
-        let groceries: Vec<_> = report.sections[0]
-            .facts
+        let groceries: Vec<_> = report
+            .sections
             .iter()
-            .filter(|fact| fact.of == Some("groceries"))
+            .flat_map(|section| &section.facts)
+            .filter(|fact| fact.of.as_deref() == Some("groceries"))
             .map(|fact| fact.value.qty)
             .collect();
         assert_eq!(groceries.iter().copied().sum::<Qty>(), Qty(3));
@@ -282,13 +303,13 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
+    owner me 60%, theo 40%
 entity theo
 entity payroll
 entity grocer
-account checking : asset
-  owner me 60%, theo 40%
-purpose salary : income
-purpose groceries : spending
+purpose salary
+purpose groceries
 opening 2026-01-01
   checking 0 USD
 2026-01-02 checking <- payroll 0.01 USD #salary
@@ -304,11 +325,12 @@ opening 2026-01-01
                 Some(owner),
             )
             .unwrap();
-            let facts = &statement.sections[0].facts;
             let sum = |concept: &str, purpose: &str| {
-                facts
+                statement
+                    .sections
                     .iter()
-                    .filter(|fact| fact.concept == concept && fact.of == Some(purpose))
+                    .flat_map(|section| &section.facts)
+                    .filter(|fact| fact.concept == concept && fact.of.as_deref() == Some(purpose))
                     .map(|fact| fact.value.qty)
                     .sum::<Qty>()
             };
@@ -355,15 +377,20 @@ opening 2026-01-01
                 Some(owner),
             )
             .unwrap();
-            let party_net = party.sections.first().map_or(Qty::ZERO, |section| {
-                section.facts.iter().filter(|fact| fact.concept == "income").map(|fact| fact.value.qty).sum::<Qty>()
-                    - section
-                        .facts
-                        .iter()
-                        .filter(|fact| fact.concept == "spending")
-                        .map(|fact| fact.value.qty)
-                        .sum::<Qty>()
-            });
+            let party_net = party
+                .sections
+                .iter()
+                .flat_map(|section| &section.facts)
+                .filter(|fact| fact.concept == "income")
+                .map(|fact| fact.value.qty)
+                .sum::<Qty>()
+                - party
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.facts)
+                    .filter(|fact| fact.concept == "spending")
+                    .map(|fact| fact.value.qty)
+                    .sum::<Qty>();
             assert_eq!(party_net, closing, "party view owner {owner}");
 
             let filtered = crate::tests::report(
@@ -373,14 +400,13 @@ opening 2026-01-01
                 Some(owner),
             )
             .unwrap();
-            let filtered_spending = filtered.sections.first().map_or(Qty::ZERO, |section| {
-                section
-                    .facts
-                    .iter()
-                    .filter(|fact| fact.concept == "spending" && fact.of == Some("groceries"))
-                    .map(|fact| fact.value.qty)
-                    .sum::<Qty>()
-            });
+            let filtered_spending = filtered
+                .sections
+                .iter()
+                .flat_map(|section| &section.facts)
+                .filter(|fact| fact.concept == "spending" && fact.of.as_deref() == Some("groceries"))
+                .map(|fact| fact.value.qty)
+                .sum::<Qty>();
             assert_eq!(filtered_spending, opening_at_filter - closing, "filtered owner {owner}");
         }
     });
@@ -396,11 +422,11 @@ commodity USD
   precision 2
 
 entity me
+  checking : asset
 entity grocer
 entity diner
-account checking : asset
 
-purpose food : spending
+purpose food
 purpose groceries : food
 purpose dining : food
 
@@ -419,21 +445,24 @@ opening 2026-01-01
             None,
         )
         .unwrap();
-        let rows = &report.sections[0].rows;
-        let amount = |party: &str| {
-            rows.iter()
-                .find(|row| {
-                    row.cells.first().is_some_and(|cell| matches!(cell, crate::Cell::Name(name) if *name == party))
-                })
-                .and_then(|row| row.cells.get(1))
+        let amount = |direction: &str, party: &str| {
+            let mut active = false;
+            report.sections[0].rows.iter().find_map(|row| {
+                match row.cells.first() {
+                    Some(crate::Cell::Word(word)) => active = *word == direction,
+                    Some(crate::Cell::Text(name)) if active && name.as_ref() == party => return row.cells.get(1),
+                    _ => (),
+                }
+                None
+            })
         };
-        let crate::Cell::Amount { qty: paid, .. } = amount("grocer").unwrap() else {
+        let crate::Cell::Amount { qty: paid, .. } = amount("Spending", "grocer").unwrap() else {
             panic!("grocer keeps its spending row")
         };
-        let crate::Cell::Amount { qty: refund, .. } = amount("diner").unwrap() else {
+        let crate::Cell::Amount { qty: refund, .. } = amount("Income", "diner").unwrap() else {
             panic!("diner keeps its offsetting income row")
         };
-        assert_eq!((*paid, *refund), (Qty(5_000), Qty(-5_000)));
+        assert_eq!((*paid, *refund), (Qty(5_000), Qty(5_000)));
     });
 }
 
@@ -444,8 +473,8 @@ commodity USD
   precision 2
 
 entity me
+  checking : asset
 entity cafe
-account checking : asset
 
 opening 2026-01-01
   checking 100 USD
@@ -460,7 +489,7 @@ opening 2026-01-01
             None,
         )
         .unwrap();
-        assert!(report.sections[0].rows.iter().any(|row| {
+        assert!(report.sections.iter().flat_map(|section| &section.rows).any(|row| {
             row.cells
                 .iter()
                 .any(|cell| matches!(cell, crate::Cell::Text(Cow::Borrowed(text)) if *text == "line one\nline two"))
@@ -520,10 +549,10 @@ commodity USD
   precision 2
 
 entity me
+  checking : asset
+  savings : asset
+    owner figma
 entity figma
-account checking : asset
-account savings : asset
-  owner figma
 
 opening 2026-01-01
   savings 50 USD
@@ -567,8 +596,9 @@ const MARKET_VALUE: &str = "\
 base USD
 use std
 commodity UNH : stock
-account broker : asset
-account checking : asset
+entity me
+  broker : asset
+  checking : asset
 
 opening 2025-01-01
   broker 10 UNH basis 1_000 USD since 2024-01-01
@@ -611,7 +641,8 @@ commodity USD
 commodity GBP
   precision 2
 
-account assets/wise
+entity me
+  assets/wise : asset
 
 opening 2025-01-01
   wise 1_000 USD
@@ -625,7 +656,8 @@ commodity USD
 commodity GBP
   precision 2
 
-account assets/wise
+entity me
+  assets/wise : asset
 
 opening 2025-01-01
   wise 1_000 USD
@@ -639,8 +671,8 @@ opening 2025-01-01
                 rows(book, run, register),
                 [
                     "2025-01-01 | opening |  |  | 1,000.00 USD | 1,000.00 USD",
-                    "2025-02-01 | assets/wise |  |  | -500.00 USD | 500.00 USD",
-                    "2025-02-01 | assets/wise |  |  | 400.00 GBP | 400.00 GBP",
+                    "2025-02-01 | wise |  |  | -500.00 USD | 500.00 USD",
+                    "2025-02-01 | wise |  |  | 400.00 GBP | 400.00 GBP",
                 ]
             );
         });
@@ -656,7 +688,8 @@ base USD
 commodity USD
   precision 2
 
-account assets/checking
+entity me
+  assets/checking : asset
 
 /// Figures the year's return.
 law return
@@ -687,10 +720,11 @@ commodity USD
   precision 2
 entity insurer
 entity repairer
-account checking : asset
-account savings : asset
-purpose insurance : spending
-purpose depreciation : spending
+entity me
+  checking : asset
+  savings : asset
+purpose insurance
+purpose depreciation
 opening 2025-12-01
   checking 2_000.00 USD
 2026-01-15 checking -> insurer 1_200.00 USD for 2026 #insurance
@@ -705,10 +739,11 @@ commodity USD
 entity landlord-co
 entity employer-co
 entity garage
-account checking : asset
-purpose salary : income
-purpose rent : spending
-purpose repair : spending
+entity me
+  checking : asset
+purpose salary
+purpose rent
+purpose repair
 opening 2026-01-01
   checking 12_000 USD
 2026-01-15 checking <- employer-co 5_000 USD #salary
@@ -729,6 +764,225 @@ contract repair-reserve with garage
   until 2026-05-02
 ";
 
+const KEPT_CONTRACT_RESIDUAL: &str = "\
+base USD
+entity employer
+entity me
+  checking : asset
+  retirement : asset
+  tax : asset
+purpose services
+purpose withholding
+purpose match
+contract salary with employer
+  8_000 USD monthly on 15 into me #services
+  tax 880 USD #withholding
+  checking ...
+  also employer -> retirement 138 USD #match
+  from 2026-01-01
+  until 2026-01-31
+2026-01-15 salary
+  tax 880 USD #withholding
+  checking ...
+";
+
+#[test]
+fn kept_contract_register_and_flow_use_materialized_residual_amounts() {
+    with_std(KEPT_CONTRACT_RESIDUAL, day(2026, 1, 15), |book, run| {
+        assert_eq!(run.promises.len(), 1);
+        assert!(run.promised_flows.iter().any(|runtime| runtime.flow.out.qty == Qty(712_000)));
+        let occurrence: Vec<_> = crate::history::all_postings(book, run)
+            .filter(|posting| matches!(posting.id, crate::history::PostingId::Occurrence { .. }))
+            .collect();
+        let sequence: Vec<_> = crate::history::all_postings(book, run).map(|posting| posting.sequence(run)).collect();
+        assert!(
+            sequence.windows(2).all(|pair| pair[0] <= pair[1]),
+            "postings preserve journal offset order: {sequence:?}"
+        );
+        assert_eq!(occurrence.len(), 4);
+        assert!(
+            occurrence
+                .iter()
+                .any(|posting| matches!(posting.id, crate::history::PostingId::Occurrence { source: None, .. })),
+            "the template-only match has occurrence identity, not a made-up journal row"
+        );
+        assert_eq!(
+            occurrence
+                .iter()
+                .filter(|posting| matches!(posting.id, crate::history::PostingId::Occurrence { source: Some(_), .. }))
+                .count(),
+            2,
+            "written rows keep their source identities"
+        );
+
+        let checking = book.place("checking").unwrap();
+        let cash: Qty = crate::history::all_postings(book, run)
+            .filter(|posting| posting.is_real_on(day(2026, 1, 15)))
+            .flat_map(|posting| posting.changes_at(checking))
+            .filter(|amount| amount.unit == book.base)
+            .map(|amount| amount.qty)
+            .sum();
+        assert_eq!(cash, Qty(712_000), "the written residual is replaced by the amount the occurrence posted");
+
+        let register =
+            crate::tests::report(book, run, &Query::Register { place: "checking", from: None, to: None }, None)
+                .unwrap();
+        let rendered = lines(&register.sections[0]);
+        assert!(rendered.iter().any(|row| row.contains("7,120.00 USD")), "{rendered:?}");
+        let why = crate::tests::report(book, run, &Query::Why { target: "checking" }, None).unwrap();
+        assert!(
+            why.sections.iter().flat_map(lines).any(|row| row.contains("7,120.00 USD")),
+            "place diagnostics use the materialized receipt: {:?}",
+            why.sections.iter().map(lines).collect::<Vec<_>>()
+        );
+        let why_contract = crate::tests::report(book, run, &Query::Why { target: "contract:salary" }, None).unwrap();
+        assert!(
+            why_contract.sections.iter().flat_map(lines).any(|row| row.contains("7,120.00 USD")),
+            "contract diagnostics use the materialized residual"
+        );
+
+        let flow = crate::tests::report(
+            book,
+            run,
+            &Query::Flow { by: FlowBy::Period(axiom_model::Period::Month), from: Some(day(2026, 1, 1)), to: None },
+            None,
+        )
+        .unwrap();
+        let fact = |purpose| {
+            flow.sections
+                .iter()
+                .flat_map(|section| &section.facts)
+                .find(|fact| fact.of.as_deref() == Some(purpose))
+                .expect("the contract occurrence contributes this purpose")
+                .value
+                .qty
+        };
+        assert_eq!(fact("services"), Qty(800_000));
+        assert_eq!(fact("withholding"), Qty(88_000));
+    });
+}
+
+#[test]
+fn forecast_habits_and_kept_deposit_occurrences_keep_synthetic_rows_typed() {
+    const BOOK: &str = "\
+base USD
+use std
+entity me : person
+  checking : deposit
+  escrow : asset
+entity landlord : org
+entity grocer : org
+purpose lease-payment
+purpose market-food
+";
+    const CONTRACT: &str = "\
+contract lease with landlord
+  100 USD monthly on 1 into checking #lease-payment
+  deposit 100 USD into escrow
+  from 2026-01-01
+  until 2026-03-01
+";
+    const JAN: &str = "\
+opening 2026-01-01
+  checking 10_000 USD
+2026-01-01 lease
+2026-01-05 checking -> grocer 20 USD #market-food
+";
+    const FEB: &str = "\
+2026-02-01 lease
+2026-02-05 checking -> grocer 20 USD #market-food
+";
+    const MAR: &str = "\
+2026-03-01 lease
+2026-03-05 checking -> grocer 20 USD #market-food
+";
+
+    with_sources(
+        &[
+            ("systems/std.ax", STD),
+            ("axiom.ax", BOOK),
+            ("contracts.ax", CONTRACT),
+            ("journal/2026/01.ax", JAN),
+            ("journal/2026/02.ax", FEB),
+            ("journal/2026/03.ax", MAR),
+        ],
+        day(2026, 3, 10),
+        |book, run| {
+            let promise = run
+                .promises
+                .iter()
+                .find(|promise| promise.kept.is_some())
+                .expect("a journal occurrence keeps the lease contract");
+            let transaction = promise.kept.unwrap().1;
+            let synthetic_ordinals: Vec<_> = promise
+                .flows
+                .ids()
+                .filter_map(|id| {
+                    let flow = &run.promised_flows[id.index()];
+                    flow.txn.source_txn().is_none().then_some(flow.ordinal)
+                })
+                .collect();
+            assert!(synthetic_ordinals.len() >= 2, "deposit and tab movement rows have no written journal source");
+            assert!(
+                synthetic_ordinals.windows(2).any(|pair| pair[0] == pair[1]),
+                "deposit movements share the sentinel ordinal"
+            );
+            let expected_synthetic: Vec<_> =
+                promise.flows.ids().filter(|&id| run.promised_flows[id.index()].txn.source_txn().is_none()).collect();
+
+            let all: Vec<_> = crate::history::all_postings(book, run).collect();
+            let occurrence: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|posting| matches!(posting.id, crate::history::PostingId::Occurrence { transaction: found, .. } if found == transaction))
+            .collect();
+            assert_eq!(occurrence.len(), run.promise_flows(promise).len());
+            let ids: std::collections::BTreeSet<_> = occurrence
+                .iter()
+                .filter_map(|posting| match posting.id {
+                    crate::history::PostingId::Occurrence { flow, .. } => Some(flow),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ids.len(), occurrence.len(), "runtime-flow identity separates repeated sentinel ordinals");
+            assert!(
+                occurrence
+                    .iter()
+                    .any(|posting| matches!(posting.id, crate::history::PostingId::Occurrence { source: None, .. })),
+                "synthetic deposit movements retain occurrence identity without a fabricated journal row"
+            );
+            let actual_synthetic: Vec<_> = occurrence
+                .iter()
+                .filter_map(|posting| match posting.id {
+                    crate::history::PostingId::Occurrence { flow, source: None, .. } => Some(flow),
+                    _ => None,
+                })
+                .collect();
+            let retained_source_less: Vec<_> =
+                actual_synthetic.iter().copied().filter(|id| expected_synthetic.contains(id)).collect();
+            assert_eq!(retained_source_less, expected_synthetic, "same-ordinal synthetic rows keep source order");
+            for posting in &occurrence {
+                if let crate::history::PostingId::Occurrence { flow, .. } = posting.id {
+                    assert_eq!(posting.out().qty, run.promised_flows[flow.index()].flow.out.qty);
+                }
+            }
+            let sequence: Vec<_> = all.iter().map(|posting| posting.sequence(run)).collect();
+            assert!(
+                sequence.windows(2).all(|pair| pair[0] <= pair[1]),
+                "runtime ordering remains monotone: {sequence:?}"
+            );
+
+            let forecast =
+                crate::tests::report(book, run, &Query::Forecast { until: Some(day(2026, 6, 30)), paths: 1 }, None)
+                    .expect("history-based habits and kept contracts can be forecast together");
+            assert!(forecast.sections.iter().any(|section| crate::tests::heading(section) == Some("What recurs")));
+            assert!(
+                forecast.sections.iter().any(|section| crate::tests::heading(section) == Some("Contract occurrences"))
+            );
+        },
+    );
+}
+
 #[test]
 fn native_annual_premium_is_spread_across_months() {
     with_run(FLOW_SOURCES, day(2026, 3, 31), |book, run| {
@@ -743,7 +997,7 @@ fn native_annual_premium_is_spread_across_months() {
             .into_iter()
             .find(|row| row.contains("insurance"))
             .expect("the source premium is classified under insurance");
-        assert_eq!(insurance.trim_start(), "insurance | 101.92 USD | 92.05 USD | 101.92 USD | 295.89 USD");
+        assert_eq!(insurance.trim_start(), "=insurance | 101.92 USD | 92.05 USD | 101.92 USD | 295.89 USD");
     });
 }
 
@@ -754,9 +1008,10 @@ fn native_sales_report_realized_short_and_long_gains() {
 base USD
 use std
 commodity VTI : stock
-account checking : asset
-account short-term : asset
-account long-term : asset
+entity me
+  checking : asset
+  short-term : asset
+  long-term : asset
 
 opening 2024-01-05
   long-term 5 VTI basis 1_000 USD
@@ -770,9 +1025,10 @@ opening 2025-12-01
 base USD
 use std
 commodity VTI : stock
-account checking : asset
-account short-term : asset
-account long-term : asset
+entity me
+  checking : asset
+  short-term : asset
+  long-term : asset
 
 opening 2024-01-05
   long-term 5 VTI basis 1_000 USD
@@ -823,7 +1079,8 @@ commodity USD
 kind vehicle : thing
 entity bank
 asset car : vehicle
-account checking : asset
+entity me
+  checking : asset
 opening 2026-01-01
   checking 12_000 USD
 contract car-loan with bank
@@ -869,7 +1126,7 @@ fn native_contract_terms_project_paychecks_once_and_preserve_overdrafts() {
                 (Qty(180_000), day(2026, 6, 1)),
                 (Qty(500_000), day(2026, 6, 15)),
             ],
-            "the contract replaces the matching historical paycheck and adds the rent and repair reserve"
+            "the contract replaces the matching historical paycheck and adds the rent and repair reserve: {rows:?}"
         );
         let liquid = section("Liquid net worth");
         let crate::Cell::Amount { qty: ending, .. } = liquid.rows.last().unwrap().cells[1] else {
@@ -938,11 +1195,11 @@ fn a_projected_flow_keeps_its_detail_and_moves_its_recognition_period() {
         let deposit = template(1);
         let next = crate::synth::planned(deposit, day(2026, 5, 1), usd(deposit), usd(deposit));
         assert_eq!(next.detail, deposit.detail);
-        assert!(book.flow_view(&next).detail().basis.is_some());
+        assert!(book.flow_ref(&next).detail().basis.is_some());
 
         let depreciation = template(3);
         let next = crate::synth::planned(depreciation, day(2026, 5, 28), usd(depreciation), usd(depreciation));
-        assert!(book.flow_view(&next).detail().basis.is_some());
+        assert!(book.flow_ref(&next).detail().basis.is_some());
         assert_eq!(crate::places::route(book, &next), "checking → repairer");
     });
 }
@@ -956,14 +1213,15 @@ commodity USD
 kind property : thing
 entity treasury
 entity payor
-purpose wages : income
+purpose wages
 asset house : property
   law depreciation
     each month
     let d = 300 USD
     consume d
     count d as depreciation
-account checking : asset
+entity me
+  checking : asset
 opening 2026-01-01
   house              basis 120_000 USD
   checking 5_000 USD
@@ -1054,6 +1312,7 @@ use std
 entity me : person
   filing single
   lives sample-return
+  checking : asset
 entity employer
 entity treasury : government
 
@@ -1070,9 +1329,7 @@ const RETURN: &str = "\
 base USD
 use sample-return
 
-purpose salary : income
-
-account checking : asset
+purpose salary
 
 2026-03-01 checking <- employer 1_000 USD #salary
 2026-09-01 checking <- employer 1_000 USD #salary
@@ -1159,6 +1416,7 @@ use std
 entity me : person
   filing single
   lives context-return
+  checking : deposit
 entity employer
 entity treasury : government
 
@@ -1171,11 +1429,10 @@ base USD
 use context-return
 entity reserve
 entity grocer
-purpose salary : income
+purpose salary
   law count-pay
     on flow
     count amount as pay
-account checking : bank
 
 law historical-fee
   on out
@@ -1228,7 +1485,8 @@ base USD
 commodity USD
   precision 2
 entity tenant
-account checking
+entity me
+  checking : asset
 opening 2026-01-01
   checking 10_000 USD
 contract lease with tenant
@@ -1269,12 +1527,12 @@ commodity USD
   precision 2
 
 entity me
+  assets/mine : asset
+    owner me
+  assets/theirs : asset
+    owner jordan
 entity jordan
 
-account assets/mine
-  owner me
-account assets/theirs
-  owner jordan
 
 opening 2026-01-01
   mine   100 USD
@@ -1335,11 +1593,12 @@ commodity USD
   precision 2
 
 entity diner
-purpose dining : spending
-purpose clothing : spending
+purpose dining
+purpose clothing
 budget dining 150 USD monthly
 budget clothing 80 USD monthly
-account checking : asset
+entity me
+  checking : asset
 
 opening 2026-01-01
   checking 1_000 USD
@@ -1373,11 +1632,12 @@ fn native_budget_rows_include_empty_months_and_keep_yearly_caps() {
 base USD
 entity grocer
 entity insurer
-purpose meals : spending
+purpose meals
 budget meals 500 USD monthly
-purpose coverage : spending
+purpose coverage
 budget coverage 1_000 USD yearly
-account checking : bank
+entity me
+  checking : deposit
 
 opening 2026-01-01
   checking 5_000 USD
@@ -1412,7 +1672,7 @@ fn an_unused_budget_stays_in_the_selected_owner_scope() {
     let source = "\
 base USD
 entity jordan
-purpose meals : spending
+purpose meals
 budget meals 500 USD monthly
 ";
     with_run(source, day(2026, 2, 14), |book, run| {
@@ -1440,9 +1700,9 @@ commodity USD
 commodity EUR
   precision 2
 entity me
+  checking : asset
 entity shop
-purpose food : spending
-account checking
+purpose food
 opening 2026-01-01
   checking 1_000 EUR
   checking 500 USD
@@ -1468,7 +1728,7 @@ fn an_unpriced_year_budget_keeps_month_rows_and_marks_the_missing_total() {
 base USD
 use std
 entity jordan
-purpose meals : spending
+purpose meals
 budget meals 50 EUR monthly
 ";
     with_std(source, day(2026, 2, 14), |book, run| {
@@ -1498,7 +1758,7 @@ budget meals 50 EUR monthly
 
 #[test]
 fn a_future_budget_window_does_not_invent_headroom_past_the_run() {
-    with_run("base USD\npurpose meals : spending\nbudget meals 50 USD monthly\n", day(2026, 3, 31), |book, run| {
+    with_run("base USD\npurpose meals\nbudget meals 50 USD monthly\n", day(2026, 3, 31), |book, run| {
         let report = crate::tests::report(
             book,
             run,
@@ -1533,10 +1793,11 @@ kind retirement : asset
 
 entity treasury
 entity employer
-purpose salary : income
+purpose salary
 
-account checking : asset
-account ira : retirement
+entity me
+  checking : asset
+  ira : retirement
 
 opening 2026-01-01
   checking  1_000 USD
@@ -1580,10 +1841,11 @@ kind retirement : asset
 
 entity treasury
 entity employer
-purpose salary : income
+purpose salary
 
-account checking : asset
-account ira : retirement
+entity me
+  checking : asset
+  ira : retirement
 
 opening 2026-01-01
   checking  1_000 USD
@@ -1626,6 +1888,7 @@ use std
 entity me : person
   filing single
   lives salary-system
+  checking : asset
 entity employer
 entity treasury : government
 
@@ -1641,9 +1904,7 @@ law return
 const SALARY: &str = "\
 base USD
 use salary-system
-purpose salary : income
-
-account checking : asset
+purpose salary
 
 contract payroll with employer
   1_000 USD monthly on 5 into checking #salary
@@ -1687,8 +1948,9 @@ base USD
 commodity USD
   precision 2
 
-account assets/k
-account assets/checking
+entity me
+  assets/k : asset
+  assets/checking : asset
 
 opening 2025-01-01
   k        10_000 USD
@@ -1709,7 +1971,7 @@ fn a_register_says_where_each_gap_came_from() {
                 "2025-01-01 | opening |  |  | 10,000.00 USD | 10,000.00 USD",
                 "2025-03-31 | market |  | revalued via market | -1,000.00 USD | 9,000.00 USD",
                 "2025-06-30 | ? |  | unexplained gap, accepted with ! | 500.00 USD | 9,500.00 USD",
-                "2025-09-30 | assets/checking |  | gap via assets/checking | 300.00 USD | 9,800.00 USD",
+                "2025-09-30 | checking |  | gap via checking | 300.00 USD | 9,800.00 USD",
             ]
         );
     });
@@ -1726,9 +1988,9 @@ fn the_line_of_an_assertion_says_where_its_gap_came_from() {
                 lines(&crate::tests::report(book, run, &line, None).unwrap().sections[0])[0].clone()
             })
             .collect();
-        assert!(words[0].starts_with("assertion: assets/k = 9,000.00 USD, revalued via market"), "{words:?}");
-        assert!(words[1].starts_with("assertion: assets/k = 9,500.00 USD, unexplained gap, accepted with !"));
-        assert!(words[2].starts_with("assertion: assets/k = 9,800.00 USD, gap via assets/checking"));
+        assert!(words[0].starts_with("assertion: k = 9,000.00 USD, revalued via market"), "{words:?}");
+        assert!(words[1].starts_with("assertion: k = 9,500.00 USD, unexplained gap, accepted with !"));
+        assert!(words[2].starts_with("assertion: k = 9,800.00 USD, gap via checking"));
     });
 }
 
@@ -1739,11 +2001,11 @@ fn the_register_of_a_gaps_counter_place_lists_it_as_well() {
         let register = |place| Query::Register { place, from: None, to: None };
         assert_eq!(
             rows(book, run, register("checking")).last().unwrap(),
-            "2025-09-30 | assets/k |  | gap via assets/checking | -300.00 USD | 4,700.00 USD"
+            "2025-09-30 | k |  | gap via checking | -300.00 USD | 4,700.00 USD"
         );
         assert_eq!(
             rows(book, run, register("market")),
-            ["2025-03-31 | assets/k → market |  | revalued via market | 1,000.00 USD"]
+            ["2025-03-31 | k → market |  | revalued via market | 1,000.00 USD"]
         );
     });
 }
@@ -1771,10 +2033,11 @@ commodity USD
   precision 2
 commodity FAST
 
-account assets/broker
-account assets/checking
+entity me
+  assets/broker : asset
+  assets/checking : asset
 entity payer
-purpose pay : income
+purpose pay
 
 opening 2025-01-01
   broker 10 FAST
@@ -1817,7 +2080,8 @@ asset house : property
     let d = 300 USD
     consume d
     count d as depreciation
-account checking : bank
+entity me
+  checking : deposit
 
 opening 2025-01-01
   checking 101_000 USD
@@ -1879,10 +2143,10 @@ const OWED: &str = "\
 use std
 base USD
 entity me : person
+  checking : deposit
 entity ann : org
 entity bob : org
 entity cy : org
-account checking : bank
 2026-01-01 market -> checking 100 USD
 2026-01-02 cy owes me 30 USD
 2026-01-02 bob owes me 20 USD
@@ -1917,8 +2181,8 @@ const WRITTEN_OFF: &str = "\
 use std
 base USD
 entity me : person
+  checking : deposit
 entity ann : org
-account checking : bank
 2026-01-01 market -> checking 1_000 USD
 2026-01-02 ann owes me 300 USD due 2026-02-01 ^i1
 2026-01-03 ann owes me 200 USD due 2026-02-01 ^i2
@@ -1965,10 +2229,10 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
 entity shop
-purpose candy : spending
-purpose pastry : spending
-account checking
+purpose candy
+purpose pastry
 opening 2026-01-01
   checking 100 USD
 2026-01-05 checking -> shop 0 USD #candy
@@ -1979,9 +2243,10 @@ opening 2026-01-01
             Query::Flow { by: FlowBy::Period(axiom_model::Period::Month), from: Some(day(2026, 1, 1)), to: None };
         let report = crate::tests::report(book, run, &query, None).unwrap();
         let named = |purpose: &str| {
-            report.sections[0]
-                .rows
+            report
+                .sections
                 .iter()
+                .flat_map(|section| &section.rows)
                 .any(|row| matches!(row.cells.first(), Some(crate::Cell::Name(name)) if *name == purpose))
         };
         assert!(named("pastry"), "what moved is a row");
@@ -1996,9 +2261,9 @@ const BILL: &str = "\
 use std
 base USD
 entity me : person
+  checking : deposit
 entity landlord : org
-account checking : bank
-purpose repairs : spending
+purpose repairs
 2026-01-01 market -> checking 5_000 USD
 2026-03-05 me owes landlord 1_200 USD due 2026-04-04 #repairs ^bill-7
 2026-03-12 checking -> landlord 500 USD ^bill-7

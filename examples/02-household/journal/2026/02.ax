@@ -2,7 +2,7 @@
 
 01 apartment-rent
 
-/// The scholarship's grant money lands in checking, tied to education.
+/// The scholarship is paid to checking and reserved for education.
 02 checking <- scholarship 1_200 USD
 
 /// January's card statement, paid in full.

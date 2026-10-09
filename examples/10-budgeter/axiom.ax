@@ -16,3 +16,10 @@ entity me : person
   born   2001-05-01
   filing single
   lives  us
+  checking : deposit
+
+  wallet : cash
+
+  visa : credit-card
+
+  savings : deposit

@@ -67,6 +67,7 @@ impl Node for Kind {
         ("debt-claim", Some(DEBT)),
         ("contract", None),
     ];
+    const ROOT_HINT: &'static str = "asset";
     const ORPHAN: usize = THING;
     const REPEATED_ROOT: Repeated = Repeated::Said;
     const PARENT_QUESTION: &'static str = "what kind of thing is this?";

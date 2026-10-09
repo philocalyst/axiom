@@ -1,0 +1,39 @@
+Available on 2026-03-31
+
+What you can spend
+  In hand                       Amount
+  ────────────────────────────────────
+  Money in hand          35,741.23 USD
+    checking             13,129.22 USD
+    savings              15,400.00 USD
+    brokerage               679.26 USD
+    cash                     22.15 USD
+    me                    6,510.60 USD
+  Held for others       -15,400.00 USD
+    held for emergency  -15,400.00 USD
+  ────────────────────────────────────
+  Available to spend     20,341.23 USD
+
+Coming in
+  Counterparty  What                           Left  Made        Age    Due         Status
+  ─────────────────────────────────────────────────────────────────────────────────────────────
+  halcyon       ^inv-2026-01           3,000.00 USD  2026-01-27  2m4d   2026-02-26  overdue 33d
+  halcyon       ^inv-2026-01             800.00 USD  2026-01-27  2m4d   2026-02-26  overdue 33d
+  jo            journal/2026/01.ax:36    400.00 USD  2026-01-12  2m19d  2026-04-01  in 1d
+  ─────────────────────────────────────────────────────────────────────────────────────────────
+  Total                                4,200.00 USD
+
+What it would take to reach the rest
+  Holding                         Liquid in           Value           Cost             Net  Because
+  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  brokerage (208.38 VTI)          2d          63,530.89 USD     509.76 USD   63,021.13 USD  driven by ca-income-tax 509.76 USD
+  brokerage (60.00 VXUS)          2d                                                        no price for 60.00 VXUS: a withdrawal cannot be valued
+  retirement                      5d          60,076.18 USD  18,794.01 USD   41,282.17 USD  driven by federal-income-tax 9,150.11 USD, early-withdrawal-penalty 6,007.62 USD, ca-income-tax 3,636.28 USD
+  escrow                          365d         1,230.00 USD                   1,230.00 USD
+  condo (1 condo)                 now                                                       no price for 1 condo: a withdrawal cannot be valued
+  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  If everything were drawn today             124,837.07 USD  19,303.77 USD  105,533.30 USD
+  · Each line withdraws that owner's share of a holding into savings on 2026-03-31 and runs the
+    books the books on to 2027-04-15, when the year's return closes, through the laws. Cost is what
+    they would then owe beyond what they already will: penalties, and the tax on any income it
+    creates.

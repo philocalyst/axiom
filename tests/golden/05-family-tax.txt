@@ -10,29 +10,37 @@ Counted
   family · us
     itemized               48,885.07 USD  26 sources
     wages                 247,440.07 USD  51 sources
-    total-income          218,568.93 USD  200 sources
+    total-income          234,832.03 USD  160 sources
     payments               27,594.00 USD  51 sources
     salt                   20,907.75 USD  105 sources
     interest                2,479.02 USD  12 sources
     investment-income       2,479.02 USD  12 sources
-    distributions           5,596.20 USD  14 sources
-    agi                   218,568.93 USD  period end
+    distributions           1,012.94 USD  25 sources
+    agi                   213,985.67 USD  period end
     deductions             48,885.07 USD  period end
     credits                 2,200.00 USD  period end
-    taxable-income        169,683.86 USD  period end
-    income-tax             27,158.45 USD  period end
-    total-tax              24,958.45 USD  period end
+    taxable-income        165,100.60 USD  period end
+    income-tax             26,150.13 USD  period end
+    total-tax              23,950.13 USD  period end
   ───────────────────────────────────────────────────
     family · us/529
       529-contributions     6,000.00 USD  13 sources
   ───────────────────────────────────────────────────
     family · us/ca
       ca-withheld          11,239.60 USD  51 sources
-      ca-taxable-income   207,156.93 USD  period end
-      ca-income-tax        12,142.87 USD  period end
+      ca-taxable-income   202,573.67 USD  period end
+      ca-income-tax        11,716.63 USD  period end
+  ───────────────────────────────────────────────────
+  jordan · us
+    pretax                  5,846.36 USD  26 sources
+    total-income           -5,846.36 USD  26 sources
   ───────────────────────────────────────────────────
     jordan · us/401k
       elective-deferrals    5,846.36 USD  26 sources
+  ───────────────────────────────────────────────────
+  me · us
+    pretax                 15,000.00 USD  25 sources
+    total-income          -15,000.00 USD  25 sources
   ───────────────────────────────────────────────────
     me · us/401k
       elective-deferrals   15,000.00 USD  25 sources
@@ -44,9 +52,9 @@ Owed
   Owed                                    To   Due                Amount  From
   ──────────────────────────────────────────────────────────────────────────────────
   family · us
-    federal-income-tax                    irs  2026-04-15  -2,635.55 USD  period end
+    federal-income-tax                    irs  2026-04-15  -3,643.87 USD  period end
   ──────────────────────────────────────────────────────────────────────────────────
-    Total us                                               -2,635.55 USD
+    Total us                                               -3,643.87 USD
   ──────────────────────────────────────────────────────────────────────────────────
     family · us/529
       nonqualified-529-penalty (penalty)  irs  2026-04-15      39.29 USD  2 sources
@@ -54,10 +62,10 @@ Owed
       Total us/529                                             39.29 USD
   ──────────────────────────────────────────────────────────────────────────────────
     family · us/ca
-      ca-income-tax                       ftb  2026-04-15     903.27 USD  period end
+      ca-income-tax                       ftb  2026-04-15     477.03 USD  period end
   ──────────────────────────────────────────────────────────────────────────────────
-      Total us/ca                                             903.27 USD
+      Total us/ca                                             477.03 USD
   ──────────────────────────────────────────────────────────────────────────────────
-  Total owed                                               -1,692.99 USD
+  Total owed                                               -3,127.55 USD
   · Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.
   · A penalty is the price of a violated law: it is owed instead of the law failing.

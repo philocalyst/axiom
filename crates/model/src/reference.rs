@@ -1,11 +1,7 @@
 //! Reading a written reference as an address, and saying so when it is none or several.
 //!
-//! The names every account has (its path and each suffix of it) are tried first and unchanged: a reference that meant one
-//! account before means it still, and nothing declared later changes it. The index of [`Addresses`] is asked in two
-//! cases only, and only in a book that writes some account as an address. Those names found **several** accounts and one
-//! of them is spelled, so the line's day may tell them apart, or they found **nothing**, and the reference has two words
-//! or more: the party pass has made a party of every such mention that is not meant as an address (see
-//! `declare/parties.rs`), so one that no table knows is an address that nothing has.
+//! Named places are tried first. The address index is then available in every book, so an agent-qualified position
+//! resolves even when the journal never uses address syntax elsewhere.
 //!
 //! Nothing here changes the world: like the rest of `resolve`, it reads the book, so the journal can be elaborated from
 //! every thread.
@@ -35,9 +31,6 @@ impl Book<'_> {
     /// The accounts `text` is an address of, on any day, when it is written as one: each word before the last an entity.
     /// For a setting or a report, which have no line and no home to look the words up from.
     pub(crate) fn address_place(&self, text: &str) -> Found<Place> {
-        if !self.lookup.addresses.is_used() {
-            return Found::Nothing;
-        }
         let (leading, name) = text.rsplit_once('/').unwrap_or(("", text));
         let words = leading.split('/').filter(|word| !word.is_empty());
         let fillers: Result<Vec<Id<Entity>>, _> = words.map(|word| self.entity(word)).collect();
@@ -58,12 +51,6 @@ impl World<'_> {
         day: Option<Day>,
         reached: Reached,
     ) -> Option<Result<End, Diagnostic>> {
-        if !self.book.lookup.addresses.is_used() {
-            return None;
-        }
-        if let Some(place) = self.settled(home, word) {
-            return Some(Ok(End { place, entity: None }));
-        }
         // A word alone that no name answers to is for the party and commodity tables.
         if reached == Reached::Nothing && !word.text.contains('/') {
             return None;
@@ -79,38 +66,6 @@ impl World<'_> {
             Found::Several(places) => Err(self.ambiguous_address(word, &places, day)),
             Found::Nothing => Err(self.unknown_address(word, &fillers, day)),
         })
-    }
-
-    /// The account the text means on every day, if it was worked out once. Only a reference that no name answers to was
-    /// (see `settle_addresses`), so one that the names found several accounts of is never in it.
-    fn settled(&self, home: Home, word: Word) -> Option<Id<Place>> {
-        let text = (home == Home::Project).then(|| self.book.names.get(word.text)).flatten()?;
-        self.book.lookup.addresses.settled(text)
-    }
-
-    /// Works out, once, what each reference of two words or more that the sources write means, wherever no line's day and
-    /// no home can change it: no name answers to it, and the one account the index finds is open on every day. The names
-    /// of the accounts, the entities and the contracts are all declared when this is called, so what it finds is what
-    /// each of them would find again, and a hit costs one lookup of the text.
-    pub(crate) fn settle_addresses(&mut self) {
-        if !self.book.lookup.addresses.is_used() {
-            return;
-        }
-        let mut once = axiom_core::Map::default();
-        for text in std::mem::take(&mut self.references) {
-            let word = Word { text, loc: axiom_core::Loc::default() };
-            let named =
-                self.special_end(Home::Project, word).is_some() || self.found_end(Home::Project, word, None).is_some();
-            let Some(Ok(End { place, .. })) =
-                (!named).then(|| self.address_end(Home::Project, word, None, Reached::Nothing)).flatten()
-            else {
-                continue;
-            };
-            if self.book.lookup.addresses.is_always_open(place) {
-                once.insert(self.book.names.intern(text), place);
-            }
-        }
-        self.book.lookup.addresses.settle(once);
     }
 
     /// The entities the words before the name are. None if the names found several accounts and a word is no entity: the

@@ -2,15 +2,17 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food
-  budget 650 USD monthly
-account expenses/food/groceries
-account expenses/food/dining
-account equity/opening
+entity me
+entity bank : bank
+  checking : deposit
+    owner me
+entity grocery-store : grocer
+entity cafe #dining
+budget food 650 USD monthly
 
-2025-12-31 equity/opening -> checking 3_000 USD
-2026-01-05 checking -> groceries 300.00 USD
-2026-01-12 checking -> dining 180.00 USD
-2026-01-19 checking -> groceries 210.00 USD
-2026-01-26 checking -> dining 60.00 USD
+opening 2025-12-31
+  checking 3_000 USD
+2026-01-05 checking -> grocery-store 300.00 USD
+2026-01-12 checking -> cafe 180.00 USD
+2026-01-19 checking -> grocery-store 210.00 USD
+2026-01-26 checking -> cafe 60.00 USD

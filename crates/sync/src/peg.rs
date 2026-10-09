@@ -77,6 +77,7 @@ impl Run {
         self.captures.iter().rev().find(|(found, _, _)| *found == name).map(|(_, start, end)| (*start, *end))
     }
 
+    #[cfg(test)]
     pub fn matches_at(&mut self, id: Id<Pattern>, hay: &[u8], at: usize, patterns: &Patterns<'_, '_>) -> Option<Found> {
         std::str::from_utf8(hay).ok()?;
         self.matches_at_valid(id, hay, at, patterns)

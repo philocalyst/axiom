@@ -73,7 +73,7 @@
 2025-12-31 checking    -> ssa             388.55 USD   #payroll-tax         // Social Security + Medicare
 2025-12-31 checking    -> edd             60.95 USD    #state-disability    // CA SDI
 2025-12-31 me/401k     <- acme            230 USD      #contribution
-2025-12-31 savings     <- interest-source 263.31 USD   #interest-income
+2025-12-31 savings     <- interest-source 263.31 USD   #interest
 2025-12-31 me/401k     =  193_133.41 USD               via market
 2025-12-31 jordan/401k =  120_629.41 USD               via market
 2025-12-31 riley/529   =  28_902.11 USD                via market

@@ -1,49 +1,14 @@
 error[unknown-kind]: there is no kind `bnk`
-  ╭─[24-typo-kind.ax:5:27]
-  │
-5 │ account assets/checking : bnk
-  │                           ─┬─
-  │                            ╰── not a known kind
-  │
-  = help: did you mean `bank`?
-5 - account assets/checking : bnk
-5 + account assets/checking : bank
-
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[24-typo-kind.ax:6:9]
-  │
-6 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[24-typo-kind.ax:7:9]
-  │
-7 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[flow-shape]: a flow needs a named end and at least one leg
-   ╭─[24-typo-kind.ax:10:1]
+   ╭─[24-typo-kind.ax:12:14]
    │
-10 │ 2026-01-08 checking -> food 84.20 USD
-   │ ──────────────────┬──────────────────
-   │                   ╰── no complete flow can be formed here
+11 │ entity chase : bank
+12 │   checking : bnk
+   │              ─┬─
+   │               ╰── not a known kind
    │
-   = help: write both ends in the header, or write one end and indent the other legs
+   = help: did you mean `bank`?
+12 -   checking : bnk
+12 +   checking : bank
 
-error[unknown-entity]: there is no entity `food`
-   ╭─[24-typo-kind.ax:10:24]
-   │
-10 │ 2026-01-08 checking -> food 84.20 USD
-   │                        ──┬─
-   │                          ╰── not a known entity
-
-✗ 5 errors
+✗ 1 error
 [exit status 1]

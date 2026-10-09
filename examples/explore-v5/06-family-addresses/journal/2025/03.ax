@@ -81,7 +81,7 @@
 2025-03-31 checking    -> ssa             388.56 USD   #payroll-tax         // Social Security + Medicare
 2025-03-31 checking    -> edd             60.95 USD    #state-disability    // CA SDI
 2025-03-31 me/401k     <- acme            230 USD      #contribution
-2025-03-31 savings     <- interest-source 170.70 USD   #interest-income
+2025-03-31 savings     <- interest-source 170.70 USD   #interest
 
 /// Quarterly statements say what each account is worth. The gap is the market's: a revaluation via market, never a withdrawal. March fell.
 2025-03-31 me/401k     = 152_178.23 USD via market

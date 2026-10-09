@@ -141,9 +141,17 @@ impl<'f, 'n, 's> Reader<'f, 'n, 's> {
     }
 
     fn plan(&self, mut locate: impl FnMut(Column) -> Result<usize, RowError>) -> Result<Plan<'f>, RowError> {
+        self.plan_specs(&self.format.specs, &mut locate)
+    }
+
+    fn plan_specs(
+        &self,
+        specs: impl IntoIterator<Item = &'f Spec>,
+        locate: &mut impl FnMut(Column) -> Result<usize, RowError>,
+    ) -> Result<Plan<'f>, RowError> {
         let mut plan = Plan(std::array::from_fn(|_| None));
-        for spec in self.format.specs.iter() {
-            let slots = spec.places.iter().copied().map(&mut locate).collect::<Result<Vec<_>, _>>()?;
+        for spec in specs {
+            let slots = spec.places.iter().copied().map(&mut *locate).collect::<Result<Vec<_>, _>>()?;
             let sign = match spec.rule {
                 Rule::Sign { place, .. } => Some(locate(place)?),
                 _ => None,
@@ -151,6 +159,20 @@ impl<'f, 'n, 's> Reader<'f, 'n, 's> {
             plan.0[spec.field as usize] = Some(Bound { spec, slots, sign });
         }
         Ok(plan)
+    }
+
+    /// The memo and date fields needed by `check`; other fields are not parsed.
+    fn memo_plan(&self, locate: &mut impl FnMut(Column) -> Result<usize, RowError>) -> Result<Plan<'f>, RowError> {
+        // Memo columns were resolved before the first-row date check; retain
+        // that error precedence while asking Reader to own the column plan.
+        self.plan_specs(
+            self.format
+                .specs
+                .iter()
+                .filter(|spec| spec.field == Field::Memo)
+                .chain(self.format.specs.iter().filter(|spec| spec.field == Field::Date)),
+            locate,
+        )
     }
 
     fn rows<'t>(&self, text: &'t str, file: FileId, units: Units, out: &mut Harvest<'t>) {
@@ -464,16 +486,15 @@ pub fn read_memos<'t, 's>(
     if memo.places.is_empty() {
         return Err(vec![Diagnostic::error("sync-no-memo", "this source's memo field has no columns or paths")]);
     }
+    let reader = Reader { format, book };
     match &format.shape {
-        Shape::Rows => read_row_memos(book, format, memo, text, file),
-        Shape::Tagged { records } => read_tagged_memos(book, memo, book.name(*records), text, file),
+        Shape::Rows => read_row_memos(&reader, text, file),
+        Shape::Tagged { records } => read_tagged_memos(&reader, memo, book.name(*records), text, file),
     }
 }
 
 fn read_row_memos<'t>(
-    book: &Book<'_>,
-    format: &Format,
-    memo: &Spec,
+    reader: &Reader<'_, '_, '_>,
     text: &'t str,
     file: FileId,
 ) -> Result<Vec<Cow<'t, str>>, Vec<Diagnostic>> {
@@ -484,16 +505,20 @@ fn read_row_memos<'t>(
     if let Err(broken) = header {
         return Err(vec![bad_csv(&broken, file)]);
     }
-    let first = Row { number: csv.row, file, what: "row", cells: &cells, whole: whole(&cells), book };
-    let slots = memo.places.iter().map(|&column| header_slot(book, &first, column)).collect::<Result<Vec<_>, _>>()?;
+    let first = Row { number: csv.row, file, what: "row", cells: &cells, whole: whole(&cells), book: reader.book };
+    let mut locate = |column| {
+        header_slot(reader.book, &first, column)
+            .map_err(|problems| Box::new(problems.into_iter().next().expect("one header diagnostic")))
+    };
+    let plan = reader.memo_plan(&mut locate).map_err(|problem| vec![*problem])?;
     let mut memos = Vec::new();
-    if first_row_is_a_record(book, format, &first)? {
-        take_row_memo(&first, &slots, &mut memos)?;
+    if reader.is_a_record(&plan, &first) {
+        take_row_memo(&first, &plan, &mut memos)?;
     }
     while let Some(read) = csv.next(&mut cells) {
-        let row = Row { number: csv.row, file, what: "row", cells: &cells, whole: whole(&cells), book };
+        let row = Row { number: csv.row, file, what: "row", cells: &cells, whole: whole(&cells), book: reader.book };
         match read {
-            Ok(()) => take_row_memo(&row, &slots, &mut memos)?,
+            Ok(()) => take_row_memo(&row, &plan, &mut memos)?,
             Err(broken) => return Err(vec![bad_csv(&broken, file)]),
         }
     }
@@ -520,23 +545,14 @@ fn header_slot(book: &Book<'_>, first: &Row, column: Column) -> Result<usize, Ve
     }
 }
 
-/// Whether the first row of an export is a record, and not the header: no column is found by its header, and
-/// the row has a day where the date goes.
-fn first_row_is_a_record(book: &Book<'_>, format: &Format, first: &Row) -> Result<bool, Vec<Diagnostic>> {
-    let date = format.specs.iter().find(|spec| spec.field == Field::Date);
-    let slot = date.and_then(|spec| spec.places.first().copied()).map(|column| header_slot(book, first, column));
-    let slot = slot.transpose()?;
-    let dated = slot.and_then(|slot| first.cells.get(slot)).is_some_and(|cell| day_of(cell, date).is_some());
-    Ok(!names_a_header(format) && dated)
-}
-
 fn take_row_memo<'t>(
     row: &Row<'_, 't, '_, '_>,
-    slots: &[usize],
+    plan: &Plan<'_>,
     memos: &mut Vec<Cow<'t, str>>,
 ) -> Result<(), Vec<Diagnostic>> {
+    let memo = plan.of(Field::Memo).expect("memo field was checked before reading");
     let mut joined = MemoJoin::default();
-    for &slot in slots {
+    for &slot in &memo.slots {
         let Some(cell) = row.cells.get(slot) else {
             return Err(vec![row.error(
                 "short-row",
@@ -554,7 +570,7 @@ fn take_row_memo<'t>(
 }
 
 fn read_tagged_memos<'t>(
-    book: &Book<'_>,
+    reader: &Reader<'_, '_, '_>,
     memo: &Spec,
     record_name: &str,
     text: &'t str,
@@ -563,19 +579,19 @@ fn read_tagged_memos<'t>(
     if !memo.places.iter().all(|place| matches!(place, Column::Path(_))) {
         return Err(vec![bad_format("a tagged format names paths")]);
     }
-    let paths = distinct_paths(book, memo.places.iter().copied());
-    let slots: Vec<usize> = memo
-        .places
-        .iter()
-        .filter_map(|place| match place {
-            Column::Path(path) => Some(path_slot(book, &paths, *path)),
-            _ => None,
-        })
-        .collect();
+    let paths = distinct_paths(reader.book, reader.columns());
+    let mut locate = |column| match column {
+        Column::Path(path) => Ok(path_slot(reader.book, &paths, path)),
+        _ => Err(bad_format("a tagged format names paths").into()),
+    };
+    let plan = reader
+        .plan_specs(reader.format.specs.iter().filter(|spec| spec.field == Field::Memo), &mut locate)
+        .map_err(|problem| vec![*problem])?;
+    let slots = &plan.of(Field::Memo).expect("memo field was checked before reading").slots;
     let mut memos = Vec::new();
     let mut problems = Vec::new();
     tagged::scan(text, record_name, &paths, |found| match found {
-        Ok(found) => match take_tagged_memo(found.cells, &slots, &mut memos) {
+        Ok(found) => match take_tagged_memo(found.cells, slots, &mut memos) {
             Ok(()) => true,
             Err(problem) => {
                 problems.push(problem);

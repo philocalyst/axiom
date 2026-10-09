@@ -5,10 +5,13 @@ use std
 commodity BTC : crypto
   precision 8
 
-account assets/checking : bank
-account assets/wallet
-  holds BTC
-account equity/opening
-
-2025-12-31 equity/opening -> checking 2_000 USD
 2026-02-10 checking -> wallet 500 USD
+entity me
+  wallet : brokerage
+    holds BTC
+
+opening 2025-12-31
+  checking 2_000 USD
+
+entity chase : bank
+  checking : deposit

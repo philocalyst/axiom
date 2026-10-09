@@ -1,31 +1,12 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r13-sum-overflow.ax:5:9]
-  │
-5 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+error[arithmetic]: the position balance exceeds the supported amount range
+   ╭─[r13-sum-overflow.ax:98:1]
+   │
+98 │ 2026-04-10 opening-source -> checking 1_000_000_000_000_000 USD
+   │ ───────────────────────────────┬───────────────────────────────
+   │                                ╰── this flow would overflow `opening-source` and was skipped
+   │
+   = note: also at r13-sum-overflow.ax:99, r13-sum-overflow.ax:100, r13-sum-overflow.ax:101,
+           r13-sum-overflow.ax:102, … (3 more)
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r13-sum-overflow.ax:6:9]
-  │
-6 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[flow-amount]: a flow needs an amount or an inference marker
-  ╭─[r13-sum-overflow.ax:9:1]
-  │
-9 │ 2026-01-08 equity/opening -> checking 90_000_000_000_000_000 USD
-  │ ────────────────────────────────┬───────────────────────────────
-  │                                 ╰── no quantity is stated
-  │
-  = note: also at r13-sum-overflow.ax:10
-
-✗ 4 errors
+✗ 8 errors
 [exit status 1]

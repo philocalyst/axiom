@@ -211,6 +211,34 @@ pub(super) fn lower_value<'s>(at: &mut Stated<'_, '_, 's>, value: ast::Amount<'s
     }
 }
 
+/// `DEBTOR owes CREDITOR = AMOUNT`: assert the balance of the tab between the named pair.
+pub(super) fn lower_owed_value<'s>(at: &mut Stated<'_, '_, 's>, creditor: ast::Name<'s>, value: ast::Amount<'s>) {
+    let Subject::Name(debtor) = at.statement.subject else {
+        at.unsupported("a tab balance needs a named debtor");
+        return;
+    };
+    let (file, home, roots) = (at.file(), at.home(), at.world.book.roots);
+    let Some(debtor) = at.world.entity(home, Word::of(file, debtor.0)).or_report(at.world) else {
+        return;
+    };
+    let Some(creditor) = at.world.entity(home, Word::of(file, creditor.0)).or_report(at.world) else {
+        return;
+    };
+    let (party, owner, kind) = if debtor == roots.me {
+        (creditor, roots.me, roots.kinds.debt_claim)
+    } else {
+        (debtor, creditor, roots.kinds.claim)
+    };
+    if party == owner {
+        at.world.diags.push(
+            Diagnostic::error("claim-self", "a party cannot owe itself").label(at.loc, "write two different parties"),
+        );
+        return;
+    }
+    let place = at.world.tab(party, owner, kind, at.loc);
+    assert_value(at, value, Asserted { place, subject: ModelSubject::Place(place), fallback: at.world.book.base });
+}
+
 /// What a balance assertion is about.
 struct Asserted {
     place: Id<Place>,
@@ -376,10 +404,14 @@ pub(super) fn lower_measure<'s>(at: &mut Stated<'_, '_, 's>, literal: ast::Liter
 
 // ─── Claims, waivers and endings ────────────────────────────────────────────
 
-/// `^code waived`: a claim written off in full.
-pub(super) fn lower_claim_change<'s>(at: &mut Stated<'_, '_, 's>, code: ast::Code<'s>) {
+/// `^code waived [AMOUNT]`: a claim written off in full or by an amount.
+pub(super) fn lower_claim_change<'s>(
+    at: &mut Stated<'_, '_, 's>,
+    code: ast::Code<'s>,
+    written_amount: Option<ast::Amount<'s>>,
+) {
     if at.has_lines() {
-        at.unsupported("a full claim write-off cannot include recovery lines");
+        at.unsupported("a claim write-off cannot include recovery lines");
         return;
     }
     let mut description = None;
@@ -396,10 +428,40 @@ pub(super) fn lower_claim_change<'s>(at: &mut Stated<'_, '_, 's>, code: ast::Cod
     let Some(target) = claim_target(at, code) else {
         return;
     };
+    let fallback = at.world.book.txns[target].flows.ids().next().map(|flow| at.world.book.flows[flow].out.unit);
+    let amount = match written_amount {
+        Some(ast::Amount::Literal(literal)) => {
+            let unit =
+                literal.unit().and_then(|unit| at.world.commodity_of(Word::of(at.file(), unit.0)).ok()).or(fallback);
+            let Some(unit) = unit else {
+                at.world.diags.push(
+                    Diagnostic::error("claim-writeoff-unit", "a partial write-off needs a known commodity")
+                        .label(at.loc, "write the amount with a unit"),
+                );
+                return;
+            };
+            match at.world.amount(literal.num(), unit, at.file().loc(literal.0)) {
+                Ok(amount) => Some(amount),
+                Err(problem) => {
+                    at.world.diags.push(problem);
+                    return;
+                }
+            }
+        }
+        Some(ast::Amount::Computed(_)) => {
+            at.world.diags.push(
+                Diagnostic::error("claim-writeoff-amount", "a partial write-off needs a literal amount")
+                    .label(at.loc, "write a number and its commodity"),
+            );
+            return;
+        }
+        None => None,
+    };
     let (day, loc) = (at.statement.date, at.loc);
     at.world.book.claim_changes.push(ClaimChange {
         day,
         target,
+        amount,
         action: ClaimChangeAction::WriteOff,
         description,
         loc,

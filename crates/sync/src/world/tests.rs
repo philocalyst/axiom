@@ -4,7 +4,7 @@ use axiom_model::sync::{Column, Field, Format, Rule, Shape, Spec};
 use axiom_model::{Book, Source};
 use axiom_syntax::Folder;
 
-use super::{Account, Existing, Feed, Form, Unit, World};
+use super::{Existing, Feed, Form, Unit, World};
 use crate::binding;
 
 const STD: &str = include_str!("../../../systems/src/std.ax");
@@ -12,11 +12,13 @@ const STD: &str = include_str!("../../../systems/src/std.ax");
 const BASE: &str = "\
 use std
 base USD
-account assets/checking
-account assets/stripe
-account assets/cards
-account assets/visa
-account assets/amex
+entity me
+  assets/checking : deposit
+  assets/stripe : asset
+  assets/cards : asset
+  assets/visa : asset
+  assets/amex : asset
+  assets/payroll : asset
 entity halcyon
   known-as \"HALCYON\"
 entity mint
@@ -276,7 +278,7 @@ fn same_amount_in_a_foreign_commodity_is_not_a_match_in_the_base_unit() {
 
 #[test]
 fn exported_processor_fields_keep_gross_fee_category_and_party_distinct() {
-    let source = format!("{BASE}purpose supplies : spending\n");
+    let source = format!("{BASE}purpose supplies\n");
     let mut book = native_book(&source);
     let format = make_format(
         &mut book,
@@ -399,9 +401,7 @@ fn book_flows_win_over_feed_recognition_and_starting_date_uses_latest_flow() {
 
 #[test]
 fn a_coded_native_split_can_reconcile_as_its_total_or_as_its_members() {
-    let source = format!(
-        "{BASE}account assets/payroll\n2026-01-05 checking -> payroll 1_000 USD ^payroll-run\n  + 500 USD ^payroll-run\n"
-    );
+    let source = format!("{BASE}2026-01-05 checking -> payroll 1_000 USD ^payroll-run\n  + 500 USD ^payroll-run\n");
     let mut book = native_book(&source);
     let format = make_format(&mut book, &[(Field::Date, 1), (Field::Amount, 2), (Field::Memo, 3)]);
     let run = engine_run(&book);
@@ -419,17 +419,17 @@ fn scale_fixture_reconciles_a_large_statement_against_a_large_bound_account() {
     let mut world = native_world(&book, &run);
     let feed = test_feed(&book, format, "assets/checking", "USD");
     let start = day("2016-01-01");
-    let account = world.accounts.entry("assets/checking").or_insert_with(Account::default);
+    let account = world.accounts.entry("assets/checking").or_default();
     account.flows.reserve(100_000);
     for at in 0..50_000 {
-        account.flows.push(Existing::new(start.add_days((at % 3_650) as i32), Qty(-((at % 50_000 + 1) as i64))));
+        account.flows.push(Existing::new(start.add_days(at % 3_650), Qty(-((at % 50_000 + 1) as i64))));
     }
     let mut text = String::with_capacity(4_000_000);
     for at in 0..10_000 {
         let cents = (at % 50_000 + 1) as i64;
         text.push_str(&format!(
             "{},-{}.{:02},SHOP {}\n",
-            start.add_days((at % 3_650) as i32),
+            start.add_days(at % 3_650),
             cents / 100,
             cents % 100,
             at % 100

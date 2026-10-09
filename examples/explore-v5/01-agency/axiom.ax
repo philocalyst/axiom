@@ -37,26 +37,26 @@ entity loomfield : llc
   lives   us/wa/seattle          // ▸ WA laws govern it: B&O, sales tax, payroll
 
 // What the agency's money is for. std has `income` and `spending`; these are the leaves this book needs.
-purpose design            : income
+purpose design
 purpose retainer          : design
-purpose print-production  : income
-purpose reimbursed-costs  : income          // ✎ 01b1: a cost re-billed at cost is income and spending at once
-purpose late-fees         : income
-purpose bad-debt          : spending
-purpose contract-labor    : spending
-purpose software          : spending
-purpose rent              : spending
-purpose payroll-tax       : spending
-purpose b-and-o           : spending
+purpose print-production
+purpose reimbursed-costs          // ✎ 01b1: a cost re-billed at cost is income and spending at once
+purpose late-fees
+purpose bad-debt
+purpose contract-labor
+purpose software
+purpose rent
+purpose payroll-tax
+purpose b-and-o
 purpose distribution                        // ✗ 01a2: an owner-to-owner flow is neither income nor spending: a fourth root?
 purpose sales-tax-collected                 // ✗ 01a3: nor is this: money passing through, owed to the state
 purpose withholding                         //          nor this
-purpose accounting        : spending
-purpose office            : spending
-purpose travel            : spending
-purpose meals             : spending
-purpose marketing         : spending
-purpose fees              : spending
+purpose accounting
+purpose office
+purpose travel
+purpose meals
+purpose marketing
+purpose fees
 
 kind accountant  : org
   purpose accounting

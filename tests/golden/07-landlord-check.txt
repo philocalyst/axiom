@@ -1,65 +1,3 @@
-error[assertion]: deposit-bank holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:21:1]
-   │
-21 │ 2025-02-28 deposit-bank = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-21 + 2025-02-28 deposit-bank = 2_400.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:22:1]
-   │
-22 │ 2025-02-28 deposits     = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-22 + 2025-02-28 deposits     = 2_400.00 USD !
-
-error[assertion]: bills holds 0.00 USD, not 14,200.00 USD
-   ╭─[journal/2025/09.ax:40:1]
-   │
-40 │ 2025-09-30 bills        = 14_200 USD
-   │ ──────────────────┬─────────────────
-   │                   ╰── 14,200.00 USD more than the ledger holds
-   │
-   = note: 14,200.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-40 + 2025-09-30 bills        = 14_200 USD !
-
-error[assertion]: deposit-bank holds -2,400.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:25:1]
-   │
-25 │ 2025-10-31 deposit-bank = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── another 2,500.00 USD more than the ledger holds
-   │
-   = note: the 2,400.00 USD gap reported at an earlier assertion is carried; only what is new is
-           explained here
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-25 + 2025-10-31 deposit-bank = 2_500.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:26:1]
-   │
-26 │ 2025-10-31 deposits     = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,500.00 USD more than the ledger holds
-   │
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-26 + 2025-10-31 deposits     = 2_500.00 USD !
-
 warning[missed-occurrence]: `paycheck` was due 3 times since 2026-01-28 and no occurrence was written (the last on 2026-03-28)
   ╭─[contracts.ax:2:1]
   │
@@ -73,10 +11,21 @@ warning[missed-occurrence]: `paycheck` was due 3 times since 2026-01-28 and no o
   = help: or end it where its payments stopped: `until 2025-12-28`
 3 +   until 2025-12-28
 
-warning[missed-occurrence]: `manager-fee` was due on 2025-10-05 and no occurrence was written
-   ╭─[contracts.ax:33:1]
+warning[missed-occurrence]: `rent-a` was due on 2025-09-30 and no occurrence was written
+   ╭─[contracts.ax:10:1]
    │
-33 │ contract manager-fee with hartwell-pm
+10 │ contract rent-a with tenant-a
+   │ ──────────────┬──────────────
+   │               ╰── last due 198 days ago, on 2025-09-30
+   │
+   = note: not kept: 2025-09-30
+   = help: write what happened: `2025-09-30 rent-a`, with its own amount if it was another
+   = help: or say it was not owed: `2025-09-30 rent-a waived`
+
+warning[missed-occurrence]: `manager-fee` was due on 2025-10-05 and no occurrence was written
+   ╭─[contracts.ax:26:1]
+   │
+26 │ contract manager-fee with hartwell-pm
    │ ──────────────────┬──────────────────
    │                   ╰── last due 193 days ago, on 2025-10-05
    │
@@ -84,4 +33,5 @@ warning[missed-occurrence]: `manager-fee` was due on 2025-10-05 and no occurrenc
    = help: write what happened: `2025-10-05 manager-fee`, with its own amount if it was another
    = help: or say it was not owed: `2025-10-05 manager-fee waived`
 
-✗ 5 errors · 2 warnings
+3 warnings
+✓ 90 flows · 39 places · 21 laws enforced · net worth 173,866.60 USD

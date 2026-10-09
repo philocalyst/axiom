@@ -17,7 +17,7 @@
 //! the order check reads. Each account's own address is a third table, for the diagnostics and for the shortest unique
 //! address: the words that write only this account.
 
-use axiom_core::{Day, Days, Groups, Id, Many, Map, Sym};
+use axiom_core::{Day, Days, Groups, Id, Many, Sym};
 
 use crate::book::{Book, Entity, Place, Role};
 use crate::builtin;
@@ -63,12 +63,6 @@ pub(crate) struct Addresses {
     address: Groups<Place, Part>,
     /// By place number: the days the account is open.
     open: Vec<Option<Days>>,
-    /// The references a journal writes whose meaning no day or home can change, each worked out once, by the text as
-    /// written: the account it means. See `World::settle_addresses`.
-    once: Map<Sym, Id<Place>>,
-    /// Whether the book writes some account with the entities that fill its slots before its name. A book that does not
-    /// reads every reference as it always did: the index is asked for none, and no mention is kept from being a party.
-    used: bool,
 }
 
 impl Addresses {
@@ -99,13 +93,7 @@ impl Addresses {
                 open: open_days(book, place),
             })
             .collect();
-        let used = book.places.iter().any(|(place, _)| book.is_spelled(place));
-        Addresses { used, ..Addresses::build(book.entities.len(), book.names.len(), book.places.len(), &accounts) }
-    }
-
-    /// Whether the book writes some account as an address; if it does not, nothing is read as one.
-    pub fn is_used(&self) -> bool {
-        self.used
+        Addresses::build(book.entities.len(), book.names.len(), book.places.len(), &accounts)
     }
 
     /// The index of `accounts`, in the order of their places. `entities`, `names` and `places` are how many of each
@@ -138,8 +126,6 @@ impl Addresses {
             called: Groups::build(names, called.into_iter()),
             address: Groups::build(places, written.into_iter()),
             open,
-            once: Map::default(),
-            used: false,
         }
     }
 
@@ -178,21 +164,6 @@ impl Addresses {
             from = later.trailing_zeros() + 1;
         }
         true
-    }
-
-    /// Whether the account is open on every day there is, so that no line's day can rule it out.
-    pub fn is_always_open(&self, place: Id<Place>) -> bool {
-        self.open[place.index()] == Some(Days::ALWAYS)
-    }
-
-    /// What the text of a reference means, if it was worked out once for every day.
-    pub fn settled(&self, text: Sym) -> Option<Id<Place>> {
-        self.once.get(&text).copied()
-    }
-
-    /// Keeps what each text means, worked out once.
-    pub fn settle(&mut self, once: Map<Sym, Id<Place>>) {
-        self.once = once;
     }
 
     /// Whether the account is open on `day`; with no day, whether it is ever open.

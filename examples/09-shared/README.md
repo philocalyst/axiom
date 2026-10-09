@@ -68,8 +68,7 @@ outputs/          every command, run with --today 2026-04-16 unless it says othe
 
 ## What the commands should show (hand-verified)
 
-`python3 ../verify/verify09.py` replays every flow and every claim and prints the figures below. Each
-agrees with Axiom.
+`python3 ../verify/verify09.py` independently replays every flow and claim and prints the figures below. The current native tax report matches the verifier’s federal return calculation.
 
 | line | by hand | Axiom |
 |---|---|---|
@@ -104,23 +103,11 @@ and the 2,100.00 USD the roommates owed as money to spend: they are *coming in*)
 gap and is reported), F27 in part (Riley's loan needs no monthly law that fires in April, the month it is made: the
 claim has a due day and `check` reports it when it is missed).
 
-## Still open
+## Native v5 verification
 
-- **No owner scope in the reports.** `available` counts the collective's bank account and cash box
-  (2,763.61 USD) as Alex's to spend, and `flow` puts the grant's 5,942.75 USD and 6,220.94 USD of garden spending
-  in Alex's income and spending. Only the grant's unspent money is held back.
-- **The forecast reads recent history only.** On 2026-04-16, three months after the last line, nothing recurs and the
-  forecast is flat; on 2026-01-06 it projects Riley's 250.00 USD a month (found 8 times) though 50.00 USD is left: a
-  recurrence learned from history knows nothing about the claim's balance.
-- **A schedule is one due day.** The loan is repaid 250.00 USD a month, but the claim has one due date, the last
-  payment's; nothing says that May's payment was late.
-- **A claim is written off whole or not at all.** Forgiving 200.00 USD of Riley's 250.00 USD is written as a payment and a
-  gift of the same money; `waived` takes the whole 250.00 USD and refuses a purpose or a recoverable part.
-- **No statement for a claim.** A balance can be asserted of an account, an asset, a code or a commodity, not of what
-  someone owes: the month-end `by-cleo = 95.70 USD` statements of the first version have nothing to be written about.
-- **A claim on the employer counts at the claim.** The Lantern's payments are wages by its kind, so the claim for
-  the apron says `#job-supplies` and the payment says `#reimbursement`; left to the party, either would count 138.50 USD
-  of wages.
-- **Thirds are hand-rounded.** 69.99 USD is 23.33 each, and any extra cent (73.54 USD is 24.52 for Alex and 24.51 for each of
-  the others) is Alex's: the claims say what each roommate owes and the rest of the line is Alex's; the language does
-  no splitting.
+The native check completes without errors: 499 flows, 45 places, 11 laws, and net
+worth of $22,917.53. It reports two overdue claims (Riley’s $50.00 loan balance
+and Cleo’s $50.00 rent balance) and one accepted wallet-gap note. Claim balances,
+settlements, overdue warnings, available balances, and the federal tax result are
+exercised by the current native book. `outputs/` contains historical captures;
+the independent verifier is the source for the arithmetic table above.

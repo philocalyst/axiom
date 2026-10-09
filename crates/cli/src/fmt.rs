@@ -1,26 +1,16 @@
 //! `axiom fmt`: lay out only the requested source files using the syntax
-//! crate's formatter, or, with `--upgrade`, write the v4 lines of them the v5
-//! way first. Formatting is planned for every selected file before a write
+//! crate's formatter. Formatting is planned for every selected file before a write
 //! begins, so a bad path or a source outside the project cannot leave a
 //! partially selected set behind.
 //!
-//! An upgrade needs what no text says (which end of a line is the book's own,
-//! and who owns it), so it opens the project as a session and asks the book
-//! ([`BookRegistry`]). It then checks its own work: a file's new text is tried
-//! on a copy of the session, and kept only if the book says what it said. A line
-//! it cannot place is left as it was, and said; the rest of its file is written.
-
 use std::fs;
 use std::path::Path;
 
-use axiom_core::{Diagnostic, Loc};
-use axiom_model::{Book, Class, Period};
-use axiom_report::{FlowBy, Query};
-use axiom_session::{Edit, Options, Session, Sources};
-use axiom_syntax::{Folder, Registry, Standing};
+use axiom_core::Diagnostic;
+use axiom_session::{Options, Sources};
 
 use crate::Outcome;
-use crate::args::{Effect, Format, Rewrite};
+use crate::args::{Effect, Format};
 use crate::style::{Ink, Line, Terminal};
 
 /// Formats every project source, or only the named sources.
@@ -31,7 +21,8 @@ pub fn execute(
     options: Options,
     terminal: Terminal,
 ) -> Outcome {
-    match plan(sources, format, options) {
+    let _ = options;
+    match plan(sources, format) {
         Ok(planned) => apply(sources, root, planned, format.effect, terminal),
         Err(problem) => Outcome {
             answer: String::new(),
@@ -46,36 +37,22 @@ struct Change<'a> {
     output: String,
 }
 
-/// What a request comes to: the files that change, and the lines an upgrade would not guess.
+/// What a request comes to: the files that change.
 struct Planned<'a> {
     changes: Vec<Change<'a>>,
     refused: Vec<Diagnostic>,
 }
 
-fn plan<'a>(sources: &'a Sources<'_>, format: &Format<'_>, options: Options) -> Result<Planned<'a>, Diagnostic> {
+fn plan<'a>(sources: &'a Sources<'_>, format: &Format<'_>) -> Result<Planned<'a>, Diagnostic> {
     let selected = selected(sources, &format.files)?;
     let (parsed, _) = sources.parse();
-    let upgrade = (format.rewrite == Rewrite::Upgrade).then(|| {
-        let session = Session::open(sources.clone(), options);
-        let before = Said::of(&session);
-        (session, before)
-    });
     let mut planned = Planned { changes: Vec::new(), refused: Vec::new() };
     for path in selected {
         let source = parsed
             .iter()
             .find(|source| source.path == path)
             .ok_or_else(|| Diagnostic::error("missing-source", format!("could not parse project source `{path}`")))?;
-        match &upgrade {
-            None => planned.changes.push(Change { path, output: source.file.format() }),
-            Some((session, before)) => match upgraded(session, before, &source.file) {
-                Ok((output, mut lines)) => {
-                    planned.changes.push(Change { path, output });
-                    planned.refused.append(&mut lines);
-                }
-                Err(mut lines) => planned.refused.append(&mut lines),
-            },
-        }
+        planned.changes.push(Change { path, output: source.file.format() });
     }
     Ok(planned)
 }
@@ -107,115 +84,6 @@ fn selected<'a>(sources: &'a Sources<'_>, wanted: &[&str]) -> Result<Vec<&'a str
         }
         selected
     }))
-}
-
-/// `file` written the v5 way, with the lines of it that could not be and were left as they were; or why the file is left
-/// altogether: its upgrade would change what the book says.
-fn upgraded(
-    session: &Session<'_>,
-    before: &Said,
-    file: &axiom_syntax::File<'_>,
-) -> Result<(String, Vec<Diagnostic>), Vec<Diagnostic>> {
-    let source = session.sources().get(file.id).expect("a parsed file is a source");
-    let registry = BookRegistry(session.book());
-    let found = axiom_syntax::upgrade(&source.text, file, Folder::of(&source.path), &registry);
-    let whole = Edit::Replace { at: Loc::new(file.id, 0, source.text.len() as u32), text: found.text.clone() };
-    match session.what_if(&whole, |after| before.changed_by(&Said::of(after))) {
-        Ok(None) => Ok((found.text, found.refused)),
-        Ok(Some(what)) => {
-            let changed = Diagnostic::error("upgrade-changes-the-book", format!("the upgrade would change {what}"))
-                .note(format!("`{}` is left as it was", source.path));
-            Err(found.refused.into_iter().chain([changed]).collect())
-        }
-        Err(refused) => Err(vec![Diagnostic::error("upgrade-unparsable", refused.to_string())]),
-    }
-}
-
-/// What a book says that no upgrade may change: what it counts, what it finds wrong, and what three of its views write.
-struct Said {
-    counted: [(&'static str, String); 5],
-    found: Vec<String>,
-    views: Vec<Option<String>>,
-}
-
-impl Said {
-    fn of(session: &Session<'_>) -> Said {
-        let summary = session.summary();
-        let counted = [
-            ("flows", summary.flows.to_string()),
-            ("places", summary.places.to_string()),
-            ("laws", summary.laws.to_string()),
-            ("net worth", format!("{:?}", summary.net_worth)),
-            ("unpriced holdings", summary.unpriced.to_string()),
-        ];
-        // The warning that a file is written the v4 way is what an upgrade is for: it is the one thing allowed to go.
-        let found = session.diagnostics().filter(|d| d.code != "v4-syntax");
-        let found = found.map(|d| format!("{:?} {} {}", d.severity, d.code, d.message)).collect();
-        let by_month = FlowBy::Period(Period::Month);
-        let queries = [
-            Query::Balance { globs: vec![], at: None, value: false, monthly: false },
-            Query::Balance { globs: vec![], at: None, value: true, monthly: true },
-            Query::Flow { by: by_month, from: None, to: None },
-        ];
-        let write = |query: &Query<'_>| {
-            let report = session.query(query, None).ok()?;
-            Some(axiom_report::json::render(&report, session.sources()))
-        };
-        Said { counted, found, views: queries.iter().map(write).collect() }
-    }
-
-    /// What `after` says differently, if anything: the first thing it says another way.
-    fn changed_by(&self, after: &Said) -> Option<String> {
-        let mut counts = self.counted.iter().zip(&after.counted);
-        let count = counts.find(|(before, after)| before.1 != after.1);
-        if let Some(((what, before), (_, after))) = count {
-            return Some(format!("the {what} the book holds: {before} before, {after} after"));
-        }
-        let views = (self.views != after.views).then(|| "what the book's views say".to_string());
-        (self.found != after.found).then(|| "what the book finds wrong".to_string()).or(views)
-    }
-}
-
-/// A book's answers to what an upgrade asks.
-struct BookRegistry<'b, 's>(&'b Book<'s>);
-
-impl Registry for BookRegistry<'_, '_> {
-    fn standing(&self, name: &str) -> Standing {
-        let book = self.0;
-        let class = |place| match book.places[place].class {
-            Class::Outside => Standing::Outside,
-            Class::Asset | Class::Debt => Standing::Own,
-        };
-        if name == "?" || name.starts_with(|c: char| c.is_ascii_uppercase()) {
-            return Standing::Outside;
-        }
-        if let Some(contract) = book.contract(name) {
-            return if book.contracts[contract].loan.is_some() { Standing::Own } else { Standing::Outside };
-        }
-        let entity = book.entity(name).ok().and_then(|entity| book.entities[entity].place);
-        match entity.or_else(|| book.place(name).ok()) {
-            Some(place) => class(place),
-            None => Standing::Unknown,
-        }
-    }
-
-    fn owner(&self, name: &str) -> Option<&str> {
-        let book = self.0;
-        let place = book.place(name).ok()?;
-        Some(book.name(book.entities[book.places[place].owner].path))
-    }
-
-    fn keeper(&self) -> &str {
-        self.0.name(self.0.entities[self.0.roots.me].path)
-    }
-
-    fn base(&self) -> &str {
-        self.0.name(self.0.commodities[self.0.base].symbol)
-    }
-
-    fn scale(&self, unit: &str) -> Option<u8> {
-        self.0.commodity(unit).map(|unit| self.0.commodities[unit].scale)
-    }
 }
 
 fn apply(sources: &Sources<'_>, root: &Path, planned: Planned<'_>, effect: Effect, terminal: Terminal) -> Outcome {
@@ -287,7 +155,7 @@ mod tests {
     }
 
     fn layout<'a>(files: &[&'a str], effect: Effect) -> Format<'a> {
-        Format { files: files.to_vec(), rewrite: Rewrite::Layout, effect }
+        Format { files: files.to_vec(), effect }
     }
 
     #[test]
@@ -329,7 +197,7 @@ mod tests {
         let project = Project::find(dir.path()).unwrap();
         let texts = Texts::default();
         let sources = project.load(&texts).unwrap();
-        assert!(plan(&sources, &layout(&["missing.ax"], Effect::Write), options()).is_err());
+        assert!(plan(&sources, &layout(&["missing.ax"], Effect::Write)).is_err());
         let outside = dir.path().parent().unwrap().join("elsewhere.ax");
         fs::write(&outside, "base USD\n").unwrap();
         let error = ensure_inside(&project.root, &outside).unwrap_err();

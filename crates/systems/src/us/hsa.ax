@@ -39,7 +39,7 @@ kind hsa : tax-deferred
   law contribution-limit
     on in
     when not from is market | tax-deferred
-    when not purpose is #interest-income | #dividend | #gain
+    when not purpose is #interest | #dividend | #gain
     count amount as hsa-contributions
     let extra = if owner.age >= 55y then catch-up[year] else empty
     require value(tally(hsa-contributions), USD) <= limit[year, self.coverage] + extra "HSA contributions over the yearly limit"

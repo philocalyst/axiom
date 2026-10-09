@@ -35,8 +35,7 @@ with a little noise (ordinary flows) between its lines:
     lots     purchases of a security on several days and sales by a policy, a selector, or none
     assets   a purchase, improvements, a law that consumes each month, a sale
     debts    bills the owner owes (`me owes pge ...`, some itemized, with a purpose or none), paid by the exact amount, by a
-             code, oldest first, more than they come to, written off, returned; bills a declared `payable` place holds and
-             payments into it; and a loan paid in kind and a deposit that is owed to the owner
+             code, oldest first, more than they come to, written off, returned; a loan paid in kind and a deposit tab
     mixed    a claim family with a lots family beside it
 
 The reference simulates the book it wrote: the claims it made, in the order the fold reaches them (a day's movements in the
@@ -72,8 +71,8 @@ PROFILE = "opt-level = 1\ncodegen-units = 16\nincremental = true"
 TODAY = "2026-06-30"
 REPORTS = ["check", "balance", "lots", "claims", "gains", "available", "flow"]
 
-# What a book that does not say means by `books`: the build under test says (K3d's first commit, accrual; its flip, cash).
-DEFAULT_BOOKS = os.environ.get("CLAIMS_DEFAULT_BOOKS", "accrual")
+# LANGUAGE §7: a book that does not say means cash books.
+DEFAULT_BOOKS = os.environ.get("CLAIMS_DEFAULT_BOOKS", "cash")
 
 # What each purpose's law counts, by tally.
 TALLIES = {"design": "receipts", "retail": "retail-receipts", "electricity": "bill-spending"}
@@ -83,44 +82,47 @@ NAMED = {tally: purpose for purpose, tally in TALLIES.items()}
 PRELUDE = """use std
 base USD
 entity me : person
-{books}entity ann : org
+{me_positions}
+kind fifo-claim : asset
+  claim
+  select fifo
+kind exact-claim : asset
+  claim
+entity ann : org
 entity bob : org
 entity cy : org
 entity stripe : org
 entity pge : org
-entity bank : org
+entity bank : bank
+  checking : deposit
+  owed : exact-claim
+  queue : fifo-claim
+  owed-boxes : exact-claim
+  stockroom : asset
 entity ben : org
 entity seller : org
 entity buyer : org
+entity broker-co : broker
+  brokerage : brokerage
+  ira : brokerage
 commodity BOX : commodity
   precision 0
 commodity VTI : stock
   precision 0
-kind fifo-claim : asset
-  claim
-  select fifo
-purpose design : income
+purpose design
   law receipts
     on flow
     count amount as receipts
-purpose retail : income
+purpose retail
   law retail-receipts
     on flow
     count amount as retail-receipts
-purpose shopping : spending
-purpose electricity : spending
+purpose shopping
+purpose electricity
   law bill-law
     on flow
     count amount as bill-spending
-account checking : bank
-account owed : receivable
-account owed-to-ben : payable
-account queue : fifo-claim
-account owed-boxes : receivable
-account stockroom : asset
-account brokerage : brokerage
-account ira : brokerage
-2025-12-31 market -> checking 5_000 USD
+2025-12-31 market -> bank/checking 5_000 USD
 2025-12-31 BOX = 10 USD
 """
 
@@ -433,8 +435,16 @@ class Book:
             self.add(day(self.rng), f"checking -> cy {n} USD #shopping")
 
     def render(self, extra=""):
-        out = PRELUDE.format(books=f"  books {self.books}\n" if self.books else "") + extra
+        me_positions = f"  books {self.books}\n" if self.books else ""
+        out = PRELUDE.format(me_positions=me_positions) + extra
         for d, _, line in sorted(self.lines, key=lambda l: (l[0], l[1])):
+            # Positions now live under their owning entity. Keep the generator's
+            # compact templates readable, but emit fully qualified references.
+            for name, path in (("checking", "bank/checking"),
+                               ("owed-boxes", "bank/owed-boxes"), ("stockroom", "bank/stockroom"),
+                               ("queue", "bank/queue"), ("owed", "bank/owed"),
+                               ("brokerage", "broker-co/brokerage"), ("ira", "broker-co/ira")):
+                line = re.sub(rf"(?<![\w/-]){re.escape(name)}(?![\w/-])", path, line)
             out += f"{text(d)} {line}\n"
         return out
 
@@ -442,6 +452,7 @@ class Book:
 def tab_family(book):
     rng = book.rng
     claims = []
+    paid_codes = set()
     for _ in range(rng.randint(2, 6)):
         d, code, party = day(rng, 2, 100), book.code(), rng.choice(["ann", "bob", "cy"])
         due = d + datetime.timedelta(days=rng.choice([10, 30, 45]))
@@ -476,6 +487,7 @@ def tab_family(book):
         if how < 0.3:
             tail = [label, code0]
             line_tail = f" ^{label} ^{code0}"
+            paid_codes.add(code0)
             book.forms["payment names a claim"] += 1
         elif how < 0.4:
             select, line_select = ["code", code0], f"[^{code0}]"
@@ -510,7 +522,7 @@ def tab_family(book):
             book.add(when, f"{party} -> {amount(qty)} USD\n  {elsewhere} {amount(qty - 20)} USD #shopping\n  stripe 20 USD #shopping")
             book.forms["split that reaches no owner"] += 1
     for d, code, _, _ in claims:
-        if rng.random() < 0.45:
+        if code not in paid_codes and rng.random() < 0.45:
             when = d + datetime.timedelta(days=rng.choice([0, 0, 5, 20, 40]))
             for _ in range(2 if rng.random() < 0.15 else 1):
                 book.add(when, f'^{code} waived "off {code}"', dict(kind="writeoff", code=code, declared=False))
@@ -648,6 +660,7 @@ def bills_family(book):
             book.forms["bill with a purpose" if kind else "bill with no purpose"] += 1
         book.add(d, line, dict(kind="make", place="debt:" + party, code=code, qty=qty, lines=lines, unit="USD"))
         bills.append((d, code, party, qty))
+    paid_codes = set()
     for _ in range(rng.choice([0, 1, 1, 2, 3])):
         d0, code0, party, qty0 = rng.choice(bills)
         total = sum(c[3] for c in bills if c[2] == party)
@@ -658,6 +671,7 @@ def bills_family(book):
         tail, line_tail = [label], f" ^{label}"
         if rng.random() < 0.35:
             tail, line_tail = [label, code0], f" ^{label} ^{code0}"
+            paid_codes.add(code0)
             book.forms["payment names a bill"] += 1
         own = rng.choice([None, None, "electricity"])
         when = d0 + datetime.timedelta(days=rng.randint(1, 50))
@@ -670,7 +684,7 @@ def bills_family(book):
                      dict(kind="return", label=label))
             book.forms["payment of a bill returned"] += 1
     for d, code, _, _ in bills:
-        if rng.random() < 0.4:
+        if code not in paid_codes and rng.random() < 0.4:
             when = d + datetime.timedelta(days=rng.choice([0, 0, 5, 20, 40]))
             book.add(when, f'^{code} waived "off {code}"', dict(kind="writeoff", code=code, declared=False))
             book.forms["bill forgiven"] += 1
@@ -679,14 +693,15 @@ def bills_family(book):
 
 
 def place_bills(book):
-    """Bills held in a declared `payable` place, and payments into it."""
+    """Additional bills settled directly from a party tab."""
     rng = book.rng
     made = []
+    paid_codes = set()
     for _ in range(rng.randint(1, 3)):
         d, code, qty, kind = day(rng, 2, 60), book.code("p"), rng.choice(AMOUNTS), rng.choice(["electricity", None])
         due = d + datetime.timedelta(days=30)
-        book.add(d, f"owed-to-ben -> pge {amount(qty)} USD due {text(due)}{f' #{kind}' if kind else ''} ^{code}",
-                 dict(kind="make", place="owed-to-ben", code=code, qty=qty, lines=[[qty, kind]], unit="USD"))
+        book.add(d, f"me owes pge {amount(qty)} USD due {text(due)}{f' #{kind}' if kind else ''} ^{code}",
+                 dict(kind="make", place="debt:pge", code=code, qty=qty, lines=[[qty, kind]], unit="USD"))
         made.append((code, qty))
     held = sum(qty for _, qty in made)
     for _ in range(rng.randint(1, 3)):
@@ -694,22 +709,24 @@ def place_bills(book):
         choice = rng.random()
         need = qty if choice < 0.3 else max(1, qty // 2) if choice < 0.5 else held + 40 if choice < 0.6 else qty + 100
         label = book.code("pay-")
-        tail, line_tail = [], f" ^{label}"
+        tail, line_tail = [label], f" ^{label}"
         if rng.random() < 0.5:
-            tail, line_tail = [code], f" ^{code} ^{label}"
-            book.forms["payment into a payable names a bill"] += 1
+            tail, line_tail = [label, code], f" ^{label} ^{code}"
+            paid_codes.add(code)
+            book.forms["payment names a bill"] += 1
         when = day(rng, 61, 140)
-        book.add(when, f"checking -> owed-to-ben {amount(need)} USD{line_tail}",
-                 dict(kind="into", place="owed-to-ben", qty=need, tail=tail, label=label))
-        book.forms["payment into a payable"] += 1
+        book.add(when, f"checking -> pge {amount(need)} USD{line_tail}",
+                 dict(kind="pay", party="pge", place="debt:pge", legs=[["owner", need, None]],
+                      select=None, tail=tail, label=label))
+        book.forms["bill paid"] += 1
         if rng.random() < 0.25:
             book.add(when + datetime.timedelta(days=rng.randint(1, 10)), f"^{label} returned",
                      dict(kind="return", label=label))
-            book.forms["payment into a payable returned"] += 1
+            book.forms["payment of a bill returned"] += 1
     for code, _ in made:
-        if rng.random() < 0.3:
+        if code not in paid_codes and rng.random() < 0.3:
             book.add(day(rng, 100, 150), f'^{code} waived "off {code}"', dict(kind="writeoff", code=code, declared=False))
-            book.forms["bill in a payable forgiven"] += 1
+            book.forms["bill forgiven"] += 1
 
 
 def debts_family(book):
@@ -811,7 +828,13 @@ MOST_MEMORY = 2 << 30
 
 
 def limit_resources():
-    resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
+    # macOS can reject a 2 GiB address-space cap when the Python process already
+    # maps more than that (or the platform does not support RLIMIT_AS). In that
+    # case let the child run; subprocess.run still enforces the wall-clock limit.
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
+    except (OSError, ValueError):
+        pass
 
 
 def run(command, limit=60):
@@ -862,9 +885,9 @@ def spec_of(path):
 
 # ─── What a build says of the claims ─────────────────────────────────────────────────────────────────────────
 
-CLAIM_PLACES = {"owed", "queue", "owed-boxes", "owed-to-ben"}
-# What the owner owes is held as negative parcels: the open quantity of a bill is the parcel's, the other way round.
-DEBT_PLACES = {"owed-to-ben"}
+CLAIM_PLACES = {"owed", "queue", "owed-boxes"}
+# Party tabs of what the owner owes are negative parcels.
+DEBT_PLACES = set()
 
 
 def held(output):
@@ -911,17 +934,25 @@ def effects_of(dump):
 
 
 def flow_view(output):
-    """What `flow` says each purpose came to over all its months: the amount under the `Total` heading, which is blank
-    when the months add up to nothing."""
+    """Net income and spending for each purpose, as `flow` displays them."""
     said, found = section(output, "flow"), Counter()
-    heading = re.search(r"^.*\bTotal$", said, re.M)
-    end = len(heading.group(0)) if heading else 0
+    parts = {name.lower(): match.group(1)
+             for name, pattern in (("Income", r"^Income\n(.*?)(?=^Spending\n|\Z)"),
+                                   ("Spending", r"^Spending\n(.*?)(?=^Capital\n|\Z)"))
+             if (match := re.search(pattern, said, re.M | re.S))}
     for purpose in TALLIES:
-        row = re.search(rf"^\s+{purpose}\s+(.*)$", said, re.M)
-        if row:
-            line = row.group(0)
-            under = [m for m in re.finditer(r"(-?[\d,]+\.\d\d) USD", line) if m.end() == end]
-            found[purpose] = round(float(under[0].group(1).replace(",", "")) * 100) if under else 0
+        net = 0
+        for name, sign in (("income", 1), ("spending", -1)):
+            block = parts.get(name, "")
+            for row in re.finditer(rf"^\s+{purpose}\s+(.+)$", block, re.M):
+                total = re.search(r"(-?[\d,]+\.\d\d) USD\s*$", row.group(1))
+                if total:
+                    value = round(float(total.group(1).replace(",", "")) * 100)
+                    if TALLIES[purpose].endswith("spending"):
+                        net += value if name == "spending" else -value
+                    else:
+                        net += sign * value
+        found[purpose] = net
     return found
 
 
@@ -1381,17 +1412,13 @@ def leave_out(names):
 
 
 def own_tests_fail(source, work):
-    """Whether the tests of the crates lane K3c changes fail beyond the three failures the integration branch has."""
+    """Whether any model, engine, or report test fails in this tree."""
     env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(work, "tests-target"))
     run = subprocess.run(["cargo", "test", "--release", "--offline", "--no-fail-fast", "-p", "axiom-engine", "-p", "axiom-model",
                           "-p", "axiom-report"], cwd=source, env=env, capture_output=True, text=True)
     if "test result" not in run.stdout:
         raise SystemExit("the tests did not run: " + run.stderr[-300:])
-    failed = set(re.findall(r"^test (\S+) \.\.\. FAILED", run.stdout, re.M))
-    known = {"tests::a_prorata_place_realizes_only_the_lots_share_and_deferrals_merge_into_one_lot",
-             "source_tests::a_context_forecast_keeps_historical_and_same_day_obligations_once",
-             "source_tests::native_loan_forecast_stops_after_the_typed_principal_is_repaid"}
-    return bool(failed - known)
+    return run.returncode != 0
 
 
 def dump_only(binary, directory, tag, jobs=4, limit=60):
@@ -1425,6 +1452,15 @@ def mutate(tree, work, directory, only=None):
     if not os.path.isdir(source):
         os.makedirs(work, exist_ok=True)
         shutil.copytree(os.path.abspath(tree), source, ignore=lambda at, names: leave_out(names) if os.path.samefile(at, tree) else [])
+        # The engine's robust-source regression is compiled with include_str!,
+        # while the mutation snapshot omits the broad tests/ tree to stay small.
+        # Seed this one required source fixture into every fresh snapshot.
+        fixture = "tests/mistakes/robust/r13-sum-overflow.ax"
+        fixture_source = os.path.join(os.path.abspath(tree), fixture)
+        if os.path.isfile(fixture_source):
+            fixture_target = os.path.join(source, fixture)
+            os.makedirs(os.path.dirname(fixture_target), exist_ok=True)
+            shutil.copy2(fixture_source, fixture_target)
     out, snapshot = os.path.join(work, "build"), os.path.join(work, "parcels")
     if not os.path.isdir(snapshot):
         shutil.copytree(os.path.join(HERE, "parcels"), snapshot)
@@ -1432,6 +1468,8 @@ def mutate(tree, work, directory, only=None):
     dump_only(binary, directory, "clean")
     clean = caught(directory, "base", "clean")
     assert not clean, f"the unmutated tree fails the oracle: {clean[:2]}"
+    if own_tests_fail(source, work):
+        raise SystemExit("the unmutated model, engine, or report test suite fails; refusing to attribute mutant failures to tests")
     results = []
     for number, (path, old, replacement, what, *how) in enumerate(MUTANTS):
         if only is not None and number not in only:

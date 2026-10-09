@@ -10,22 +10,14 @@
 
 // ─── Money ──────────────────────────────────────────────────────────────────
 
-account checking : bank
-
 /// A plain wallet: what I take from the ATM, and small things paid with cash.
-account wallet : cash
-
 /// One card for everything, paid in full on the 22nd.
-account visa : credit-card
-
 // The funds are money set aside for a bill that comes later. They live in one savings
 // account, each deposit tied to the envelope it is for (`for car-fund`): the money is not
 // available to spend, spending it is a payment straight out of the envelope
 // (`car-fund -> kwik-brakes`), and `axiom available` lists what is held for each.
 
 /// Everything set aside: the emergency fund and the funds for the car, the insurance and the trip.
-account savings : bank
-
 /// The emergency fund. Untouched.
 entity emergency-fund : envelope
   via savings
@@ -48,17 +40,17 @@ entity trip-fund : envelope
 // std and `us` declare groceries, dining, transport, fun, utilities, rent, phone, insurance, travel and
 // medical. The rest are this book's.
 
-purpose freelance : income
+purpose freelance
 
-purpose subscriptions : spending
-purpose clothing : spending
-purpose personal-care : spending
-purpose gifts : spending
-purpose car : spending
-purpose car-repair : spending
-purpose student-loan : spending
-purpose fees : spending
-purpose payroll-tax : spending
+purpose subscriptions
+purpose clothing
+purpose personal-care
+purpose gifts
+purpose car
+purpose car-repair
+purpose student-loan
+purpose fees
+purpose payroll-tax
 /// The health premium comes out of pay before tax (a cafeteria plan): it is pay not received, so it
 /// is counted as pre-tax and taken back out of income.
 purpose pretax-premium : pretax-benefit

@@ -12,10 +12,10 @@
 // the condo and the laptop. There are no income, expense or equity accounts:
 // what a flow was for is its purpose, and whom it was with is its party.
 
-account checking   : deposit at chase
-account savings    : deposit at chase
-account visa       : card at chase
-account fidelity   : brokerage
-account retirement : 401k at fidelity
-  employer lumen
-account escrow     : escrow at rocket   // property tax and insurance, held by the lender
+entity chase
+  checking : deposit
+  savings : deposit
+  visa : card
+entity fidelity : broker
+  retirement : 401k
+    employer lumen

@@ -15,14 +15,14 @@
 //! | `tab`      | what the debt tab holds on the day of the run, as owed                                                    |
 //! | `opening`  | each opening line that opened the debt tab (the book's own, or the one its terms imply): its day, its amount |
 //! | `note`     | the note that says a loan was opened from its terms                                                       |
-//! | `diag`     | an `assertion` the fold reported, and each `loan-balance` with the cause its note names                   |
+//! | `diag`     | an `assertion` the fold reported, and each `loan-balance` with its structured candidate cause                 |
 //!
 //! Nothing here judges; two of these files, one from the engine and one from the reference, are compared line by line.
 
 use axiom_core::calendar::Window;
 use axiom_core::{Day, FileId, Period};
 use axiom_engine::{Options, Plan};
-use axiom_model::promise::Kind;
+use axiom_model::promise::{Cause, Kind};
 use axiom_model::{Book, Mode, RuntimeFlow, Source};
 use axiom_syntax::Folder;
 
@@ -30,14 +30,16 @@ use axiom_syntax::Folder;
 const TODAY: (i32, u32, u32) = (2026, 6, 30);
 const UNTIL: (i32, u32, u32) = (2027, 8, 31);
 
-/// What a note says, and the cause the reference gives it. The order is the order the notes are tried in.
-const CAUSES: [(&str, &str); 5] = [
-    ("a payment was missed", "missed"),
-    ("a payment was short", "short"),
-    ("an extra was counted as principal", "extra"),
-    ("a prepayment nobody wrote", "prepayment"),
-    ("no cause", "none"),
-];
+/// The compact cause vocabulary shared with the reference's expectation file.
+fn cause(cause: &Cause) -> &'static str {
+    match cause {
+        Cause::Missed(_) => "missed",
+        Cause::Short(_) => "short",
+        Cause::Extra(_) => "extra",
+        Cause::Prepaid => "prepayment",
+        Cause::Several(_) | Cause::Unknown => "none",
+    }
+}
 
 fn day((year, month, date): (i32, u32, u32)) -> Day {
     Day::from_ymd(year, month, date).expect("a day")
@@ -114,7 +116,7 @@ fn main() {
         }
         for planned in recorded.planned.iter().filter(|planned| planned.contract == id) {
             let Ok(made) = planned.made else { continue };
-            let flows = made.flows(recorded.promised_flows).unwrap_or_default();
+            let flows = made.flows(recorded.promised_flows.as_slice()).unwrap_or_default();
             println!("planned {name} {} {}", planned.due, split(&book, flows));
         }
         let mut probe = terms.on;
@@ -133,8 +135,16 @@ fn main() {
         match &*diagnostic.code {
             "assertion" => println!("diag assertion"),
             "loan-balance" => {
-                let notes = diagnostic.notes.join(" ");
-                let cause = CAUSES.iter().find(|(phrase, _)| notes.contains(phrase)).map_or("unnamed", |(_, cause)| cause);
+                let found = diagnostic
+                    .labels
+                    .iter()
+                    .find(|label| label.primary)
+                    .and_then(|label| {
+                        run.loan_disagreements
+                            .iter()
+                            .find(|found| book.asserts[found.assert as usize].loc == label.loc)
+                    });
+                let cause = found.map_or("missing-evidence", |found| cause(&found.found.cause));
                 println!("diag loan-balance {cause}");
             }
             _ => {}

@@ -240,7 +240,16 @@ impl<'s> Parser<'s> {
             Some(Word::Now) => self.now(scope).map(Verb::Now),
             Some(Word::Worked) => self.then(Self::measured).map(Verb::Worked),
             Some(Word::Used) => self.then(Self::measured).map(Verb::Used),
-            Some(Word::Waived) => Ok(self.bump_as(Verb::Waived)),
+            Some(Word::Waived) => {
+                self.bump();
+                let amount = match self.tok() {
+                    Tok::Number(_) | Tok::Percent(_) | Tok::Fraction(..) | Tok::Punct(Punct::LParen) => {
+                        Some(self.amount(scope)?)
+                    }
+                    _ => None,
+                };
+                Ok(Verb::Waived(amount))
+            }
             Some(Word::Ends) => Ok(self.bump_as(Verb::Ends)),
             Some(Word::Event(state)) => Ok(self.bump_as(Verb::Event(state))),
             Some(Word::Split) => self.split(),
@@ -277,10 +286,10 @@ impl<'s> Parser<'s> {
             "expected-verb",
             "what the line says of it: `=`, `now`, `owes`, `ends` or another verb",
         );
-        if let Tok::Name(word) = token.tok {
-            if let Some(near) = closest(word, WORDS.iter().map(|(known, _)| *known)) {
-                diag = diag.fix(format!("did you mean `{near}`?"), token.loc, near);
-            }
+        if let Tok::Name(word) = token.tok
+            && let Some(near) = closest(word, WORDS.iter().map(|(known, _)| *known))
+        {
+            diag = diag.fix(format!("did you mean `{near}`?"), token.loc, near);
         }
         self.fail(diag)
     }
@@ -289,6 +298,9 @@ impl<'s> Parser<'s> {
     fn owes(&mut self, scope: Scope) -> Parse<Verb<'s>> {
         self.bump();
         let creditor = self.name("expected-name", "the party or owner it is owed to")?;
+        if self.eat(Punct::Eq).is_some() {
+            return self.amount(scope).map(|amount| Verb::OwesValue { creditor, amount });
+        }
         let amount = match self.tok() {
             Tok::Number(_) | Tok::Percent(_) | Tok::Fraction(..) | Tok::Name("empty") => {
                 Some(self.priced_amount(scope)?)
@@ -409,7 +421,7 @@ impl<'s> Parser<'s> {
         let arrows = if legs_only { Arrows::Forbidden } else { Arrows::Tolerated(Junction::Out) };
         self.legs_point(statement.body.legs, arrows)?;
         let (legs, items) = (self.slice(statement.body.legs), statement.body.items);
-        let items_only = matches!(statement.verb, Verb::Owes { .. } | Verb::Waived | Verb::Now(Change::Amendment));
+        let items_only = matches!(statement.verb, Verb::Owes { .. } | Verb::Waived(_) | Verb::Now(Change::Amendment));
         if let (true, Some(leg)) = (items_only, legs.first()) {
             return self.fail(takes_items_only(leg.loc, what_it_says(&statement.verb)));
         }
@@ -481,7 +493,7 @@ fn about<'s>(from: &Side<'s>, spread: bool) -> Option<(Subject<'s>, Option<Amoun
 /// Whether the lines under a statement of this kind mean anything.
 fn takes_lines(verb: &Verb<'_>) -> bool {
     match verb {
-        Verb::Occurrence(_) | Verb::Owes { .. } | Verb::Waived | Verb::Filed(_) => true,
+        Verb::Occurrence(_) | Verb::Owes { .. } | Verb::Waived(_) | Verb::Filed(_) => true,
         Verb::Now(change) => matches!(change, Change::Terms(_) | Change::Amendment),
         _ => false,
     }
@@ -490,18 +502,18 @@ fn takes_lines(verb: &Verb<'_>) -> bool {
 /// Whether a statement of this kind may carry a clause of that kind in its tail.
 fn takes(verb: &Verb<'_>, clause: &ClauseKind<'_>) -> bool {
     use ClauseKind::*;
-    match (verb, clause) {
-        (_, Description(_) | Code(_)) => true,
-        (
-            Verb::Occurrence(_) | Verb::Owes { .. },
-            Purpose(_) | For(_) | Due(_) | Against(_) | Via(_) | Basis(_) | Waive(_),
-        ) => true,
-        (Verb::Value(_), Via(_) | Waive(_)) => true,
-        (Verb::Now(_) | Verb::Waived, Until(_)) => true,
-        (Verb::Waived, Purpose(_)) => true,
-        (Verb::Worked(_) | Verb::Used(_), Purpose(_) | For(_) | Against(_)) => true,
-        _ => false,
-    }
+    matches!(
+        (verb, clause),
+        (_, Description(_) | Code(_))
+            | (
+                Verb::Occurrence(_) | Verb::Owes { .. },
+                Purpose(_) | For(_) | Due(_) | Against(_) | Via(_) | Basis(_) | Waive(_),
+            )
+            | (Verb::Value(_), Via(_) | Waive(_))
+            | (Verb::Now(_) | Verb::Waived(_), Until(_))
+            | (Verb::Waived(_), Purpose(_))
+            | (Verb::Worked(_) | Verb::Used(_), Purpose(_) | For(_) | Against(_))
+    )
 }
 
 /// What a verb is, in a sentence: "a value" for `= 5 USD`.
@@ -510,10 +522,11 @@ fn what_it_says(verb: &Verb<'_>) -> &'static str {
         Verb::Occurrence(_) => "an occurrence",
         Verb::Value(_) => "a value",
         Verb::Owes { .. } => "a claim",
+        Verb::OwesValue { .. } => "a claim balance",
         Verb::Now(_) => "a change",
         Verb::Worked(_) => "a measure of work",
         Verb::Used(_) => "a measure of use",
-        Verb::Waived => "a waiver",
+        Verb::Waived(_) => "a waiver",
         Verb::Ends => "an ending",
         Verb::Event(_) => "a settlement",
         Verb::Split { .. } => "a split",

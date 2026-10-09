@@ -18,7 +18,6 @@
 //! | `sink`          | Axiom output merged into the journal, a file or a param          |
 //! | `write`         | the file a day belongs to, day order, short dates                |
 //! | `apply`         | a plan's changes written into the project, confined to it        |
-//! | `diff`          | what would be written, as a unified diff                         |
 //! | `command`       | running commands, all at once                                    |
 //! | `planner`       | model-native source selection, reads, reconciliation and changes |
 //! | `unknown`       | memos nothing recognized, grouped, for `check`                   |
@@ -41,7 +40,6 @@ mod cell;
 mod command;
 mod csv;
 mod date;
-mod diff;
 mod format;
 mod paths;
 mod peg;

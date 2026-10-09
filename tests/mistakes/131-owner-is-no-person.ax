@@ -7,8 +7,8 @@ use us/529
 entity acme : employer
 entity riley : person
 
-account acme/529 : 529-plan
-  beneficiary riley
-
 opening 2026-01-01
   acme/529 5_000 USD
+entity me
+  acme/529 : 529-plan
+    beneficiary riley

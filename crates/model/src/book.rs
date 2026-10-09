@@ -11,11 +11,12 @@ use std::cmp::Ordering;
 use axiom_core::{
     Arena, Day, DaySet, Days, Dim, Facts, Groups, Id, Interner, Loc, Map, Qty, Ratio, Run, Span, Sym, Timeline, Tree,
 };
+use std::borrow::Cow;
 
 use crate::addresses::Addresses;
 use crate::holders::HolderIndex;
 use crate::journal::{
-    Assert, ClaimChange, Derivation, Detail, EndEvent, Event, Filed, Flow, FlowView, Infer, Measure, Origin, Prices,
+    Assert, ClaimChange, Derivation, Detail, EndEvent, Event, Filed, Flow, FlowRef, Infer, Measure, Origin, Prices,
     Program, Purposed, Reading, RuntimeDetail, RuntimeFlow, RuntimeTxn, Select, Split, Txn, Waive, WrittenOccurrence,
 };
 use crate::law::{Fault, Law, Owner, Rules, Value};
@@ -202,11 +203,9 @@ pub struct KindRoots {
     pub contract: Id<Kind>,
 }
 
-/// The four disjoint roots of the purpose tree.
+/// The roots of the purpose tree. Ordinary purposes have no named root.
 #[derive(Clone, Copy, Debug)]
 pub struct PurposeRoots {
-    pub income: Id<Purpose>,
-    pub spending: Id<Purpose>,
     pub capital: Id<Purpose>,
     pub transfer: Id<Purpose>,
 }
@@ -386,7 +385,7 @@ pub struct Commodity {
 #[derive(Debug)]
 pub struct Purpose {
     pub name: Sym,
-    /// Which of the four roots it descends from.
+    /// Which named root it descends from, or ordinary when it has none.
     pub root: PurposeRoot,
     pub system: Option<Id<System>>,
     /// `of KIND`: it takes an object of this kind (`improvement of thing`).
@@ -398,14 +397,11 @@ pub struct Purpose {
 }
 
 impl Purpose {
-    /// The four disjoint purpose roots, in stable declaration order.
-    pub fn roots<'s>(names: &mut Interner<'s>) -> (Tree<Purpose>, [Id<Purpose>; 4]) {
-        let roots = [
-            ("income", PurposeRoot::Income),
-            ("spending", PurposeRoot::Spending),
-            ("capital", PurposeRoot::Capital),
-            ("transfer", PurposeRoot::Transfer),
-        ];
+    /// The two named purpose roots, in stable declaration order.
+    pub fn roots<'s>(names: &mut Interner<'s>) -> (Tree<Purpose>, [Id<Purpose>; 2]) {
+        // The empty first node is the taxonomy's unattached-purpose parent. It is never nameable in source.
+        let roots =
+            [("", PurposeRoot::Ordinary), ("capital", PurposeRoot::Capital), ("transfer", PurposeRoot::Transfer)];
         let items = roots.map(|(name, root)| Purpose {
             name: names.intern(name),
             root,
@@ -415,17 +411,15 @@ impl Purpose {
             doc: None,
             loc: None,
         });
-        let (tree, ids) = Tree::build(items.into(), &[None; 4]).expect("roots have no parents");
-        (tree, [ids[0], ids[1], ids[2], ids[3]])
+        let (tree, ids) = Tree::build(items.into(), &[None; 3]).expect("roots have no parents");
+        (tree, [ids[1], ids[2]])
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum PurposeRoot {
-    /// Value coming to the owners: wages, rent received, dividends.
-    Income,
-    /// Value leaving them for good: groceries, rent paid, tax, interest paid.
-    Spending,
+    /// A purpose that does not descend from a named root.
+    Ordinary,
     /// Value that joins something they keep: an improvement, a purchase of a
     /// thing. A flow of a capital purpose with an object adds a part to it.
     Capital,
@@ -512,6 +506,10 @@ pub struct Contract {
     pub deposit: Option<Amount>,
     /// The holding account named by `deposit ... into HOLDING`.
     pub deposit_holding: Option<Id<Place>>,
+    /// When a deposit is due back; defaults to the contract's last day.
+    pub deposit_due: Option<Day>,
+    /// The owner-side tab that holds the deposit claim until it is returned.
+    pub deposit_tab: Option<Id<Place>>,
     pub loan: Option<Loan>,
     /// `DATE NAME now at 6.25%`: what statements say the lender's rate is from a day, in the order of their days. Like a
     /// waiver, a statement about a contract and not a term of its schedule.
@@ -593,6 +591,8 @@ pub struct Claim {
 pub enum ScheduleKind {
     Regular,
     Standing,
+    /// The one occurrence that returns a contract's deposit on its last day.
+    DepositReturn,
 }
 
 /// `for last month|last quarter|last year`.
@@ -673,6 +673,7 @@ impl Contract {
         match schedule {
             ScheduleKind::Regular => self.terms.as_ref(),
             ScheduleKind::Standing => self.standing.as_ref(),
+            ScheduleKind::DepositReturn => None,
         }
     }
 
@@ -735,7 +736,7 @@ pub struct Loan {
     pub term: Span,
     /// The asset it financed: interest is `#interest of` it.
     pub asset: Option<Id<Asset>>,
-    /// The owner's debt to the party: a `Tab`, `Debt`-class place.
+    /// The owner's debt to the party: a loan position, or the tab of a standalone loan contract.
     pub debt: Id<Place>,
     /// `resets yearly from 2029-03-01 to sofr + 2.75% cap 2% life 5%`.
     pub resets: Option<Reset>,
@@ -1187,6 +1188,31 @@ impl<'s> Book<'s> {
         self.names.name(sym)
     }
 
+    /// A place's stable report label. Declared positions include their owner and agent so same-named
+    /// positions remain distinguishable in every view.
+    pub fn place_label(&self, place: Id<Place>) -> Cow<'s, str> {
+        let data = &self.places[place];
+        if !matches!(data.role, Role::Account { .. }) {
+            return Cow::Borrowed(self.name(data.path));
+        }
+        let address = self.lookup.addresses.shortest_that(place, |fillers, name| {
+            matches!(self.lookup.addresses.resolve(fillers, name, None), Found::One(found) if found == place)
+        });
+        if address.is_empty() {
+            return Cow::Borrowed(self.name(data.path));
+        }
+        Cow::Owned(
+            address
+                .iter()
+                .map(|part| match *part {
+                    crate::addresses::Part::Filler(entity) => self.name(self.entities[entity].path),
+                    crate::addresses::Part::Name(name) => self.name(name),
+                })
+                .collect::<Vec<_>>()
+                .join("/"),
+        )
+    }
+
     /// Where a report lists `place`, so that no report lists places in the order the model made them in.
     pub fn listing(&self, place: Id<Place>) -> Listing<'s> {
         let tab = &self.places[place];
@@ -1246,7 +1272,8 @@ impl<'s> Book<'s> {
             Miss::Unknown { .. } => true,
             Miss::Ambiguous(places) => places.iter().any(|&place| self.is_spelled(place)),
         };
-        match by_address.then(|| self.address_place(text)).unwrap_or(Found::Nothing) {
+        let address = if by_address { self.address_place(text) } else { Found::Nothing };
+        match address {
             Found::One(place) => return Ok(place),
             Found::Several(places) => return Err(Miss::Ambiguous(places.into())),
             // Every account the names found is never open: there is none to mean, as for a line on any day.
@@ -1493,44 +1520,40 @@ impl<'s> Book<'s> {
     }
 
     /// Borrows a flow with the metadata its compact ranges name.
-    pub fn flow_view<'a>(&'a self, flow: &'a Flow) -> FlowView<'a> {
+    pub fn flow_ref<'a>(&'a self, flow: &'a Flow) -> FlowRef<'a> {
         let detail = flow.detail.map_or(&Detail::NONE, |id| &self.details[id]);
-        self.flow_view_parts(flow, detail)
+        self.flow_ref_parts(flow, detail)
     }
 
     /// Borrows a flow with a call-local detail override. The flow's codes and
     /// selectors still resolve through the book's immutable pools; no runtime
     /// detail allocation is needed for a single computed expression.
-    pub fn flow_view_with_detail<'a>(&'a self, flow: &'a Flow, detail: &'a Detail) -> FlowView<'a> {
-        self.flow_view_parts(flow, detail)
+    pub fn flow_ref_with_detail<'a>(&'a self, flow: &'a Flow, detail: &'a Detail) -> FlowRef<'a> {
+        self.flow_ref_parts(flow, detail)
     }
 
     /// Borrows a forecast flow, resolving its optional transformed detail in
     /// the runtime pool and reusing the book's code and selector pools.
-    pub fn runtime_flow_view<'a>(
-        &'a self,
-        runtime: &'a RuntimeFlow,
-        details: &'a Arena<RuntimeDetail>,
-    ) -> FlowView<'a> {
+    pub fn runtime_flow_ref<'a>(&'a self, runtime: &'a RuntimeFlow, details: &'a Arena<RuntimeDetail>) -> FlowRef<'a> {
         let flow = &runtime.flow;
         let detail = runtime
             .detail
             .map(|id| &details[id].0)
             .or_else(|| flow.detail.map(|id| &self.details[id]))
             .unwrap_or(&Detail::NONE);
-        self.flow_view_parts(flow, detail)
+        self.flow_ref_parts(flow, detail)
     }
 
-    fn flow_view_parts<'a>(&'a self, flow: &'a Flow, detail: &'a Detail) -> FlowView<'a> {
+    fn flow_ref_parts<'a>(&'a self, flow: &'a Flow, detail: &'a Detail) -> FlowRef<'a> {
         let header_codes = &self.codes[flow.header_codes];
         let local_codes = &self.codes[flow.codes];
         let selectors = &self.selectors[flow.select];
-        FlowView::new(flow, header_codes, local_codes, selectors, detail)
+        FlowRef::new(flow, header_codes, local_codes, selectors, detail)
     }
 
     /// Borrows the flow with its pooled metadata by id.
-    pub fn flow(&self, id: Id<Flow>) -> FlowView<'_> {
-        self.flow_view(&self.flows[id])
+    pub fn flow(&self, id: Id<Flow>) -> FlowRef<'_> {
+        self.flow_ref(&self.flows[id])
     }
 
     /// Input bindings recorded on one transaction occurrence, aligned to the
@@ -1563,7 +1586,7 @@ impl<'s> Book<'s> {
                 if self.places[place].class == Class::Debt { (flow.from, flow.to) } else { (flow.to, flow.from) };
             (at == place).then_some((id, flow, party))
         })?;
-        let (due, ordinal) = (self.flow_view(flow).detail().due, (id.index() - flows.start().index()) as u32);
+        let (due, ordinal) = (self.flow_ref(flow).detail().due, (id.index() - flows.start().index()) as u32);
         Some(Claim { payee: flow.payee, due, from: party, loc: flow.loc, source: Some(id), ordinal })
     }
 

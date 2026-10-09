@@ -122,10 +122,10 @@ pub(crate) fn template_flow_cell<'s>(view: View<'s, '_, '_>, template: &'s Promi
         [
             Cell::text(route(book, flow)),
             quantity_cell(view, flow, template.header.out),
-            flow.is_exchange().then(|| quantity_cell(view, flow, template.header.arrive)).unwrap_or(Cell::Blank),
+            if flow.is_exchange() { quantity_cell(view, flow, template.header.arrive) } else { Cell::Blank },
         ]
         .into_iter()
-        .chain(crate::table::code_labels(book, book.flow_view(flow).codes())),
+        .chain(crate::table::code_labels(book, book.flow_ref(flow).codes())),
     );
     let legs = template.legs.iter().map(|leg| {
         Cell::list(

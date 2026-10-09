@@ -4,7 +4,7 @@
 //! clippy reads as inconsistent digit grouping.
 #![allow(clippy::inconsistent_digit_grouping)]
 
-use axiom_core::{Day, Days, Diagnostic, Dim, Disposition, FileId, Groups, Id, Loc, Qty, Ratio, Severity, Tree};
+use axiom_core::{Day, Days, Diagnostic, Dim, Disposition, FileId, Id, Loc, Qty, Ratio, Severity, Tree};
 use axiom_model::builtin::{self, Coded};
 use axiom_model::*;
 
@@ -42,7 +42,7 @@ fn dimensional_prices_apply_the_result_commodity_scale_once() {
     let fixture = Fixture::new();
     let (usd, mile) = (fixture.usd, fixture.vti);
     let book = fixture.book();
-    let calc = crate::calc::Calc { book: &book, day: Day(1000) };
+    let calc = crate::calc::Calc { book: &book, day: Day(1000), owner: book.roots.me };
     let price = Value::Num(Ratio::new(7, 10).unwrap());
     let rate_ty = Ty::Amount(Dim::Per(usd, mile));
     let distance_ty = Ty::Amount(Dim::Of(mile));
@@ -129,7 +129,7 @@ fn well_known_names_resolve_once_and_are_absent_where_the_book_never_says_them()
     let plan = Plan::new(&book);
     let known = plan.known();
     assert!(known.born.is_none() && known.maturity.is_none() && known.budget.is_none() && known.currency.is_none());
-    assert!(plan.kind_places.is_empty(), "a book with no kind-widened totals needs no place index");
+    assert!(plan.kind_places().is_empty(), "a book with no kind-widened totals needs no place index");
     let mut f = Fixture::new();
     let born = f.sym("born");
     let book = f.book();
@@ -208,6 +208,8 @@ fn runtime_contract_flows_keep_typed_occurrence_identity_in_acquired_lots() {
         buys: None,
         deposit: None,
         deposit_holding: None,
+        deposit_due: None,
+        deposit_tab: None,
         loan: None,
         rates: Vec::new(),
         ended: None,
@@ -305,7 +307,7 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
     let flow = f.flow(10, salary, retirement, 100_00);
     let mut builder = LawBuilder::new(law_name, Trigger::Flow);
     let actual_purpose = builder.var(Var::Purpose, Ty::Purpose);
-    let spending = builder.konst(Value::Purpose(Id::new(1), Some(Object::Entity(owner))), Ty::Purpose);
+    let spending = builder.konst(Value::Purpose(Id::new(0), Some(Object::Entity(owner))), Ty::Purpose);
     let belongs = builder.is(actual_purpose, &[spending]);
     let actual_object = builder.field(actual_purpose, Field::Of, Ty::Entity);
     let owner_value = builder.konst(Value::Entity(owner), Ty::Entity);
@@ -316,33 +318,22 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
     let with_object = builder.bin(BinOp::And, belongs, about_owner, Ty::Bool);
     let both = builder.bin(BinOp::And, with_object, described, Ty::Bool);
     let law = f.law(builder.require(both, None));
-    let purpose = Id::new(2);
+    let purpose = Id::new(1);
     f.laws[law].owner = Owner::Purpose(purpose);
     let rule = Rule { law, subject: Subject::Entity(owner), days: Days::ALWAYS };
     f.flows[flow.index()].purpose =
         Some(Purposed { purpose, of: Some(Object::Entity(owner)), source: Provenance::Written });
     f.flows[flow.index()].description = Some(Text::Borrowed(payroll));
     let mut book = f.book();
-    let roots = [
-        book.roots.purposes.income,
-        book.roots.purposes.spending,
-        book.roots.purposes.capital,
-        book.roots.purposes.transfer,
+    let names = [
+        book.purposes[Id::new(0)].name,
+        book.purposes[book.roots.purposes.capital].name,
+        book.purposes[book.roots.purposes.transfer].name,
     ];
-    let names = roots.map(|root| book.purposes[root].name);
     let purposes = vec![
         Purpose {
             name: names[0],
-            root: PurposeRoot::Income,
-            system: None,
-            of: None,
-            laws: Box::new([]),
-            doc: None,
-            loc: None,
-        },
-        Purpose {
-            name: names[1],
-            root: PurposeRoot::Spending,
+            root: PurposeRoot::Ordinary,
             system: None,
             of: None,
             laws: Box::new([]),
@@ -351,7 +342,7 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
         },
         Purpose {
             name: purpose_name,
-            root: PurposeRoot::Spending,
+            root: PurposeRoot::Ordinary,
             system: None,
             of: None,
             laws: Box::new([]),
@@ -359,7 +350,7 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
             loc: None,
         },
         Purpose {
-            name: names[2],
+            name: names[1],
             root: PurposeRoot::Capital,
             system: None,
             of: None,
@@ -368,7 +359,7 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
             loc: None,
         },
         Purpose {
-            name: names[3],
+            name: names[2],
             root: PurposeRoot::Transfer,
             system: None,
             of: None,
@@ -377,12 +368,10 @@ fn purpose_laws_see_the_owner_purpose_tree_and_description_of_a_flow() {
             loc: None,
         },
     ];
-    let (tree, ids) = Tree::build(purposes, &[None, None, Some(1), None, None]).unwrap();
+    let (tree, ids) = Tree::build(purposes, &[None, Some(0), None, None]).unwrap();
     book.purposes = tree;
-    book.roots.purposes.income = ids[0];
-    book.roots.purposes.spending = ids[1];
-    book.roots.purposes.capital = ids[3];
-    book.roots.purposes.transfer = ids[4];
+    book.roots.purposes.capital = ids[2];
+    book.roots.purposes.transfer = ids[3];
     book.rules = with_rules(&book, [(Watch::Purpose(purpose), rule)]);
 
     let run = run(&book, options());
@@ -397,7 +386,7 @@ fn purpose_rules_use_each_flows_owner_for_scope_and_sparse_totals() {
     f.places[savings].owner = grant;
     let from_me = f.flow(10, salary, checking, 80_00);
     let from_grant = f.flow(11, grants, savings, 150_00);
-    let purpose = Id::new(2);
+    let purpose = Id::new(1);
     for flow in [from_me, from_grant] {
         f.flows[flow.index()].purpose = Some(Purposed { purpose, of: None, source: Provenance::Written });
     }
@@ -451,7 +440,7 @@ fn a_purpose_window_rechecks_prepaid_recognition_without_later_flows() {
     let accepted = flow_only.bin(BinOp::Le, amount, maximum, Ty::Bool);
     let flow_only = f.law(flow_only.warn(accepted));
     f.laws[flow_only].owner = Owner::Purpose(purpose);
-    let mut prepaid = f.flow(date(2025, 12, 15), checking, market, 300_00);
+    let prepaid = f.flow(date(2025, 12, 15), checking, market, 300_00);
     f.recognize(prepaid, date(2025, 12, 15), date(2026, 2, 14));
     f.flows[prepaid.index()].purpose = Some(Purposed { purpose, of: None, source: Provenance::Written });
 
@@ -484,7 +473,7 @@ fn a_purpose_window_rechecks_prepaid_recognition_without_later_flows() {
 fn a_credit_card_refund_reverses_spending_purpose_total() {
     let mut f = Fixture::new();
     let (card, food, me) = (f.card, f.food, f.me);
-    let purpose = Id::new(2);
+    let purpose = Id::new(1);
     let charge = f.flow(2, card, food, 84_00);
     let refund = f.flow(3, food, card, 40_00);
     for flow in [charge, refund] {
@@ -500,26 +489,15 @@ fn a_credit_card_refund_reverses_spending_purpose_total() {
 
     let spending_name = f.sym("card-spending");
     let mut book = f.book();
-    let roots = [
-        book.roots.purposes.income,
-        book.roots.purposes.spending,
-        book.roots.purposes.capital,
-        book.roots.purposes.transfer,
+    let names = [
+        book.purposes[Id::new(0)].name,
+        book.purposes[book.roots.purposes.capital].name,
+        book.purposes[book.roots.purposes.transfer].name,
     ];
-    let names = roots.map(|root| book.purposes[root].name);
     let purposes = vec![
         Purpose {
             name: names[0],
-            root: PurposeRoot::Income,
-            system: None,
-            of: None,
-            laws: Box::new([]),
-            doc: None,
-            loc: None,
-        },
-        Purpose {
-            name: names[1],
-            root: PurposeRoot::Spending,
+            root: PurposeRoot::Ordinary,
             system: None,
             of: None,
             laws: Box::new([]),
@@ -528,7 +506,7 @@ fn a_credit_card_refund_reverses_spending_purpose_total() {
         },
         Purpose {
             name: spending_name,
-            root: PurposeRoot::Spending,
+            root: PurposeRoot::Ordinary,
             system: None,
             of: None,
             laws: Box::new([]),
@@ -536,7 +514,7 @@ fn a_credit_card_refund_reverses_spending_purpose_total() {
             loc: None,
         },
         Purpose {
-            name: names[2],
+            name: names[1],
             root: PurposeRoot::Capital,
             system: None,
             of: None,
@@ -545,7 +523,7 @@ fn a_credit_card_refund_reverses_spending_purpose_total() {
             loc: None,
         },
         Purpose {
-            name: names[3],
+            name: names[2],
             root: PurposeRoot::Transfer,
             system: None,
             of: None,
@@ -554,12 +532,10 @@ fn a_credit_card_refund_reverses_spending_purpose_total() {
             loc: None,
         },
     ];
-    let (tree, ids) = Tree::build(purposes, &[None, None, Some(1), None, None]).unwrap();
+    let (tree, ids) = Tree::build(purposes, &[None, Some(0), None, None]).unwrap();
     book.purposes = tree;
-    book.roots.purposes.income = ids[0];
-    book.roots.purposes.spending = ids[1];
-    book.roots.purposes.capital = ids[3];
-    book.roots.purposes.transfer = ids[4];
+    book.roots.purposes.capital = ids[2];
+    book.roots.purposes.transfer = ids[3];
     book.rules =
         with_rules(&book, [(Watch::Purpose(purpose), Rule { law, subject: Subject::Entity(me), days: span(3, 3) })]);
 
@@ -851,8 +827,8 @@ fn kind_totals_use_descendants_and_only_the_subject_owners_places() {
     book.places[savings].owner = grant;
 
     let plan = Plan::new(&book);
-    assert_eq!(plan.kind_places.len(), 1, "repeated reads share one sparse index entry");
-    let indexed = plan.kind_places.get(&bank).expect("the total reads its kind");
+    assert_eq!(plan.kind_places().len(), 1, "repeated reads share one sparse index entry");
+    let indexed = plan.kind_places().get(&bank).expect("the total reads its kind");
     let scanned: Vec<_> =
         book.places.iter().filter(|(_, place)| book.is_a(place.kind, bank)).map(|(place, _)| place).collect();
     assert_eq!(indexed.as_ref(), scanned, "the kind index includes the kind and its descendants");
@@ -905,9 +881,9 @@ fn computed_kind_totals_index_every_kind_and_use_the_selected_kind() {
     // can keep its large flow out of this total.
     book.places[market].owner = book.roots.me;
     let plan = Plan::new(&book);
-    assert_eq!(plan.kind_places.len(), book.kinds.len(), "a computed kind may select every kind");
+    assert_eq!(plan.kind_places().len(), book.kinds.len(), "a computed kind may select every kind");
     for (candidate, _) in book.kinds.iter() {
-        let indexed = plan.kind_places.get(&candidate).expect("the dynamic kind fallback indexes all kinds");
+        let indexed = plan.kind_places().get(&candidate).expect("the dynamic kind fallback indexes all kinds");
         let scanned: Vec<_> =
             book.places.iter().filter(|(_, place)| book.is_a(place.kind, candidate)).map(|(place, _)| place).collect();
         assert_eq!(indexed.as_ref(), scanned, "candidate kind {candidate:?}");

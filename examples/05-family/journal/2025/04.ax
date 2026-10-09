@@ -72,7 +72,7 @@
 2025-04-30 joint-checking -> ssa             388.56 USD   #payroll-tax         // Social Security + Medicare
 2025-04-30 joint-checking -> edd             60.95 USD    #state-disability    // CA SDI
 2025-04-30 alex-401k      <- acme            230 USD      #contribution
-2025-04-30 joint-savings  <- interest-source 180.85 USD   #interest-income
+2025-04-30 joint-savings  <- interest-source 180.85 USD   #interest
 2025-04-30 mortgage       =  410_553.38 USD
 2025-04-30 car-loan       =  21_164.31 USD
 2025-04-30 card           =  1_893.13 USD

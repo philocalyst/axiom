@@ -18,7 +18,7 @@ systems/de.ax               German tax counted as foreign tax paid
 prices/fx.ax                mid-market EUR and GBP rates on every day the journal uses foreign money
 journal/2025/*              January-December 2025
 journal/2026/01.ax          one flow: the payment Dana makes in January for 2025
-outputs/                    every command, run with --today 2026-04-16 unless it says otherwise
+outputs/                    historical command captures; run dates are noted in each file
 ```
 
 ## What it models
@@ -71,31 +71,31 @@ outputs/                    every command, run with --today 2026-04-16 unless it
 
 ## What the commands should show (hand-verified)
 
-`python3 ../verify/verify08.py` prints the figures below. Every one agrees with Axiom to the cent.
+`python3 ../verify/verify08.py` independently calculates the figures below from the source journal. On 2026-04-16, the native `tax 2025` report matches the verifier's federal and California return figures.
 
-| line | by hand | Axiom |
-|---|---|---|
-| wages: San Francisco 62,500.02 + Berlin at each pay day's rate 37,564.56 | 100,064.58 | 100,064.58 |
-| pre-tax 401(k) | 3,750.00 | 3,750.00 |
-| interest, US and German, gross | 1,494.44 | 1,494.44 |
-| total income | 97,809.02 | 97,809.02 |
-| student loan interest, 12 payments, under the 2,500.00 limit | 1,333.42 | 1,333.42 |
-| foreign earned income excluded (pay 37,564.56, cap 65,534.25) | 37,564.56 | 37,564.56 |
-| AGI: 97,809.02 - 1,333.42 - 37,564.56 | 58,911.04 | 58,911.04 |
-| deductions: the standard 15,750.00 beats itemized (state tax 2,820.00) | 15,750.00 | 15,750.00 |
-| taxable income | 43,161.04 | 43,161.04 |
-| income tax | 4,940.82 | 4,940.82 |
-| stacking tax: tax on 80,725.60, less tax on 37,564.56, less tax on 43,161.04 | 3,463.56 | 3,463.56 |
-| total tax | 8,404.38 | 8,404.38 |
-| payments: withholding 6 x 1,180.00 + the January payment 1,200.00 (not the 640.00 for 2024) | 8,280.00 | 8,280.00 |
-| **federal, owed** | 124.38 | 124.38 |
-| California taxable income (AGI less 5,706.00) | 53,205.04 | 53,205.04 |
-| California tax, withheld 2,820.00 (not the 215.00 for 2024) | 1,727.19 | 1,727.19 |
-| **California, owed (negative = refund)** | -1,092.81 | -1,092.81 |
-| German tax paid, in dollars | 6,357.40 | 6,357.40 |
-| FBAR: girokonto 9,444.90 + tagesgeld 24,093.88 + kaution 4,223.52 + wise 1,164.86 | 38,927.16 | 38,927.16 |
-| 401(k) deferral limit: 3,750.00 of 23,500.00 | room 19,750.00 | room 19,750.00 |
-| net worth on 2026-04-16 | 113,626.85 | 113,626.85 |
+| line | independent calculation |
+|---|---:|
+| wages: San Francisco 62,500.02 + Berlin at each pay day's rate 37,564.56 | 100,064.58 |
+| pre-tax 401(k) | 3,750.00 |
+| interest, US and German, gross | 1,494.44 |
+| total income | 97,809.02 |
+| student loan interest, 12 payments, under the 2,500.00 limit | 1,333.42 |
+| foreign earned income excluded (pay 37,564.56, cap 65,534.25) | 37,564.56 |
+| AGI: 97,809.02 - 1,333.42 - 37,564.56 | 58,911.04 |
+| deductions: the standard 15,750.00 beats itemized (state tax 2,820.00) | 15,750.00 |
+| taxable income | 43,161.04 |
+| income tax | 4,940.82 |
+| stacking tax: tax on 80,725.60, less tax on 37,564.56, less tax on 43,161.04 | 3,463.56 |
+| total tax | 8,404.38 |
+| payments: withholding 6 x 1,180.00 + the January payment 1,200.00 (not the 640.00 for 2024) | 8,280.00 |
+| **federal, owed** | 124.38 |
+| California taxable income (AGI less 5,706.00) | 53,205.04 |
+| California tax, withheld 2,820.00 (not the 215.00 for 2024) | 1,727.19 |
+| **California, owed (negative = refund)** | -1,092.81 |
+| German tax paid, in dollars | 6,357.40 |
+| FBAR: girokonto 9,444.90 + tagesgeld 24,093.88 + kaution 4,223.52 + wise 1,164.86 | 38,927.16 |
+| 401(k) deferral limit: 3,750.00 of 23,500.00 | room 19,750.00 |
+| net worth on 2026-04-16 | 113,626.85 |
 
 The federal return closes on 2026-04-15 owing **124.38 USD** and California's with a **refund of 1,092.81
 USD**. Run with `--today 2026-01-06` (`outputs/tax-2025-before-closing.txt`) the returns have not
@@ -103,7 +103,7 @@ closed: `axiom tax` shows what was counted and `axiom forecast` (`outputs/foreca
 both among the obligations coming due, the refund as a negative amount.
 
 `axiom check`: no errors, and one warning, the FBAR reminder (38,927.16 USD summed over four accounts).
-The summary reads 322 flows, 48 places, 26 laws enforced and net worth 113,626.85 USD.
+The summary reads 322 flows, 48 places, 27 laws enforced and net worth 113,626.85 USD.
 
 `axiom balance --value`: assets 141,094.15 USD (bank 37,365.69, Germany 37,128.46, the 401(k) 66,600.00),
 liabilities 27,467.30 USD (student loan 27,413.82, card 53.48): net worth 113,626.85 USD.
@@ -125,7 +125,12 @@ adjustment and the stacking tax counts into `other-taxes`, so the payments are s
 project owed 3,599.64 USD of stacking tax as a separate obligation that ignored the 10,740.00 USD of
 withholding), F10 (`available` counts the euros), F17 (an opening statement).
 
-## Still open
+## Native v5 verification and remaining limitations
+
+The native v5 check completes without errors and reports the expected single FBAR
+warning: 322 flows, 48 places, 26 laws, and net worth of $113,626.85. The independent
+verifier passes, and native federal and California tax reports match its figures.
+`outputs/` remains historical evidence and has not been regenerated from this native run.
 
 - **The exclusion's qualifying days are a param.** Laws cannot count days, so `days-abroad` (184) is written
   in `systems/us/abroad.ax`.
@@ -139,9 +144,6 @@ withholding), F10 (`available` counts the euros), F17 (an opening statement).
   says what converting cost against the mid-market rate in `prices/fx.ax`.
 - **`gains` lists currency disposals.** It shows every euro spent as a disposal with a gain, although the return
   counts none of them, and the euros that leave the clearing account the day they arrive as 18 disposals of nothing.
-- **A pay stub written as a split counts only what lands.** `me <- acme 10_416.67 USD` with `->` legs for the 401(k), the
-  withholding and the rest counts as wages what reached the account (7,219.80 USD of the stub), not the gross, so the stubs are
-  written as the gross and what comes out of it, in euros through a clearing account.
 - **A two-amount line the upgrade cannot place is written with the price that gives its amount.** The minibar,
   `visa 77.75 USD -> london-hotel 58.20 GBP`, has no exact price (77.75 / 58.20 does not terminate), so it says
   `@ 1.335911 USD`, which rounds to the 77.75 USD of the statement.

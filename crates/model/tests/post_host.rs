@@ -22,23 +22,7 @@ impl Under {
     fn book(&self) -> String {
         let Under { rewards, processor, stripe, checking, visa, rebate, house, contract } = self;
         format!(
-            "base USD
-commodity USD
-  precision 2
-kind bank : asset
-kind rewards : debt
-{rewards}kind processor : entity
-{processor}kind home : thing
-purpose fee : spending
-purpose rebate : income
-{rebate}entity me
-entity issuer
-entity shop
-entity stripe : processor
-{stripe}account checking : bank
-{checking}account visa : rewards
-{visa}asset house : home
-{house}{contract}"
+            "base USD\ncommodity USD\n  precision 2\nkind bank : asset\nkind rewards : debt\n{rewards}kind processor : entity\n{processor}kind home : thing\npurpose fee\npurpose rebate\n{rebate}entity me\n  checking : bank\n{checking}  visa : rewards\n{visa}\nentity issuer\nentity shop\nentity stripe : processor\n{stripe}asset house : home\n{house}{contract}"
         )
     }
 }
@@ -69,7 +53,7 @@ fn an_also_under_an_account_a_kind_or_an_entity_is_a_law_watching_the_flows_at_i
         rewards: "  also issuer -> self 2% of amount #rebate\n",
         stripe: "  also - 3% of amount #fee\n",
         processor: "  also + 1% of amount #fee\n",
-        checking: "  also + 1 USD #fee\n",
+        checking: "    also + 1 USD #fee\n",
         ..Under::default()
     }
     .book();
@@ -137,8 +121,8 @@ fn self_is_the_end_the_law_governs_in_a_law_about_a_place_and_the_flows_own_in_a
 #[test]
 fn a_hand_written_law_on_flow_is_valid_under_an_account_and_either_judges_or_derives() {
     let text = Under {
-        checking: "  law big\n    on flow\n    warn value(amount, USD) <= 500 USD\n",
-        visa: "  law cash-back\n    on flow\n    derive issuer -> self 2% of amount #rebate\n",
+        checking: "    law big\n      on flow\n      warn value(amount, USD) <= 500 USD\n",
+        visa: "    law cash-back\n      on flow\n      derive issuer -> self 2% of amount #rebate\n",
         ..Under::default()
     }
     .book();

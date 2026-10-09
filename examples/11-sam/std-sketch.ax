@@ -2,7 +2,7 @@
 // The actual system laws stay in those imported source files; this keeps the
 // project-specific income and business-cost meanings visible at their source.
 
-purpose business-income : income
+purpose business-income
 purpose design : business-income
 
 /// What Lumen adds to each paycheck's retirement deferral: money into Sam's 401(k)

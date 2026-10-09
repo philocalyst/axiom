@@ -59,8 +59,8 @@
 2025-10-31 de-clearing -> finanzamt 905.00 EUR   // income tax, tax class 1
 2025-10-31 de-clearing -> sozialversicherung 1_163.70 EUR   // pension, health, unemployment, care
 2025-10-31 de-clearing -> girokonto 3_331.30 EUR   // net pay
-2025-10-31 ? -> us-savings 64.28 USD #interest-income
-2025-10-31 ? -> de-clearing 33.67 EUR #interest-income
+2025-10-31 ? -> us-savings 64.28 USD #interest
+2025-10-31 ? -> de-clearing 33.67 EUR #interest
 2025-10-31 de-clearing -> finanzamt 8.88 EUR
 2025-10-31 de-clearing -> tagesgeld 24.79 EUR
 2025-10-31 de-clearing = empty

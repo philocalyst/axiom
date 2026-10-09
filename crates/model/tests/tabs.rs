@@ -5,9 +5,10 @@ use axiom_model::book::Book;
 use axiom_model::{Class, Entity, Place, Role, Source, Watch, build};
 use axiom_syntax::{Folder, parse};
 
+type TabRow = (Id<Place>, Id<Entity>, Id<Entity>, Class);
+
 /// The book's owner, another owner, parties of both kinds, and an account of the other owner's that is `assets/joint`.
-const PARTIES: &str = "use std\nbase USD\nentity me : person\nentity pat : person\nentity jo : org\nentity bank : org\n\
-account checking : bank\naccount assets/joint : bank\n  owner pat\n";
+const PARTIES: &str = "use std\nbase USD\nentity me : person\n  checking : bank\nentity pat : person\n  assets/joint : bank\n    owner pat\nentity jo : org\nentity bank : org\n";
 
 /// The kinds and the currency a project of one file uses.
 const STD: &str = "system std\nkind person : entity\nkind org : entity\nkind bank : asset\nkind currency : commodity\ncommodity USD : currency\n  precision 2\n";
@@ -28,7 +29,7 @@ fn with_book<R>(text: &str, then: impl FnOnce(&Book<'_>) -> R) -> R {
 }
 
 /// Every tab of the book, in id order, with the party it is of, its owner and its class.
-fn tabs(book: &Book<'_>) -> Vec<(Id<Place>, Id<Entity>, Id<Entity>, Class)> {
+fn tabs(book: &Book<'_>) -> Vec<TabRow> {
     let tab = |(id, place): (Id<Place>, &Place)| match place.role {
         Role::Tab(party) => Some((id, party, place.owner, place.class)),
         _ => None,
@@ -120,10 +121,13 @@ fn tabs_come_in_the_order_the_journal_is_lowered_in_and_not_the_order_it_is_writ
 }
 
 #[test]
-fn a_party_a_flow_mentions_with_due_for_or_via_has_no_tab_until_a_claim_asks_for_one() {
+fn a_due_payment_to_a_party_uses_a_claim_tab_while_for_and_via_do_not_make_one() {
     let flows =
         "2026-01-05 checking -> jo   5 USD for bank due 30d via pat\n2026-01-06 checking <- bank 5 USD for jo\n";
-    with_book(&format!("{PARTIES}{flows}"), |book| assert_eq!(tabs(book), []));
+    with_book(&format!("{PARTIES}{flows}"), |book| {
+        let [(_, party, owner, class)] = tabs(book)[..] else { panic!("one due-payment claim tab") };
+        assert_eq!((party, owner, class), of(book, "jo", "me", Class::Asset));
+    });
 }
 
 #[test]
@@ -142,7 +146,7 @@ fn a_template_may_name_a_loan_declared_after_it_and_its_name_stands_for_the_debt
 
 #[test]
 fn a_party_only_a_journal_writes_is_an_entity_and_a_contract_named_for_its_party_is_with_it() {
-    let text = "2026-01-02 checking -> zorb 5 USD \"a gift\"\ncontract quill\n  50 USD monthly on 1 from checking\n  from 2026-02-01\n";
+    let text = "entity zorb\n2026-01-02 checking -> zorb 5 USD \"a gift\"\ncontract quill\n  50 USD monthly on 1 from checking\n  from 2026-02-01\n";
     with_book(&format!("{PARTIES}{text}"), |book| {
         assert!(book.entity("zorb").is_ok() && book.entity("quill").is_ok());
         assert_eq!(book.contracts[book.contract("quill").unwrap()].party, book.entity("quill").unwrap());

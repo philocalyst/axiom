@@ -3,16 +3,18 @@
 base USD
 use std
 
-account assets/checking : bank
-account liabilities/visa : credit-card
-account expenses/food
-account equity/opening
-
 entity plumber : org
-  via expenses/food
+  purpose food
 
 code check-*
-  on bank
+  on deposit
 
-2025-12-31 equity/opening -> checking 2_000 USD
-2026-02-01 visa -> plumber (350 USD) #check-1041
+2026-02-01 visa -> plumber (350 USD) ^check-1041
+entity me
+  visa : credit-card
+
+opening 2025-12-31
+  checking 2_000 USD
+
+entity chase : bank
+  checking : deposit

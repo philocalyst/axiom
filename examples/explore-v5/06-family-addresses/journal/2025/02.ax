@@ -72,7 +72,7 @@
 2025-02-28 checking    -> edd             44.31 USD    #state-disability    // CA SDI
 2025-02-28 jordan/401k <- bluefin         110.77 USD   #contribution
 2025-02-28 card        -> trader-joes     149.93 USD
-2025-02-28 savings     <- interest-source 160.59 USD   #interest-income
+2025-02-28 savings     <- interest-source 160.59 USD   #interest
 2025-02-28 mortgage    =  411_495.38 USD
 2025-02-28 car-loan    =  22_190.00 USD
 2025-02-28 card        =  2_308.35 USD

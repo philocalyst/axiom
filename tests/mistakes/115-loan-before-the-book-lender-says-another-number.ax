@@ -3,7 +3,6 @@ base USD
 use std
 
 entity bank : lender
-account checking : bank
 asset condo : property
 
 opening 2026-01-01
@@ -16,3 +15,5 @@ contract mortgage with bank
 
 2026-01-01 mortgage
 2026-01-31 mortgage = 85_048.55 USD
+entity me
+  checking : deposit

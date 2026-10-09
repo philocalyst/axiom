@@ -425,11 +425,12 @@ class Person:
                 add(d, 0, f"{ds[d]} {n['eur']} -> {self.k}/travel/{leaf} {fmt(a)} EUR")
                 left -= a
 
-        # scholarship, spent on tuition; a 529 withdrawal that pays tuition directly
+        # scholarship, spent on tuition; keep restricted funds in the 529
+        # position so everyday checking/card transfers do not draw against them.
         if self.grants and m == 1:
-            add(6, 4_000_00, f"{ds[6]} scholarship-{self.k}-{y} -> {chk_n} 4000.00 USD")
-            add(8, -2_000_00, f"{ds[8]} {chk_n} -> {self.university} 2000.00 USD")
-            add(9, -2_000_00, f"{ds[9]} {chk_n} -> {self.university} 2000.00 USD")
+            add(6, 0, f"{ds[6]} scholarship-{self.k}-{y} -> {n['p529']} 4000.00 USD")
+            add(8, 0, f"{ds[8]} {n['p529']} -> {self.university} 2000.00 USD")
+            add(9, 0, f"{ds[9]} {n['p529']} -> {self.university} 2000.00 USD")
         if m == 8 and self.p529 > 5_000_00:
             w = self.p529 // 10 // 100 * 100
             add(15, 0, f"{ds[15]} {n['p529']} -> {self.university} {fmt(w)} USD")

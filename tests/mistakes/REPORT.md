@@ -1,5 +1,10 @@
 # Axiom v2 diagnostics: the mistakes corpus and audit
 
+The grades and commentary below are the historical v2 audit. The finish pass
+on 2026-10-09 migrates the source probes to v5 and regenerates their captured
+outputs; the current verification and remaining historical acceptance cases
+are recorded in [`finish-audit.md`](../../docs/v5/measure/finish-audit.md).
+
 Lane G2 (diagnostics). Built and run against the tree at the commit this file ships
 with (`cargo build --release`, `axiom 0.3.0`), colourless, `--today 2026-06-30`.
 

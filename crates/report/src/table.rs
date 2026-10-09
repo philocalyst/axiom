@@ -73,6 +73,18 @@ impl<'s> Section<'s> {
     }
 
     pub fn fact(&mut self, concept: &'s str, of: Option<&'s str>, entity: &'s str, when: When, value: Money<'s>) {
+        self.fact_label(concept, of.map(Cow::Borrowed), entity, when, value);
+    }
+
+    /// Adds a fact whose subject label may be an owned shortest address.
+    pub fn fact_label(
+        &mut self,
+        concept: &'s str,
+        of: Option<Cow<'s, str>>,
+        entity: &'s str,
+        when: When,
+        value: Money<'s>,
+    ) {
         self.facts.push(Fact { concept, of, entity, when, value });
     }
 
@@ -256,6 +268,7 @@ pub fn cause_cell<'s>(book: &'s Book<'_>, run: &Run, cause: Cause) -> Cell<'s> {
     match cause {
         Cause::Flow(flow) => Cell::Source(book.flows[flow].loc),
         Cause::Transaction(txn) => Cell::Source(book.txns[txn].loc),
+        Cause::Measure(measure) => Cell::Source(book.measures[measure].loc),
         Cause::Applied(_) => Cell::text("hypothetical flow"),
         Cause::Time => Cell::text("period end"),
         Cause::Derived(offspring) => run
@@ -271,6 +284,7 @@ pub fn origin_cell<'s>(book: &'s Book<'_>, offspring: &Offspring) -> Cell<'s> {
     match offspring.root {
         Cause::Flow(flow) => Cell::Join(" from ", vec![by, Cell::Source(book.flows[flow].loc)]),
         Cause::Transaction(txn) => Cell::Join(" from ", vec![by, Cell::Source(book.txns[txn].loc)]),
+        Cause::Measure(measure) => Cell::Join(" from ", vec![by, Cell::Source(book.measures[measure].loc)]),
         Cause::Applied(_) | Cause::Time | Cause::Derived(_) => by,
     }
 }

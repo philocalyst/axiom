@@ -204,10 +204,10 @@ pub enum When {
 }
 
 /// A measure from a report, in a stable concept/entity/period/unit/value shape.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Fact<'s> {
     pub concept: &'s str,
-    pub of: Option<&'s str>,
+    pub of: Option<std::borrow::Cow<'s, str>>,
     pub entity: &'s str,
     pub when: When,
     pub value: Money<'s>,
@@ -252,9 +252,7 @@ pub fn resolve_source_line(query: &Query<'_>, sources: &dyn SourceProvider) -> O
     let Query::Why { target } = query else {
         return None;
     };
-    let Some((path, number)) = target.rsplit_once(':') else {
-        return None;
-    };
+    let (path, number) = target.rsplit_once(':')?;
     let Ok(line) = number.parse::<usize>() else {
         return None;
     };

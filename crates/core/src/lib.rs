@@ -4,8 +4,8 @@
 //! pre-ordered trees, grouped tables, source locations, diagnostics, and scoped
 //! parallelism; and the primitives the kernels are made of: columns of mixed
 //! values, sets of days, range extremes in constant time, intersection of
-//! sorted lists, forced placement of words into slots, dense state with an
-//! undo log, and one store of everything said about a thing, as steps on days.
+//! sorted lists, forced placement of words into slots, and one store of
+//! everything said about a thing, as steps on days.
 
 pub mod calendar;
 pub mod day;
@@ -27,7 +27,6 @@ pub mod tagless;
 #[cfg(test)]
 mod testing;
 pub mod timeline;
-pub mod trail;
 pub mod tree;
 pub mod unit;
 
@@ -47,6 +46,5 @@ pub use sparse::Sparse;
 pub use sym::{Interner, Sym};
 pub use tagless::{Column, Tag};
 pub use timeline::Timeline;
-pub use trail::{Fork, Trail, Trailed, Undo};
 pub use tree::Tree;
 pub use unit::Dim;

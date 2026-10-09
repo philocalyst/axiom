@@ -34,7 +34,7 @@
 2026-02-22 personal-checking -> restaurant      54.93 USD #dining
 2026-02-24 business-card     -> printing        84.20 USD #business-printing
 2026-02-27 personal-checking -> trader-joes     68.61 USD #groceries
-2026-02-28 tax-vault         <- interest-source 38.71 USD #interest-income for vault
+2026-02-28 tax-vault         <- interest-source 38.71 USD #interest for vault
 2026-02-28 business-card     =  1_069.28 USD
 2026-02-28 business-checking =  13_445.34 USD
 2026-02-28 personal-checking =  4_340.31 USD

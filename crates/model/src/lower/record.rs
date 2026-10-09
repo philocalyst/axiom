@@ -13,14 +13,16 @@ use super::loan_opening::{Insertion, Unopened};
 use super::push_amount_root;
 use super::statements::{
     Stated, Within, lower_basis, lower_claim_change, lower_contract_change, lower_end, lower_event, lower_filed,
-    lower_measure, lower_rate_change, lower_split, lower_value, names_a_contract,
+    lower_measure, lower_owed_value, lower_rate_change, lower_split, lower_value, names_a_contract,
 };
 use crate::balance::{self, Settled, Total};
 use crate::book::{Amount, Book, Contract, Entity, Input, Loan, Place, ScheduleKind, Terms};
 use crate::collect::{Collected, Order, Written};
 use crate::declare::World;
 use crate::errors::{Reported, Word};
-use crate::journal::{Action, Detail, Flow, Infer, Mode, OccurrenceTail, Origin, Txn, TxnKind, WrittenOccurrence};
+use crate::journal::{
+    Action, Detail, Flow, Infer, Mode, OccurrenceGroup, OccurrenceTail, Origin, Txn, TxnKind, WrittenOccurrence,
+};
 use crate::law::{NodeId, Ty};
 use crate::problem::{self, CodeUse};
 use crate::promise::{Keep, Promises};
@@ -81,7 +83,11 @@ impl<'a, 's> Record<'a, 's> {
         match self {
             Record::Txn(written) => {
                 let flow = &written.node.flow;
-                if flow.from.end.is_some() && flow.to.end.is_some() { 1 } else { flow.body.legs.len() }
+                if flow.from.end.is_some() && flow.to.end.is_some() {
+                    1
+                } else {
+                    flow.body.legs.len() + usize::from(matches!(flow.course, ast::Course::Through(..)))
+                }
             }
             Record::Opening(written) => written.node.lines.len(),
             Record::Statement(_) => 0,
@@ -94,7 +100,42 @@ struct OccurrenceGroupDraft {
     source: Endpoint,
     side: FlowSide,
     legs: Vec<Leg<u32>>,
+    template_legs: Vec<Option<u32>>,
     items: Box<[Item<Option<u32>>]>,
+}
+
+/// A written leg resolved to its recipient and matching promise leg, if it replaces one.
+struct MatchedOccurrenceLeg {
+    endpoint: ResolvedEnd,
+    template_at: usize,
+    template_leg_at: Option<usize>,
+}
+
+/// The written body of one occurrence, kept beside the template groups it amends.
+struct OccurrenceDraft {
+    inputs: Box<[Input]>,
+    templates: Box<[Promised]>,
+    input_values: Vec<Option<Amount>>,
+    replaced_legs: Vec<(usize, usize)>,
+    added_ends: Vec<(Id<Place>, Loc)>,
+    groups: Vec<Option<OccurrenceGroupDraft>>,
+}
+
+/// Header facts shared by every body line of a written occurrence.
+struct OccurrenceFrame {
+    codes: Run<axiom_core::Sym>,
+    header_tail: super::tail::Tail,
+    tail: OccurrenceTail,
+    loc: Loc,
+}
+
+/// The occurrence identity and source metadata saved after its body has been validated.
+struct OccurrenceCommit<'s> {
+    contract: Id<Contract>,
+    schedule: ScheduleKind,
+    due: Day,
+    amount: Option<Expr>,
+    doc: Option<ast::Doc<'s>>,
 }
 
 #[derive(Clone, Copy)]
@@ -340,7 +381,11 @@ fn party_subject<'s>(
         ast::Course::Direct(ast::Junction::In) => to,
         ast::Course::Direct(ast::Junction::Out) => from,
     }?;
-    let party = |end: ResolvedEnd| rec.staged.book.places[end.place].class == crate::book::Class::Outside;
+    let party = |end: ResolvedEnd| {
+        let place = &rec.staged.book.places[end.place];
+        place.class == crate::book::Class::Outside
+            && !matches!(place.role, crate::book::Role::Holding(owner) if Some(owner) == end.entity)
+    };
     if !party(subject) {
         return None;
     }
@@ -367,6 +412,7 @@ fn party_subject<'s>(
 /// A header that names both its ends is one flow, with the items under it as a group of their own.
 fn lower_named_flow<'s>(rec: &mut Recording<'_, '_, 's>, header: TxnHeader<'_, 's>, ends: Ends, built: &mut Built) {
     let (written, codes) = (header.flow, header.codes);
+    let ends = claim_due_endpoint(rec, ends, header.tail.detail.due.is_some());
     let Some((flow, (out, arrive, basis))) = rec.header_flow(header, ends) else {
         built.successful = false;
         return;
@@ -378,6 +424,33 @@ fn lower_named_flow<'s>(rec: &mut Recording<'_, '_, 's>, header: TxnHeader<'_, '
         let parent = Parent { ends, mode: Mode::Actual, header_codes: codes, tail: None };
         built.items(rec, (Heading::Flow(flow_at), total), written.body.items, parent);
     }
+}
+
+/// A dated payment to a party is held in the owner's claim tab, so the due
+/// date and the party identify the claim just as they do for an explicit
+/// `owes` record.
+fn claim_due_endpoint(rec: &mut Recording<'_, '_, '_>, mut ends: Ends, due: bool) -> Ends {
+    if !due
+        || rec.staged.book.places[ends.from.place].class == crate::book::Class::Outside
+        // A declared claim place already says where this bill lives. Only an ordinary dated payment
+        // needs the implicit tab used to hold the owner's claim against the party.
+        || rec.staged.book.is_claim(ends.from.place)
+    {
+        return ends;
+    }
+    let Some(party) =
+        ends.to.entity.filter(|_| rec.staged.book.places[ends.to.place].class == crate::book::Class::Outside)
+    else {
+        return ends;
+    };
+    let owner = rec.staged.book.places[ends.from.place].owner;
+    if party == owner {
+        return ends;
+    }
+    let kind = rec.staged.book.roots.kinds.claim;
+    let place = rec.staged.tab(party, owner, kind, rec.loc);
+    ends.to.place = place;
+    ends
 }
 
 /// The end a header names when it is the source of the legs under it, and which side of their flows it is on.
@@ -426,6 +499,34 @@ fn lower_split_flow<'s>(
 ) {
     let written = header.flow;
     let said = rec.staged.diags.len();
+    // `me <- employer GROSS` passes through the owner's external holding:
+    // book the gross receipt there, then make the split legs leave that same
+    // owner junction. The gross flow is a real, balanced movement and stays
+    // whole; the group below solves only how that amount is distributed.
+    let mut gross_offset = None;
+    let source = if let ast::Course::Through(ast::Junction::In, through) = written.course {
+        let Some(owner) = rec.end(rec.file[through]) else {
+            built.successful = false;
+            return;
+        };
+        let Some(owner_entity) = owner.entity else {
+            built.successful = false;
+            return;
+        };
+        let source_end = source.end;
+        let (from, to) = (source_end, owner);
+        let ends = Ends { from, to };
+        let gross = rec.header_flow(TxnHeader { flow: written, tail: header.tail.clone(), codes: header.codes }, ends);
+        let Some((mut gross, computed)) = gross else {
+            built.successful = false;
+            return;
+        };
+        gross.owner = owner_entity;
+        gross_offset = Some(rec.push(gross, computed.0, computed.1, computed.2));
+        SplitEnd { end: owner, side: FlowSide::Out }
+    } else {
+        source
+    };
     let stated = stated_total(source, written);
     let base = rec.staged.book.base;
     let total = stated.and_then(|(quantity, side)| rec.quantity(quantity, base, side));
@@ -445,7 +546,12 @@ fn lower_split_flow<'s>(
     if !written.body.items.is_empty() && items.iter().any(|item| item.flow.is_some()) && legs.is_empty() {
         built.successful = false;
     }
-    let heading = Heading::Source { end: endpoint(source.end), total: total.map(|total| total.quantity()) };
+    let heading = match gross_offset {
+        Some(gross) => {
+            Heading::Through { end: endpoint(source.end), total: total.map(|total| total.quantity()), gross }
+        }
+        None => Heading::Source { end: endpoint(source.end), total: total.map(|total| total.quantity()) },
+    };
     let group = Made { header: heading, side: source.side, legs: legs.into_boxed_slice(), items };
     let flows = rec.staged.flows();
     // A leg or a total that failed to lower is not there to add up, and what is missing would be what the split is
@@ -464,7 +570,14 @@ impl<'s> Split<'_, 's> {
         let source_is_from = side == FlowSide::Out;
         let (from, to) = if source_is_from { (source, other) } else { (other, source) };
         let (leg_codes, leg_tail) = rec.tail(leg.tail);
-        let tail = self.header.tail.clone().merge(leg_tail);
+        let mut inherited = self.header.tail.clone();
+        if matches!(self.header.flow.course, ast::Course::Through(ast::Junction::In, _)) {
+            // The header purpose describes the gross receipt into the owner.
+            // Its split legs are separate outflows and inherit only what they
+            // say locally, so a wage tag cannot count withholding as wages.
+            inherited.purpose = None;
+        }
+        let tail = inherited.merge(leg_tail);
         let unit = self.total.map_or(rec.staged.book.base, |total| total.amount.unit);
         let quantity = rec.quantity(leg.amount, unit, side.other())?;
         let basis = tail.basis_root;
@@ -627,6 +740,7 @@ fn lower_statement<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>) {
             let opening = matches!(at.within, Within::Opening);
             lower_owes(at, *creditor, *amount, opening)
         }
+        ast::Verb::OwesValue { creditor, amount } => lower_owed_value(at, *creditor, *amount),
         ast::Verb::Basis { amount, since } => lower_basis(at, *amount, *since),
         ast::Verb::Split { numerator, denominator } => lower_split(at, *numerator, *denominator),
         // Custom properties are lowered by props::declare, which stages dated values and their inclusive `until`
@@ -637,8 +751,8 @@ fn lower_statement<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>) {
             lower_rate_change(at, line)
         }
         ast::Verb::Now(ast::Change::Property(_) | ast::Change::Budget(_)) => {}
-        ast::Verb::Waived => match statement.subject {
-            Subject::Code(code) => lower_claim_change(at, code),
+        ast::Verb::Waived(amount) => match statement.subject {
+            Subject::Code(code) => lower_claim_change(at, code, *amount),
             _ => lower_contract_change(at),
         },
         ast::Verb::Ends => lower_end(at),
@@ -754,26 +868,71 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
         waive: header_tail.waive,
     };
 
-    let mut input_values: Vec<Option<Amount>> = vec![None; inputs.len()];
-    let mut replaced_legs = Vec::new();
-    let mut added_ends: Vec<(Id<Place>, Loc)> = Vec::new();
-    let mut written_groups: Vec<Option<OccurrenceGroupDraft>> = (0..templates.len()).map(|_| None).collect();
-    for leg in &file[statement.body.legs] {
-        let input = inputs.iter().position(|input| rec.staged.book.name(input.name) == leg.end.name.0);
-        if let Some(input_at) = input {
-            if input_values[input_at].is_some() {
+    let mut draft = OccurrenceDraft::new(inputs, templates);
+    let frame = OccurrenceFrame { codes, header_tail, tail: occurrence_tail, loc };
+    draft.write(&mut rec, file, statement, &frame);
+    if rec.failed() {
+        return;
+    }
+    draft.commit(
+        rec,
+        OccurrenceCommit { contract: contract_id, schedule, due, amount: occurrence_amount, doc },
+        &frame,
+    );
+}
+
+impl OccurrenceDraft {
+    fn new(inputs: Box<[Input]>, templates: Box<[Promised]>) -> OccurrenceDraft {
+        let input_values = vec![None; inputs.len()];
+        let groups = (0..templates.len()).map(|_| None).collect();
+        OccurrenceDraft { inputs, templates, input_values, replaced_legs: Vec::new(), added_ends: Vec::new(), groups }
+    }
+
+    /// Apply a written occurrence body to its promised groups and inputs.
+    fn write<'s>(
+        &mut self,
+        rec: &mut Recording<'_, '_, 's>,
+        file: &ast::File<'s>,
+        statement: &ast::Statement<'s>,
+        frame: &OccurrenceFrame,
+    ) {
+        self.write_legs(rec, file, statement, frame);
+        self.write_items(rec, file, statement, frame);
+    }
+
+    fn write_legs<'s>(
+        &mut self,
+        rec: &mut Recording<'_, '_, 's>,
+        file: &ast::File<'s>,
+        statement: &ast::Statement<'s>,
+        frame: &OccurrenceFrame,
+    ) {
+        let (codes, header_tail) = (frame.codes, frame.header_tail.clone());
+        for leg in &file[statement.body.legs] {
+            self.write_leg(rec, file, leg, codes, &header_tail);
+        }
+    }
+
+    fn resolve_leg<'s>(
+        &mut self,
+        rec: &mut Recording<'_, '_, 's>,
+        file: &ast::File<'s>,
+        leg: &ast::Leg<'s>,
+    ) -> Option<MatchedOccurrenceLeg> {
+        let inputs = self.inputs.as_ref();
+        let templates = self.templates.as_ref();
+        let input_at = inputs.iter().position(|input| rec.staged.book.name(input.name) == leg.end.name.0);
+        if let Some(input_at) = input_at {
+            if self.input_values[input_at].is_some() {
                 let first = inputs[input_at].loc;
                 rec.staged.diags.push(problem::twice("input binding", leg.loc, first));
             } else {
                 let value = bound_input(&rec.staged, file, &inputs[input_at], leg);
-                input_values[input_at] = value.or_report(&mut rec.staged);
+                self.input_values[input_at] = value.or_report(&mut rec.staged);
             }
-            continue;
+            return None;
         }
-
-        let Some(endpoint) = rec.end(leg.end) else {
-            continue;
-        };
+        let endpoint = rec.end(leg.end)?;
         let mut matches = templates.iter().enumerate().flat_map(|(template_at, template)| {
             let legs = template.legs.iter().enumerate().filter(|(_, leg)| leg.flow.to == endpoint.place);
             legs.map(move |(leg_at, _)| (template_at, leg_at))
@@ -786,29 +945,25 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
                     .label(leg.loc, "write a more specific occurrence override")
                     .context(other, "a matching template leg is here"),
             );
-            continue;
+            return None;
         }
-        let (template_at, template_leg) = match matching {
+        let (template_at, template_leg_at) = match matching {
             Some((template_at, leg_at)) => {
-                if replaced_legs.contains(&(template_at, leg_at)) {
+                if self.replaced_legs.contains(&(template_at, leg_at)) {
                     let first = templates[template_at].legs[leg_at].flow.loc;
                     rec.staged.diags.push(problem::twice("occurrence leg", leg.loc, first));
-                    continue;
+                    return None;
                 }
-                replaced_legs.push((template_at, leg_at));
-                (template_at, Some(&templates[template_at].legs[leg_at]))
+                self.replaced_legs.push((template_at, leg_at));
+                (template_at, Some(leg_at))
             }
             None if templates.len() == 1 => {
-                // Occurrence statements may add a recipient that was not
-                // listed in the promise (for example, a one-off tax
-                // withholding on a paycheck). The engine appends this flow
-                // to the same group and subtracts it from the header's
-                // remainder.
-                if let Some((_, first_loc)) = added_ends.iter().find(|(place, _)| *place == endpoint.place) {
+                // Occurrences may add one-off recipients, such as a paycheck withholding.
+                if let Some((_, first_loc)) = self.added_ends.iter().find(|(place, _)| *place == endpoint.place) {
                     rec.staged.diags.push(problem::twice("occurrence leg", leg.loc, *first_loc));
-                    continue;
+                    return None;
                 }
-                added_ends.push((endpoint.place, leg.loc));
+                self.added_ends.push((endpoint.place, leg.loc));
                 (0, None)
             }
             None => {
@@ -819,10 +974,28 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
                     )
                     .label(leg.loc, "name an end covered by a template leg"),
                 );
-                continue;
+                return None;
             }
         };
+        Some(MatchedOccurrenceLeg { endpoint, template_at, template_leg_at })
+    }
+
+    fn write_leg<'s>(
+        &mut self,
+        rec: &mut Recording<'_, '_, 's>,
+        file: &ast::File<'s>,
+        leg: &ast::Leg<'s>,
+        codes: Run<axiom_core::Sym>,
+        header_tail: &super::tail::Tail,
+    ) {
+        let Some(MatchedOccurrenceLeg { endpoint, template_at, template_leg_at }) = self.resolve_leg(rec, file, leg)
+        else {
+            return;
+        };
+        let templates = self.templates.as_ref();
+        let written_groups = &mut self.groups;
         let template = &templates[template_at];
+        let template_leg = template_leg_at.map(|at| &template.legs[at]);
         let side = template_leg.map_or_else(|| template_side(&rec.staged, template), |_| template.side);
         let base_flow = template_leg.map_or_else(|| template.header.flow.clone(), |leg| leg.flow.clone());
         if !endpoint.select.is_empty() {
@@ -830,73 +1003,29 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
                 Diagnostic::error("selector-target", "selectors narrow the source endpoint of a flow")
                     .label(leg.loc, "a contract split end names the recipient"),
             );
-            continue;
+            return;
         }
         let fallback = match side {
             FlowSide::Out => base_flow.out.unit,
             FlowSide::Arrive => base_flow.arrive.unit,
         };
         let Some(quantity) = rec.quantity(leg.amount, fallback, side) else {
-            continue;
+            return;
         };
         if quantity.mode == Mode::Opening {
             rec.staged.diags.push(
                 Diagnostic::error("contract-occurrence-whole", "a written occurrence leg needs a quantity")
                     .label(leg.loc, "whole assets are only valid in an opening"),
             );
-            continue;
+            return;
         }
         let (local_codes, written_tail) = rec.tail(leg.tail);
         let mut tail = header_tail.clone().merge(written_tail);
         if !tail.valid {
-            continue;
+            return;
         }
 
-        let (mut out, mut arrive) = match side {
-            FlowSide::Out => (quantity.amount, base_flow.arrive),
-            FlowSide::Arrive => (base_flow.out, quantity.amount),
-        };
-        if out.unit == arrive.unit {
-            (out, arrive) = (quantity.amount, quantity.amount);
-        }
-        if let Some((rate, quote, priced_at)) = tail.price {
-            if quantity.root().is_some() {
-                rec.staged.diags.push(
-                    Diagnostic::error("price-shape", "a written price needs a literal occurrence quantity")
-                        .label(priced_at, "computed quantities cannot be priced here"),
-                );
-                continue;
-            }
-            let (other_unit, chosen_unit) = match side {
-                FlowSide::Out => (arrive.unit, out.unit),
-                FlowSide::Arrive => (out.unit, arrive.unit),
-            };
-            let other = if chosen_unit == quote {
-                let Some(inverse) = rate.recip() else {
-                    rec.staged.diags.push(
-                        Diagnostic::error("price-zero", "a price must be greater than zero")
-                            .label(priced_at, "the reciprocal price is not representable"),
-                    );
-                    continue;
-                };
-                // A price whose unit is on both sides is a transfer's, which `priced` refuses.
-                priced(&mut rec.staged, quantity.amount, other_unit, inverse, priced_at)
-            } else if other_unit == quote {
-                priced(&mut rec.staged, quantity.amount, quote, rate, priced_at)
-            } else {
-                rec.staged.diags.push(
-                    Diagnostic::error("price-unit", "the stated price unit must match the other side")
-                        .label(priced_at, "the quote unit appears on neither counterpart side"),
-                );
-                None
-            };
-            let Some(other) = other else { continue };
-            match side {
-                FlowSide::Out => arrive = other,
-                FlowSide::Arrive => out = other,
-            }
-            tail.price = None;
-        }
+        let Some((out, arrive)) = occurrence_units(rec, side, &base_flow, quantity, &mut tail) else { return };
 
         let from = ResolvedEnd {
             place: base_flow.from,
@@ -908,7 +1037,7 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
         let shape = Shape { ends: Ends { from, to }, out, arrive, infer: quantity.infer, mode: quantity.mode };
         let flow_codes = Codes { header: codes, local: local_codes };
         let Some(mut flow) = rec.flow(shape, flow_codes, tail.clone(), leg.loc) else {
-            continue;
+            return;
         };
         flow.owner = base_flow.owner;
         flow.payee = flow.payee.or(base_flow.payee);
@@ -927,66 +1056,141 @@ fn lower_occurrence<'s>(at: &mut Stated<'_, '_, 's>, doc: Option<ast::Doc<'s>>, 
         let side = template_side(&rec.staged, template);
         let draft = written_groups[template_at].get_or_insert_with(|| occurrence_group_draft(template, side));
         draft.legs.push(Leg { flow: offset, part: quantity.part });
-    }
-    if !file[statement.body.items].is_empty() {
-        let Some(template) = templates.first() else {
-            rec.staged.diags.push(
-                Diagnostic::error("contract-occurrence-items", "this contract schedule has no flow group for items")
-                    .label(loc, "items need a scheduled flow to modify"),
-            );
-            return;
-        };
-        let side = template_side(&rec.staged, template);
-        let (from, to, common) = occurrence_item_ends(&rec.staged, template, side);
-        let parent =
-            Parent { ends: Ends { from, to }, mode: Mode::Actual, header_codes: codes, tail: Some(&header_tail) };
-        let items = rec.items(statement.body.items, parent);
-        let draft = written_groups[0].get_or_insert_with(|| occurrence_group_draft(template, side));
-        (draft.source, draft.items) = (Endpoint { place: common, entity: None }, items);
-    }
-    if rec.failed() {
-        return;
+        draft.template_legs.push(
+            template_leg_at.map(|at| u32::try_from(at).expect("a template leg index fits the model's 32-bit arenas")),
+        );
     }
 
-    let groups: Box<[Option<Made>]> = written_groups
-        .into_iter()
-        .map(|draft| {
-            draft.map(|draft| Made {
-                header: Heading::Source { end: draft.source, total: None },
-                side: draft.side,
-                legs: draft.legs.into_boxed_slice(),
-                items: draft.items,
-            })
-        })
-        .collect();
-    // The flows of an occurrence are never posted: the engine builds the occurrence's own from the groups and reads
-    // the nodes, so what its flows compute (`flow_roots`) is not kept.
-    rec.flow_roots.clear();
-    let program_id = rec.keep_program(None);
-    let occurrence_id = rec.staged.book.written_occurrences.push(WrittenOccurrence {
-        due,
-        schedule,
-        amount: occurrence_amount,
-        program: program_id,
-        groups,
-        tail: occurrence_tail,
-    });
-    let input_start = rec.staged.book.input_values.len();
-    for value in input_values {
-        rec.staged.book.input_values.push(value);
+    fn write_items<'s>(
+        &mut self,
+        rec: &mut Recording<'_, '_, 's>,
+        file: &ast::File<'s>,
+        statement: &ast::Statement<'s>,
+        frame: &OccurrenceFrame,
+    ) {
+        let templates = self.templates.as_ref();
+        let written_groups = &mut self.groups;
+        let (codes, header_tail, loc) = (frame.codes, &frame.header_tail, frame.loc);
+        if !file[statement.body.items].is_empty() {
+            let Some(template) = templates.first() else {
+                rec.staged.diags.push(
+                    Diagnostic::error(
+                        "contract-occurrence-items",
+                        "this contract schedule has no flow group for items",
+                    )
+                    .label(loc, "items need a scheduled flow to modify"),
+                );
+                return;
+            };
+            let side = template_side(&rec.staged, template);
+            let (from, to, common) = occurrence_item_ends(&rec.staged, template, side);
+            let parent =
+                Parent { ends: Ends { from, to }, mode: Mode::Actual, header_codes: codes, tail: Some(header_tail) };
+            let items = rec.items(statement.body.items, parent);
+            let draft = written_groups[0].get_or_insert_with(|| occurrence_group_draft(template, side));
+            (draft.source, draft.items) = (Endpoint { place: common, entity: None }, items);
+        }
     }
-    let doc = rec.doc(doc);
-    let txn = Txn {
-        inputs: Run::new(Id::new(input_start as u32), inputs.len() as u32),
-        codes,
-        waive: header_tail.waive,
-        contract: Some(contract_id),
-        contract_schedule: Some(schedule),
-        occurrence: Some(occurrence_id),
-        doc,
-        ..rec.transaction()
+
+    /// Save the validated body and its source transaction as one written occurrence.
+    fn commit<'s>(self, mut rec: Recording<'_, '_, 's>, commit: OccurrenceCommit<'s>, frame: &OccurrenceFrame) {
+        let groups: Box<[Option<OccurrenceGroup>]> = self
+            .groups
+            .into_iter()
+            .map(|draft| {
+                draft.map(|draft| OccurrenceGroup {
+                    group: Made {
+                        header: Heading::Source { end: draft.source, total: None },
+                        side: draft.side,
+                        legs: draft.legs.into_boxed_slice(),
+                        items: draft.items,
+                    },
+                    template_legs: draft.template_legs.into_boxed_slice(),
+                })
+            })
+            .collect();
+        rec.flow_roots.clear();
+        let program_id = rec.keep_program(None);
+        let occurrence_id = rec.staged.book.written_occurrences.push(WrittenOccurrence {
+            due: commit.due,
+            schedule: commit.schedule,
+            amount: commit.amount,
+            program: program_id,
+            groups,
+            tail: frame.tail,
+        });
+        let input_start = rec.staged.book.input_values.len();
+        for value in self.input_values {
+            rec.staged.book.input_values.push(value);
+        }
+        let doc = rec.doc(commit.doc);
+        let txn = Txn {
+            inputs: Run::new(Id::new(input_start as u32), self.inputs.len() as u32),
+            codes: frame.codes,
+            waive: frame.header_tail.waive,
+            contract: Some(commit.contract),
+            contract_schedule: Some(commit.schedule),
+            occurrence: Some(occurrence_id),
+            doc,
+            ..rec.transaction()
+        };
+        rec.keep(txn);
+    }
+}
+
+/// Apply a written price to the occurrence's chosen side and return both units' resulting amounts.
+fn occurrence_units(
+    rec: &mut Recording<'_, '_, '_>,
+    side: FlowSide,
+    base_flow: &Flow,
+    quantity: ResolvedQuantity,
+    tail: &mut super::tail::Tail,
+) -> Option<(Amount, Amount)> {
+    let (mut out, mut arrive) = match side {
+        FlowSide::Out => (quantity.amount, base_flow.arrive),
+        FlowSide::Arrive => (base_flow.out, quantity.amount),
     };
-    rec.keep(txn);
+    if out.unit == arrive.unit {
+        (out, arrive) = (quantity.amount, quantity.amount);
+    }
+    if let Some((rate, quote, priced_at)) = tail.price {
+        if quantity.root().is_some() {
+            rec.staged.diags.push(
+                Diagnostic::error("price-shape", "a written price needs a literal occurrence quantity")
+                    .label(priced_at, "computed quantities cannot be priced here"),
+            );
+            return None;
+        }
+        let (other_unit, chosen_unit) = match side {
+            FlowSide::Out => (arrive.unit, out.unit),
+            FlowSide::Arrive => (out.unit, arrive.unit),
+        };
+        let other = if chosen_unit == quote {
+            let Some(inverse) = rate.recip() else {
+                rec.staged.diags.push(
+                    Diagnostic::error("price-zero", "a price must be greater than zero")
+                        .label(priced_at, "the reciprocal price is not representable"),
+                );
+                return None;
+            };
+            // A price whose unit is on both sides is a transfer's, which `priced` refuses.
+            priced(&mut rec.staged, quantity.amount, other_unit, inverse, priced_at)
+        } else if other_unit == quote {
+            priced(&mut rec.staged, quantity.amount, quote, rate, priced_at)
+        } else {
+            rec.staged.diags.push(
+                Diagnostic::error("price-unit", "the stated price unit must match the other side")
+                    .label(priced_at, "the quote unit appears on neither counterpart side"),
+            );
+            None
+        }?;
+        match side {
+            FlowSide::Out => arrive = other,
+            FlowSide::Arrive => out = other,
+        }
+        tail.price = None;
+    }
+    Some((out, arrive))
 }
 
 /// Record the source loan's funding as one balanced debt-to-cash flow. It is deliberately separate from the first
@@ -1292,6 +1496,7 @@ fn occurrence_group_draft(template: &Promised, side: FlowSide) -> OccurrenceGrou
         source: Endpoint { place: common, entity: None },
         side,
         legs: Vec::new(),
+        template_legs: Vec::new(),
         items: Box::default(),
     }
 }

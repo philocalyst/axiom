@@ -54,6 +54,11 @@ def sh(binary, args, timeout=120):
     return done.stdout + done.stderr
 
 
+def run(binary, args, timeout=120):
+    """Keep the process status with its output: a panic can otherwise look like an empty forecast."""
+    return subprocess.run([binary] + args, capture_output=True, text=True, timeout=timeout)
+
+
 def report_of(output):
     """The report a command printed as JSON: its last line that is a report, and the diagnostics before it."""
     report, diagnostics = None, []
@@ -85,6 +90,28 @@ def forecast_of(binary, path, until):
     return report_of(out)
 
 
+def checked_report(binary, command, path, *args):
+    """A machine-readable report is usable only if the process succeeded and emitted no error diagnostic."""
+    done = run(binary, [command, "-C", path, *args, "--json"])
+    try:
+        report, diagnostics = report_of(done.stdout + done.stderr)
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        return None, [f"{command} returned invalid JSON: {error}"]
+    errors = []
+    for line in (done.stdout + done.stderr).splitlines():
+        if line.startswith('{"code"'):
+            try:
+                diagnostic = json.loads(line)
+            except json.JSONDecodeError:
+                return None, [f"{command} returned invalid JSON diagnostic"]
+            if diagnostic.get("severity") == "error":
+                errors.append(f"{diagnostic.get('code', 'error')}: {diagnostic.get('headline', '')}")
+    if done.returncode and (command != "check" or not (done.stdout or done.stderr).strip()):
+        detail = (done.stderr or done.stdout).strip().replace("\n", " ")
+        errors.append(f"{command} exited {done.returncode}: {detail[:240] or 'no output'}")
+    return report, errors
+
+
 def written_lines(rows):
     """`(day, line)` for each occurrence the forecast lists, in the order it lists them."""
     lines = []
@@ -110,15 +137,27 @@ def project_cli(binary, source, until, work):
     """What layer A says of one project: ok, a list of differences, or why it was left out. The forecast's net worth at each
     month end is held to the net worth of the book that wrote down every occurrence due by then, folded to that day."""
     path = os.path.join(source, "main.ax")
-    forecast, _ = forecast_of(binary, path, until)
+    checked, errors = checked_report(binary, "check", path, "--today", TODAY)
+    if errors:
+        return "corpus-error", errors
+    forecast, errors = checked_report(binary, "forecast", path, "--today", TODAY, "--until", until,
+                                      "--paths", "1")
+    if errors:
+        return "no-report", errors
     if forecast is None:
-        return "no-report", []
+        return "no-report", ["forecast produced no report"]
     recurs = section(forecast, "What recurs")
-    if recurs and recurs["rows"]:
-        return "habit", []
     occurrences = section(forecast, "Contract occurrences")
     if occurrences is None or not occurrences["rows"]:
-        return "no-occurrences", []
+        # A book whose contracts have all ended is a legitimate empty forecast, but the report says so
+        # explicitly. Missing rows for any other reason are a coverage failure.
+        if (occurrences and any("No active contract occurrence falls within this forecast window." in note
+                                for note in occurrences.get("notes", []))
+                and empty_horizon_by_source(path, TODAY, until)):
+            return ("habit" if recurs and recurs["rows"] else "empty-horizon"), []
+        return "no-occurrences", ["no contract occurrence rows and no explicit empty-horizon note"]
+    if recurs and recurs["rows"]:
+        return "habit", []
     outlook = section(forecast, "Liquid net worth")
     lines = written_lines(occurrences["rows"])
     os.makedirs(work, exist_ok=True)
@@ -147,10 +186,11 @@ def cli(binary, directory, jobs=4, until=UNTIL, quiet=False):
         print(f"{len(results)} projects: " + ", ".join(f"{k} {v}" for k, v in sorted(tally.items())))
         shown = 0
         for name, (status, details) in sorted(results.items()):
-            if status == "differ" and shown < 12:
+            if status not in ("ok", "empty-horizon") and shown < 12:
                 shown += 1
                 print(f"  {name}: " + "; ".join(details[:3]))
-    return 1 if tally["differ"] else 0
+    failures = tally["differ"] + tally["no-report"] + tally["corpus-error"] + tally["no-occurrences"]
+    return 1 if failures else 0
 
 
 def listed(binary, directory, until=UNTIL, jobs=4):
@@ -158,7 +198,10 @@ def listed(binary, directory, until=UNTIL, jobs=4):
     projects = sorted(p for p in os.listdir(directory) if re.fullmatch(r"p\d+", p))
 
     def one(name):
-        forecast, _ = forecast_of(binary, os.path.join(directory, name, "main.ax"), until)
+        forecast, errors = checked_report(binary, "forecast", os.path.join(directory, name, "main.ax"),
+                                          "--today", TODAY, "--until", until, "--paths", "1")
+        if errors or forecast is None:
+            raise RuntimeError(f"{name}: " + "; ".join(errors or ["forecast produced no report"]))
         found = section(forecast, "Contract occurrences") if forecast else None
         return name, [[cell(c) for c in row["cells"]] for row in found["rows"]] if found else []
 
@@ -199,11 +242,31 @@ def build(tree, out):
 
 
 def dump(binary, mode, path, today, until):
-    return sh(binary, [mode, path, today, until])
+    return run(binary, [mode, path, today, until])
 
 
 def occurrences_of(text):
     return [line.split(" ", 1)[1] for line in text.splitlines() if line.startswith("planned ")]
+
+
+def empty_horizon_by_source(path, today, until):
+    """Be conservative when the engine dump has no planned rows: every contract must be inactive in the window."""
+    starts = []
+    for line in open(path):
+        if line.startswith("contract "):
+            starts.append([line, []])
+        elif starts and line.startswith("  "):
+            starts[-1][1].append(line.strip())
+    for _, terms in starts:
+        dates = dict(re.findall(r"^(from|until)\s+(\d{4}-\d{2}-\d{2})$", "\n".join(terms), re.M))
+        start = dates.get("from")
+        end = dates.get("until")
+        if start and start > until:
+            continue
+        if end and end < today:
+            continue
+        return False
+    return True
 
 
 def asked(text):
@@ -216,23 +279,27 @@ COVERED = Counter()
 
 def project_dump(binary, source, until, work):
     path = os.path.join(source, "main.ax")
-    forecast = dump(binary, "forecast", path, TODAY, until)
-    if forecast.startswith("error"):
-        return "no-dump", [forecast[:200]]
+    forecast_run = dump(binary, "forecast", path, TODAY, until)
+    forecast = forecast_run.stdout + forecast_run.stderr
+    if forecast_run.returncode or forecast.startswith("error"):
+        return "no-dump", [forecast[:240] or f"forecast exited {forecast_run.returncode}"]
     names = []
     for line in forecast.splitlines():
         if line.startswith("planned "):
             fields = line.split()
             names.append((fields[1], fields[2]))
     if not names:
-        return "no-occurrences", []
+        if empty_horizon_by_source(path, TODAY, until):
+            return "empty-horizon", []
+        return "no-occurrences", ["engine forecast had no planned rows for an active contract"]
     lines = [f"{due} {name}" for name, due in names]
     os.makedirs(work, exist_ok=True)
     written = os.path.join(work, "main.ax")
     open(written, "w").write(open(path).read().rstrip("\n") + "\n" + "\n".join(lines) + "\n")
-    history = dump(binary, "history", written, TODAY, until)
-    if history.startswith("error"):
-        return "no-dump", [history[:200]]
+    history_run = dump(binary, "history", written, TODAY, until)
+    history = history_run.stdout + history_run.stderr
+    if history_run.returncode or history.startswith("error"):
+        return "no-dump", [history[:240] or f"history exited {history_run.returncode}"]
     before, after = Counter(matching(forecast)), Counter(matching(history))
     if after - before:
         return "unwritable", sorted(after - before)
@@ -288,10 +355,10 @@ def dump_all(binary, directory, jobs=4, until=UNTIL, quiet=False):
               ", ".join(f"{COVERED[k]} {k}" for k in ("planned", "holding", "effect", "violation", "gain", "missed")))
         shown = 0
         for name, (status, details) in sorted(results.items()):
-            if status in ("differ", "no-dump") and shown < 12:
+            if status in ("differ", "no-dump", "unwritable", "no-occurrences") and shown < 12:
                 shown += 1
                 print(f"  {name} {status}: " + "; ".join(details[:3]))
-    return 1 if tally["differ"] or tally["no-dump"] or tally["unwritable"] else 0
+    return 1 if tally["differ"] or tally["no-dump"] or tally["unwritable"] or tally["no-occurrences"] else 0
 
 
 # What the laws of a book make of the flows of a forecast: a penalty on an outflow of the checking account, one on a small
@@ -317,11 +384,44 @@ law year-note
 
 # A law that reads the balance of the account when a month closes, so that the order of what a forecast posts on a month's
 # last day and what the closing reads is something the comparison can tell.
-MONTH_END = """account checking : bank
-  law month-end-fee
-    each month
-    owe self.balance * 1% to treasury by date(year + 1, 2, 1) as balance-fee
+MONTH_END = """    law month-end-fee
+      each month
+      owe self.balance * 1% to treasury by date(year + 1, 2, 1) as balance-fee
 """
+
+
+def current_syntax(text):
+    """Port splits.py's retired account roots to their owning entity positions."""
+    positions = {
+        "checking : bank": "checking : deposit",
+        "savings : bank": "savings : deposit",
+        "bonus : bank": "bonus : deposit",
+        "reserve : bank": "reserve : deposit",
+        "wallet : cash": "wallet : cash",
+        "broker : brokerage": "broker : brokerage",
+    }
+    for old in positions:
+        legacy = "account " + old + "\n"
+        assert text.count(legacy) == 1, f"expected one legacy position declaration: {legacy.strip()}"
+        text = text.replace(legacy, "")
+
+    owner = "entity me : person\n"
+    assert text.count(owner) == 1
+    nested = "".join(f"  {position}\n" for position in positions.values())
+    text = text.replace(owner, owner + nested, 1)
+    text = text.replace("purpose fees : spending\n", "purpose fees\n")
+    text = text.replace("purpose selling-costs : spending\n", "purpose selling-costs\n")
+    text = text.replace("purpose sale : capital\n", "purpose sale\n")
+    # A contract cannot promise to itself. Keep each schedule's owner, source,
+    # timing and amounts, but give self-party contracts an explicit counterparty.
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.startswith("contract ") and line.rstrip().endswith(" with me"):
+            lines[index] = line.replace(" with me", " with broker-co")
+    text = "".join(lines)
+    assert not re.search(r"(?m)^(?:account|income|expense)\s", text)
+    assert not re.search(r"(?m)^contract .* with me$", text)
+    return text
 
 
 def gen(directory, count, seed):
@@ -329,12 +429,18 @@ def gen(directory, count, seed):
     import splits
     splits.gen(directory, count, seed, "promises")
     for index in range(count):
+        path = os.path.join(directory, f"p{index:04d}", "main.ax")
+        text = current_syntax(open(path).read())
         if index % 2:
-            path = os.path.join(directory, f"p{index:04d}", "main.ax")
-            text = open(path).read()
-            assert text.count("account checking : bank\n") == 1
-            with open(path, "w") as out:
-                out.write(text.replace("account checking : bank\n", MONTH_END) + LAWS)
+            checking = "  checking : deposit\n"
+            assert text.count(checking) == 1
+            text = text.replace(checking, checking + MONTH_END, 1) + LAWS
+            text = text.replace(
+                "require amount < 1_000 USD else owe",
+                "require value(amount, USD) < 1_000 USD else owe",
+            )
+        with open(path, "w") as out:
+            out.write(text)
 
 
 # ─── mutants ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -364,7 +470,7 @@ MUTANTS = [
      "self.post_occurrence(occurrence, None, occurrence.due.add_days(1))", "an occurrence is posted a day late", "engine"),
     (PROMISING, "let mut written: Vec<_> = kept.collect();", "let mut written: Vec<_> = kept.take(0).collect();",
      "what a line wrote ahead of today is promised again", "engine"),
-    (PROMISING, "falling.push(Reverse((due, at as u32)));", "falling.push(Reverse((due, u32::MAX - at as u32)));",
+    (PROMISING, "falling.push(due, at as u32);", "falling.push(due, u32::MAX - at as u32);",
      "streams due on one day come in the wrong order", "engine"),
     (PROMISING, "self.promising.next_due().filter(|&due| due <= day.min(self.horizon))?;",
      "self.promising.next_due().filter(|&due| due <= day)?;", "a step goes past the horizon", "tests"),
@@ -377,15 +483,16 @@ MUTANTS = [
     (LEDGER, "let limit = limit.min(Moment::end_of(self.horizon));", "let limit = limit;",
      "the fold goes past its horizon", "tests"),
     (TRACE, "    ledger.reach(horizon);\n", "", "the forecast's horizon is the day it stands on", "cli"),
-    (TRACE, "ledger.promise(|contract| lens.owns_entity(book.contracts[contract].owner));", "ledger.promise(|_| true);",
+    (TRACE, "ledger.promise(|contract| view.owns_entity(book.contracts[contract].owner));", "ledger.promise(|_| true);",
      "a forecast for one owner promises everyone's contracts", "tests"),
     (TRACE, "    ledger.advance(today);\n    ledger.reach", "    ledger.reach", "today is not closed before the forecast begins", "tests"),
-    (TRACE, "while let Some(planned) = ledger.promise_through(day) {",
-     "while let Some(planned) = ledger.promise_through(day).filter(|_| false) {", "the report does not see each promised occurrence", "tests"),
+    (TRACE, "FoldEvent::Source(flow) => apply_habit(view, ledger, flow, &mut overdrawn),",
+     "FoldEvent::Source(_flow) => {},", "the forecast never applies learned habit flows", "tests"),
     (FORECAST, "flows.sort_by_key(|flow| flow.day);", "", "the habits are applied out of date order", "tests"),
     # Item 3, a missed day is a claim: what the corpus has no deadline-and-party books for, the tests of claims say.
     (CLAIMS, "header.flow.to = tab;", "header.flow.to = header.flow.to;", "a claim is paid where the occurrence would have paid", "tests"),
-    (CLAIMS, "header.flow.purpose = None;", "", "a claim recognizes what the contract's purpose says", "tests"),
+    (CLAIMS, "header.flow.to = tab;", "header.flow.to = tab;\n            header.flow.purpose = None;",
+     "a claim recognizes what the contract's purpose says", "tests"),
     (CLAIMS, "let day = found.max(self.clock.day);", "let day = due;", "a claim is dated the day it fell due", "tests"),
     (CLAIMS, "header.flow.out.qty > Qty::ZERO", "true", "a header that is no amount is claimed", "tests"),
     (PLAN, "== Blame::Party).then_some(())?;", "== Blame::Owner).then_some(())?;", "the owner's debts are claimed, and the party's are not", "tests"),

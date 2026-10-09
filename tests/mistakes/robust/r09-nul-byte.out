@@ -1,29 +1,9 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r09-nul-byte.ax:5:9]
-  │
-5 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r09-nul-byte.ax:6:9]
-  │
-6 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
 error[unexpected-character]: unexpected character ' '
-  ╭─[r09-nul-byte.ax:9:34]
+  ╭─[r09-nul-byte.ax:5:40]
   │
-9 │ 2026-01-08 checking -> food 84.20  USD
-  │                                  ┬
-  │                                  ╰── not part of the language
+5 │ 2026-01-08 checking -> food-store 84.20  USD #food
+  │                                        ┬
+  │                                        ╰── not part of the language
 
-✗ 3 errors
+✗ 1 error
 [exit status 1]

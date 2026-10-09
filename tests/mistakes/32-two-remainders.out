@@ -1,46 +1,15 @@
-error[chart-account]: `income/salary` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[32-two-remainders.ax:7:9]
-  │
-7 │ account income/salary   : wages
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[32-two-remainders.ax:8:9]
-  │
-8 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[unknown-place]: there is no place `income/salary`
-   ╭─[32-two-remainders.ax:11:7]
-   │
-10 │ entity acme : employer
-11 │   via income/salary
-   │       ──────┬──────
-   │             ╰── not a known place
-   │
-   = note: assets, liabilities, income, expenses and equity are not special account roots
-   = help: declare a full account path and its kind: `account income/salary`
-
 error[two-remainders]: only one leg can take the remainder
-   ╭─[32-two-remainders.ax:15:3]
-   │
-13 │ 2026-01-15 acme -> 5_000 USD
-14 │   savings   ...
-   │   ──────┬──────
-   │         ╰── this leg already takes whatever remains
-15 │   checking  ...
-   │   ──────┬──────
-   │         ╰── a second `...`
-   │
-   = help: give one of the legs an amount
+  ╭─[32-two-remainders.ax:9:3]
+  │
+7 │ 2026-01-15 acme -> 5_000 USD
+8 │   savings   ...
+  │   ──────┬──────
+  │         ╰── this leg already takes whatever remains
+9 │   checking  ...
+  │   ──────┬──────
+  │         ╰── a second `...`
+  │
+  = help: give one of the legs an amount
 
-✗ 4 errors
+✗ 1 error
 [exit status 1]

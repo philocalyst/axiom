@@ -118,6 +118,16 @@ def read_journal(root):
             line = re.sub(r"\s//.*$", "", raw) if not raw.startswith("///") else ""
             if not line.strip() or line.lstrip().startswith("//"):
                 continue
+            # A gross owner receipt with outgoing payroll legs is the same
+            # source-only split as `northwind -> AMOUNT` for this verifier.
+            # Keep the full header amount (gross wages) and let the legs settle
+            # into each holding, including the rest at `checking ...`.
+            owner_pay = re.match(
+                r"^(\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{1,2})\s+me\s+<-\s+northwind\s+(.+)$",
+                line,
+            )
+            if owner_pay:
+                line = f"{owner_pay.group(1)} northwind -> {owner_pay.group(2)}"
             if line.startswith("opening"):
                 in_opening = True
                 continue
@@ -176,6 +186,7 @@ def read_journal(root):
             while i < len(lines) and lines[i].startswith("  ") and lines[i].strip() and not lines[i].strip().startswith("//"):
                 leg = re.sub(r"\s//.*$", "", lines[i]).strip()
                 i += 1
+                leg = re.sub(r"^->\s*", "", leg)
                 lm = re.match(r"^(\S+)\s+(?:\.\.\.|\(?(\d[\d_]*(?:\.\d+)?)\)?\s+([A-Z][A-Z0-9._]*))(.*)$", leg)
                 if lm:
                     flow.legs.append((lm.group(1), money(lm.group(2)) if lm.group(2) else None, lm.group(3)))

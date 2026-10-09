@@ -1,8 +1,44 @@
 # v5 status
 
-Where the rewrite stands, and what is waiting on a decision. Read [`DESIGN.md`](DESIGN.md) for the design and
-[`lanes/common.md`](lanes/common.md) for the standard every lane is held to. The integration branch is
-`claude/great-wozniak-pnqn7x-v5`; each lane works on its own `-v5-*` branch and is merged here after review.
+Where the rewrite stands. Read [`DESIGN.md`](../../DESIGN.md) for the design and
+[`lanes/common.md`](lanes/common.md) for the historical lane standard. The integration branch is
+`claude/great-wozniak-pnqn7x-v5`.
+
+## Finish pass (2026-10-09)
+
+The latest remote branch was fetched and pulled at `fed4762`. The finish adopts all eleven recommendations in
+[`L2L3-map.md` section 10](lanes/L2L3-map.md#10-decisions-adopted-in-the-finish-pass-2026-10-09) and preserves the feature set.
+The 27,000-line ceiling is retired: the measured tree and the ledger do not support that target without deleting features.
+No projected deletion is counted as a delivered deletion.
+
+Nested positions, explicit parties, optional counterparties, direction-free ordinary purposes, owner junctions and nested
+loan promises are integrated. `fmt --upgrade` is retired; the reviewed one-off porter and the separately migrated books
+replace it. The six language/engine gaps are implemented: due-party claims, assertions on tabs, partial write-offs,
+built-in `#loan`, gross owner splits and capped promises drawn from designated funds. Refundable deposits move cash and
+open the appropriate asset/debt claim, then return the outstanding balance on their due date.
+
+Decision 18 is wired into law and gain conversion. Books opt into published IRS yearly averages with
+`use us/yearly-rates`; ordinary `use us` keeps the existing spot policy. A missing policy row is a diagnostic rather than
+a silent spot fallback. The bundled-rate smoke book converts 1,000 EUR of 2025 wages to 1,128.67 USD without a spot quote.
+
+The unification dispositions, including proposals rejected after review, are recorded in
+[`measure/finish-audit.md`](measure/finish-audit.md). K4c and K3e column migrations are closed as unnecessary for the current
+requirements. Temporal sampling remains because the intraday oracle proves that end-of-day histories lose extrema.
+`fearless_simd` source is readable in the local Cargo registry, so the old access blocker is resolved.
+
+The final workspace release suite passes: **1,412 passed, zero failed, 20 ignored**. Verification uses disabled LTO and
+16 codegen units; the normal release CLI is built separately. Formatting and strict all-target release Clippy pass.
+All eight independent book verifiers pass, and the native return lines agree with them (the family native total also
+includes its source's 39.29 USD of 529 penalties, outside the verifier's return table). The 66 golden captures have errors
+only in the deliberately invalid example. All 163 mistake/robustness captures and 16 constraint probes finish without a
+panic or timeout. Historical accepted diagnostic probes remain documented in the audit rather than counted as rejections.
+
+The final seeded forecast corpus passes seven active comparisons and one checked empty horizon. Native benchmark
+checks at 10k, 100k and one million flows exit zero with and without laws; the million-flow peak is about 776 MiB.
+The claims oracle passes 100 generated books, and the stock mutation run passes its clean oracle/test baseline gate
+before killing mutant 47 with the tests.
+The actual production census is **55,020 lines**, up 1,004 from the pulled tree, with no production function over 80 lines.
+The feature additions and repairs exceed the useful unification deletions; the old 1,900-line projection is not claimed.
 
 ## Lanes
 
@@ -23,19 +59,19 @@ Where the rewrite stands, and what is waiting on a decision. Read [`DESIGN.md`](
 | **K3b** addresses | an account is written with the entities that fill its slots (`jordan/bluefin/401k`); `Addresses` is an inverted index resolved by posting-list intersection on the line's day; forced placement fills the slots; three new diagnostics | **merged** (`8e33a9d`) |
 | **K5c** forecast | the forecast is the fold past today (`Ledger::promise`: a heap of due days, one `Residual` per stream); a missed `Due` the party owes is a claim | **merged** (`bdc25f9`) |
 | **K3d** claims, recognition | a split payment settles by what the party pays in all; `books cash\|accrual` read once and one rule (`engine/recognition.rs`) says when a claim counts, asked by the fold and every reader; the default is cash; a write-off takes back each line for its own purpose. **Debts as parcels: not built** (design in K3d-map §6) | **merged** (`3f17468`) |
-| K4c flows in columns | `Flow` (192 bytes) as hot columns and a cold record, a quantity as a tag and a payload, K4b's cleanup list | brief written |
+| K4c flows in columns | `FlowRef` isolates readers from storage; the column layout needs a demonstrated memory requirement | **closed without layout migration**; reader unification delivered |
 | **K6b** the post host | a law of a kind, purpose, entity or account derives a flow from a posted one (cash back, a processor's fee), with a cause, a record, a cycle guard and returns that reverse | **merged** (`0b4bfe1`) |
 | **K6** norms and relators | one purpose ranking (`classify`); the nine tables of laws are one `Rules` index keyed by `Watch`; a law may `derive` a flow or an item and a contract's laws fire with its occurrences; a contract's `also` and `share` are the laws they abbreviate; `kind X : contract` and `contract NAME : KIND` write a relator's legs once, true from both books (Layer 3 stops at the map) | **merged** (`17da806`) |
 | **K7a** the `Session` | the library surface an MCP server and a GUI are written against; the CLI becomes a client | **merged** (`368e5e8`) |
 | **K7b** facts out | the fold records every position's balance as steps (`engine/histories.rs`), so `balance --at/--monthly/--value` is a binary search; the postings count through one pivot; `why` asks one question of a target; the free-function path is gone | **merged** (`990ddb5`) |
 | K3f debts as parcels | a bill you owe is a parcel on a Debt tab, a payment to the party settles it; `owed_by_you`, the `payable` gate and `makes_debt` go | **merged** (`fe06d05`) |
-| K3e parcels in columns | `lots.rs`, `assets*.rs` (~2,500 lines): hot columns, an identity key, relief as a ranking plus a way of taking, asset parts if the smaller cut is a net deletion | brief written (after K3d, K4c) |
-| **K5d** loans | a loan is one schedule walked once when the promises compile (`Annuity::step` over Pay, Prepay, Reset, Rate: pure, 40-byte state); a payment is a split of `#principal` to the debt tab and `#interest` (of the asset a `for` names) to the lender; `resets`, `prepay shortens\|recasts`, a rate written `DATE LOAN now at PERCENT`; a statement of the loan's balance is held to the schedule with the likely cause named. `deposit` not built (needs K3f) | **merged** (`34adb26`) |
+| K3e parcels in columns | the measured parcel cost was identity comparison, already improved by C4 | **closed without layout migration** |
+| **K5d** loans | a loan is one schedule walked once when the promises compile (`Annuity::step` over Pay, Prepay, Reset, Rate: pure, 40-byte state); a payment is a split of `#principal` to the debt tab and `#interest` (of the asset a `for` names) to the lender; `resets`, `prepay shortens\|recasts`, a rate written `DATE LOAN now at PERCENT`; a statement of the loan's balance is held to the schedule with the likely cause named. `deposit` is delivered in the finish | **merged** (`34adb26`), finish integration |
 | **K5e** a loan that began before the book | a loan made before the book's first fact, with no `opening` of its debt and no origination line, opens its debt tab on the first fact's day with what its schedule says is owed (`Book::first_fact` is now one definition; a payment due before the book began is no payment that was missed) | **merged** (`25566a5`) |
 | **L1** the junction | one line grammar, `<-` and `@`, legs lead with arrows, `fmt --upgrade` ports every example; syntax only: the lowered book is identical | **merged** (`aeb624b`; the model check `error[junction-subject]` is its own last commit `9d375c8`, one `git revert`) |
-| L2/L3 language, semantic | positions under their agent, debts as promises, optional counterparty, purposes without a direction root | after L1 and K6 (brief not yet written); lane U's plan may take them in (they delete model lines) |
+| L2/L3 language, semantic | positions under their agent, debts as promises, optional counterparty, purposes without a direction root | **integrated in finish**; eleven recommendations adopted |
 | D the user's decisions | the small behaviour changes decided above: prorata R1, the exchange fee, the monitor's one warning, the claim's purpose, mortgage interest, `match` out, the examples | **merged** (`96f3e09`): items 1 to 7, 9 and 10; item 8 (the books: `07-landlord` `grace 30d`, `03-violations`, `11-sam`, porting `08`/`09`/`10`) **merged** (`Merge lane D, the books`): `03-violations`, `07-landlord` (`grace 30d`), `11-sam` corrected; `08-expat`, `09-shared`, `10-budgeter` ported to v5 |
-| **U unification** | **the pass that brings the tree toward the ceiling: one formulation per concept, every behaviour kept.** Plan `UNIFY.md` (49 unifications). **C1 to C4 merged** (C1 -1,019 of -2,450 planned; C2 -214 of -1,450; C3 -168 of -1,190; **C4 -1,085 of -1,295**), with lane U-C6's report/cli/core entries (-669 of -1,675): 57,109 to 54,016 lines at the end of the pass. **Verdict: 27,000 is not reachable with the features kept** (see Decisions, "the gap", and the end-of-pass section). Remaining ledger and L2/L3 (design written, `L2L3-map.md`): see Outstanding | **paused at the end of the pass** |
+| **U unification** | C1–C4 and the original outer-crate pass delivered 57,109 to 54,016 lines. The finish delivers the remaining useful shared structures and closes the proposals that fail their evidence; see the finish audit | **finish integrated and verified** |
 
 Test baseline before any lane: 734 passed, 4 failed, 8 ignored. Lane C on top: 777 passed, the same 4 failed, 13
 ignored (the new ones are benchmarks). The four failures are the ones `v2/REMAINING.md` names.
@@ -60,8 +96,8 @@ numbers refer to the questions as the lanes asked them, kept further down. **Who
 
 | # | question | decision | built by |
 |---|---|---|---|
-| 1 | `fearless_simd` source access | still the user's permission to give; nothing waits on it | no one |
-| 2 | budget ceiling | **27,000 non-test code lines is a ceiling, counted by `docs/v5/measure/quality.py` (53,419 on 2026-10-04)**, aimed at 26,000; levers pulled as needed; behaviour and features stay | lane U |
+| 1 | `fearless_simd` source access | **resolved**: the Cargo registry source is readable in the finish environment | finish |
+| 2 | budget ceiling | **preserve features**; the 27,000-line target is retired rather than removing laws, contracts, lots, sync or explanation | finish |
 | 3 | prorata basis (K3c R1/R2) | **R1**: a transfer from a taxed place into a `basis zero` place is a contribution with no basis (an HSA funded from checking is pre-tax, as people write it); a nondeductible IRA contribution says `basis AMOUNT`. The failing test's fixture gains a stated basis on its flow 2 | lane D |
 | 4 | a fee leg of an exchange split; a promise's `= AMOUNT` leg | **the fee is a cost of the exchange** (it adds to the basis of what is bought, comes off the proceeds of what is sold), as `08-expat`'s README says; the `=` leg **as built** (it moves the gap, the header's remainder is what is left) | lane D (fee); none |
 | 5 | the examples' numbers and errors | accepted; `03-violations`' stale "expect" comment is corrected, `11-sam` declares the purposes it uses; **`08`, `09`, `10` are ported to v5 by hand over `fmt --upgrade`** until `check` has no error that is the port's | lane D after L1 merges |
@@ -77,7 +113,7 @@ numbers refer to the questions as the lanes asked them, kept further down. **Who
 | 15 | the mortgage-interest deduction | **(c)**: the itemized deduction reads `#interest of ASSET` for a home-kind asset, and the asset's shares decide the personal part, so one interest posting never counts twice and any loan `for` a home works; `05-family`'s house interest is written `#interest` | lane D |
 | 16 | a loan's last payment, `principal` | accepted as built (ACTUS) | none |
 | 17 | what the grammar accepts and nothing reads | `match` **leaves the grammar** (its diagnostic names the `also` line that does it); `deposit` is built with K3f; `?` beside `...` stays `cannot-infer` and LANGUAGE says so | lane D (`match`); K3f |
-| 18 | a system's `rates` setting (`spot` or `param NAME`: the IRS yearly average rate for foreign income) is parsed, checked and stored and nothing that runs reads it; `Book::convert_for` and its 177 lines are called only by tests | **wire it in** (LANGUAGE §3 and §14 document it: an expat's foreign wages convert at the IRS yearly rate, `us` brings that rate into the param): the law evaluation's currency conversions and `on gain` basis conversion ask the owner's system policy. Output changes only for a book that sets `rates param`, none today | after C4/C5 (it touches `eval.rs` and `calc.rs`): a small lane |
+| 18 | a system's `rates` policy | **built**: law evaluation and gain basis/proceeds conversion ask the owner's policy. `use us/yearly-rates` opts into the bundled IRS averages; existing books retain spot conversion | finish |
 
 **The gap, and what I am doing about it (2026-10-04, after lane U's plan, `UNIFY.md`).** Lane U read all 55,367 true code lines and
 found that **27,000 is not reachable by unification with the features and the output kept**: its ledger (49 unifications in six
@@ -114,7 +150,7 @@ features kept** (`UNIFY.md` sections 13 to 15): unification ends near 53,000, un
 (sync, why/explain, the forecast, the v3/v4 readers, relators and addresses, part of the diagnostics' quality), under 27,000 also
 removes user-written laws, contracts and loans, and lots and basis. **That choice is the user's.**
 
-**Outstanding, in the order I would take it**
+**Outstanding at 2026-10-04 (historical; superseded by the finish pass above)**
 1. **Decide features or the number** (above), and the **eleven design questions of `lanes/L2L3-map.md` section 10** (every party
    declared; a flow with no counterparty goes to `?`; income and spending as directions; retiring `fmt --upgrade`; ...), each with a
    recommendation. L2/L3 are the one place the language itself can shrink the code (about -270, of which -340 is the mentions walk),
@@ -149,7 +185,7 @@ removes user-written laws, contracts and loans, and lots and basis. **That choic
 
 ## The questions the lanes asked
 
-Kept as written: the reasons behind each decision above. None of these is waiting any more except 1.
+Kept as written: the historical reasons behind each decision above. The current dispositions are in the finish pass above.
 
 1. **`fearless_simd` source access.** The registry source stayed unreadable to the lanes (a permission refusal) and docs.rs is
    blocked by the network policy; nothing was worked around. The API was recovered from our own scratch prototypes, and
@@ -615,7 +651,7 @@ included; the sampled count projected today's state forward.
 Sonnet's session limit was hit once (about 08:40 to 10:40 UTC): lanes C2 and C3 died mid-work and were resumed from their
 transcripts. Their worktrees kept their uncommitted changes. Keep at most three lanes running.
 
-## Known gaps, not hidden
+## Known gaps at the historical baseline (2026-10-04)
 
 - `cargo clippy --workspace -- -D warnings` already fails on the baseline: eight errors in `core` files nobody in v5 has
   touched (`day.rs`, `calendar.rs`, `num.rs`, `tree.rs`, `unit.rs`). Nothing new was added by any lane.

@@ -22,17 +22,15 @@
 //! The state is not in the monitor's `World`, which a checkpoint hashes and a resumed ledger starts from: a ledger that does
 //! not promise carries three empty collections, and a fork of a ledger that does carries the promise with it.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use axiom_core::{Arena, Day, Diagnostic, Id, Loc};
 use axiom_model::promise::{Promises, Residual};
-use axiom_model::{Contract, RuntimeDetail, RuntimeFlow, ScheduleKind, Txn};
+use axiom_model::{Class, Contract, RuntimeDetail, RuntimeFlow, RuntimeTxn, ScheduleKind, Txn};
 
 use crate::ledger::{Ledger, Upcoming};
 use crate::monitor::stream_key;
 use crate::motion::{Amounts, Motion};
 use crate::plan::Plan;
+use crate::streams::Streams;
 use crate::{Cause, OccurrenceOutput, OmittedInputs, Planned, Promise, PromisedFlows, TemplateError};
 
 /// Which occurrence of which stream: how a line that keeps it and a forecast that promises it name the same one.
@@ -58,9 +56,9 @@ struct Ahead {
 pub(crate) struct Promising {
     ahead: Vec<Ahead>,
     /// The due day of every occurrence a line of the journal keeps, by stream: not to be promised again.
-    written: Vec<((usize, bool), Day)>,
+    written: Vec<((usize, u8), Day)>,
     /// Soonest first, one entry for each stream that has an occurrence to come.
-    falling: BinaryHeap<Reverse<(Day, u32)>>,
+    falling: Streams<u32>,
 }
 
 impl Promising {
@@ -76,7 +74,7 @@ impl Promising {
         written.sort_unstable();
         let mut promising = Promising { written, ..Promising::default() };
         for (contract, promise) in promises.by_contract().filter(|&(contract, _)| wanted(contract)) {
-            for schedule in [ScheduleKind::Regular, ScheduleKind::Standing] {
+            for schedule in [ScheduleKind::Regular, ScheduleKind::Standing, ScheduleKind::DepositReturn] {
                 let Some(stream) = promise.stream(schedule) else { continue };
                 let residual = Residual::starting_at(promises, stream.every, after.add_days(1));
                 promising.ahead.push(Ahead { contract, schedule, residual });
@@ -88,12 +86,12 @@ impl Promising {
 
     /// The day the next occurrence falls due.
     pub fn next_due(&self) -> Option<Day> {
-        self.falling.peek().map(|&Reverse((due, _))| due)
+        self.falling.peek().map(|(due, _)| due)
     }
 
     /// The occurrence that falls due next, and the stream moves on to the one after it.
     pub fn take(&mut self, promises: &Promises) -> Option<Occurrence> {
-        let Reverse((due, at)) = self.falling.pop()?;
+        let (due, at) = self.falling.pop()?;
         let ahead = &mut self.ahead[at as usize];
         let occurrence =
             Occurrence { contract: ahead.contract, schedule: ahead.schedule, ordinal: ahead.residual.ordinal(), due };
@@ -108,7 +106,7 @@ impl Promising {
         let Ahead { contract, schedule, residual } = &mut ahead[at];
         while let Some(due) = residual.next() {
             if written.binary_search(&(stream_key(*contract, *schedule), due)).is_err() {
-                falling.push(Reverse((due, at as u32)));
+                falling.push(due, at as u32);
                 return;
             }
             residual.advance(promises);
@@ -265,22 +263,54 @@ impl<'p, 'b, 's> Ledger<'p, 'b, 's> {
         day: Day,
     ) -> OccurrenceOutput {
         let book = self.plan.book;
-        let (flow_start, missing_start) = (self.record.promised_flows.len(), self.record.promise_missing_inputs.len());
+        let (flow_start, missing_start) = (self.record.promised_flows.len(), self.record.missing_inputs.len());
         for runtime in flows {
             let mut retained = runtime.clone();
+            // A planned contract payment drawn from an owner's fund cannot
+            // spend more than that fund holds when it falls due. Written
+            // occurrences remain exactly as stated.
+            if retained.flow.mode == axiom_model::Mode::Planned
+                && retained.ordinal == 0
+                && let RuntimeTxn::ContractOccurrence { contract, schedule, source: None, .. } = retained.txn
+            {
+                let terms = book.contracts[contract].terms_of(schedule);
+                if terms.is_some_and(|terms| {
+                    terms.template.first().is_some_and(|group| group.header.flow.from == retained.flow.from)
+                }) && book.places[retained.flow.from].class == Class::Asset
+                    && !retained.flow.is_exchange()
+                {
+                    let spender = book.runtime_flow_ref(&retained, details).detail().spender.filter(|&entity| {
+                        book.kind("envelope")
+                            .ok()
+                            .is_some_and(|envelope| book.is_a(book.entities[entity].kind, envelope))
+                    });
+                    if let Some(fund) = spender {
+                        let available = self
+                            .world
+                            .holdings
+                            .get(retained.flow.from, retained.flow.out.unit)
+                            .map_or(axiom_core::Qty::ZERO, |slot| {
+                                slot.lots.iter().filter(|lot| lot.tied == Some(fund)).map(|lot| lot.qty).sum()
+                            })
+                            .max(axiom_core::Qty::ZERO);
+                        retained.flow.out.qty = retained.flow.out.qty.min(available);
+                        retained.flow.arrive.qty = retained.flow.arrive.qty.min(available);
+                    }
+                }
+            }
+            let cause = source.map_or_else(|| self.applied(), Cause::Transaction);
+            let amounts = Amounts::written(&retained.flow);
+            let view = book.runtime_flow_ref(&retained, details);
+            self.post(&Motion::from_view_at(book, view, retained.txn, cause, day, amounts, retained.ordinal));
             if let Some(detail) = runtime.detail.and_then(|id| details.get(id).copied()) {
-                retained.detail = Some(self.record.promise_runtime_details.push(detail));
+                retained.detail = Some(self.record.runtime_details.push(detail));
             }
             self.record.promised_flows.push(retained);
-            let cause = source.map_or_else(|| self.applied(), Cause::Transaction);
-            let amounts = Amounts::written(&runtime.flow);
-            let view = book.runtime_flow_view(runtime, details);
-            self.post(&Motion::from_view_at(book, view, runtime.txn, cause, day, amounts, runtime.ordinal));
         }
-        self.record.promise_missing_inputs.extend_from_slice(omitted);
+        self.record.missing_inputs.extend_from_slice(omitted);
         OccurrenceOutput {
             flows: PromisedFlows::of(flow_start..self.record.promised_flows.len()),
-            missing_inputs: OmittedInputs::of(missing_start..self.record.promise_missing_inputs.len()),
+            missing_inputs: OmittedInputs::of(missing_start..self.record.missing_inputs.len()),
         }
     }
 }
@@ -293,15 +323,15 @@ mod tests {
     use crate::source_tests::{day, with_book, with_run};
     use crate::{Ledger, Options, Plan};
 
-    const PRELUDE: &str = "\
-base USD
+    const PRELUDE: &str = r"base USD
 commodity USD
   precision 2
 entity landlord
 entity shop
-account checking : asset
 opening 2026-01-01
   checking 1_000.00 USD
+entity me
+  checking : asset
 ";
 
     fn rent(clauses: &str, journal: &str) -> String {
@@ -353,6 +383,97 @@ opening 2026-01-01
         with_run(&written, day(2026, 6, 30), |book, run| {
             let held = run.holdings.iter().find(|holding| holding.place == book.place("checking").unwrap());
             assert_eq!(held.map(|holding| holding.qty()), Some(Qty(70_000)));
+        });
+    }
+
+    #[test]
+    fn a_contract_forecast_from_a_fund_is_capped_at_its_available_balance() {
+        let source = "\
+base USD
+commodity USD
+  precision 2
+kind envelope : entity
+  restricted
+entity landlord
+entity trip-fund : envelope
+  via savings
+entity other-fund : envelope
+  via savings
+entity me
+  checking : asset
+  savings : asset
+opening 2026-01-01
+  checking 550.00 USD
+2026-01-01 checking -> savings 50.00 USD for trip-fund
+2026-01-01 checking -> savings 500.00 USD for other-fund
+contract flight with landlord
+  100.00 USD monthly on 15 from trip-fund
+  from 2026-01-15
+  until 2026-02-15
+";
+        with_book(source, |book| {
+            let plan = Plan::new(book);
+            let mut ledger = plan.start(Options { today: parse("2026-01-01"), relaxed: false });
+            ledger.advance(parse("2026-01-01"));
+            ledger.reach(parse("2026-02-15"));
+            ledger.promise(|_| true);
+            ledger.advance(parse("2026-02-15"));
+            let recorded = ledger.recorded();
+            let (first, second) = (&recorded.planned[0], &recorded.planned[1]);
+            let first_flows = first.made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
+            let second_flows = second.made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
+            assert_eq!(
+                first_flows[0].flow.out.qty,
+                Qty(5_000),
+                "source {:?}, detail {:?}, owner {:?}",
+                book.places[first_flows[0].flow.from].role,
+                book.runtime_flow_ref(&first_flows[0], &recorded.runtime_details).detail().spender,
+                first_flows[0].flow.owner
+            );
+            assert_eq!(second_flows[0].flow.out.qty, Qty::ZERO, "the next promise cannot spend an empty fund");
+            let usd = book.commodity("USD").unwrap();
+            let savings = book.place("savings").unwrap();
+            assert_eq!(ledger.balance(savings, usd), Qty(50_000), "the posted amounts match the recorded cap");
+            let trip_fund = book.entity("trip-fund").unwrap();
+            let other_fund = book.entity("other-fund").unwrap();
+            let run = ledger.finish();
+            let holding = run.holdings.iter().find(|holding| holding.place == savings && holding.unit == usd).unwrap();
+            let tied = |fund| holding.lots.iter().filter(|lot| lot.tied == Some(fund)).map(|lot| lot.qty).sum::<Qty>();
+            assert_eq!(tied(trip_fund), Qty::ZERO);
+            assert_eq!(tied(other_fund), Qty(50_000), "one envelope cannot spend another's parcels");
+        });
+    }
+
+    #[test]
+    fn an_ordinary_checking_contract_is_not_capped_by_its_balance() {
+        let source = "\
+base USD
+commodity USD
+  precision 2
+entity landlord
+entity me
+  checking : asset
+opening 2026-01-01
+  checking 50.00 USD
+contract rent with landlord
+  100.00 USD monthly on 15 from checking
+  from 2026-01-15
+  until 2026-01-15
+";
+        with_book(source, |book| {
+            let plan = Plan::new(book);
+            let mut ledger = plan.start(Options { today: parse("2026-01-01"), relaxed: false });
+            ledger.advance(parse("2026-01-01"));
+            ledger.reach(parse("2026-01-15"));
+            ledger.promise(|_| true);
+            ledger.advance(parse("2026-01-15"));
+            let recorded = ledger.recorded();
+            let planned = &recorded.planned[0];
+            let flows = planned.made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
+            assert_eq!(flows[0].flow.out.qty, Qty(10_000));
+            let checking = book.place("checking").unwrap();
+            let usd = book.commodity("USD").unwrap();
+            assert_eq!(ledger.balance(checking, usd), Qty(-5_000), "ordinary checking may overdraft as promised");
         });
     }
 
@@ -464,7 +585,7 @@ opening 2026-01-01
             let mut ledger = promising(&plan, "2026-03-15", "2026-04-30");
             let planned = ledger.promise_through(parse("2026-04-30")).unwrap();
             let recorded = ledger.recorded();
-            let flows = planned.made.unwrap().flows(recorded.promised_flows).unwrap();
+            let flows = planned.made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
             assert_eq!((flows.len(), flows[0].flow.day, flows[0].flow.out.qty), (1, parse("2026-04-15"), Qty(10_000)));
         });
     }

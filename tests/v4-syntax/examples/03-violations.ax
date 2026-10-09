@@ -11,18 +11,20 @@ entity me : person
   filing single
   lives us
 
+  wallet : asset
+    holds BTC
+
 entity acme : employer
-entity fidelity
+entity fidelity : broker
+  retirement : 401k
+  brokerage : brokerage
+  college : 529-plan
+    benificiary me
 entity chase
+  checking : deposit
+  education-fund : deposit
 entity trader-joes : grocer
 entity theater
-
-account checking : deposit at chase
-account education-fund : deposit at chase
-account retirement : 401k at fidelity
-account brokerage : brokerage at fidelity
-account wallet : asset
-  holds BTC
 
 commodity BTC : crypto
   precision 8
@@ -34,8 +36,6 @@ entity scholarship : grant
   until 2026-12-31
 
 // A misspelled property is refused at the declaration.
-account college : 529-plan at fidelity
-  benificiary me
 // expect: unknown property `benificiary`, with `beneficiary` suggested.
 
 opening 2025-12-31

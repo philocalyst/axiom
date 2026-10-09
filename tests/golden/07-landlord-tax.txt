@@ -1,101 +1,38 @@
-error[assertion]: deposit-bank holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:21:1]
-   │
-21 │ 2025-02-28 deposit-bank = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-21 + 2025-02-28 deposit-bank = 2_400.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:22:1]
-   │
-22 │ 2025-02-28 deposits     = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-22 + 2025-02-28 deposits     = 2_400.00 USD !
-
-error[assertion]: bills holds 0.00 USD, not 14,200.00 USD
-   ╭─[journal/2025/09.ax:40:1]
-   │
-40 │ 2025-09-30 bills        = 14_200 USD
-   │ ──────────────────┬─────────────────
-   │                   ╰── 14,200.00 USD more than the ledger holds
-   │
-   = note: 14,200.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-40 + 2025-09-30 bills        = 14_200 USD !
-
-error[assertion]: deposit-bank holds -2,400.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:25:1]
-   │
-25 │ 2025-10-31 deposit-bank = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── another 2,500.00 USD more than the ledger holds
-   │
-   = note: the 2,400.00 USD gap reported at an earlier assertion is carried; only what is new is
-           explained here
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-25 + 2025-10-31 deposit-bank = 2_500.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:26:1]
-   │
-26 │ 2025-10-31 deposits     = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,500.00 USD more than the ledger holds
-   │
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-26 + 2025-10-31 deposits     = 2_500.00 USD !
-
-✗ 5 errors
-✗ rests on a book with 5 errors (`axiom check` lists them): what they touch may be wrong
-
 Taxes 2025 for me
 
 Counted
   Tally                            Amount  From
   ──────────────────────────────────────────────────────────────
   project
-    rental-net              -4,157.62 USD  period end
+    recaptured              10,178.42 USD  journal/2025/12.ax:21
+    short-term-gains        10,178.42 USD  journal/2025/12.ax:21
+    rental-net             -17,340.18 USD  period end
   ──────────────────────────────────────────────────────────────
   us
+    wages                   96,000.00 USD  12 sources
+    total-income            78,659.82 USD  13 sources
     payments                14,580.00 USD  12 sources
-    wages                   74,076.00 USD  12 sources
-    total-income            69,918.38 USD  13 sources
     salt                     4,380.00 USD  2 sources
-    long-term-gains         37,730.58 USD  journal/2025/12.ax:21
+    long-term-gains         13,481.25 USD  2 sources
     itemized                 4,380.00 USD  period end
     deductions              15,750.00 USD  period end
-    net-long-term-gains     37,730.58 USD  period end
-    agi                    107,648.96 USD  period end
-    taxable-income          91,898.96 USD  period end
-    income-tax              12,490.62 USD  period end
-    total-tax               12,490.62 USD  period end
+    net-long-term-gains     13,481.25 USD  period end
+    agi                    102,319.49 USD  period end
+    taxable-income          86,569.49 USD  period end
+    income-tax              13,015.59 USD  period end
+    total-tax               13,015.59 USD  period end
   ──────────────────────────────────────────────────────────────
     us/rental
-      rental-expenses       28,882.62 USD  33 sources
-      rental-depreciation   10,049.33 USD  12 sources
+      rental-expenses       31,886.76 USD  34 sources
+      rental-depreciation   10,178.42 USD  16 sources
       rental-income         24,725.00 USD  12 sources
-      investment-income     62,030.58 USD  11 sources
+      investment-income     47,959.67 USD  11 sources
 
 Owed
   Owed                  To   Due                Amount  From
   ────────────────────────────────────────────────────────────────
   us
-    federal-income-tax  irs  2026-04-15  -2,089.38 USD  period end
+    federal-income-tax  irs  2026-04-15  -1,564.41 USD  period end
   ────────────────────────────────────────────────────────────────
-  Total owed                             -2,089.38 USD
+  Total owed                             -1,564.41 USD
   · Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.

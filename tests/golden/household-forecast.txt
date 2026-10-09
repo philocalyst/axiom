@@ -1,36 +1,22 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Forecast to 2027-04-15
 
 Liquid net worth
   Month end       Committed       Net worth
   ─────────────────────────────────────────
-  2026-03-31  25,492.63 USD   77,697.73 USD
-  2026-04-30  27,018.36 USD   80,323.46 USD
-  2026-05-31  28,662.49 USD   83,067.59 USD
-  2026-06-30  30,306.62 USD   85,811.72 USD
-  2026-07-31  29,632.35 USD   86,237.45 USD
-  2026-08-31  27,676.48 USD   84,181.58 USD
-  2026-09-30  29,320.61 USD   86,925.71 USD
-  2026-10-31  30,846.34 USD   89,551.44 USD
-  2026-11-30  32,490.47 USD   92,295.57 USD
-  2026-12-31  36,021.20 USD   97,326.30 USD
-  2027-01-31  37,035.33 USD   99,440.43 USD
-  2027-02-28  38,679.46 USD  102,184.56 USD
-  2027-03-31  40,323.59 USD  104,928.69 USD
-  2027-04-15  48,051.74 USD  107,861.49 USD
+  2026-03-31  26,592.63 USD   77,597.73 USD
+  2026-04-30  28,118.36 USD   80,223.46 USD
+  2026-05-31  29,762.49 USD   82,967.59 USD
+  2026-06-30  31,406.62 USD   85,711.72 USD
+  2026-07-31  30,732.35 USD   86,137.45 USD
+  2026-08-31  28,776.48 USD   84,081.58 USD
+  2026-09-30  30,420.61 USD   86,825.71 USD
+  2026-10-31  31,946.34 USD   89,451.44 USD
+  2026-11-30  33,590.47 USD   92,195.57 USD
+  2026-12-31  37,121.20 USD   97,226.30 USD
+  2027-01-31  38,135.33 USD   99,340.43 USD
+  2027-02-28  39,779.46 USD  102,084.56 USD
+  2027-03-31  41,423.59 USD  104,828.69 USD
+  2027-04-15  43,671.71 USD  107,761.49 USD
   · Committed: money in hand, less what is owed on debts with no term and on obligations as they
     fall due, in USD, after plans, recurring flows found in history and what they can still give.
     Investments and property are net worth, not liquid. Variable spending is not in it.
@@ -45,58 +31,58 @@ What recurs
   chase → savings (chase)           monthly   49.73 USD  2026-04-30  seen 3 times
 
 Contract occurrences
-  Contract                                 Every          Amount  Next
-  ──────────────────────────────────────────────────────────────────────────
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-04-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-04-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-04-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-05-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-05-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-05-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-06-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-06-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-06-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-07-01
-  summer-trip · checking → travel-agent    yearly   2,200.00 USD  2026-07-10
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-07-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-07-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-08-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-08-13
-  fall-tuition · checking → state-u        yearly   3,600.00 USD  2026-08-15
-  utility-bill · checking → utility        monthly    120.00 USD  2026-08-16
-  529-tuition · college → state-u          yearly   1,200.00 USD  2026-08-20
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-09-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-09-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-09-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-10-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-10-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-10-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-11-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-11-13
-  utility-bill · checking → utility        monthly    120.00 USD  2026-11-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2026-12-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2026-12-13
-  bonus · acme → checking                  yearly   4,000.00 USD  2026-12-15
-  utility-bill · checking → utility        monthly    120.00 USD  2026-12-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2027-01-01
-  next-renter-policy · checking → insurer  yearly     630.00 USD  2027-01-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2027-01-13
-  utility-bill · checking → utility        monthly    120.00 USD  2027-01-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2027-02-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2027-02-13
-  utility-bill · checking → utility        monthly    120.00 USD  2027-02-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2027-03-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2027-03-13
-  utility-bill · checking → utility        monthly    120.00 USD  2027-03-16
-  apartment-rent · checking → landlord     monthly  2,850.00 USD  2027-04-01
-  paycheck · acme → checking               monthly  8,000.00 USD  2027-04-13
+  Contract                                 Every           Amount  Next
+  ───────────────────────────────────────────────────────────────────────────
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-04-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-04-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-04-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-05-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-05-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-05-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-06-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-06-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-06-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-07-01
+  summer-trip · checking → travel-agent    yearly    2,200.00 USD  2026-07-10
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-07-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-07-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-08-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-08-13
+  fall-tuition · checking → state-u        yearly    3,600.00 USD  2026-08-15
+  utility-bill · checking → utility        monthly     120.00 USD  2026-08-16
+  529-tuition · college → state-u          yearly    1,200.00 USD  2026-08-20
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-09-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-09-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-09-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-10-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-10-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-10-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-11-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-11-13
+  utility-bill · checking → utility        monthly     120.00 USD  2026-11-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2026-12-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2026-12-13
+  bonus · acme → me                        yearly    8,000.00 USD  2026-12-15
+  utility-bill · checking → utility        monthly     120.00 USD  2026-12-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2027-01-01
+  next-renter-policy · checking → insurer  yearly      630.00 USD  2027-01-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2027-01-13
+  utility-bill · checking → utility        monthly     120.00 USD  2027-01-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2027-02-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2027-02-13
+  utility-bill · checking → utility        monthly     120.00 USD  2027-02-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2027-03-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2027-03-13
+  utility-bill · checking → utility        monthly     120.00 USD  2027-03-16
+  apartment-rent · checking → landlord     monthly   2,850.00 USD  2027-04-01
+  paycheck · acme → me                     monthly  16,000.00 USD  2027-04-13
 
 Obligations coming due
-  Due         Obligation                To          Amount
-  ────────────────────────────────────────────────────────
-  2027-04-15  nonqualified-529-penalty  irs      34.94 USD
-  2027-04-15  federal-income-tax        irs  -3,945.16 USD
-  2027-04-15  ca-income-tax             ftb  -1,985.13 USD
+  Due         Obligation                To        Amount
+  ──────────────────────────────────────────────────────
+  2027-04-15  nonqualified-529-penalty  irs    34.94 USD
+  2027-04-15  federal-income-tax        irs   -54.77 USD
+  2027-04-15  ca-income-tax             ftb  -395.49 USD
 
 Problems ahead
   Date  Problem

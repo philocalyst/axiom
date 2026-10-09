@@ -135,11 +135,7 @@ mod tests {
     fn a_broken_row_is_skipped_and_the_next_is_read() {
         assert_eq!(
             rows("a,\"b\" x\nc,d\n\"never"),
-            [
-                vec!["broken: text follows the closing quote"],
-                vec!["c".into(), "d".into()],
-                vec!["broken: the quote is never closed"]
-            ]
+            [vec!["broken: text follows the closing quote"], vec!["c", "d"], vec!["broken: the quote is never closed"]]
         );
     }
 

@@ -10,9 +10,11 @@
 //!    returned (it reverses now), lowest flow first;
 //! 3. `Source`: journal flows and written contract occurrences, interleaved
 //!    in source transaction/flow order;
-//! 4. `ClaimChange`: explicit claim write-offs after same-day movements;
-//! 5. `Assert`: end-of-day balance assertions, in declaration order;
-//! 6. `Deadline`: `by` laws whose date this is, and `each` laws whose period
+//! 4. `Measure`: purpose-bearing quantities recorded after same-day value
+//!    movements and before claim write-offs;
+//! 5. `ClaimChange`: explicit claim write-offs after same-day movements;
+//! 6. `Assert`: end-of-day balance assertions, in declaration order;
+//! 7. `Deadline`: `by` laws whose date this is, and `each` laws whose period
 //!    closes this day (a month's last day, December 31, or an `each year
 //!    closing` law's closing day), in rule order.
 //!
@@ -27,16 +29,16 @@
 //! that day.
 //!
 //! The facts are not stored as one sorted stream. Flows, kept occurrences,
-//! assertions, splits, settlement changes and claim changes are each already
-//! sorted, and deadlines come from a heap that holds the next one of every
-//! timed rule. [`Timeline`] merges those sparse streams with cursors.
+//! measures, assertions, splits, settlement changes and claim changes are
+//! each already sorted, and deadlines come from a heap that holds the next one
+//! of every timed rule. [`Timeline`] merges those sparse streams with cursors.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use axiom_core::calendar::Window;
 use axiom_core::{Day, Days, Id, Period};
-use axiom_model::{Book, Closing, Flow, Law, Mode, Rule, Subject, Trigger, Txn, Value};
+use axiom_model::{Book, Closing, Flow, Law, Measure, Mode, Rule, Subject, Trigger, Txn, Value};
 
 use crate::State;
 use crate::checkpoint::CheckpointPhase;
@@ -52,6 +54,8 @@ pub(crate) enum Fact {
     Settle(Id<Flow>),
     /// A source-ordered journal flow or a written contract occurrence.
     Source(SourceOrder, SourceFact),
+    /// A journal measure, which can fire purpose laws but moves no value.
+    Measure(Id<Measure>),
     /// Full write-off of all remaining claims from one source transaction.
     ClaimChange(u32),
     Assert(u32),
@@ -111,13 +115,14 @@ pub(crate) fn start(book: &Book, events: &Events) -> Option<Day> {
     };
     let flow = book.flows.iter().find_map(real);
     let occurrences = book.txns.iter().filter_map(|(_, txn)| txn.occurrence.map(|_| txn.day));
+    let measures = book.measures.values().map(|measure| measure.day);
     let others = [
         book.asserts.first().map(|a| a.day),
         events.changes.first().map(|&(day, _)| day),
         book.splits.first().map(|s| s.day),
         book.claim_changes.first().map(|change| change.day),
     ];
-    others.into_iter().chain([flow]).flatten().chain(occurrences).min()
+    others.into_iter().chain([flow]).flatten().chain(occurrences).chain(measures).min()
 }
 
 /// The last day the journal has a fact on. Periods close and deadlines fire up
@@ -131,7 +136,8 @@ pub(crate) fn last_fact(book: &Book, events: &Events) -> Option<Day> {
     let last_change = events.changes.last().map(|&(day, _)| day);
     let last_occurrence = book.txns.iter().filter_map(|(_, txn)| txn.occurrence.map(|_| txn.day)).max();
     let last_claim_change = book.claim_changes.last().map(|change| change.day);
-    [last_flow, last_assert, last_change, last_occurrence, last_claim_change].into_iter().flatten().max()
+    let last_measure = book.measures.values().map(|measure| measure.day).max();
+    [last_flow, last_assert, last_change, last_occurrence, last_claim_change, last_measure].into_iter().flatten().max()
 }
 
 /// A `by` law's date for one subject, or the day an `each` law closes a period.
@@ -233,6 +239,7 @@ enum Stream {
     Split,
     Flow,
     Occurrence,
+    Measure,
     Change,
     ClaimChange,
     Assert,
@@ -240,10 +247,11 @@ enum Stream {
 }
 
 impl Stream {
-    const ALL: [Stream; 7] = [
+    const ALL: [Stream; 8] = [
         Stream::Split,
         Stream::Flow,
         Stream::Occurrence,
+        Stream::Measure,
         Stream::Change,
         Stream::ClaimChange,
         Stream::Assert,
@@ -255,6 +263,7 @@ impl Stream {
             Fact::Split(_) => Stream::Split,
             Fact::Source(_, SourceFact::Flow(_)) => Stream::Flow,
             Fact::Source(_, SourceFact::Occurrence(_)) => Stream::Occurrence,
+            Fact::Measure(_) => Stream::Measure,
             Fact::Settle(_) => Stream::Change,
             Fact::ClaimChange(_) => Stream::ClaimChange,
             Fact::Assert(_) => Stream::Assert,
@@ -269,8 +278,8 @@ impl Stream {
 #[derive(Clone)]
 pub(crate) struct Timeline {
     /// How many facts of each stream but the deadlines were consumed.
-    done: [usize; 6],
-    heads: [Option<Moment>; 7],
+    done: [usize; 7],
+    heads: [Option<Moment>; 8],
     /// The next deadline of every timed rule that has one, soonest first.
     due: BinaryHeap<Reverse<Deadline>>,
     /// What closed on the day of the last deadline, by law, subject and the
@@ -286,8 +295,8 @@ impl Timeline {
         let first =
             rules.enumerate().filter_map(|(at, (rule, schedule))| schedule.first(at as u32, rule, plan.schedule_start));
         let mut timeline = Timeline {
-            done: [0; 6],
-            heads: [None; 7],
+            done: [0; 7],
+            heads: [None; 8],
             due: first.map(Reverse).collect(),
             closed: (Day::MIN, Vec::new()),
         };
@@ -322,6 +331,9 @@ impl Timeline {
         timeline.done[Stream::Flow as usize] = book.flows.as_slice().partition_point(|flow| flow.day <= day);
         timeline.done[Stream::Occurrence as usize] =
             plan.occurrence_txns.partition_point(|&id| book.txns[id].day <= day);
+        timeline.done[Stream::Measure as usize] = book.measures.as_slice().partition_point(|measure| {
+            measure.day < day || (phase != CheckpointPhase::AfterFlows && measure.day == day)
+        });
         timeline.done[Stream::Change as usize] = changes.partition_point(|&(when, _)| when <= day);
         timeline.done[Stream::ClaimChange as usize] = book.claim_changes.partition_point(|change| change.day <= day);
         timeline.done[Stream::Assert as usize] =
@@ -381,6 +393,10 @@ impl Timeline {
                     ),
                 })
             }),
+            Stream::Measure => book
+                .measures
+                .get(Id::new(at() as u32))
+                .map(|measure| Moment { day: measure.day, fact: Fact::Measure(Id::new(at() as u32)) }),
             Stream::Change => plan.events.changes.get(at()).map(|&(day, id)| Moment { day, fact: Fact::Settle(id) }),
             Stream::ClaimChange => book
                 .claim_changes
@@ -449,6 +465,7 @@ mod tests {
             Moment { day, fact: Fact::Settle(b) },
             Moment { day, fact: Fact::Source(SourceOrder { txn: 1, flow: 0 }, SourceFact::Flow(a)) },
             Moment { day, fact: Fact::Source(SourceOrder { txn: 1, flow: 1 }, SourceFact::Flow(b)) },
+            Moment { day, fact: Fact::Measure(Id::new(1)) },
             Moment { day, fact: Fact::ClaimChange(0) },
             Moment { day, fact: Fact::Assert(0) },
             Moment { day, fact: Fact::Deadline(3, Days::on(day)) },
@@ -456,9 +473,11 @@ mod tests {
         ];
         assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(
-            Moment::end_of(day) >= order[5]
+            Moment::end_of(day) >= order[6]
                 && Moment::after_flows(day) >= order[3]
                 && Moment::after_flows(day) < order[4]
+                && order[3] < order[4]
+                && order[4] < order[5]
         );
     }
 
@@ -471,6 +490,7 @@ mod tests {
             Moment { day, fact: Fact::Source(SourceOrder { txn: 5, flow: 0 }, SourceFact::Flow(Id::new(9))) };
         let claim = Moment { day, fact: Fact::ClaimChange(0) };
         let assertion = Moment { day, fact: Fact::Assert(0) };
-        assert!(first < next_flow && next_flow < claim && claim < assertion);
+        let measure = Moment { day, fact: Fact::Measure(Id::new(0)) };
+        assert!(first < next_flow && next_flow < measure && measure < claim && claim < assertion);
     }
 }

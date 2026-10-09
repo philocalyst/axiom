@@ -6,7 +6,7 @@
 //! text to `Run`.
 #![allow(clippy::inconsistent_digit_grouping)]
 
-use axiom_core::{Day, FileId};
+use axiom_core::{Day, FileId, Qty};
 use axiom_model::{Book, Source};
 use axiom_syntax::Folder;
 
@@ -72,14 +72,14 @@ fn holding<'r>(book: &Book, run: &'r Run, place: &str, unit: &str) -> Option<&'r
 
 #[test]
 fn computed_assertion_amount_is_evaluated_during_reconciliation() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-account assets/checking
 opening 2026-01-30
   assets/checking 50 USD
 2026-01-31 assets/checking = 50% of 100 USD
+entity me
+  assets/checking : asset
 ";
     with_run(text, day(2026, 1, 31), |book, run| {
         assert!(run.diagnostics.is_empty(), "the computed assertion evaluates and matches: {:?}", run.diagnostics);
@@ -89,14 +89,14 @@ opening 2026-01-30
 
 #[test]
 fn a_computed_assertion_reports_its_evaluated_value_when_it_does_not_match() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-account assets/checking
 opening 2026-01-30
   assets/checking 40 USD
 2026-01-31 assets/checking = 50% of 100 USD
+entity me
+  assets/checking : asset
 ";
     with_run(text, day(2026, 1, 31), |_, run| {
         let mismatch = run
@@ -139,17 +139,17 @@ asset condo : property
 
 #[test]
 fn a_written_contract_occurrence_posts_its_materialized_flows_once() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
 entity lumen
-account checking
 contract payroll with lumen
   6_173 USD monthly on 15 into checking
   from 2026-01-01
   until 2026-01-31
 2026-01-15 payroll
+entity me
+  checking : asset
 ";
     with_run(text, day(2026, 1, 15), |book, run| {
         let checking = book.place("checking").unwrap();
@@ -174,24 +174,41 @@ contract payroll with lumen
 
 #[test]
 fn temporal_peak_and_low_keep_intraday_extrema() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
-account checking
-  law intraday-history
-    always
-    warn peak(balance, year) <= 150 USD \"intraday peak exceeded\"
-    warn low(balance, year) >= 150 USD \"intraday low fell short\"
-account reserve
-account incoming
 opening 2026-01-01
   checking 100 USD
 2026-02-01 incoming -> checking 100 USD
 2026-02-01 checking -> reserve 50 USD
-";
+entity me
+  checking : asset
+    law intraday-history
+      always
+      warn peak(balance, year) <= 150 USD "intraday peak exceeded"
+      warn low(balance, year) >= 150 USD "intraday low fell short"
+  reserve : asset
+  incoming : asset
+"#;
 
-    with_run(text, day(2026, 12, 31), |_, run| {
+    with_run(text, day(2026, 12, 31), |book, run| {
+        // The output history is deliberately end-of-day, while a temporal
+        // law observes each intermediate state on the day it runs. This is
+        // the oracle that prevents U30 from replacing the sampler with a
+        // direct `Steps::extremes` read: those histories see 150 USD, but the
+        // law sees the transient 200 USD before the transfer leaves.
+        let checking = book.place("checking").unwrap();
+        let usd = book.commodity("USD").unwrap();
+        let (position, _) = run
+            .histories
+            .positions()
+            .find(|(_, position)| (position.place, position.unit) == (checking, usd))
+            .expect("checking has a balance history");
+        let eod = run.histories.steps(position).extremes();
+        let year = axiom_core::calendar::Window::containing(axiom_core::Period::Year, day(2026, 12, 31)).days();
+        assert_eq!(eod.peak(year), Some(Qty(150_00)));
+        assert_eq!(eod.low(year), Some(Qty(100_00)));
+
         assert_eq!(
             run.violations.iter().map(|violation| violation.cause).collect::<Vec<_>>(),
             [crate::Cause::Flow(axiom_core::Id::new(1)), crate::Cause::Flow(axiom_core::Id::new(1))],
@@ -220,19 +237,19 @@ opening 2026-01-01
 
 #[test]
 fn temporal_owner_balance_ignores_the_in_flight_state_of_an_internal_transfer() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
 law owner-floor
   always
-  warn value(low(balance, year), USD) >= 100 USD \"the owner's total fell\"
-account checking
-account savings
+  warn value(low(balance, year), USD) >= 100 USD "the owner's total fell"
 opening 2025-12-31
   checking 100 USD
 2026-02-01 checking -> savings 100 USD
-";
+entity me
+  checking : asset
+  savings : asset
+"#;
 
     with_run(text, day(2026, 12, 31), |book, run| {
         let law = book.law("owner-floor").expect("the owner law is compiled");
@@ -275,32 +292,33 @@ entity me : person
 
 #[test]
 fn place_entity_tests_follow_endpoint_role_and_account_owner() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
-kind payer : entity
-entity tax-office : payer
-account checking
+kind wallet : asset
+  law from-is-counterparty
+    on in
+    when from is market
+    warn 0 < 0 "outside source matches its named party"
+  law from-is-owner
+    on out
+    when from is me
+    warn 0 < 0 "an owned account matches its owner, not an outside party"
   law owner-is-owner
     on out
     when self.owner is me
-    warn 0 < 0 \"an account still matches its owner\"
-law from-is-counterparty
-  on out
-  when from is market
-  warn 0 < 0 \"outside source matches its named party\"
-law from-is-owner
-  on out
-  when from is me
-  warn 0 < 0 \"an owned account matches its owner, not an outside party\"
-law to-is-counterparty
-  on in
-  when to is payer
-  warn 0 < 0 \"outside recipient matches its named kind\"
+    warn 0 < 0 "an account still matches its owner"
+  law to-is-counterparty
+    on out
+    when to is payer
+    warn 0 < 0 "outside recipient matches its named kind"
+kind payer : entity
+entity tax-office : payer
 2026-01-01 market -> checking 10 USD
 2026-01-02 checking -> tax-office 4 USD
-";
+entity me
+  checking : wallet
+"#;
 
     with_run(text, day(2026, 1, 2), |book, run| {
         let by_message: Vec<_> = run
@@ -312,11 +330,11 @@ law to-is-counterparty
             by_message,
             [
                 ("outside source matches its named party", crate::Cause::Flow(axiom_core::Id::new(0))),
-                ("an account still matches its owner", crate::Cause::Flow(axiom_core::Id::new(1))),
                 (
                     "an owned account matches its owner, not an outside party",
                     crate::Cause::Flow(axiom_core::Id::new(1))
                 ),
+                ("an account still matches its owner", crate::Cause::Flow(axiom_core::Id::new(1))),
                 ("outside recipient matches its named kind", crate::Cause::Flow(axiom_core::Id::new(1))),
             ],
             "an Outside place matches its endpoint entity, while an account matches its owner"
@@ -343,14 +361,14 @@ fn counted_in_us(text: &str, tally: &str) -> Vec<i64> {
 
 #[test]
 fn the_interest_of_a_home_is_itemized_once_whoever_wrote_it_and_a_rentals_is_a_rental_cost() {
-    let text = "\
-base USD
+    let text = r"base USD
 use us/rental
 entity me : person
   born 1988-02-10
   lives us
+  checking : deposit
 entity lender : lender
-account checking : bank
+entity plumber : contractor
 asset house : home
 asset flat : rental-home
   in-service 2024-01-01
@@ -362,20 +380,22 @@ opening 2025-01-01
   checking 50_000 USD
 2025-01-15 checking -> lender 1_000 USD #interest of house
 2025-01-20 checking -> lender 400 USD #interest of flat
+2025-01-22 checking -> plumber 250 USD #repair of house
+2025-01-25 checking -> plumber 300 USD #repair of flat
 2025-02-01 mortgage
 ";
     // The loan's first payment has 500.00 of interest (6% of 100,000.00 for a month) and the line written by hand 1,000.00:
     // each is counted once, as a deduction of the home, and the flat's 400.00 is a cost of renting it and no deduction.
+    // Repairs follow the same property scope: the flat's repair is a rental expense; the personal home's repair is not.
     assert_eq!(counted_in_us(text, "itemized"), [1_000_00, 500_00]);
-    assert_eq!(counted_in_us(text, "rental-expenses"), [400_00]);
+    assert_eq!(counted_in_us(text, "rental-expenses"), [400_00, 300_00]);
 }
 
 #[test]
 fn hsa_basis_zero_contribution_and_against_medical_reimbursement() {
     let source = |withdrawal: &str| {
         format!(
-            "\
-base USD
+            r"base USD
 use std
 use us/hsa
 kind clinic : org
@@ -383,12 +403,12 @@ kind clinic : org
 entity me : person
   born 1988-02-10
   lives us
+  checking : deposit
+    owner me
+  hsa : hsa
+    owner me
+    coverage self-only
 entity dentist : clinic
-account checking : bank
-  owner me
-account hsa : hsa
-  owner me
-  coverage self-only
 opening 2024-12-31
   checking 1_240 USD
 2025-01-02 checking -> hsa 1_240 USD
@@ -449,16 +469,13 @@ opening 2024-12-31
 
 // ─── Paying out of an envelope ──────────────────────────────────────────────
 
-const ENVELOPES: &str = "\
-base USD
+const ENVELOPES: &str = r"base USD
 commodity USD
   precision 2
 kind envelope : entity
   restricted
 
-account assets/checking
-account assets/savings
-purpose car-maintenance : spending
+purpose car-maintenance
 entity car-repair
 
 entity trip-fund : envelope
@@ -471,6 +488,9 @@ opening 2025-09-01
 
 2025-09-06 checking -> savings 500 USD for trip-fund
 2025-09-07 checking -> savings 200 USD for car-fund
+entity me
+  assets/checking : asset
+  assets/savings : asset
 ";
 
 /// The parcels of `savings` that are tied, as `(entity, quantity)`.
@@ -490,8 +510,7 @@ fn a_payment_out_of_an_envelope_takes_that_envelopes_parcels() {
 
 #[test]
 fn custom_kind_defaults_inherit_and_nearer_kind_values_override() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
 kind flagged-account : asset
@@ -501,18 +520,19 @@ kind flagged-account : asset
   law mark
     on in
     when self.marked
-    require not self.marked \"the inherited kind default is active\"
+    require not self.marked "the inherited kind default is active"
 kind inherited-account : flagged-account
 kind overridden-account : flagged-account
   marked false
-account checking
-account inherited : inherited-account
-account overridden : overridden-account
 opening 2026-01-01
   checking 20 USD
 2026-01-01 checking -> inherited 1 USD
 2026-01-01 checking -> overridden 1 USD
-";
+entity me
+  checking : asset
+  inherited : inherited-account
+  overridden : overridden-account
+"#;
     with_run(text, day(2026, 1, 1), |_, run| {
         assert_eq!(
             run.violations.iter().map(|violation| violation.day).collect::<Vec<_>>(),
@@ -549,8 +569,7 @@ fn an_overspent_envelope_leaves_the_other_envelopes_alone() {
 
 #[test]
 fn a_payment_written_out_of_an_envelope_is_judged_by_its_laws_not_dodged() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
 kind envelope : entity
@@ -558,13 +577,11 @@ kind envelope : entity
   has grant-purpose purpose
   law purpose
     on spend
-    require purpose is self.grant-purpose \"envelope money spent on something else\"
+    require purpose is self.grant-purpose "envelope money spent on something else"
 
-purpose car-maintenance : spending
-purpose dining : spending
+purpose car-maintenance
+purpose dining
 
-account assets/checking
-account assets/savings
 entity restaurant
 entity mechanic
 
@@ -578,7 +595,10 @@ opening 2025-09-01
 2025-09-07 checking -> savings 200 USD for car-fund
 2025-10-10 savings -> restaurant 20 USD #dining
 2025-10-20 savings -> mechanic 150 USD #car-maintenance
-";
+entity me
+  assets/checking : asset
+  assets/savings : asset
+"#;
     with_run(text, day(2025, 12, 31), |book, run| {
         let broken: Vec<_> =
             run.violations.iter().map(|v| run.diagnostics[v.diagnostic as usize].message.as_str()).collect();
@@ -592,8 +612,7 @@ opening 2025-09-01
 
 #[test]
 fn what_a_members_own_laws_count_is_also_a_line_of_the_households_year() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
 kind person : entity
@@ -603,31 +622,31 @@ kind ira : asset
   law limit
     on in
     count value(amount, USD) as contributions
-    require value(tally(contributions), USD) <= 700 USD \"over the limit\"
+    require value(tally(contributions), USD) <= 700 USD "over the limit"
 
 law close
   each year
   count tally(contributions) as reported
 
-account assets/checking
-  owner family
-account assets/alex-ira : ira
-  owner alex
-account assets/jordan-ira : ira
-  owner jordan
-
 entity family : household
+  assets/checking : asset
+    owner family
 entity alex : person
   member family
+  assets/alex-ira : ira
+    owner alex
 entity jordan : person
   member family
+
+  assets/jordan-ira : ira
+    owner jordan
 
 opening 2025-01-01
   checking 5_000 USD
 
 2025-04-01 checking -> alex-ira 500 USD
 2025-04-02 checking -> jordan-ira 500 USD
-";
+"#;
     with_run(text, day(2026, 1, 31), |book, run| {
         let name = |entity: axiom_core::Id<axiom_model::Entity>| book.name(book.entities[entity].path);
         let counted: Vec<_> = run.effects.iter().map(|e| (book.name(e.name), name(e.owner), e.amount.qty.0)).collect();
@@ -644,26 +663,27 @@ opening 2025-01-01
 
 /// A year's payments toward an estimate, judged by a law that closes the year on
 /// January 15.
-const CLOSING: &str = "\
-base USD
+const CLOSING: &str = r#"base USD
 commodity USD
   precision 2
-purpose estimate : spending
+purpose estimate
   law paid
     on flow
     count value(amount, USD) as paid
-account assets/checking
 entity treasury
+entity estimated
 
 law close
   each year closing 01-15
-  require value(tally(paid), USD) <= 120 USD \"over the estimate\"
+  require value(tally(paid), USD) <= 120 USD "over the estimate"
 
 opening 2025-01-01
   checking 1_000 USD
 
 2025-06-01 checking -> treasury 100 USD #estimate for 2025
-";
+entity me
+  assets/checking : asset
+"#;
 
 /// The last payment is dated on the closing day, and written after the flow of a later day.
 #[test]
@@ -794,15 +814,13 @@ fn a_flow_applied_on_a_day_already_closed_is_late_for_its_closings() {
 // ─── A tally of another year ────────────────────────────────────────────────
 
 /// What was paid in a year, and each year's law reading the year before it.
-const YEARS: &str = "\
-base USD
+const YEARS: &str = r"base USD
 commodity USD
   precision 2
-purpose estimate : spending
+purpose estimate
   law paid
     on flow
     count value(amount, USD) as paid
-account assets/checking
 entity treasury
 
 law look-back
@@ -815,6 +833,8 @@ opening 2025-01-01
 
 2025-06-01 checking -> treasury 100 USD #estimate
 2026-06-01 checking -> treasury 30 USD #estimate
+entity me
+  assets/checking : asset
 ";
 
 #[test]
@@ -834,14 +854,12 @@ fn a_tally_is_read_for_the_year_asked_and_for_this_one_without_asking() {
 
 /// Opening cost and a later improvement are separate basis parts; the cash paid
 /// for the improvement leaves checking but does not create another condo unit.
-const REBASED: &str = "\
-base USD
+const REBASED: &str = r"base USD
 commodity USD
   precision 2
 kind property : thing
 purpose improvement : capital
   of asset
-account assets/checking
 entity contractor
 asset condo : property
 
@@ -850,6 +868,8 @@ opening 2025-01-01
   condo basis 1_000 USD since 2024-01-01
 
 2025-02-15 checking -> contractor 100 USD #improvement of condo
+entity me
+  assets/checking : asset
 ";
 
 /// The opening cost and improvement remain separate attributable asset parts;
@@ -870,8 +890,7 @@ fn an_improvement_adds_basis_without_changing_the_asset_quantity() {
     });
 }
 
-const PART_DEPRECIATION: &str = "\
-base USD
+const PART_DEPRECIATION: &str = r"base USD
 commodity USD
   precision 2
 kind property : thing
@@ -885,7 +904,6 @@ purpose improvement : capital
   of asset
 purpose sale : capital
   of asset
-account assets/checking
 entity seller
 entity buyer
 asset condo : property
@@ -895,6 +913,8 @@ opening 2025-01-01
   checking 2_000 USD
 
 2025-01-02 checking -> seller 1_000 USD #purchase of condo
+entity me
+  assets/checking : asset
 ";
 
 #[test]
@@ -941,8 +961,7 @@ fn sale_consumes_through_its_day_before_realizing_asset_gain() {
 
 #[test]
 fn mid_month_straight_line_closes_half_of_sale_month_before_gain() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
 kind property : thing
@@ -956,7 +975,6 @@ purpose purchase : capital
   of asset
 purpose sale : capital
   of asset
-account assets/checking
 entity seller
 entity buyer
 asset condo : property
@@ -967,6 +985,8 @@ opening 2025-01-01
 
 2025-01-02 checking -> seller 1_200 USD #purchase of condo
 2025-02-15 checking <- buyer  1_500 USD #sale of condo
+entity me
+  assets/checking : asset
 ";
     with_run(text, day(2025, 2, 28), |book, run| {
         let errors: Vec<_> = run
@@ -1007,8 +1027,7 @@ fn a_cash_assertion_explains_the_payment_which_funded_an_improvement() {
 /// about lots. `kind` is what the euros are: legal tender, or a thing kept for what it will fetch.
 fn spent_euros(kind: &str) -> String {
     format!(
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind currency : commodity
@@ -1017,9 +1036,7 @@ kind good : commodity
 commodity EUR : {kind}
   precision 2
 
-account assets/checking
-account assets/wallet
-purpose food : spending
+purpose food
 entity grocer
 
 opening 2025-01-01
@@ -1029,6 +1046,9 @@ opening 2025-01-01
 2025-02-05 checking 1_150 USD -> wallet 1_000 EUR
 2025-03-01 EUR = 1.2 USD
 2025-03-01 wallet -> grocer 1_500 EUR #food
+entity me
+  assets/checking : asset
+  assets/wallet : asset
 "
     )
 }
@@ -1054,12 +1074,10 @@ fn anything_else_that_differs_is_still_ambiguous_without_a_policy() {
 #[test]
 fn an_itemized_paid_for_split_keeps_the_header_and_each_legs_due_override() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
-purpose rent : spending
-account assets/checking
+purpose rent
 entity ben
 entity cleo
 entity landlord
@@ -1070,13 +1088,13 @@ opening 2025-02-01
   landlord 1_050 USD #rent
   landlord 1_050 USD #rent for ben
   landlord 1_050 USD #rent for cleo due 2025-03-15
+entity me
+  assets/checking : asset
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
-purpose rent : spending
-account assets/checking
+purpose rent
 entity ben
 entity cleo
 entity landlord
@@ -1087,6 +1105,8 @@ opening 2025-02-01
   -> landlord 1_050 USD #rent
   -> landlord 1_050 USD #rent for ben
   -> landlord 1_050 USD #rent for cleo due 2025-03-15
+entity me
+  assets/checking : asset
 ",
     ] {
         with_book(text, |book| {
@@ -1132,12 +1152,10 @@ opening 2025-02-01
 
 #[test]
 fn separate_owes_statements_keep_each_debtor_and_due_day() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose rent : spending
-account assets/checking
+purpose rent
 entity ben
 entity cleo
 entity landlord
@@ -1146,6 +1164,8 @@ opening 2025-02-01
 
 2025-03-01 ben owes landlord 1_050 USD due 2025-03-08 #rent
 2025-03-01 cleo owes landlord 1_050 USD due 2025-03-15 #rent
+entity me
+  assets/checking : asset
 ";
     with_run(text, day(2025, 4, 1), |_, run| {
         let overdue: Vec<_> =
@@ -1162,19 +1182,19 @@ opening 2025-02-01
 
 // ─── The fee legs of an exchange ────────────────────────────────────────────
 
-const TRADES: &str = "\
-base USD
+const TRADES: &str = r"base USD
 commodity USD
   precision 2
 commodity VTI
   precision 0
-purpose fees : spending
+purpose fees
 
-account assets/broker
-account assets/checking
 opening 2024-01-01
   checking 5_000 USD
   broker   10 VTI basis 1_000 USD since 2020-01-01
+entity me
+  assets/broker : asset
+  assets/checking : asset
 ";
 
 #[test]
@@ -1208,20 +1228,20 @@ fn a_purchase_that_states_its_basis_keeps_it() {
 }
 
 /// Conversions with a fee paid beside them, written as a split, as `examples/08-expat` writes its Wise transfers.
-const WISE: &str = "\
-base USD
+const WISE: &str = r"base USD
 commodity USD
   precision 2
 commodity EUR
   precision 2
-purpose fees : spending
+purpose fees
 entity wise
-account assets/us-checking
-account assets/girokonto
 opening 2025-06-01
   us-checking 20_000 USD
 2025-06-27 EUR = 1.1660 USD
 2025-07-08 EUR = 1.1673 USD
+entity me
+  assets/us-checking : asset
+  assets/girokonto : asset
 ";
 
 /// 9,500.00 USD sent through Wise: a 55.10 USD fee leg, and the euros the rest bought.
@@ -1264,8 +1284,7 @@ fn a_leg_that_arrives_beside_an_exchange_is_no_cost_of_it() {
 #[test]
 fn wash_sale_carries_a_loss_into_a_later_replacement_lot() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1277,10 +1296,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking 1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1289,9 +1304,13 @@ opening 2026-01-01
 2026-01-20 checking 250 USD -> fidelity-brokerage 2.500 VTI basis 125 USD
 2026-02-05 fidelity-brokerage 10.000 VTI -> checking 500 USD
 2026-02-20 checking 250 USD -> fidelity-brokerage 2.500 VTI basis 125 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1303,10 +1322,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking           1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1315,6 +1330,11 @@ opening 2026-01-01
 2026-01-20 checking                      -> fidelity-brokerage 2.500 VTI @ 100.00 USD basis 125 USD
 2026-02-05 fidelity-brokerage 10.000 VTI -> checking                     @ 50.00 USD
 2026-02-20 checking                      -> fidelity-brokerage 2.500 VTI @ 100.00 USD basis 125 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
     ] {
         with_run(text, day(2026, 2, 28), |book, run| {
@@ -1370,8 +1390,7 @@ opening 2026-01-01
 #[test]
 fn wash_sale_replacement_capacity_is_not_reused_by_a_later_sale() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1383,10 +1402,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking 1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1394,9 +1409,13 @@ opening 2026-01-01
 2026-01-15 fidelity-brokerage 2.500 VTI -> checking 125 USD
 2026-01-20 checking 250 USD -> fidelity-brokerage 2.500 VTI basis 125 USD
 2026-02-01 fidelity-brokerage 2.500 VTI -> checking 125 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1408,10 +1427,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking           1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1419,6 +1434,11 @@ opening 2026-01-01
 2026-01-15 fidelity-brokerage 2.500 VTI -> checking                     @ 50.00 USD
 2026-01-20 checking                     -> fidelity-brokerage 2.500 VTI @ 100.00 USD basis 125 USD
 2026-02-01 fidelity-brokerage 2.500 VTI -> checking                     @ 50.00 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
     ] {
         with_run(text, day(2026, 2, 1), |book, run| {
@@ -1455,8 +1475,7 @@ opening 2026-01-01
 #[test]
 fn wash_sale_allocates_each_loss_to_distinct_replacement_shares() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1468,10 +1487,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking 1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1479,9 +1494,13 @@ opening 2026-01-01
 
 2026-01-20 checking 500 USD -> fidelity-brokerage 10.000 VTI basis 500 USD
 2026-02-05 fidelity-brokerage 10.000 VTI -> checking 500 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1493,10 +1512,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking           1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1504,6 +1519,11 @@ opening 2026-01-01
 
 2026-01-20 checking                      -> fidelity-brokerage 10.000 VTI @ 50.00 USD basis 500 USD
 2026-02-05 fidelity-brokerage 10.000 VTI -> checking                      @ 50.00 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
     ] {
         with_run(text, day(2026, 2, 6), |book, run| {
@@ -1544,8 +1564,7 @@ opening 2026-01-01
 #[test]
 fn reselling_a_tacked_replacement_preserves_the_original_holding_period() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1557,10 +1576,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking 1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1569,9 +1584,13 @@ opening 2026-01-01
 2026-01-20 checking 250 USD -> fidelity-brokerage 2.500 VTI basis 125 USD
 2026-02-01 fidelity-brokerage 5.000 VTI -> checking 250 USD
 2026-02-05 checking 500 USD -> fidelity-brokerage 5.000 VTI basis 250 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind security : commodity
@@ -1583,10 +1602,6 @@ kind brokerage : asset
     carry -gain to amount.unit within 30d
 commodity VTI : security
   precision 3
-account assets/checking
-account assets/fidelity-brokerage : brokerage
-  select fifo
-
 opening 2026-01-01
   checking           1_000 USD
   fidelity-brokerage 5.000 VTI basis 270 USD since 2026-01-01
@@ -1595,6 +1610,11 @@ opening 2026-01-01
 2026-01-20 checking                     -> fidelity-brokerage 2.500 VTI @ 100.00 USD basis 125 USD
 2026-02-01 fidelity-brokerage 5.000 VTI -> checking                     @ 50.00 USD
 2026-02-05 checking                     -> fidelity-brokerage 5.000 VTI @ 100.00 USD basis 250 USD
+entity me
+  assets/checking : asset
+  assets/fidelity-brokerage : brokerage
+    select fifo
+
 ",
     ] {
         with_run(text, day(2026, 2, 6), |book, run| {
@@ -1629,20 +1649,20 @@ opening 2026-01-01
 
 // ─── Value recognized ahead of the window it belongs to ─────────────────────
 
-const INSURANCE: &str = "\
-base USD
+const INSURANCE: &str = r"base USD
 commodity USD
   precision 2
-purpose insurance : spending
+purpose insurance
 budget insurance 1_200 USD yearly
-purpose rent : spending
+purpose rent
 budget rent 100 USD monthly
-account assets/checking
 entity insurer
 entity landlord
 
 opening 2025-09-01
   checking 5_000 USD
+entity me
+  assets/checking : asset
 ";
 
 /// What the limits read in each window, as `(first day, counted)`, for a purpose budget.
@@ -1665,19 +1685,19 @@ fn broken<'r>(book: &Book, run: &'r Run) -> Vec<&'r str> {
 
 #[test]
 fn native_budget_limit_is_evaluated_from_its_linked_budget() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 100 USD monthly
-account checking
 entity landlord
 opening 2025-09-01
   checking 500 USD
 2025-09-05 checking -> landlord 101 USD #food
+entity me
+  checking : asset
 ";
-    with_run(&text, day(2025, 9, 30), |book, run| {
+    with_run(text, day(2025, 9, 30), |book, run| {
         assert!(run.diagnostics.iter().all(|diagnostic| diagnostic.code != "assertion-expression"));
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
         let violations: Vec<_> = run.violations.iter().filter(|violation| violation.law == budget.law).collect();
@@ -1696,20 +1716,20 @@ opening 2025-09-01
 
 #[test]
 fn native_share_budget_reads_the_other_purpose_total() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose earnings : income
-purpose fun : spending
+purpose earnings
+purpose fun
 budget fun 10% of #earnings monthly
-account checking
 entity employer
 entity cinema
 2025-09-01 checking <- employer 1_000 USD #earnings
 2025-09-05 checking -> cinema   120 USD   #fun
+entity me
+  checking : asset
 ";
-    with_run(&text, day(2025, 9, 30), |book, run| {
+    with_run(text, day(2025, 9, 30), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native share budget declaration");
         let violations: Vec<_> = run.violations.iter().filter(|violation| violation.law == budget.law).collect();
         assert_eq!(violations.len(), 1, "the 10% allowance is exceeded: {violations:?}");
@@ -1726,20 +1746,20 @@ entity cinema
 
 #[test]
 fn native_carry_budget_compares_cumulative_spending_to_cumulative_allowance() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 100 USD monthly carries
-account checking
 entity grocer
 opening 2025-09-01
   checking 1_000 USD
 2025-09-05 checking -> grocer 120 USD #food
 2025-10-05 checking -> grocer 120 USD #food
+entity me
+  checking : asset
 ";
-    with_run(&text, day(2025, 10, 31), |book, run| {
+    with_run(text, day(2025, 10, 31), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
         let violations: Vec<_> = run.violations.iter().filter(|violation| violation.law == budget.law).collect();
         assert_eq!(violations.len(), 2, "the overspend is reported in each affected month: {violations:?}");
@@ -1769,21 +1789,21 @@ opening 2025-09-01
 
 #[test]
 fn native_carry_budget_rechecks_computed_limits_at_each_historical_period() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose fun : spending
+purpose fun
 budget fun (10% of total(in, month)) monthly carries
-account checking
 entity employer
 entity cinema
 2025-09-01 checking <- employer 1_000 USD
 2025-09-05 checking -> cinema   120 USD   #fun
 2025-10-01 checking <- employer 2_000 USD
 2025-10-05 checking -> cinema   220 USD   #fun
+entity me
+  checking : asset
 ";
-    with_run(&text, day(2025, 10, 31), |book, run| {
+    with_run(text, day(2025, 10, 31), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
         let violations: Vec<_> = run.violations.iter().filter(|violation| violation.law == budget.law).collect();
         assert_eq!(violations.len(), 2, "the allowance is evaluated once per historical month: {violations:?}");
@@ -1804,20 +1824,20 @@ entity cinema
 
 #[test]
 fn native_carry_budget_restores_terms_after_a_temporary_change() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 100 USD monthly carries
-account checking
 entity grocer
 2025-09-05 checking -> grocer 120 USD #food
 2025-10-01 #food now budget 200 USD monthly until 2025-10-31
 2025-10-05 checking -> grocer 210 USD #food
 2025-11-05 checking -> grocer 90 USD #food
+entity me
+  checking : asset
 ";
-    with_run(&text, day(2025, 11, 30), |book, run| {
+    with_run(text, day(2025, 11, 30), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
         let mut readings: Vec<_> = run
             .headroom
@@ -1840,13 +1860,11 @@ entity grocer
 
 #[test]
 fn native_carry_budget_splits_periods_at_dated_cadence_changes() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 100 USD monthly carries
-account checking
 entity grocer
 opening 2025-01-01
   checking 2_000 USD
@@ -1856,6 +1874,8 @@ opening 2025-01-01
 2025-01-20 checking -> grocer 200 USD #food
 2025-03-05 checking -> grocer 100 USD #food
 2025-04-05 checking -> grocer 101 USD #food
+entity me
+  checking : asset
 ";
     with_run(text, day(2025, 4, 30), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
@@ -1875,13 +1895,11 @@ opening 2025-01-01
 
 #[test]
 fn native_carry_setting_is_inherited_when_a_dated_change_omits_it() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 100 USD monthly
-account checking
 entity grocer
 opening 2025-01-01
   checking 1_000 USD
@@ -1890,6 +1908,8 @@ opening 2025-01-01
 2025-01-05 checking -> grocer 120 USD #food
 2025-02-05 checking -> grocer 80 USD #food
 2025-03-05 checking -> grocer 110 USD #food
+entity me
+  checking : asset
 ";
     with_run(text, day(2025, 3, 31), |book, run| {
         let (_, budget) = book.budgets.iter().next().expect("native budget declaration");
@@ -1910,18 +1930,18 @@ opening 2025-01-01
 
 #[test]
 fn native_carry_budget_limit_overflow_is_a_fault_not_wrapped_arithmetic() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-purpose food : spending
+purpose food
 budget food 1_000_000_000_000_000 USD yearly carries
-account checking
 entity grocer
 opening 2025-01-01
   checking 10 USD
 2025-01-05 checking -> grocer 1 USD #food
 2125-01-05 checking -> grocer 1 USD #food
+entity me
+  checking : asset
 ";
     with_run(text, day(2125, 1, 31), |_, run| {
         assert!(
@@ -1930,6 +1950,48 @@ opening 2025-01-01
             run.diagnostics
         );
     });
+}
+
+#[test]
+fn a_running_position_total_that_overflows_is_reported_and_skipped() {
+    with_run_sources(
+        &[
+            ("std.ax", include_str!("../../systems/src/std.ax"), true),
+            ("r13-sum-overflow.ax", include_str!("../../../tests/mistakes/robust/r13-sum-overflow.ax"), false),
+        ],
+        day(2026, 4, 30),
+        |book, run| {
+            let arithmetic: Vec<_> =
+                run.diagnostics.iter().filter(|diagnostic| diagnostic.code == "arithmetic").collect();
+            assert_eq!(arithmetic.len(), 8, "each overflowing daily flow is skipped: {arithmetic:#?}");
+            assert!(run.diagnostics.iter().all(|diagnostic| diagnostic.code == "arithmetic"));
+            let checking = holding(book, run, "checking", "USD").expect("the last representable balance remains held");
+            assert_eq!(checking.qty(), Qty(9_200_000_000_000_100_000));
+        },
+    );
+}
+
+#[test]
+fn a_self_transfer_debits_before_crediting_the_same_position() {
+    let mut text = String::from("base USD\nuse std\n\n");
+    let first = day(2026, 1, 8);
+    for offset in 0..92 {
+        let (year, month, day) = Day(first.0 + offset).ymd();
+        text.push_str(&format!("{year:04}-{month:02}-{day:02} opening-source -> checking 1_000_000_000_000_000 USD\n"));
+    }
+    text.push_str(
+        "2026-04-10 me/checking -> me/checking 1_000_000_000_000_000 USD\n\nentity me : person\n  checking : deposit\nentity opening-source : org\n",
+    );
+
+    with_run_sources(
+        &[("std.ax", include_str!("../../systems/src/std.ax"), true), ("axiom.ax", &text, false)],
+        day(2026, 4, 10),
+        |book, run| {
+            assert!(run.diagnostics.iter().all(|diagnostic| diagnostic.code != "arithmetic"), "{:?}", run.diagnostics);
+            let checking = holding(book, run, "checking", "USD").expect("the checking position remains held");
+            assert_eq!(checking.qty(), Qty(9_200_000_000_000_000_000));
+        },
+    );
 }
 
 #[test]
@@ -1943,14 +2005,18 @@ fn a_flow_recognized_for_next_year_is_in_next_years_headroom_before_anything_els
 }
 
 #[test]
-fn an_accrual_that_alone_breaks_a_limit_is_reported_once_however_much_lands_after() {
+fn a_native_budget_warning_tracks_its_latest_total_after_the_limit_breaks() {
     let text = format!(
         "{INSURANCE}2025-12-12 checking -> insurer 1_300 USD #insurance for 2026\n2026-01-05 checking -> insurer 50 USD #insurance\n"
     );
     with_run(&text, day(2026, 2, 14), |book, run| {
         let broken = broken(book, run);
         assert_eq!(broken.len(), 1, "{broken:?}");
-        assert!(broken[0].contains("1,300.00 USD in 2026 against a limit of 1,200.00 USD, over by 100.00 USD"));
+        assert!(
+            broken[0].contains("1,350.00 USD in 2026 against a limit of 1,200.00 USD, over by 150.00 USD"),
+            "{}",
+            broken[0]
+        );
         assert_eq!(read(book, run, "insurance").last().unwrap().1, 1_350_00, "and the reading goes on counting");
     });
 }
@@ -1995,15 +2061,15 @@ fn a_planned_flow_reaches_the_months_ahead_as_its_ledger_advances() {
 
 #[test]
 fn computed_journal_amounts_are_evaluated_before_a_flow_lands() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
 opening 2026-01-01
   checking 20 USD
 2026-01-02 checking -> savings 50% of 20 USD
+entity me
+  checking : asset
+  savings : asset
 ";
     with_run(text, day(2026, 1, 2), |book, run| {
         assert!(run.diagnostics.is_empty(), "computed journal amount: {:?}", run.diagnostics);
@@ -2016,17 +2082,17 @@ opening 2026-01-01
 
 #[test]
 fn inference_does_not_treat_a_computed_flow_placeholder_as_zero() {
-    let text = "\
-base USD
+    let text = r"base USD
 commodity USD
   precision 2
-account checking
-account savings
 opening 2026-01-01
   checking 100 USD
 2026-01-02 checking -> savings 50% of 20 USD
 2026-01-03 checking -> savings ? USD
 2026-01-04 checking = 70 USD
+entity me
+  checking : asset
+  savings : asset
 ";
     with_run(text, day(2026, 1, 4), |_, run| {
         assert!(
@@ -2038,31 +2104,60 @@ opening 2026-01-01
 }
 
 #[test]
+fn inference_counts_a_future_kept_contract_occurrence_with_a_residual_leg() {
+    let text = r"base USD
+commodity USD
+  precision 2
+entity me
+  checking : asset
+entity employer
+entity irs
+entity cash
+contract paycheck with employer
+  8_000 USD monthly on 13 into me
+  -> irs 880 USD
+  -> checking ...
+  from 2026-02-01
+opening 2026-02-01
+  checking 1_000 USD
+2026-02-08 checking -> cash ? USD
+2026-02-13 paycheck
+2026-02-14 checking = 7_120 USD
+";
+    with_run(text, day(2026, 2, 14), |book, run| {
+        assert!(run.diagnostics.iter().all(|diagnostic| !diagnostic.is_error()), "{:?}", run.diagnostics);
+        let cash = holding(book, run, "cash", "USD").expect("the unknown transfer reaches cash");
+        assert_eq!(cash.qty().0, 100_000);
+        assert_eq!(holding(book, run, "checking", "USD").unwrap().qty().0, 712_000);
+    });
+}
+
+#[test]
 fn a_computed_exchange_keeps_the_explicit_other_side() {
     for text in [
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 commodity EUR
   precision 2
-account checking
-account wallet
 opening 2026-01-01
   checking 20 USD
 2026-01-02 checking 10 USD -> wallet 50% of 20 EUR
+entity me
+  checking : asset
+  wallet : asset
 ",
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 commodity EUR
   precision 2
-account checking
-account wallet
 opening 2026-01-01
   checking 20 USD
 2026-01-02 checking 10 USD -> wallet 50% of 20 EUR
+entity me
+  checking : asset
+  wallet : asset
 ",
     ] {
         with_run(text, day(2026, 1, 2), |book, run| {
@@ -2078,13 +2173,11 @@ opening 2026-01-01
 /// A contract's laws, which no flow used to fire: the ones that judge are read as each of its occurrences posts.
 #[test]
 fn a_law_written_in_a_contract_judges_what_it_promises_and_reads_what_left() {
-    let text = "\
-base USD
+    let text = r#"base USD
 commodity USD
   precision 2
 commodity VTI
 entity lender
-account checking : asset
 opening 2026-01-01
   checking 10_000.00 USD
 contract rent with lender
@@ -2092,17 +2185,19 @@ contract rent with lender
   from 2026-01-01
   law small
     on flow
-    warn value(amount, USD) <= 500.00 USD \"too much\"
+    warn value(amount, USD) <= 500.00 USD "too much"
 contract invest with lender
   buy VTI for 100.00 USD monthly on 15 from checking
   from 2026-01-01
   law spent
     on flow
-    warn amount.unit is USD \"what is judged is what left\"
+    warn amount.unit is USD "what is judged is what left"
 2026-01-02 VTI = 100.00 USD
 2026-01-01 rent
 2026-01-15 invest 5 VTI
-";
+entity me
+  checking : asset
+"#;
     with_run(text, day(2026, 1, 31), |_, run| {
         let codes: Vec<_> = run.diagnostics.iter().map(|diagnostic| diagnostic.code.as_ref()).collect();
         assert!(codes.contains(&"small"), "1,000.00 is more than 500.00: {codes:?}");

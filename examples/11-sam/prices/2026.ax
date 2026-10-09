@@ -1,2 +1,6 @@
 // Mid-market quote used to separate the Paris card conversion's exchange cost.
 2026-02-10 EUR = 1.0912 USD
+
+2026-01-20 VTI = 308.64 USD
+2026-02-20 VTI = 301.20 USD
+2026-03-20 VTI = 304.88 USD

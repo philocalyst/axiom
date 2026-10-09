@@ -2,13 +2,14 @@
 base USD
 use std
 
-account assets/checking : bank
-account equity/opening
-account expenses/food
-  law large-purchase
-    on in
-    when amount is wages
-    warn amount <= 500 USD "large purchase"
+2026-01-08 checking -> ? 84.20 USD #food
+entity me
+opening 2025-12-31
+  checking 1_000 USD
 
-2025-12-31 equity/opening -> checking 1_000 USD
-2026-01-08 checking -> food 84.20 USD
+entity chase : bank
+  checking : deposit
+
+law large-purchase
+  on in
+  when amount is #wages

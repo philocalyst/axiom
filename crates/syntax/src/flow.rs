@@ -170,11 +170,12 @@ impl<'s> Parser<'s> {
             self.selector()?;
         }
         // `.basis` must touch what it follows, and so is no other token.
-        if self.at(Punct::Dot) && self.peek().loc.start == self.lexer.prev_end() {
-            if let Tok::Name("basis") = self.lexer.peek_second().tok {
-                let (dot, word) = (self.bump().loc, self.bump().loc);
-                return self.fail(basis_is_derived(dot.to(word)));
-            }
+        if self.at(Punct::Dot)
+            && self.peek().loc.start == self.lexer.prev_end()
+            && let Tok::Name("basis") = self.lexer.peek_second().tok
+        {
+            let (dot, word) = (self.bump().loc, self.bump().loc);
+            return self.fail(basis_is_derived(dot.to(word)));
         }
         Ok(End { name: Name(self.text(token.loc)), select: self.since(mark) })
     }
@@ -391,26 +392,26 @@ impl<'s> Parser<'s> {
             .label(written, format!("`{party}` is where the flow ends, and the party it went through is `via`"))
             .note("v3 wrote `checking -> paypal 20 USD / etsy-seller`; v4 writes `checking -> etsy-seller 20 USD via paypal`");
         let plain = |end: &End<'_>| end.select.is_empty() && &*end.name != "?";
-        if let Some((from, to)) = header {
-            if let Some(end) = to.end.filter(plain) {
-                let end_loc = self.loc_of(&end.name);
-                let between = &self.src[end_loc.end as usize..slash.start as usize];
-                let via = format!("{party}{between}via {}", &*end.name);
-                diag = diag.fix(
-                    format!("`{}` is who it went through: `via {}`", &*end.name, &*end.name),
-                    end_loc.to(written),
-                    via,
-                );
-                let amount = match (from.amount, to.amount) {
-                    (Some(Quantity::Amount(Amount::Literal(amount))), None)
-                    | (None, Some(Quantity::Amount(Amount::Literal(amount)))) => Some(amount),
-                    _ => None,
-                };
-                if let (Some(source), Some(amount)) = (from.end.filter(plain), amount) {
-                    let bought = format!("{} -> {party} {} #purchase of {}", &*source.name, &*amount, &*end.name);
-                    let how = format!("if `{}` is an asset, it is bought: `#purchase of {}`", &*end.name, &*end.name);
-                    diag = diag.fix(how, self.loc_of(&source.name).to(written), bought);
-                }
+        if let Some((from, to)) = header
+            && let Some(end) = to.end.filter(plain)
+        {
+            let end_loc = self.loc_of(&end.name);
+            let between = &self.src[end_loc.end as usize..slash.start as usize];
+            let via = format!("{party}{between}via {}", &*end.name);
+            diag = diag.fix(
+                format!("`{}` is who it went through: `via {}`", &*end.name, &*end.name),
+                end_loc.to(written),
+                via,
+            );
+            let amount = match (from.amount, to.amount) {
+                (Some(Quantity::Amount(Amount::Literal(amount))), None)
+                | (None, Some(Quantity::Amount(Amount::Literal(amount)))) => Some(amount),
+                _ => None,
+            };
+            if let (Some(source), Some(amount)) = (from.end.filter(plain), amount) {
+                let bought = format!("{} -> {party} {} #purchase of {}", &*source.name, &*amount, &*end.name);
+                let how = format!("if `{}` is an asset, it is bought: `#purchase of {}`", &*end.name, &*end.name);
+                diag = diag.fix(how, self.loc_of(&source.name).to(written), bought);
             }
         }
         self.report(diag)
@@ -439,7 +440,7 @@ impl<'s> Parser<'s> {
     }
 
     /// Notes a header that is spelled the way v4 spelled it: an amount on each side of two named ends, an amount before an
-    /// arrow that has only legs after it, or no subject. What the upgrade can move or drop is a written amount: a marker,
+    /// arrow that has only legs after it, or no subject. The formatter keeps a written amount in its original place,
     /// a share or an `all` has no other spelling yet, and an exchange that names one end is no spelling of anything v4
     /// read.
     fn note_old(&mut self, flow: &Flow<'s>, arrow: Loc) {
@@ -499,6 +500,19 @@ impl<'s> Parser<'s> {
     fn settle_exchange(&mut self, flow: &mut Flow<'s>, arrow: Loc) -> Parse<()> {
         let (from, to) = (flow.from.amount.is_some(), flow.to.amount.is_some());
         let named = flow.course.junction() == Junction::In || flow.from.end.is_some();
+        let has_reason = self
+            .slice(flow.tail)
+            .iter()
+            .any(|clause| matches!(clause.kind, ClauseKind::Purpose(_) | ClauseKind::Description(_)));
+        if flow.course.junction() == Junction::Out
+            && flow.from.end.is_some()
+            && flow.to.end.is_none()
+            && !from
+            && to
+            && has_reason
+        {
+            return Ok(());
+        }
         if from && to && flow.to.end.is_none() {
             return Ok(());
         }

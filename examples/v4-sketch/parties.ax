@@ -14,6 +14,7 @@ entity farmers-market #groceries
 entity lumen        : employer
 entity greystar     : landlord          // Sam's own landlord
 entity rocket       : lender
+  escrow : escrow // property tax and insurance, held by the lender
 entity dana         : tenant            // rents the condo from Sam
 entity mint         : phone-company
 entity figma        : software

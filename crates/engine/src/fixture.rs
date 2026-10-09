@@ -39,7 +39,6 @@ pub(crate) struct Fixture {
     pub food: Id<Place>,
     pub equity: Id<Place>,
     pub unknown: Id<Place>,
-    pub opening: Id<Place>,
     pub card: Id<Place>,
     /// The market's place: revaluations come from and go to it.
     pub market: Id<Place>,
@@ -155,7 +154,6 @@ impl Fixture {
             food: p[10],
             equity: p[12],
             unknown: p[13],
-            opening: p[12],
             card: p[15],
             market: p[16],
             places,
@@ -494,7 +492,7 @@ impl Fixture {
             .expect("no cycles");
         let (schema, holders, facts) = self.facts(kinds.len());
         let k = Id::new(0);
-        let (purposes, [income, spending, capital, transfer]) = Purpose::roots(&mut self.names);
+        let (purposes, [capital, transfer]) = Purpose::roots(&mut self.names);
         let roots = Roots {
             me: self.me,
             unknown: self.unknown_entity,
@@ -511,7 +509,7 @@ impl Fixture {
                 debt_claim: k,
                 contract: k,
             },
-            purposes: PurposeRoots { income, spending, capital, transfer },
+            purposes: PurposeRoots { capital, transfer },
         };
         let places = self.places.len();
         let ends = |(i, flow): (usize, &Flow)| {

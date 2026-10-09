@@ -67,10 +67,12 @@ mod show;
 mod sides;
 mod state;
 mod statement;
+mod streams;
 mod temporal;
 mod timeline;
 mod totals;
 mod traits;
+mod within;
 
 #[cfg(test)]
 mod claim_tests;
@@ -79,15 +81,21 @@ mod debt_tests;
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
+mod gross_paystub_tests;
+#[cfg(test)]
 mod histories_tests;
 #[cfg(test)]
 mod loan_opening_tests;
 #[cfg(test)]
 mod loan_tests;
 #[cfg(test)]
+mod measure_tests;
+#[cfg(test)]
 mod offspring_tests;
 #[cfg(test)]
 mod payment_tests;
+#[cfg(test)]
+mod rates_tests;
 #[cfg(test)]
 mod recognition_tests;
 #[cfg(test)]
@@ -96,6 +104,8 @@ mod source_tests;
 mod split_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod us_paystub_tests;
 
 use std::hash::Hash;
 
@@ -111,10 +121,10 @@ pub use assets::{
 pub use axiom_model::Cause;
 pub use checkpoint::Checkpoint;
 pub use histories::{Extremes, Histories, Position, Steps};
-pub use ledger::Ledger;
+pub use ledger::{FoldEvent, Ledger};
 pub use occurrence::{OccurrenceOutput, TemplateError};
 pub use plan::{Known, Plan, run};
-pub use recognition::{AccrualAt, Counting, Counts, Dealing, Piece, Reaches, Settlement, Share};
+pub use recognition::{AccrualAt, Counting, Counts, Dealing, Piece, Reaches, Settlement, Share, through_claimed};
 pub use sides::Sides;
 
 /// One entity's effective financial share in a place or entity after
@@ -160,7 +170,7 @@ pub struct Options {
 }
 
 /// Everything a fold produced. Indices in [`Cause`] and [`Applied`] point into
-/// these vectors.
+/// the records it owns.
 pub struct Run {
     pub today: Day,
     /// The last day the fold reached: `today`, or the journal's last fact if
@@ -174,44 +184,74 @@ pub struct Run {
     /// What every position held on every day, as the fold recorded it. A fold resumed from a checkpoint (the forecast's) records
     /// from the checkpoint on, so before it a position holds nothing: ask of the run a fold made from its first day.
     pub histories: Histories,
-    pub gains: Vec<Gain>,
-    pub effects: Vec<Effect>,
-    pub violations: Vec<Violation>,
-    /// The last reading of every limit, per law step, subject and window.
-    pub headroom: Vec<Headroom>,
-    pub pads: Vec<Pad>,
+    /// The append-only lists produced by the fold.
+    pub records: Records,
     /// Every asset's parts at the end of the fold, by asset.
     pub assets: Vec<AssetState>,
-    /// Every occurrence a contract expected that the journal kept, and every one that was missed: no line kept it, and
-    /// none can now. An occurrence still within its reach at the horizon is in neither.
-    pub promises: Vec<Promise>,
-    /// Item-level instantiated flows for promises, in promise order. The range
-    /// on each Promise indexes this shared pool.
-    pub promised_flows: Box<[RuntimeFlow]>,
-    /// The flows laws derived from flows that had posted (a card's cash back), in the order they posted, numbered from
-    /// 0: what [`Cause::Derived`] and `RuntimeTxn::Derived` say.
-    pub offspring: Box<[Offspring]>,
-    /// Runtime detail overrides used by `promised_flows`.
-    pub runtime_details: Arena<RuntimeDetail>,
-    /// Unbound required inputs, stored as declaration-order indices. A promise
-    /// range identifies only the inputs omitted by that occurrence.
-    pub missing_inputs: Box<[u16]>,
     /// Claims still open after all settlements: one for each open parcel of a claim place.
     pub open_claims: Box<[OpenClaim]>,
     /// Whether the fold monitored contract occurrences and claims: it always does.
     pub monitor_complete: bool,
-    /// Basis the laws moved: consumed (depreciation) or carried (wash sales).
-    pub adjustments: Vec<Adjustment>,
-    /// The claims `waived` statements forgave, one row for each parcel that was still open.
-    pub written_off: Vec<WriteOff>,
-    /// What each journal flow settled of claims, by flow: what a reader needs to say what the flow counts for.
-    pub settlements: Box<[(Id<Flow>, Settlement)]>,
     /// Carry losses whose statutory replacement window is still open at the
     /// run horizon. Matched and expired requests are removed from this list.
     pub pending_carries: Vec<PendingCarry>,
-    /// How many times each law ran past its `when` filters, by law id.
-    pub checks: Box<[u32]>,
+}
+
+/// The append-only lists a fold records. The ledger lends this same collection
+/// to readers and moves it into the final [`Run`].
+#[derive(Clone, Default)]
+pub struct Records {
+    pub gains: Vec<Gain>,
+    pub effects: Vec<Effect>,
+    /// Basis changes caused by timed asset laws and deferred-loss matching.
+    pub adjustments: Vec<Adjustment>,
+    pub violations: Vec<Violation>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The last reading of every limit, per law step, subject and window.
+    pub headroom: Vec<Headroom>,
+    pub pads: Vec<Pad>,
+    /// The claims `waived` statements forgave, one row for each parcel that was still open.
+    pub written_off: Vec<WriteOff>,
+    /// What each journal flow settled of claims, by flow.
+    pub settlements: Vec<(Id<Flow>, Settlement)>,
+    /// Native contract occurrences already kept by a journal transaction.
+    pub promises: Vec<Promise>,
+    /// The occurrences a forecast ledger posted as they fell due.
+    pub planned: Vec<Planned>,
+    /// Shared item-level flows for promise ranges.
+    pub promised_flows: Vec<RuntimeFlow>,
+    /// The flows laws derived from flows that had posted, in posting order.
+    pub offspring: Vec<Offspring>,
+    /// The first offspring ordinal, including what preceded a fork.
+    pub first_offspring: u32,
+    /// Runtime detail overrides referenced by `promised_flows`.
+    pub runtime_details: Arena<RuntimeDetail>,
+    /// Missing required template inputs, in declaration order within each promise.
+    pub missing_inputs: Vec<u16>,
+    /// How many times each law ran past its `when` filters, by law id.
+    pub checks: Vec<u32>,
+    /// Structured evidence that a loan assertion disagreed with its schedule.
+    pub loan_disagreements: Vec<LoanDisagreement>,
+}
+
+impl Records {
+    fn applied_lengths(&self) -> [usize; 5] {
+        [self.gains.len(), self.effects.len(), self.adjustments.len(), self.violations.len(), self.diagnostics.len()]
+    }
+}
+
+impl std::ops::Deref for Run {
+    type Target = Records;
+
+    fn deref(&self) -> &Self::Target {
+        &self.records
+    }
+}
+
+impl std::ops::DerefMut for Run {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.records
+    }
 }
 
 /// What one occurrence instantiated: a stretch of [`Run::promised_flows`].
@@ -246,6 +286,15 @@ impl Promise {
         let seen = self.kept.map_or(horizon, |(day, _)| day);
         (seen.0 - self.due.0).max(0)
     }
+}
+
+/// The values one loan schedule and a balance assertion found at odds.
+#[derive(Clone, Debug)]
+pub struct LoanDisagreement {
+    /// Index into `Book::asserts`.
+    pub assert: u32,
+    pub contract: Id<Contract>,
+    pub found: axiom_model::promise::Disagreement,
 }
 
 /// One occurrence a forecast posted as it fell due: what it made, or why it could not be made. The ranges are those of
@@ -607,23 +656,27 @@ pub struct Pad {
 /// A ledger's records so far, borrowed: what [`Ledger::recorded`] returns.
 #[derive(Clone, Copy)]
 pub struct Recorded<'a> {
-    pub gains: &'a [Gain],
-    pub effects: &'a [Effect],
-    pub adjustments: &'a [Adjustment],
-    pub violations: &'a [Violation],
-    pub diagnostics: &'a [Diagnostic],
-    /// The occurrences lines kept and the ones nothing kept and nothing can now, in the order they were found.
-    pub promises: &'a [Promise],
-    /// The occurrences a forecast ledger promised, in the order they fell due.
-    pub planned: &'a [Planned],
-    /// What the occurrences kept and promised made: the flows, the inputs they left out, and the details of the flows.
-    pub promised_flows: &'a [RuntimeFlow],
-    /// The flows laws derived, in the order they posted, from the number the first of them has: a ledger resumed from a
-    /// checkpoint numbers on from where its parent ended.
-    pub offspring: &'a [Offspring],
-    pub first_offspring: u32,
+    records: &'a Records,
+    /// Kept as the reader-facing name for omitted inputs.
     pub promised_inputs: &'a [u16],
+    /// Kept as the reader-facing name for pooled promise details.
     pub promised_details: &'a Arena<RuntimeDetail>,
+}
+
+impl<'a> Recorded<'a> {
+    /// Effects recorded by the ledger, with the borrow tied to its records
+    /// rather than to this lightweight reader wrapper.
+    pub fn effects(&self) -> &'a [Effect] {
+        &self.records.effects
+    }
+}
+
+impl std::ops::Deref for Recorded<'_> {
+    type Target = Records;
+
+    fn deref(&self) -> &Self::Target {
+        self.records
+    }
 }
 
 /// What one applied flow caused: ranges into the ledger's records. The
@@ -636,4 +689,16 @@ pub struct Applied {
     pub adjustments: std::ops::Range<usize>,
     pub violations: std::ops::Range<usize>,
     pub diagnostics: std::ops::Range<usize>,
+}
+
+impl Applied {
+    fn lengths(&self) -> [usize; 5] {
+        [self.gains.start, self.effects.start, self.adjustments.start, self.violations.start, self.diagnostics.start]
+    }
+
+    fn from_lengths(starts: [usize; 5], ends: [usize; 5]) -> Applied {
+        let [gains, effects, adjustments, violations, diagnostics] =
+            std::array::from_fn(|index| starts[index]..ends[index]);
+        Applied { gains, effects, adjustments, violations, diagnostics }
+    }
 }

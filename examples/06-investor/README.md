@@ -63,17 +63,15 @@ income at their value on arrival, and a wash sale's disallowed loss has to be ad
   in `axiom available`. The purchase is `espp-cash 8_400.01 USD -> etrade 69.3814 NWND for me`,
   which unties it: the money becomes shares Sam owns. The plan buys at 85% of the lower of the
   offering-date and purchase-date prices, so the shares are worth 3,325.45 USD more than they cost.
-  That is pay, recorded from Northwind as a separate basis adjustment at
-  `etrade[2025-06-30].basis 3_325.45 USD`. The lot's cost is the market value, and the
-  discount is counted once, as wages.
+  The purchase keeps the employee price and states the fair-market basis on the arriving shares.
+  A dated tax law counts the employer-reported discount once as wages without another cash flow.
 - **Crypto**: bitcoin bought twice, swapped for ether inside the exchange (with its 0.6% in the
   rate), 6 ETH moved to a wallet with a network fee paid in ETH, monthly staking rewards taxed at
   their value on arrival (`tax.ax`), a long-term BTC sale and a short-term ETH sale.
 - **A wash sale.** UNH is sold at a loss on 2025-05-27 and ten shares are bought back on
-  2025-06-10. Axiom does not see the 30-day window, so the owner states it: the disallowed 1,978.60 USD
-  is a flow from a place of kind `wash-adjustment` into the basis of the new lot,
-  `fidelity[2025-06-10].basis`. `us` counted the whole loss when the shares were sold; `disallow-wash-loss`
-  in `tax.ax` counts back what the flow moved.
+  2025-06-10. `us/securities` recognizes the 30-day window and carries the disallowed 1,978.60 USD
+  loss into the replacement lot's basis automatically. A separate dated tax law counts the
+  employer/broker-reported 1,978.60 USD disallowance back into short-term gains; no basis flow is written.
 - **Tax-loss harvesting**: VNQ is sold at a loss on 2025-12-16 and SCHH bought the same day.
 - **Netting across terms.** A 200 BND lot bought in 2021 is sold at a loss on 2025-08-19:
   long-term, and larger than the year's other long-term results, so it also reduces the short-term
@@ -84,8 +82,8 @@ income at their value on arrival, and a wash sale's disallowed loss has to be ad
 `python3 ../verify/verify06.py` reads the journal text, without Axiom, and works the return
 and the net worth; the realized gains come from `oracle06.json`, the lot engine's own books.
 The independent calculation agrees with the preserved baseline output to the
-cent. `outputs/` is historical v3 evidence and has not yet been regenerated from the
-native v4 pipeline; do not treat those terminal captures as v4 verification.
+cent. `outputs/` is historical v3 evidence and has not been regenerated from the
+native v5 pipeline; do not treat those terminal captures as current output.
 
 | line | by hand | Axiom |
 |---|---|---|
@@ -117,13 +115,14 @@ lists it among the obligations coming due, the refund as a negative amount. The 
 printed: the ledger starts in September 2024, and a partial year's refund would mean nothing.
 
 The year's long-term loss (584.67 USD) is smaller than its short-term gain, so netting lowers the short-term
-figure and nothing more: no loss deduction, and no loss to carry into 2026. The wash sale adds back
-1,978.60 USD that `us` had already deducted when the UNH shares were sold. Without `disallow-wash-loss` the
-return, worked the same way by hand, would have AGI 198,528.21, taxable income 182,778.21, income tax
+figure and nothing more: no loss deduction, and no loss to carry into 2026. The wash sale carries
+1,978.60 USD into the replacement lot's basis, and the dated tax law adds the stated disallowance back to
+short-term gains. Without that tax add-back, the return, worked the same way by hand, would have AGI
+198,528.21, taxable income 182,778.21, income tax
 36,713.77, no net investment income tax (AGI is under 200,000) and a refund of 3,777.77: 494.12 USD too much
 (474.86 of income tax at 24% and 19.26 of the 3.8% tax).
 
-`axiom check`: no errors, no warnings. The summary reads 331 flows, 25 places, 17 laws enforced and net worth
+`axiom check`: no errors, no warnings. The summary reads 344 flows, 37 places, 20 laws enforced and net worth
 469,860.96 USD.
 
 `axiom balance` (plain): cash and 401(k) 297,655.00 USD (checking 84,554.08, savings 83,100.79, ESPP cash 8,400.00,
@@ -139,44 +138,35 @@ the 401(k), the 10% early-withdrawal penalty (11,773.33 USD) and the federal tax
 
 `axiom gains 2025`: 18 short-term rows (proceeds 62,075.84, basis 57,625.40, gain 4,450.44) and 5 long-term rows
 (23,869.54, 24,454.21, -584.67). The UNH loss of -2,949.54 is in the short-term rows at its full amount; the
-`disallow-wash-loss` law is what adds 1,978.60 back (`axiom why disallow-wash-loss` shows it running once).
+`wash-sale-tax-addback` law counts the stated 1,978.60 USD for tax while `us/securities` carries it into basis.
 
 `axiom lots fidelity`: the 30 VTI of 2020 with the basis the opening states, one VTI lot per month, the FAST parcel
 (50.9847 shares bought before the split, 60 sold in September, 41.9694 left) with its 2024-12-10 date, the
 VXUS lots bought at Fidelity after the older ones moved to Schwab, and the wash-sale lot of UNH: 10 shares at
-302.21 (3,022.10) plus the 1,978.60 adjustment, basis 5,000.70 USD.
+302.21 (3,022.10) plus the 1,978.60 carried loss, basis 5,000.70 USD.
 
 ## Findings this project now demonstrates as fixed
 
-F01 (basis is stated, not inferred from the route: the ESPP discount and the wash adjustment are flows into a lot's
-basis, and the openings carry their cost), F02 (the split is a journal line: parcels double, cost and day kept, prices before
+F01 (arriving lots can state fair-market basis, and wash-sale losses carry into replacement-lot basis; openings carry their cost), F02 (the split is a journal line: parcels double, cost and day kept, prices before
 it stay in the old units), F04 (gains and losses net across terms; the net investment income tax is counted from the
 same lines), F10 (the plan's contributions are held `for espp` until the purchase is `for me`), F17 (three lots older
 than the ledger, in an opening block, with no laws run for the years before the first flow), F19 (`us` has slots
 for deductions, credits, payments and a total: a refund is booked, negative), F25 (`all VXUS`, and an opening that
 states cost and day).
 
-## Native v4 migration status
+## Native v5 verification
 
-The financial source facts and independent 2025 tax/net-worth oracle are retained.
-The native journal now uses named parties and native accounts, and price-list syntax
-is native. The offline model inventory reaches all 33 project files and reports
-three remaining parser errors, all on the two historical ESPP basis adjustment
-flows and one wash-sale basis adjustment. The v4 language represents wash-sale basis
-with `carry` and supports a basis at acquisition; it does not accept the old direct
-`.basis` balancing-flow notation. The two ESPP basis adjustments and one wash-sale
-adjustment remain visible until this project expresses their compensation and basis
-facts through supported semantics.
-Native engine tax/lot outputs have not yet been accepted against this example's
-independent oracle.
+`axiom check` completes without errors or warnings: 344 flows, 37 places, 20 laws,
+and net worth of $469,860.96. The independent verifier passes, and native tax,
+basis, cash, and lot outputs match its preserved figures. ESPP purchases use the
+supported `basis AMOUNT` arrival tail; `us/securities` carries the wash-sale loss
+into replacement-lot basis, while a separate dated law records the reported tax
+add-back. `outputs/` remains historical v3 evidence rather than a regenerated capture.
 
 ## Still open
 
-- **The wash-sale window is not seen.** Axiom has no law that looks 30 days either side of a sale, so the owner
-  writes the adjustment. The holding period does not tack either: the replacement UNH lot is dated 2025-06-10, so
-  it shows as short-term even though the disallowed loss belongs to a lot bought in January.
-- **A purchase with two sources still takes two lines.** The ESPP purchase is the cash the plan held plus, as
-  a second line, the discount into the basis; a single transaction cannot have a cash leg and a basis leg.
+- **Wash-sale holding period does not tack.** The replacement UNH lot is dated 2025-06-10, so it remains
+  short-term even though its basis includes the disallowed loss from a lot bought in January.
 - **`available` prices a withdrawal against the year so far.** It folds the journal to the day and runs the laws on
   to the day the return closes, but knows no pay to come. The journal ends in 2025, so 2026 has no income yet: the
   7,397.22 USD of unrealized gain in the employer stock lies under the standard deduction and costs nothing in the

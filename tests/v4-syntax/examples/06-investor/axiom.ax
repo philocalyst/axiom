@@ -13,6 +13,7 @@ base USD
 
 use std
 use us
+use us/securities
 use us/401k
 
 /// Sam, 34, single, in Seattle: no state income tax, so `lives us` is the whole
@@ -20,4 +21,21 @@ use us/401k
 entity me : person
   born   1991-03-22
   filing single
-  lives  us
+  lives  us/securities
+  checking : deposit
+  savings : deposit
+  espp-cash : cash
+  retirement : 401k
+    employer northwind
+  fidelity : brokerage
+    select hifo
+  schwab : brokerage
+    select fifo
+  etrade : brokerage
+    select fifo
+  coinbase : brokerage
+    holds BTC, ETH, USD
+    select fifo
+  wallet : brokerage
+    holds ETH
+    select fifo

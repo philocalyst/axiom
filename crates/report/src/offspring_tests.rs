@@ -19,15 +19,15 @@ fn card(journal: &str) -> String {
         "base USD
 commodity USD
   precision 2
-purpose rebate : income
-purpose groceries : spending
+purpose rebate
+purpose groceries
 entity me
+  checking : asset
+  visa : card
 entity issuer
 entity shop
 kind card : debt
   also issuer -> self 2% of amount #rebate
-account checking
-account visa : card
 opening 2026-01-01
   checking 1_000.00 USD
 {journal}"

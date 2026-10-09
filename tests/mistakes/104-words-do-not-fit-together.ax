@@ -3,11 +3,11 @@ base USD
 use std
 use us/401k
 
-entity fidelity : org
+entity fidelity : broker
+  jordan/riley/401k
+
 entity jordan : person
 entity riley : person
-
-account jordan/riley/401k at fidelity
 
 opening 2026-01-01
   jordan/riley/401k 5_000 USD

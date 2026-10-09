@@ -1,16 +1,16 @@
 error[unknown-property]: `benificiary` is not a property of an account of kind `529-plan`
-   ╭─[03-violations.ax:38:3]
+   ╭─[03-violations.ax:22:5]
    │
-37 │ account college : 529-plan at fidelity
-38 │   benificiary me
-   │   ───────┬──────
-   │          ╰── no such property
+21 │   college : 529-plan
+22 │     benificiary me
+   │     ───────┬──────
+   │            ╰── no such property
    │
    = note: its properties are `beneficiary`, `closed`, `deductible`, `holds`, `liquidity`, `opened`,
            `select` or `taxed-by-kind`
    = help: did you mean `beneficiary`?
-38 -   benificiary me
-38 +   beneficiary
+22 -     benificiary me
+22 +     beneficiary
 
 error[deferral-limit]: 401(k) deferrals over the yearly limit: 26,000.00 USD in 2026 against a limit of 24,500.00 USD, over by 1,500.00 USD
    ╭─[03-violations.ax:45:1]
@@ -66,11 +66,11 @@ error[purpose]: grant money spent outside its purpose
     │ ───────────────────────────┬───────────────────────────
     │                            ╰── this flow: 300.00 USD of restricted money leaving education-fund
     │
-    ├─[std.ax:156:13] (built in)
+    ├─[std.ax:152:13] (built in)
     │
-156 │     require purpose is self.grant-purpose "grant money spent outside its purpose"
+152 │     require purpose is self.grant-purpose "grant money spent outside its purpose"
     │             ───┬───    ─────────┬────────
-    │                │                ╰── no value (`grant-purpose` is not set)
+    │                │                ╰── #education
     │                ╰── #fun
 
 error[assertion]: checking holds 58,915.80 USD, not 57,915.80 USD
@@ -109,25 +109,15 @@ error[assertion]: checking holds 58,915.80 USD, not 57,915.80 USD
 75 + 2026-12-31 checking       = 57_915.80 USD !
 
 error[deadline]: grant money left unspent at the deadline
-    ╭─[std.ax:157:3] (built in)
+    ╭─[std.ax:153:3] (built in)
     │
-157 │   law deadline
+153 │   law deadline
     │   ──────┬─────
     │         ╰── checked for scholarship on 2026-12-31
-158 │     by self.until
-159 │     require remaining == empty "grant money left unspent at the deadline"
+154 │     by self.until
+155 │     require remaining == empty "grant money left unspent at the deadline"
     │             ────┬────
     │                 ╰── 900.00 USD
-
-warning[purpose-of-its-own]: `purpose` is what the flows with `scholarship` are for, not the grant's own `grant-purpose`
-   ╭─[03-violations.ax:33:3]
-   │
-32 │ entity scholarship : grant
-33 │   purpose education
-   │   ───┬───
-   │      ╰── the purpose of the flows with this party
-   │
-   = help: for the grant's own, write `grant-purpose education`
 
 warning[v4-syntax]: a line is written the v4 way
    ╭─[03-violations.ax:64:21]
@@ -137,7 +127,7 @@ warning[v4-syntax]: a line is written the v4 way
    │                                   ╰── an amount on both sides of the arrow
    │
    = help: an exchange states one amount and its price: `checking -> broker 5.58 VTI @ 268.57 USD`
-   = help: `axiom fmt --upgrade` writes them the v5 way, and checks that the book says the same
+   = help: use the last Axiom release that supports v4 syntax to migrate this source
 
 note[early-withdrawal]: 1,000.00 USD owed to irs as early-withdrawal-penalty, due 2027-04-15
    ╭─[03-violations.ax:50:1]
@@ -158,4 +148,4 @@ note[early-withdrawal]: 1,000.00 USD owed to irs as early-withdrawal-penalty, du
            substantially equal payments, and others in §72(t)(2)), keep the withdrawal and mark it
            `!` with the reason.
 
-✗ 7 errors · 2 warnings · 1 priced
+✗ 7 errors · 1 warning · 1 priced

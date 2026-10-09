@@ -11,10 +11,10 @@ from nativeize import _files, _native_accounts, _native_journal_lines, _native_l
 class NativeOpeningTests(unittest.TestCase):
     def test_seed_accounts_become_one_law_free_opening_group(self):
         paths = {
-            "p1/bank/checking": "p1-checking",
-            "p1/bank/savings": "p1-savings",
-            "p1/retire/k401": "p1-401k",
-            "p1/edu/plan529": "p1-529",
+            "p1/bank/checking": "p1-bank/checking",
+            "p1/bank/savings": "p1-bank/savings",
+            "p1/retire/k401": "p1-custodian/401k",
+            "p1/edu/plan529": "p1/college",
         }
         source = [
             "2024-01-01 p1/opening -> p1/bank/checking 30000.00 USD",
@@ -34,11 +34,11 @@ class NativeOpeningTests(unittest.TestCase):
             output,
             [
                 "opening 2024-01-01",
-                "  p1-checking 30000.00 USD",
-                "  p1-savings 20000.00 USD",
-                "  p1-401k 60000.00 USD",
-                "  p1-529 10000.00 USD",
-                "2024-01-01 p1-checking -> p1-savings 400.00 USD #contribution",
+                "  p1-bank/checking 30000.00 USD",
+                "  p1-bank/savings 20000.00 USD",
+                "  p1-custodian/401k 60000.00 USD",
+                "  p1/college 10000.00 USD",
+                "2024-01-01 p1-bank/checking -> p1-bank/savings 400.00 USD #contribution",
             ],
         )
         self.assertFalse(any("p1-opening" in line for line in output))
@@ -47,8 +47,13 @@ class NativeOpeningTests(unittest.TestCase):
         person = Person(0, random.Random(7), "full", 12)
         places, parties, leaves, payees = _files([person])
         declarations = _native_accounts([person], True, 1, 1.0)
-        self.assertIn("purpose p1-edu : spending", declarations)
-        self.assertNotIn("entity p1-opening", declarations)
+        self.assertIn("purpose p1-edu\n", declarations)
+        self.assertIn("grant-purpose p1-edu-tuition-university", declarations)
+        self.assertIn("entity p1-bank : bank", declarations)
+        self.assertIn("  checking : deposit", declarations)
+        self.assertIn("entity p1-custodian : broker", declarations)
+        self.assertIn("  brokerage : brokerage", declarations)
+        self.assertNotIn("account p1-checking", declarations)
         self.assertIn("purpose p1-edu-tuition : education", declarations)
         self.assertIn("purpose p1-edu-books : p1-edu", declarations)
         combined_cap = (
@@ -59,7 +64,9 @@ class NativeOpeningTests(unittest.TestCase):
         self.assertIn("law p1-edu-budget-tuition", declarations)
         self.assertEqual(declarations.count("when owner is p1"), 2)
         self.assertEqual(declarations.count(combined_cap), 2)
-        self.assertNotIn("purpose spending", declarations)
+        self.assertNotIn(": spending", declarations)
+        self.assertNotIn(": income", declarations)
+        self.assertIn("entity p1-interest-source : org #interest", declarations)
 
         accounts = set(places.values())
         tuition = _native_line(

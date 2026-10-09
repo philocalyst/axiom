@@ -31,7 +31,7 @@ opening 2025-01-01
 2025-01-22 personal-checking ->   restaurant        76.56 USD  #dining
 2025-01-22 car               used 34 MI                        #business-mile for brightwave
 2025-01-27 personal-checking ->   trader-joes       70.82 USD  #groceries
-2025-01-31 tax-vault         <-   interest-source   14.70 USD  #interest-income for vault
+2025-01-31 tax-vault         <-   interest-source   14.70 USD  #interest for vault
 2025-01-31 business-card     =    113.19 USD
 2025-01-31 business-checking =    5_470.44 USD
 2025-01-31 personal-checking =    3_486.98 USD

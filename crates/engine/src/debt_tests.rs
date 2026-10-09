@@ -19,13 +19,12 @@ use crate::source_tests::{day, with_run};
 
 fn prelude(books: &str) -> String {
     format!(
-        "\
-base USD
+        r"base USD
 commodity USD
   precision 2
 kind payable : debt
   claim
-purpose utilities : spending
+purpose utilities
   law bills
     on flow
     count amount as bill-spending
@@ -35,10 +34,10 @@ purpose utilities : spending
   law owed
     on flow
     count open(^b1) as b1-owed
-account checking
-account owed-to-ben : payable
 entity me
   books {books}
+  checking : asset
+  owed-to-ben : payable
 entity pge
 entity ben
 entity bob
@@ -368,11 +367,9 @@ fn a_bill_with_no_purpose_has_no_recognition_to_wait_for() {
 /// balance and no parcel, and what is paid to `bank` settles the bill and not the loan.
 #[test]
 fn a_loan_with_the_lender_a_bill_is_from_is_a_balance_in_a_tab_of_its_own() {
-    let text = "\
-use std
+    let text = r"use std
 base USD
 entity bank
-account checking
 opening 2026-01-01
   checking 100_000 USD
 contract mortgage with bank
@@ -383,6 +380,8 @@ contract mortgage with bank
 2026-01-20 me owes bank 70 USD due 2026-03-01 ^b1
 2026-02-01 mortgage
 2026-02-10 checking -> bank 70 USD ^b1
+entity me
+  checking : asset
 ";
     let sources = [("std.ax", include_str!("../../systems/src/std.ax"), true), ("main.ax", text, false)];
     let sources: Vec<_> = sources

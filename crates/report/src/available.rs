@@ -60,7 +60,7 @@ pub(crate) fn from_ledger<'s>(view: View<'s, '_, '_>, ledger: &Ledger, horizon: 
 
     let mut baseline = ledger.fork();
     baseline.advance(horizon);
-    let baseline = owing(view, baseline.recorded().effects);
+    let baseline = owing(view, &baseline.recorded().effects);
     let mut reach = Vec::new();
     for &(holding, span) in &slow {
         for (owner, qty) in view
@@ -69,7 +69,7 @@ pub(crate) fn from_ledger<'s>(view: View<'s, '_, '_>, ledger: &Ledger, horizon: 
             .filter(|(owner, qty)| view.whose.includes(owner.owner) && !qty.is_zero())
         {
             reach.push(Reach::of(
-                &ledger,
+                ledger,
                 view,
                 holding,
                 owner.owner,
@@ -204,10 +204,10 @@ type Owing = BTreeMap<(Id<Entity>, Sym, Id<Entity>, Day), Qty>;
 fn owing(view: View, effects: &[Effect]) -> Owing {
     let mut owing = Owing::new();
     for effect in effects {
-        if view.owns_entity(effect.owner) {
-            if let (Some(owed), Some(qty)) = (effect.owed(), view.value(effect.amount)) {
-                *owing.entry((effect.owner, effect.name, owed.to, owed.due)).or_default() += qty;
-            }
+        if view.owns_entity(effect.owner)
+            && let (Some(owed), Some(qty)) = (effect.owed(), view.value(effect.amount))
+        {
+            *owing.entry((effect.owner, effect.name, owed.to, owed.due)).or_default() += qty;
         }
     }
     owing
@@ -237,6 +237,7 @@ impl<'h> Reach<'h> {
     /// that would not be otherwise. The baseline is a fork run out over the
     /// same horizon, so what the year would bring anyway is not the
     /// withdrawal's cost.
+    #[allow(clippy::too_many_arguments)]
     fn of(
         ledger: &Ledger,
         view: View,
@@ -286,7 +287,7 @@ impl<'h> Reach<'h> {
 
         // What the laws owe now that they did not owe before, by name, biggest first.
         let mut drivers: BTreeMap<Sym, Qty> = BTreeMap::new();
-        for (&(effect_owner, name, to, due), &qty) in &owing(view, recorded.effects) {
+        for (&(effect_owner, name, to, due), &qty) in &owing(view, &recorded.effects) {
             if effect_owner != owner {
                 continue;
             }

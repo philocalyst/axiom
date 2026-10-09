@@ -13,16 +13,7 @@ use crate::{
     Source, Value, build,
 };
 
-const STD: &str = "\
-system std
-kind bank : asset
-kind employer : entity
-kind person : entity
-kind currency : commodity
-kind property : thing
-purpose groceries : spending
-purpose wages : income
-";
+const STD: &str = "system std\nkind bank : asset\nkind employer : entity\nkind person : entity\nkind currency : commodity\nkind property : thing\npurpose groceries\npurpose wages\n";
 
 fn parsed_source<'s>(id: u16, path: &'s str, text: &'s str, embedded: bool) -> Source<'s> {
     let (file, diagnostics) = parse(FileId(id), text, Folder::default());
@@ -46,15 +37,7 @@ fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
 
 #[test]
 fn native_roots_and_declarations_have_typed_identity() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-  precision 2
-entity me : person
-account checking : bank
-asset condo : property
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\n  precision 2\nentity me : person\n  checking : bank\nasset condo : property\n";
     let (book, diagnostics) = build_project(project);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -63,20 +46,15 @@ asset condo : property
     assert_eq!(book.kinds[book.roots.kinds.debt].sort, Sort::Place(crate::Class::Debt));
     assert_eq!(book.kinds[book.kind("property").unwrap()].sort, Sort::Thing);
     assert_eq!(
-        [
-            book.purposes[book.roots.purposes.income].root,
-            book.purposes[book.roots.purposes.spending].root,
-            book.purposes[book.roots.purposes.capital].root,
-            book.purposes[book.roots.purposes.transfer].root,
-        ],
-        [PurposeRoot::Income, PurposeRoot::Spending, PurposeRoot::Capital, PurposeRoot::Transfer],
+        [book.purposes[book.roots.purposes.capital].root, book.purposes[book.roots.purposes.transfer].root,],
+        [PurposeRoot::Capital, PurposeRoot::Transfer],
     );
 
     let me = book.entity("me").unwrap();
     let checking = book.place("checking").unwrap();
     let condo = book.asset("condo").unwrap();
     assert_eq!(book.places[checking].owner, me);
-    assert!(matches!(book.places[checking].role, Role::Account { institution: None }));
+    assert!(matches!(book.places[checking].role, Role::Account { institution: Some(owner) } if owner == me));
     assert_eq!(book.assets[condo].kind, book.kind("property").unwrap());
 }
 
@@ -132,15 +110,7 @@ kind flagged : asset
   has flag bool
 kind currency : commodity
 ";
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account a : flagged
-  flag false
-2026-01-01 a now flag true until 2026-01-10
-2026-01-05 a now flag false until 2026-01-06
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\n2026-01-01 a now flag true until 2026-01-10\n2026-01-05 a now flag false until 2026-01-06\nentity me\n  a : flagged\n    flag false\n";
     let (book, diagnostics) = build_book(std, project);
     assert!(diagnostics.iter().all(|diagnostic| !diagnostic.is_error()), "{diagnostics:?}");
 
@@ -163,13 +133,7 @@ kind flagged : asset
   flag false
 kind currency : commodity
 ";
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account a : flagged
-2026-03-01 a now flag true until 2026-03-07
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\n2026-03-01 a now flag true until 2026-03-07\nentity me\n  a : flagged\n";
     let (book, diagnostics) = build_book(std, project);
     assert!(diagnostics.iter().all(|diagnostic| !diagnostic.is_error()), "{diagnostics:?}");
 
@@ -195,12 +159,7 @@ kind residential : durable
 kind person : entity
 kind currency : commodity
 ";
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account retirement : residential
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity me\n  retirement : residential\n";
     let (book, diagnostics) = build_book(std, project);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -285,21 +244,7 @@ commodity EUR : currency
 ";
     let abroad = "system abroad\nuse std\n";
     let home = "system home\nuse std\n";
-    let project = "\
-use std
-use home
-use abroad
-base USD
-kind resident : person
-  lives home
-kind usd-only : bank
-  holds USD
-entity jo : resident
-  lives abroad from 2026-02-01 until 2026-02-28
-account kept : usd-only
-account anything : usd-only
-  holds any
-";
+    let project = "use std\nuse home\nuse abroad\nbase USD\nkind resident : person\n  lives home\nkind usd-only : bank\n  holds USD\nentity jo : resident\n  lives abroad from 2026-02-01 until 2026-02-28\nentity me\n  kept : usd-only\n  anything : usd-only\n    holds any\n";
     let sources = [
         parsed_source(0, "std.ax", std, true),
         parsed_source(1, "abroad.ax", abroad, true),
@@ -362,21 +307,7 @@ entity jo : person
 
 #[test]
 fn typed_kind_purpose_takes_and_pays_are_resolved_and_inherited() {
-    let std = "\
-system std
-kind payroll : entity
-  purpose wages
-kind retirement : asset
-  takes transfer from wages
-kind roth : retirement
-  takes groceries from wages
-kind college : asset
-  pays groceries
-kind person : entity
-kind currency : commodity
-purpose wages : income
-purpose groceries : spending
-";
+    let std = "system std\nkind payroll : entity\n  purpose wages\nkind retirement : asset\n  takes transfer from wages\nkind roth : retirement\n  takes groceries from wages\nkind college : asset\n  pays groceries\nkind person : entity\nkind currency : commodity\npurpose wages\npurpose groceries\n";
     let project = "\
 use std
 base USD
@@ -413,14 +344,7 @@ kind person : entity
 kind currency : commodity
 kind retirement : asset
 ";
-    let project = "\
-use std
-base USD
-commodity USD : currency
-commodity EUR : currency
-kind 401k : retirement
-account plan : 401k
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\ncommodity EUR : currency\nkind 401k : retirement\nentity me\n  plan : 401k\n";
     let (book, diagnostics) = build_book(std, project);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -531,13 +455,7 @@ entity alice, bob : person
 
 #[test]
 fn place_lookup_reports_ambiguous_suffix_but_accepts_the_qualified_path() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account personal/checking : bank
-account business/checking : bank
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity me\n  personal/checking : bank\n  business/checking : bank\n";
     let (book, diagnostics) = build_project(project);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -609,30 +527,8 @@ commodity GBP : currency
 #[test]
 fn a_rejected_record_leaves_nothing_of_itself_in_the_pooled_arenas() {
     for project in [
-        "\
-use std
-base USD
-commodity USD : currency
-account checking : bank
-account savings : bank
-2026-01-01 checking -> savings 1 USD ^first
-2026-01-02 checking 10 USD -> ^lost
-  savings 6 USD ^lost-leg
-  savings 4 USD #nonsense
-2026-01-03 checking -> savings 3 USD ^third
-",
-        "\
-use std
-base USD
-commodity USD : currency
-account checking : bank
-account savings : bank
-2026-01-01 checking -> savings 1 USD  ^first
-2026-01-02 checking ->         10 USD ^lost
-  -> savings 6 USD ^lost-leg
-  -> savings 4 USD #nonsense
-2026-01-03 checking -> savings 3 USD ^third
-",
+        "use std\nbase USD\ncommodity USD : currency\n2026-01-01 checking -> savings 1 USD ^first\n2026-01-02 checking 10 USD -> ^lost\n  savings 6 USD ^lost-leg\n  savings 4 USD #nonsense\n2026-01-03 checking -> savings 3 USD ^third\nentity me\n  checking : bank\n  savings : bank\n",
+        "use std\nbase USD\ncommodity USD : currency\n2026-01-01 checking -> savings 1 USD  ^first\n2026-01-02 checking ->         10 USD ^lost\n  -> savings 6 USD ^lost-leg\n  -> savings 4 USD #nonsense\n2026-01-03 checking -> savings 3 USD ^third\nentity me\n  checking : bank\n  savings : bank\n",
     ] {
         let (book, diagnostics) = build_project(project);
 
@@ -649,15 +545,7 @@ account savings : bank
 
 #[test]
 fn journal_codes_are_interned_when_native_records_use_them() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account checking : bank
-account savings : bank
-2026-01-01 checking -> savings 2 USD ^unlisted-flow-code
-2026-02-01 ^unlisted-event-code settled
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\n2026-01-01 checking -> savings 2 USD ^unlisted-flow-code\n2026-02-01 ^unlisted-event-code settled\nentity me\n  checking : bank\n  savings : bank\n";
     let (book, diagnostics) = build_project(project);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -928,28 +816,8 @@ fn conflicting_overlapping_residence_rate_policies_are_reported_deterministicall
 #[test]
 fn known_exchange_adds_a_spot_quote_used_by_owner_conversion() {
     for project in [
-        "\
-use std
-base USD
-commodity USD : currency
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account checking : bank
-account brokerage : bank
-2026-02-10 checking 1_999.90 USD -> brokerage 7 VTI
-",
-        "\
-use std
-base USD
-commodity USD : currency
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account checking : bank
-account brokerage : bank
-2026-02-10 checking -> brokerage 7 VTI @ 285.70 USD
-",
+        "use std\nbase USD\ncommodity USD : currency\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-02-10 checking 1_999.90 USD -> brokerage 7 VTI\nentity me\n  checking : bank\n  brokerage : bank\n",
+        "use std\nbase USD\ncommodity USD : currency\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-02-10 checking -> brokerage 7 VTI @ 285.70 USD\nentity me\n  checking : bank\n  brokerage : bank\n",
     ] {
         let (book, diagnostics) = build_project(project);
         // The text with both amounts is the v4 spelling, and says so once.
@@ -973,30 +841,8 @@ account brokerage : bank
 #[test]
 fn written_same_day_price_beats_an_implied_exchange_quote() {
     for project in [
-        "\
-use std
-base USD
-commodity USD : currency
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account checking : bank
-account brokerage : bank
-2026-02-10 VTI = 300 USD
-2026-02-10 checking 1_999.90 USD -> brokerage 7 VTI
-",
-        "\
-use std
-base USD
-commodity USD : currency
-  precision 2
-kind fund : commodity
-commodity VTI : fund
-account checking : bank
-account brokerage : bank
-2026-02-10 VTI      =  300 USD
-2026-02-10 checking -> brokerage 7 VTI @ 285.70 USD
-",
+        "use std\nbase USD\ncommodity USD : currency\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-02-10 VTI = 300 USD\n2026-02-10 checking 1_999.90 USD -> brokerage 7 VTI\nentity me\n  checking : bank\n  brokerage : bank\n",
+        "use std\nbase USD\ncommodity USD : currency\n  precision 2\nkind fund : commodity\ncommodity VTI : fund\n2026-02-10 VTI      =  300 USD\n2026-02-10 checking -> brokerage 7 VTI @ 285.70 USD\nentity me\n  checking : bank\n  brokerage : bank\n",
     ] {
         let (book, diagnostics) = build_project(project);
         // The text with both amounts is the v4 spelling, and says so once.

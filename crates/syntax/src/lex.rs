@@ -518,7 +518,7 @@ impl<'s> Lexer<'s> {
         }
         self.pos = end;
         let text = &self.src[start..end];
-        match text.bytes().nth(1) {
+        match text.as_bytes().get(1).copied() {
             _ if text.bytes().any(|b| b.is_ascii_uppercase()) => Tok::Invalid(Malformed::Word),
             Some(b'a'..=b'z' | b'0'..=b'9') if text.starts_with('#') => Tok::Purpose(Name(&text[1..])),
             Some(b'a'..=b'z' | b'0'..=b'9') => Tok::Code(Code(text)),

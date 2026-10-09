@@ -1,48 +1,17 @@
-error[chart-account]: `income/salary` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[34-split-short.ax:8:9]
-  │
-8 │ account income/salary   : wages
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[34-split-short.ax:9:9]
-  │
-9 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[unknown-place]: there is no place `income/salary`
-   ╭─[34-split-short.ax:12:7]
-   │
-11 │ entity acme : employer
-12 │   via income/salary
-   │       ──────┬──────
-   │             ╰── not a known place
-   │
-   = note: assets, liabilities, income, expenses and equity are not special account roots
-   = help: declare a full account path and its kind: `account income/salary`
-
 error[split-imbalance]: the legs of this split come to 4,800.00 USD, and its total is 5,000.00 USD
-   ╭─[34-split-short.ax:14:1]
+   ╭─[34-split-short.ax:8:1]
    │
-14 │ 2026-01-15 me <- acme 5_000 USD
+ 8 │ 2026-01-15 me <- acme 5_000 USD
    │ ───────────────┬───────────────
    │                ╰── the total is 5,000.00 USD
-15 │   -> savings    800 USD
+ 9 │   -> savings    800 USD
    │   ──────────┬──────────
    │             ╰── takes 800.00 USD
-16 │   -> checking 4_000 USD
+10 │   -> checking 4_000 USD
    │   ──────────┬──────────
    │             ╰── takes 4,000.00 USD
    │
    = help: write `...` on the leg that takes what remains, or add the missing leg
 
-✗ 4 errors
+✗ 1 error
 [exit status 1]

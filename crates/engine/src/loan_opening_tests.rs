@@ -15,19 +15,37 @@ use crate::{Options, Run};
 
 const STD: &str = include_str!("../../systems/src/std.ax");
 
-const LOAN: &str = "\
-use std
+const LOAN: &str = r"use std
 base USD
 entity bank
-account checking
 asset condo : property
 contract home-loan with bank
   loan 120_000 USD on 2025-01-15 at 6% over 3y for condo
   monthly on 1 from checking
   from 2025-02-01
+entity me
+  checking : asset
 ";
 
 const OPENING: &str = "opening 2026-01-01\n  checking 900_000 USD\n";
+
+const NESTED: &str = "use std\nbase USD\nasset condo : property\nentity lender : lender\n  home-loan : mortgage\n    loan 120_000 USD on 2025-01-15 at 6% over 3y for condo\n    monthly on 1 from checking\n    from 2025-02-01\nentity me\n  checking : asset\n";
+
+fn with_nested_run<R>(text: &str, today: Day, then: impl FnOnce(&Book, &Run) -> R) -> R {
+    let text = format!("{NESTED}{text}");
+    let sources: Vec<_> = [("std.ax", STD, true), ("main.ax", text.as_str(), false)]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (path, text, embedded))| {
+            let (file, parsed) = axiom_syntax::parse(FileId(index as u16), text, Folder::of(path));
+            assert!(parsed.is_empty(), "{path} does not parse: {parsed:?}");
+            Source { path, file, embedded }
+        })
+        .collect();
+    let (book, built) = axiom_model::build(&sources);
+    assert!(built.iter().all(|diagnostic| !diagnostic.is_error()), "the book has errors: {built:?}");
+    then(&book, &crate::run(&book, Options { today, relaxed: false }))
+}
 
 fn day(year: i32, month: u32, date: u32) -> Day {
     Day::from_ymd(year, month, date).unwrap()
@@ -108,4 +126,37 @@ fn a_book_that_says_nothing_but_a_loan_is_begun_by_it_and_waits_for_every_paymen
         assert!(missed[0].contains("home-loan"), "{missed:?}");
         assert_eq!(owed(book, run), 12_000_000, "all of it is owed: no payment has been kept");
     });
+}
+
+#[test]
+fn a_nested_loan_uses_its_declared_position_as_its_debt() {
+    with_nested_run(
+        "opening 2026-01-01\n  checking 900_000 USD\n2026-01-01 home-loan\n",
+        day(2026, 1, 15),
+        |book, run| {
+            let loan = book.contracts[book.contract("home-loan").unwrap()].loan.unwrap();
+            assert_eq!(loan.debt, book.place("home-loan").unwrap());
+            assert!(matches!(book.places[loan.debt].role, axiom_model::Role::Account { .. }));
+            assert_eq!(owed(book, run), 8_236_877, "the 12th payment has reduced the declared position");
+        },
+    );
+}
+
+#[test]
+fn a_balance_on_the_loan_day_restates_its_principal_without_a_second_advance() {
+    with_nested_run("2025-01-15 home-loan\n2025-01-15 home-loan = 120_000 USD\n", day(2025, 1, 15), |book, run| {
+        assert!(said(run, "loan-balance").is_empty(), "{:?}", run.diagnostics);
+        assert_eq!(owed(book, run), 12_000_000);
+    });
+}
+
+#[test]
+fn a_balance_on_the_loan_day_that_differs_from_its_principal_says_loan_balance() {
+    with_nested_run(
+        "2025-01-15 home-loan\n2025-01-15 home-loan = 119_000 USD\n2026-01-01 home-loan\n",
+        day(2026, 1, 15),
+        |_, run| {
+            assert_eq!(said(run, "loan-balance").len(), 1, "{:?}", run.diagnostics);
+        },
+    );
 }

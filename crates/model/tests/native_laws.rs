@@ -13,7 +13,7 @@ fn native_budgets_are_linked_to_their_laws() {
     let std = source("std.ax", "system std\nkind bank : asset\ncommodity USD\n  precision 2\n", true, 0);
     let project = source(
         "axiom.ax",
-        "use std\nbase USD\naccount checking : bank\naccount reserve : bank\naccount envelope : bank\npurpose groceries : spending\n  budget 100 USD monthly carries funded from checking into reserve\npurpose fees : spending\npurpose pay : income\npurpose hobbies : spending\n  budget 10% of #pay yearly carries\n2026-03-01 #groceries now budget 250 USD yearly funded from checking into envelope until 04-30\npurpose late : spending\n2026-03-01 #late now budget 30 USD monthly\n",
+        "use std\nbase USD\npurpose groceries\n  budget 100 USD monthly carries funded from checking into reserve\npurpose fees\npurpose pay\npurpose hobbies\n  budget 10% of #pay yearly carries\n2026-03-01 #groceries now budget 250 USD yearly funded from checking into envelope until 04-30\npurpose late\n2026-03-01 #late now budget 30 USD monthly\nentity me\n  checking : bank\n  reserve : bank\n  envelope : bank\n",
         false,
         1,
     );
@@ -93,7 +93,7 @@ fn invalid_budget_until_does_not_install_a_zero_budget_law() {
     let std = source("std.ax", "system std\ncommodity USD\n  precision 2\n", true, 0);
     let (project_file, syntax_diagnostics) = parse(
         FileId(1),
-        "use std\nbase USD\npurpose grocery : spending\n2026-03-01 #grocery now budget 100 USD monthly until 04-30 until 05-31\n",
+        "use std\nbase USD\npurpose grocery\n2026-03-01 #grocery now budget 100 USD monthly until 04-30 until 05-31\n",
         Folder::of("axiom.ax"),
     );
     assert!(syntax_diagnostics.iter().any(|diagnostic| diagnostic.code == "duplicate-clause"));
@@ -112,7 +112,7 @@ fn invalid_initial_budget_terms_do_not_leave_a_zero_budget_law() {
     let std = source("std.ax", "system std\ncommodity USD\n  precision 2\nkind bank : asset\n", true, 0);
     let project = source(
         "axiom.ax",
-        "use std\nbase USD\naccount checking : bank\npurpose grocery : spending\n  budget 100 USD monthly funded from missing into checking\n",
+        "use std\nbase USD\npurpose grocery\n  budget 100 USD monthly funded from missing into checking\nentity me\n  checking : bank\n",
         false,
         1,
     );
@@ -135,13 +135,13 @@ fn a_declarations_also_is_checked_as_the_law_it_abbreviates() {
     let std = source("std.ax", "system std\ncommodity USD\n  precision 2\nkind bank : asset\n", true, 0);
     let project = source(
         "axiom.ax",
-        "use std\nbase USD\nentity me\nkind boss : entity\n  also + 5% of amount #nowhere\naccount checking : bank\npurpose fees : spending\n  also checking -> self 1 USD due 3d\naccount big : bank\n  also + 5% of amount #nowhere\n",
+        "use std\nbase USD\nentity me\n  checking : bank\n  big : bank\n    also + 5% of amount #nowhere\nkind boss : entity\n  also + 5% of amount #nowhere\npurpose fees\n  also checking -> self 1 USD due 3d\n",
         false,
         1,
     );
     let (book, diagnostics) = build(&[std, project]);
     let codes: Vec<_> = diagnostics.iter().map(|diagnostic| diagnostic.code.as_ref()).collect();
-    assert_eq!(codes, ["unknown-purpose", "also-relative-due", "unknown-purpose"], "{diagnostics:?}");
+    assert_eq!(codes, ["unknown-purpose", "unknown-purpose", "also-relative-due"], "{diagnostics:?}");
     assert!(
         book.laws.iter().all(|(_, law)| law.owner != Owner::Kind(book.kind("boss").unwrap())),
         "and a line that is wrong makes no law, as a law that is wrong makes none"
@@ -160,7 +160,7 @@ fn built_in_purpose_root_can_host_a_scoped_law_without_a_duplicate_node() {
     let (book, diagnostics) = build(&[std, project]);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 
-    let spending = book.roots.purposes.spending;
+    let spending = book.purpose("spending").unwrap();
     assert_eq!(
         book.purposes.iter().filter(|(_, purpose)| book.name(purpose.name) == "spending").count(),
         1,
@@ -188,12 +188,7 @@ fn law_overrides_resolve_to_the_nearest_visible_system() {
     let project = source("axiom.ax", "use us/ca\nbase USD\n", false, 3);
     let (book, diagnostics) = build(&[std, parent, child, project]);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    let state = book
-        .laws
-        .iter()
-        .find(|(_, law)| book.name(law.name) == "state-standard")
-        .map(|(id, law)| (id, law))
-        .expect("child law");
+    let state = book.laws.iter().find(|(_, law)| book.name(law.name) == "state-standard").expect("child law");
     let parent = state.1.overrides.expect("resolved override");
     assert_eq!(book.name(book.laws[parent].name), "standard");
     assert_eq!(

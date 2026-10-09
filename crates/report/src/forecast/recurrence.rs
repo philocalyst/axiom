@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use axiom_core::{Cadence as CalendarCadence, Day, Days, Qty, Span, due};
+use axiom_core::{Cadence as CalendarCadence, Day, Days, Dues, Qty, Span};
 use axiom_model::On;
 
 /// A rhythm needs at least this many occurrences to be believed.
@@ -112,13 +112,9 @@ impl Schedule {
     /// date vector when callers only need the next day or to stream flows.
     pub fn days(&self, after: Day, horizon: Day) -> impl Iterator<Item = Day> + '_ {
         let last = self.until.map_or(horizon, |until| until.min(horizon));
-        after
-            .0
-            .checked_add(1)
-            .map(Day)
-            .into_iter()
-            .flat_map(move |first| Days::new(first, last))
-            .flat_map(|within| due(CalendarCadence::Every(self.every), self.on.as_slice(), self.anchor, within))
+        after.0.checked_add(1).map(Day).into_iter().flat_map(move |first| Days::new(first, last)).flat_map(
+            move |within| Dues::new(CalendarCadence::Every(self.every), self.on.as_slice(), self.anchor).days(within),
+        )
     }
 }
 
@@ -137,9 +133,9 @@ mod tests {
     #[test]
     fn a_monthly_rhythm_is_found_despite_uneven_month_lengths() {
         let rent =
-            series(&[day(2026, 1, 1), day(2026, 2, 1), day(2026, 3, 1), day(2026, 4, 1), day(2026, 5, 1)], 1_800_00);
+            series(&[day(2026, 1, 1), day(2026, 2, 1), day(2026, 3, 1), day(2026, 4, 1), day(2026, 5, 1)], 180_000);
         let found = detect(&rent, day(2026, 5, 20)).expect("rent recurs");
-        assert_eq!((found.cadence, found.amount, found.last), (MONTHLY, Qty(1_800_00), day(2026, 5, 1)));
+        assert_eq!((found.cadence, found.amount, found.last), (MONTHLY, Qty(180_000), day(2026, 5, 1)));
         assert_eq!(found.on, Some(On::MonthDay(1)));
         // Next comes June 1st, then July 1st.
         assert_eq!(
@@ -163,7 +159,7 @@ mod tests {
         let bill = [
             (day(2026, 1, 9), Qty(60_00)),
             (day(2026, 1, 23), Qty(60_00)),
-            (day(2026, 2, 6), Qty(900_00)),
+            (day(2026, 2, 6), Qty(90_000)),
             (day(2026, 2, 20), Qty(60_00)),
         ];
         let found = detect(&bill, day(2026, 3, 1)).expect("biweekly");

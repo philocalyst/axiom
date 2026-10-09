@@ -9,11 +9,11 @@
 //! [`Ledger`] borrows it, a fork copies only the world, the clock and the
 //! records, and any number of threads can fold from it at once.
 
-use axiom_core::{Day, Diagnostic, Groups, Id, Map, Qty, Ratio, Set, Sym};
+use axiom_core::{Day, Diagnostic, Id, Map, Qty, Ratio, Set, Sym};
 use axiom_model::promise::Blame;
 use axiom_model::{
     Asset, Book, Class, Commodity, Contract, Entity, Field, Flow, Func, Kind, Op, Place, ScheduleKind, Subject, Txn,
-    Ty, Value, Var,
+    Var,
 };
 
 use crate::events::{self, Events};
@@ -21,13 +21,13 @@ use crate::facts::{self, LawFacts, PurposeReaders, Readers};
 use crate::ledger::{Ledger, fold, fold_to_view, fold_to_view_and_effects_prefix};
 use crate::motion::Amounts;
 use crate::owners::Owners;
-use crate::scope::containing;
 use crate::sides::Sides;
 use crate::state::World;
 use crate::temporal::Query;
 use crate::timeline::{self, Schedule};
 use crate::totals::Watch;
 use crate::traits::Traits;
+use crate::within::Within;
 use crate::{Options, OwnerShare, Run, infer};
 
 /// The names the fold and the views look for by spelling, resolved once: what
@@ -81,16 +81,11 @@ pub struct Plan<'b, 's> {
     pub(crate) purpose_readers: PurposeReaders,
     /// The subjects whose flow totals some law reads.
     pub(crate) watch: Watch,
-    /// The asset places each entity holds: its own, its subsidiaries' and its
-    /// members', in place order.
-    members: Groups<Entity, Id<Place>>,
-    /// Places inside each identified asset, including every part's place.
-    asset_places: Groups<Asset, Id<Place>>,
     /// Effective financial owners for each declared entity and place.
     owners: Owners,
-    /// Places under kinds read by a widened total. Only law-referenced kinds
-    /// are indexed, so books without those reads pay no grouping cost.
-    pub(crate) kind_places: Map<Id<Kind>, Box<[Id<Place>]>>,
+    /// Every subject's places and the places' subjects, shared by scope and
+    /// total readers.
+    within: Within,
     /// Sparse dated transaction rows that keep a scheduled contract occurrence.
     /// Ordinary transactions are already represented by their flows.
     pub(crate) occurrence_txns: Box<[Id<Txn>]>,
@@ -117,16 +112,15 @@ impl<'b, 's> Plan<'b, 's> {
     pub fn new(book: &'b Book<'s>) -> Plan<'b, 's> {
         let (events, mut problems) = events::read(book);
         let sides = Sides::of(book);
-        let solution = infer::solve(book, &events, &sides);
-        problems.extend(solution.problems);
         let laws: Box<[LawFacts]> = book.laws.values().map(|law| LawFacts::of(book, law)).collect();
-        let watch = Watch::of(book, &laws);
+        let within = Within::of(book);
+        let watch = Watch::of(book, &laws, &within);
         let owners = Owners::of(book, &mut problems);
         let (temporal, daily_temporal) = temporal_queries(book, &owners);
         let mut plan = Plan {
             book,
-            amounts: solution.amounts,
-            unsolved: blocked_balances(book, &solution.unsolved),
+            amounts: Map::default(),
+            unsolved: Unsolved::default(),
             problems,
             known: Known::of(book),
             sides,
@@ -135,10 +129,8 @@ impl<'b, 's> Plan<'b, 's> {
             readers: facts::readers(book, &laws),
             purpose_readers: facts::purpose_readers(book),
             watch,
-            members: entity_places(book),
-            asset_places: asset_places(book),
             owners,
-            kind_places: kind_places(book),
+            within,
             occurrence_txns: occurrence_txns(book),
             period_start: timeline::start(book, &events),
             schedule_start: schedule_start(book, &events),
@@ -153,6 +145,10 @@ impl<'b, 's> Plan<'b, 's> {
         };
         let (world, mut values) = (World::new(book, &plan.watch), Vec::new());
         plan.timed = book.rules.timed().iter().map(|rule| Schedule::of(&plan, rule, &world, &mut values)).collect();
+        let solution = infer::solve_plan(&plan);
+        plan.amounts = solution.amounts;
+        plan.unsolved = blocked_balances(book, &solution.unsolved);
+        plan.problems.extend(solution.problems);
         plan
     }
 
@@ -251,23 +247,27 @@ impl<'b, 's> Plan<'b, 's> {
     /// the pre-order, and an entity's places are listed once.
     pub(crate) fn inside(&self, subject: Subject, place: Id<Place>) -> bool {
         match subject {
-            Subject::Place(root) => self.book.places.covers(root, place),
-            Subject::Entity(root) => self.members[root].binary_search(&place).is_ok(),
-            Subject::Asset(asset) => self.asset_places[asset].binary_search(&place).is_ok(),
+            Subject::Place(root) => self.within.places_of_place(root).binary_search(&place).is_ok(),
+            Subject::Entity(root) => self.within.places_of_entity(root).binary_search(&place).is_ok(),
+            Subject::Asset(asset) => self.within.places_of_asset(asset).binary_search(&place).is_ok(),
             Subject::Contract(contract) => {
-                self.members[self.book.contracts[contract].owner].binary_search(&place).is_ok()
+                self.within.places_of_entity(self.book.contracts[contract].owner).binary_search(&place).is_ok()
             }
         }
     }
 
     /// The asset places an entity holds, in place order.
     pub(crate) fn places_of(&self, entity: Id<Entity>) -> &[Id<Place>] {
-        &self.members[entity]
+        self.within.places_of_entity(entity)
     }
 
     /// The places occupied by an asset and every declared part beneath it.
     pub(crate) fn places_of_asset(&self, asset: Id<Asset>) -> &[Id<Place>] {
-        &self.asset_places[asset]
+        self.within.places_of_asset(asset)
+    }
+
+    pub(crate) fn kind_places(&self) -> &Map<Id<Kind>, Box<[Id<Place>]>> {
+        self.within.kinds()
     }
 
     /// The last day the fold reaches when it is run for `today`: `today`, or
@@ -334,18 +334,6 @@ fn blocked_balances(book: &Book, unsolved: &[Id<Flow>]) -> Unsolved {
     blocked
 }
 
-/// The places each entity holds.
-fn entity_places(book: &Book) -> Groups<Entity, Id<Place>> {
-    let places = (0..book.places.len() as u32).map(Id::new);
-    let held = places.flat_map(|place| {
-        containing(book, place).filter_map(move |subject| match subject {
-            Subject::Entity(entity) => Some((entity, place)),
-            _ => None,
-        })
-    });
-    Groups::build(book.entities.len(), held)
-}
-
 /// The transactions that keep a scheduled contract occurrence, by day.
 fn occurrence_txns(book: &Book) -> Box<[Id<Txn>]> {
     let mut txns: Vec<_> = book.txns.iter().filter_map(|(id, txn)| txn.occurrence.is_some().then_some(id)).collect();
@@ -384,10 +372,11 @@ fn temporal_queries(book: &Book, ownership: &Owners) -> (Vec<Query>, bool) {
                     root,
                 });
             }
-            daily |= law.nodes.values().take(root.index() + 1).any(|node| match &node.op {
-                Op::Var(Var::Date | Var::Year | Var::Month) => true,
-                Op::Field(_, Field::Year | Field::Month | Field::Age) => true,
-                _ => false,
+            daily |= law.nodes.values().take(root.index() + 1).any(|node| {
+                matches!(
+                    &node.op,
+                    Op::Var(Var::Date | Var::Year | Var::Month) | Op::Field(_, Field::Year | Field::Month | Field::Age)
+                )
             });
         }
     }
@@ -438,76 +427,6 @@ fn repeats(book: &Book) -> bool {
         let mut seen = Set::default();
         list.iter().any(|rule| !seen.insert((rule.law, rule.subject)))
     })
-}
-
-/// Builds each identified thing's place scope, including the places of its
-/// parts. Asset boundaries are fixed by the book, so law filtering need not
-/// walk the asset table for every flow.
-fn asset_places(book: &Book) -> Groups<Asset, Id<Place>> {
-    let mut within = Vec::new();
-    for (part, asset) in book.assets.iter() {
-        let places: Vec<_> = book.places.subtree(asset.place).collect();
-        let mut whole = Some(part);
-        while let Some(root) = whole {
-            within.extend(places.iter().copied().map(|place| (root, place)));
-            whole = book.assets[root].part_of.map(|part| part.value);
-        }
-    }
-    within.sort_unstable();
-    within.dedup();
-    let places = Groups::build(book.assets.len(), within.iter().copied());
-    drop(within);
-    places
-}
-
-/// Builds the static place set for every kind a `total` reads. If a typed
-/// kind argument is computed at run time, any kind can be selected, so all
-/// kinds are indexed for that book.
-fn kind_places(book: &Book) -> Map<Id<Kind>, Box<[Id<Place>]>> {
-    let mut requested = Set::default();
-    let mut dynamic = false;
-    for law in book.laws.values() {
-        for node in law.nodes.values() {
-            let Op::Call(Func::Total(..), args) = &node.op else {
-                continue;
-            };
-            for &argument in args.iter().filter(|&&argument| law.nodes[argument].typed_ty() == Some(Ty::Kind)) {
-                match &law.nodes[argument].op {
-                    Op::Const(Value::Kind(kind)) => {
-                        requested.insert(*kind);
-                    }
-                    _ => dynamic = true,
-                }
-            }
-        }
-    }
-    if dynamic {
-        // A computed kind may select any bucket; walk each place's ancestry
-        // once instead of rescanning the place table for every book kind.
-        let mut places: Map<Id<Kind>, Vec<Id<Place>>> = book.kinds.ids().map(|kind| (kind, Vec::new())).collect();
-        for (place, value) in book.places.iter() {
-            for kind in book.kinds.lineage(value.kind) {
-                places.get_mut(&kind).expect("every book kind is indexed").push(place);
-            }
-        }
-        return places.into_iter().map(|(kind, matching)| (kind, matching.into_boxed_slice())).collect();
-    }
-    if requested.is_empty() {
-        return Map::default();
-    }
-    requested
-        .into_iter()
-        .map(|kind| {
-            let places = book
-                .places
-                .iter()
-                .filter(|(_, place)| book.is_a(place.kind, kind))
-                .map(|(place, _)| place)
-                .collect::<Vec<_>>()
-                .into_boxed_slice();
-            (kind, places)
-        })
-        .collect()
 }
 
 /// The journal folded through `options.today` (and every later journal fact):

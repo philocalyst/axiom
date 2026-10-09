@@ -1,5 +1,6 @@
 //! `why FILE:LINE`: what is written on one source line, and everything it caused.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use axiom_core::{Id, Loc, Map, Sym};
@@ -86,7 +87,8 @@ impl OnLine<'_> {
             book.show(out).to_string()
         };
         let purpose = flow.purpose.map_or_else(String::new, |purposed| purpose_words(book, purposed));
-        let codes = book.flow_view(flow).codes().map(|code| format!(" ^{}", book.name(code))).collect::<String>();
+        let codes =
+            posting.flow_ref(book, view.run).codes().map(|code| format!(" ^{}", book.name(code))).collect::<String>();
         (format!("flow: {}, {amounts}{purpose}{codes}", route(book, flow)), flow.loc)
     }
 
@@ -142,10 +144,10 @@ impl OnLine<'_> {
                 Action::Use => "used",
             };
             let subject = match measure.subject {
-                Subject::Entity(id) => book.name(book.entities[id].path),
-                Subject::Place(id) => book.name(book.places[id].path),
-                Subject::Asset(id) => book.name(book.assets[id].name),
-                Subject::Contract(id) => book.name(book.contracts[id].name),
+                Subject::Entity(id) => Cow::Borrowed(book.name(book.entities[id].path)),
+                Subject::Place(id) => path(book, id),
+                Subject::Asset(id) => Cow::Borrowed(book.name(book.assets[id].name)),
+                Subject::Contract(id) => Cow::Borrowed(book.name(book.contracts[id].name)),
             };
             let purpose = measure.purpose.map_or_else(String::new, |purpose| {
                 format!(" for #{}", book.name(book.purposes[purpose.purpose].name))
@@ -200,7 +202,7 @@ fn purpose_words(book: &Book, purposed: Purposed) -> String {
 pub(super) fn scoped_codes(book: &Book, view: View<'_, '_, '_>) -> BTreeSet<axiom_core::Sym> {
     let mut codes = BTreeSet::new();
     for (_, flow) in book.flows.iter().filter(|(_, flow)| view.owns_flow(flow)) {
-        codes.extend(book.flow_view(flow).codes());
+        codes.extend(book.flow_ref(flow).codes());
     }
     for (_, measure) in book.measures.iter().filter(|(_, measure)| view.owns_entity(measure.owner)) {
         codes.extend(book.codes[measure.codes].iter().copied());
@@ -220,9 +222,9 @@ fn add_terms_codes(book: &Book, terms: &Terms, codes: &mut BTreeSet<axiom_core::
 }
 
 fn add_template_codes(book: &Book, template: &Promised, codes: &mut BTreeSet<axiom_core::Sym>) {
-    codes.extend(book.flow_view(&template.header.flow).codes());
+    codes.extend(book.flow_ref(&template.header.flow).codes());
     for leg in &template.legs {
-        codes.extend(book.flow_view(&leg.flow).codes());
+        codes.extend(book.flow_ref(&leg.flow).codes());
     }
     for item in &template.items {
         codes.extend(book.codes[item.flow.codes].iter().copied());

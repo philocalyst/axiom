@@ -250,7 +250,7 @@ fn write_fact(out: &mut String, fact: &Fact<'_>) {
     out.push_str("\"concept\":");
     string(out, fact.concept);
     out.push_str(",\"of\":");
-    optional_string(out, fact.of);
+    optional_string(out, fact.of.as_deref());
     out.push_str(",\"entity\":");
     string(out, fact.entity);
     out.push_str(",\"period\":");
@@ -379,7 +379,7 @@ mod tests {
     use axiom_core::{Day, FileId, Loc, Qty, Ratio};
 
     use super::*;
-    use crate::{Align, Column, Row, Section, SourcePosition};
+    use crate::{Column, Row, Section, SourcePosition};
 
     struct InMemorySources {
         path: String,
@@ -430,7 +430,7 @@ mod tests {
                 columns: vec![
                     Column::left("Place"),
                     Column::right("Balance"),
-                    Column { title: Cell::Word("Since"), align: Align::Left },
+                    Column::left("Since"),
                     Column::left("Source"),
                 ],
                 rows: vec![Row::new([

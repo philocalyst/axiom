@@ -37,6 +37,13 @@ impl Ledger<'_, '_, '_> {
         let last = self.record.checkpoints.get(&(place, unit)).copied().unwrap_or_default();
         let now = LastCheck { day: Some(assert.day), gap, unsolved_said: last.unsolved_said };
         let schedule = self.schedule_disagrees(&assert);
+        if let Some((contract, found)) = &schedule {
+            self.record.records.loan_disagreements.push(crate::LoanDisagreement {
+                assert: index as u32,
+                contract: *contract,
+                found: found.clone(),
+            });
+        }
         let now = match (assert.gap, gap.is_zero()) {
             (_, true) => now,
             // The loan's diagnostic says it better where the book and the schedule agree with each other.

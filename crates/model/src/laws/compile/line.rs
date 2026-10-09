@@ -19,6 +19,8 @@ use crate::errors::{Reported, Word};
 use crate::journal::Select;
 use crate::scope::Home;
 
+pub(crate) type FlowEnds = (Option<Id<Place>>, Option<Id<Place>>);
+
 /// Where each role of a contract's kind stands in the book the contract is lowered into: the place its filler is at,
 /// which is the owner's holding where the filler is the owner and the filler's outside place where it is anyone else.
 #[derive(Clone, Copy)]
@@ -81,7 +83,7 @@ pub(crate) fn flow_ends<'s>(
     file: &ast::File<'s>,
     line: &ast::AlsoLine<'s>,
     positions: Positions<'_>,
-) -> Option<(Option<Id<Place>>, Option<Id<Place>>)> {
+) -> Option<FlowEnds> {
     let ast::AlsoLine::Flow(flow) = line else { return None };
     let place = |stand| match stand {
         Stand::At(place) => Some(place),

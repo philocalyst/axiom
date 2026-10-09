@@ -12,9 +12,6 @@ use crate::lex::{Punct, Tok};
 use crate::lines::Line;
 use crate::parser::{Parse, Parser, Scope};
 
-/// Where v3's chart put the accounts that v4 has no accounts for.
-const CHART_ROOTS: [&str; 3] = ["income/", "expenses/", "equity/"];
-
 /// What a declaration's lines have said so far.
 #[derive(Default)]
 struct Found<'s> {
@@ -22,7 +19,7 @@ struct Found<'s> {
 }
 
 impl<'s> Parser<'s> {
-    /// `account NAME [: KIND [at NAME]]`, `entity NAME[, NAME…] [: KIND] [#PURPOSE]`, `asset`,
+    /// `entity NAME[, NAME…] [: KIND] [#PURPOSE]`, `asset`,
     /// `purpose`, `commodity SYMBOL [: KIND]` or `kind NAME [: PARENT]`, with its
     /// indented properties, `also` lines, `known-as` lines and nested laws.
     /// Several entities on a line are one declaration each, all sharing what is
@@ -35,12 +32,8 @@ impl<'s> Parser<'s> {
         while what == DeclKind::Entity && self.eat(Punct::Comma).is_some() {
             names.push(self.name_like("expected-name", "another entity name")?);
         }
-        if what == DeclKind::Account && CHART_ROOTS.iter().any(|root| names[0].starts_with(root)) {
-            return self.fail(chart_account(self.loc_of(&names[0]), names[0].0));
-        }
         let kind = self.eat(Punct::Colon).and_then(|_| self.name_like("expected-kind", "a kind after `:`").ok());
-        let at = if what == DeclKind::Account { self.eat_word("at") } else { None };
-        let at = at.and_then(|_| self.name("expected-name", "the institution it is with, such as `chase`").ok());
+        let at = None;
         let purpose = match (what, self.tok()) {
             (DeclKind::Entity, Tok::Purpose(purpose)) => Some(self.bump_as(purpose)),
             _ => None,
@@ -49,15 +42,123 @@ impl<'s> Parser<'s> {
         let (props, slots, laws, alsos, patterns) =
             (self.mark::<Prop>(), self.mark::<Has>(), self.mark::<Law>(), self.mark::<Also>(), self.mark::<Pattern>());
         let mut found = Found::default();
-        let _ = self.children(line, |parser, child| parser.decl_line(child, what, &mut found));
-        let (props, slots, laws, alsos, known_as) =
-            (self.since(props), self.since(slots), self.since(laws), self.since(alsos), self.since(patterns));
+        let mut body_indent = None;
+        let _ = self.children(line, |parser, child| {
+            body_indent.get_or_insert(child.indent);
+            if what == DeclKind::Entity && parser.position_header() {
+                if names.len() > 1 {
+                    let loc = parser.line_loc(child);
+                    parser.fail(
+                        Diagnostic::error("grouped-entity-position", "a nested position needs one owning entity")
+                            .label(loc, "this position would be shared by multiple entities")
+                            .help("declare each entity on its own line before nesting positions under it"),
+                    )
+                } else {
+                    parser.position(child, names[0])
+                }
+            } else {
+                parser.decl_line(child, what, &mut found)
+            }
+        });
+        let props = self.direct_children(self.since(props), body_indent, |prop: &Prop<'s>| prop.loc);
+        let slots = self.direct_children(self.since(slots), body_indent, |slot: &Has<'s>| slot.loc);
+        let laws = self.direct_children(self.since(laws), body_indent, |law: &Law<'s>| law.loc);
+        let alsos = self.direct_children(self.since(alsos), body_indent, |also: &Also<'s>| also.loc);
+        let known_as = self.direct_children(self.since(patterns), body_indent, |pattern: &Pattern<'s>| pattern.loc);
         let budget = found.budget.map(|(allowance, _)| allowance);
         for name in names {
-            let decl = Decl { what, name, kind, at, purpose, budget, known_as, alsos, props, slots, laws };
+            let decl =
+                Decl { what, name, kind, at, schedule: None, purpose, budget, known_as, alsos, props, slots, laws };
             self.emit(&header, decl, ItemKind::Decl);
         }
         Ok(())
+    }
+
+    /// A nested line with `: KIND` or a slash is a position held by this entity.
+    fn position_header(&self) -> bool {
+        matches!(self.tok(), Tok::Name(_))
+            && (self.src[self.peek().loc.end as usize..].trim_start().starts_with(':')
+                || self.text(self.peek().loc).contains('/'))
+    }
+
+    fn position(&mut self, line: &mut Line<'s>, agent: Name<'s>) -> Parse<()> {
+        let name = self.name_like("expected-name", "a position name")?;
+        let kind = self.eat(Punct::Colon).and_then(|_| self.name_like("expected-kind", "a kind after `:`").ok());
+        if matches!(self.tok(), Tok::Name("at")) {
+            let at = self.peek().loc;
+            return self.fail(
+                Diagnostic::error("removed-form", "a position is nested under its agent; it no longer takes `at`")
+                    .label(at, "remove this `at` clause")
+                    .help("move the position under `entity AGENT`, as in `entity chase` / `checking : deposit`"),
+            );
+        }
+        let header = self.keep_header(line);
+        let (props, slots, laws, alsos, patterns) =
+            (self.mark::<Prop>(), self.mark::<Has>(), self.mark::<Law>(), self.mark::<Also>(), self.mark::<Pattern>());
+        let mut found = Found::default();
+        let mut schedule = None;
+        let mut body_indent = None;
+        let _ = self.children(line, |parser, child| {
+            body_indent.get_or_insert(child.indent);
+            if parser.at_schedule() {
+                let read = parser.position_schedule(child)?;
+                match schedule.replace(read) {
+                    Some(first) => Err(parser.duplicate("position schedule line", read.at, first.at)),
+                    None => Ok(()),
+                }
+            } else {
+                parser.decl_line(child, DeclKind::Account, &mut found)
+            }
+        });
+        let props = self.direct_children(self.since(props), body_indent, |prop: &Prop<'s>| prop.loc);
+        let slots = self.direct_children(self.since(slots), body_indent, |slot: &Has<'s>| slot.loc);
+        let laws = self.direct_children(self.since(laws), body_indent, |law: &Law<'s>| law.loc);
+        let alsos = self.direct_children(self.since(alsos), body_indent, |also: &Also<'s>| also.loc);
+        let known_as = self.direct_children(self.since(patterns), body_indent, |pattern: &Pattern<'s>| pattern.loc);
+        let decl = Decl {
+            what: DeclKind::Account,
+            name,
+            kind,
+            at: Some(agent),
+            schedule,
+            purpose: None,
+            budget: found.budget.map(|(allowance, _)| allowance),
+            known_as,
+            alsos,
+            props,
+            slots,
+            laws,
+        };
+        self.emit(&header, decl, ItemKind::Decl);
+        Ok(())
+    }
+
+    /// A nested position's properties share the parser's append-only arena with
+    /// its entity's properties. Copy just the properties at this declaration's
+    /// direct indentation into a compact slice of its own.
+    fn direct_children<T: Copy + Stored<'s>>(
+        &mut self,
+        all: Many<T>,
+        indent: Option<usize>,
+        location: impl Fn(&T) -> Loc,
+    ) -> Many<T> {
+        let Some(indent) = indent else { return all };
+        let direct: Vec<_> = self
+            .slice(all)
+            .iter()
+            .filter(|child| {
+                let start = location(child).start as usize;
+                let line = self.src[..start].rfind('\n').map_or(0, |at| at + 1);
+                self.src.as_bytes()[line..start].iter().all(|byte| matches!(byte, b' ' | b'\t'))
+                    && self.src.as_bytes()[line..start].len() == indent
+            })
+            .copied()
+            .collect();
+        let mark = self.mark::<T>();
+        for child in direct {
+            self.push(child);
+        }
+        self.since(mark)
     }
 
     /// One line of a declaration's body.
@@ -331,14 +432,6 @@ impl<'s> Parser<'s> {
         self.bump();
         Ok(self.node(ExprKind::Pct(num), token.loc, first))
     }
-}
-
-/// An account under one of [`CHART_ROOTS`], which v4 does not keep.
-fn chart_account(loc: Loc, name: &str) -> Diagnostic {
-    let message = format!("`{name}` is a v3 chart account: v4 has no income, expense or equity accounts");
-    Diagnostic::error("chart-account", message)
-        .label(loc, "what a flow is for is its purpose, and whom it is with is its party")
-        .help("declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is for; declare institution positions as `account checking : bank at chase`")
 }
 
 fn abbreviated_schedule(loc: Loc) -> Diagnostic {

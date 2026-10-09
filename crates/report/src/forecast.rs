@@ -135,7 +135,8 @@ fn coming_due<'a>(
     whose: &Whose,
     today: Day,
 ) -> Vec<&'a Effect> {
-    let mut due = select_due_effects(historical_effects, trace.ledger.recorded().effects, whose, today);
+    let recorded = trace.ledger.recorded();
+    let mut due = select_due_effects(historical_effects, recorded.effects(), whose, today);
     due.sort_by_key(|effect| effect.owed().map(|owed| owed.due));
     due
 }
@@ -310,7 +311,7 @@ struct ContractRow {
 fn contract_rows(view: View, recorded: Recorded) -> (Vec<ContractRow>, Vec<(Id<Contract>, String)>) {
     let book = view.book();
     let (mut rows, mut issues) = (Vec::new(), Vec::new());
-    for planned in recorded.planned {
+    for planned in &recorded.planned {
         let made = match planned.made {
             Ok(made) => made,
             Err(error) => {
@@ -318,7 +319,7 @@ fn contract_rows(view: View, recorded: Recorded) -> (Vec<ContractRow>, Vec<(Id<C
                 continue;
             }
         };
-        let flows = made.flows(recorded.promised_flows).unwrap_or_default();
+        let flows = made.flows(recorded.promised_flows.as_slice()).unwrap_or_default();
         rows.push(contract_row(view, planned, flows));
         let missing = made.missing(recorded.promised_inputs).unwrap_or_default();
         if !missing.is_empty() {
@@ -511,8 +512,9 @@ mod tests {
     /// is all of them in date order, not one habit's and then the other's.
     #[test]
     fn the_flows_habits_expect_come_in_date_order() {
-        let mut text =
-            String::from("base USD\ncommodity USD\n  precision 2\nentity landlord\nentity gym\naccount checking\n");
+        let mut text = String::from(
+            "base USD\ncommodity USD\n  precision 2\nentity me\n  checking : asset\nentity landlord\nentity gym\n",
+        );
         text += "opening 2025-10-01\n  checking 10_000.00 USD\n";
         for (year, month) in [(2025, 11), (2025, 12), (2026, 1), (2026, 2)] {
             text += &format!("{year}-{month:02}-05 checking -> landlord 500.00 USD\n");
@@ -538,8 +540,8 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
 entity landlord
-account checking : asset
 opening 2026-01-01
   checking 1_000.00 USD
 contract rent with landlord
@@ -587,12 +589,12 @@ base USD
 commodity USD
   precision 2
 entity me
+  mine : asset
+    owner me 100%
 entity jordan
+  theirs : asset
+    owner jordan 100%
 entity landlord
-account assets/mine
-  owner me
-account assets/theirs
-  owner jordan
 opening 2026-01-01
   mine 1_000.00 USD
   theirs 1_000.00 USD
@@ -615,7 +617,7 @@ contract theirs-rent with landlord
                 section.rows.iter().map(|row| crate::tests::cell(&row.cells[0])).collect::<Vec<_>>()
             };
             let mine = rows(Some("me"));
-            assert_eq!(mine.len(), 3);
+            assert_eq!(mine.len(), 3, "{mine:?}");
             assert!(mine.iter().all(|row| row.starts_with("mine-rent")), "{mine:?}");
             assert_eq!(rows(None).len(), 6);
         });
@@ -657,6 +659,57 @@ contract theirs-rent with landlord
                 panic!("forecast end is a typed amount")
             };
             assert_eq!(ending, Qty(70_000));
+        });
+    }
+
+    #[test]
+    fn recurring_source_flows_and_contract_occurrences_share_the_forecast_fold() {
+        let mut source = String::from(
+            "base USD\ncommodity USD\n  precision 2\npurpose fitness\nentity me\n  checking : asset\nentity landlord\nentity gym\n",
+        );
+        for month in 1..=4 {
+            source.push_str(&format!("entity market-{month}\n"));
+        }
+        source.push_str("opening 2026-01-01\n  checking 1_000.00 USD\n");
+        for month in 1..=4 {
+            source.push_str(&format!("2026-{month:02}-15 checking -> gym 30.00 USD #fitness\n"));
+            source.push_str(&format!("2026-{month:02}-20 checking -> market-{month} 10.00 USD #fitness\n"));
+        }
+        source.push_str(
+            "contract house-rent with landlord\n  100.00 USD monthly on 15 from checking\n  from 2026-01-15\n  until 2026-06-30\n",
+        );
+
+        crate::source_tests::with_run(&source, day(2026, 5, 1), |book, run| {
+            let report = crate::tests::report(
+                book,
+                run,
+                &crate::Query::Forecast { until: Some(day(2026, 6, 30)), paths: 20 },
+                None,
+            )
+            .unwrap();
+
+            let recurs = report.sections.iter().find(|section| crate::tests::heading(section) == Some("What recurs"));
+            assert_eq!(recurs.map(|section| section.rows.len()), Some(1));
+            let contracts = report
+                .sections
+                .iter()
+                .find(|section| crate::tests::heading(section) == Some("Contract occurrences"))
+                .unwrap();
+            assert_eq!(contracts.rows.len(), 2, "May and June rent are both promised");
+
+            // Four historical gym and market payments leave 840.00. The two
+            // rent promises and two learned gym flows then leave 580.00.
+            let outlook = &report.sections[0].rows;
+            let quantiles: Vec<_> =
+                report.sections[0].columns.iter().map(|column| crate::tests::cell(&column.title)).collect();
+            assert!(
+                quantiles.iter().map(String::as_str).collect::<Vec<_>>().ends_with(&["p10", "p50", "p90"]),
+                "bands remain in the outlook: {quantiles:?}"
+            );
+            let Cell::Amount { qty: ending, .. } = outlook.last().unwrap().cells[1] else {
+                panic!("forecast end is a typed amount")
+            };
+            assert_eq!(ending, Qty(58_000));
         });
     }
 }

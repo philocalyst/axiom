@@ -2,14 +2,15 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food/groceries
-account expenses/food/dining
-account equity/opening
-
 entity trader-joes : org
-  via expenses/food/groceries
+  purpose groceries
 
-2025-12-31 equity/opening -> checking 1_000 USD
 
-2026-01-08 checking -> groceries 84.20 USD / trader-joe
+2026-01-08 checking -> ? 84.20 USD / trader-joe #groceries
+entity me
+
+opening 2025-12-31
+  checking 1_000 USD
+
+entity chase : bank
+  checking : deposit

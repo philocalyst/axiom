@@ -151,7 +151,7 @@ fn header_motion<'a>(
     day: Day,
 ) -> Motion<'a> {
     let cause = Cause::Applied(header.ordinal);
-    let (view, amounts) = (book.runtime_flow_view(header, details), Amounts::written(&header.flow));
+    let (view, amounts) = (book.runtime_flow_ref(header, details), Amounts::written(&header.flow));
     Motion::from_view_at(book, view, header.txn, cause, day, amounts, header.ordinal)
 }
 
@@ -185,22 +185,22 @@ mod tests {
     use crate::source_tests::{day, with_book, with_run};
     use crate::{Ledger, Options, Plan, Run};
 
-    const PRELUDE: &str = "\
-base USD
+    const PRELUDE: &str = r"base USD
 commodity USD
   precision 2
 commodity EUR
   precision 2
-purpose fee : spending
-purpose refund : income
+purpose fee
+purpose refund
 purpose match : transfer
 entity lender
 entity acme
-account checking : asset
-account escrow : asset
-account k401 : asset
 opening 2026-01-01
   checking 10_000.00 USD
+entity me
+  checking : asset
+  escrow : asset
+  k401 : asset
 ";
 
     /// A monthly payment of 1,000.00 USD from `checking` on the first, with `law` written under it, kept in
@@ -225,7 +225,7 @@ opening 2026-01-01
         let (checking, escrow) = after("    derive -> escrow 100.00 USD #match\n");
         assert_eq!(
             (checking, escrow),
-            (Qty(10_000_00 - 2 * 1_100_00), Qty(2 * 100_00)),
+            (Qty(1_000_000 - 2 * 110_000), Qty(2 * 10_000)),
             "the end it leaves is the header's"
         );
     }
@@ -247,22 +247,22 @@ opening 2026-01-01
     #[test]
     fn an_added_item_comes_on_top_and_a_carved_one_is_taken_from_the_header() {
         let (checking, _) = after("    derive + 5% of amount #fee\n");
-        assert_eq!(checking, Qty(10_000_00 - 2 * 1_050_00), "5% more leaves the same end");
+        assert_eq!(checking, Qty(1_000_000 - 2 * 105_000), "5% more leaves the same end");
         let (checking, _) = after("    derive 5% of amount #fee\n");
-        assert_eq!(checking, Qty(10_000_00 - 2 * 1_000_00), "5% of the 1,000.00 is the fee, and the header is 950.00");
+        assert_eq!(checking, Qty(1_000_000 - 2 * 100_000), "5% of the 1,000.00 is the fee, and the header is 950.00");
         with_run(&mortgage("    derive 5% of amount #fee\n"), day(2026, 3, 1), |_, run| {
             let flows = run.promises[0].flows.get(&run.promised_flows).unwrap();
             let amounts: Vec<_> = flows.iter().map(|flow| flow.flow.out.qty).collect();
-            assert_eq!(amounts, [Qty(950_00), Qty(50_00)]);
+            assert_eq!(amounts, [Qty(95_000), Qty(5_000)]);
         });
     }
 
     #[test]
     fn a_less_item_goes_back_along_the_reversed_ends_and_one_with_no_purpose_only_takes() {
         let (checking, _) = after("    derive - 2% of amount #refund\n");
-        assert_eq!(checking, Qty(10_000_00 - 2 * 980_00), "20.00 comes back");
+        assert_eq!(checking, Qty(1_000_000 - 2 * 98_000), "20.00 comes back");
         let (checking, _) = after("    derive - 2% of amount\n");
-        assert_eq!(checking, Qty(10_000_00 - 2 * 980_00), "the header is 980.00 and nothing came back");
+        assert_eq!(checking, Qty(1_000_000 - 2 * 98_000), "the header is 980.00 and nothing came back");
         with_run(&mortgage("    derive - 2% of amount\n"), day(2026, 3, 1), |_, run| {
             assert_eq!(
                 run.promises[0].flows.get(&run.promised_flows).unwrap().len(),
@@ -315,12 +315,12 @@ opening 2026-01-01
             let (me, acme) = (book.roots.me, book.entity("acme").unwrap());
             assert_eq!(
                 (owners, amounts),
-                (vec![me, acme], vec![Qty(400_00), Qty(600_00)]),
+                (vec![me, acme], vec![Qty(40_000), Qty(60_000)]),
                 "60% of the 1,000.00 is acme's"
             );
             let fee = book.purpose("fee").unwrap();
             assert_eq!(flows[1].flow.purpose.unwrap().purpose, fee, "of the same purpose");
-            assert_eq!(held(book, run, "checking"), Qty(9_000_00), "and nothing more leaves the account");
+            assert_eq!(held(book, run, "checking"), Qty(900_000), "and nothing more leaves the account");
         });
     }
 
@@ -329,7 +329,7 @@ opening 2026-01-01
         let (_, escrow) = after("    when value(amount, USD) > 5_000.00 USD\n    derive -> escrow 100.00 USD #match\n");
         assert_eq!(escrow, Qty::ZERO);
         let (_, escrow) = after("    when value(amount, USD) > 500.00 USD\n    derive -> escrow 100.00 USD #match\n");
-        assert_eq!(escrow, Qty(200_00));
+        assert_eq!(escrow, Qty(20_000));
     }
 
     #[test]
@@ -339,12 +339,12 @@ opening 2026-01-01
             "{PRELUDE}contract pay with acme\n  5_000.00 USD monthly on 1 into checking\n  from 2026-01-01\n  -> k401 500.00 USD #match\n  -> checking ...\n  law match\n    on flow\n    derive acme -> k401 40% of ([k401] up to 10% of amount) #match\n2026-01-01 pay\n"
         );
         with_run(&text, day(2026, 1, 31), |book, run| {
-            assert_eq!(held(book, run, "k401"), Qty(500_00 + 200_00), "40% of min(500.00, 500.00)");
-            assert_eq!(held(book, run, "checking"), Qty(10_000_00 + 4_500_00));
+            assert_eq!(held(book, run, "k401"), Qty(50_000 + 20_000), "40% of min(500.00, 500.00)");
+            assert_eq!(held(book, run, "checking"), Qty(1_000_000 + 450_000));
         });
         let low = text.replace("10% of amount", "5% of amount");
         with_run(&low, day(2026, 1, 31), |book, run| {
-            assert_eq!(held(book, run, "k401"), Qty(500_00 + 100_00), "40% of the cap of 250.00");
+            assert_eq!(held(book, run, "k401"), Qty(50_000 + 10_000), "40% of the cap of 250.00");
         });
     }
 
@@ -356,7 +356,7 @@ opening 2026-01-01
         with_run(&text, day(2026, 1, 31), |book, run| {
             assert_eq!(
                 held(book, run, "escrow"),
-                Qty(10_00),
+                Qty(1_000),
                 "the header goes to checking; the leg, which goes to k401, is not what fired it"
             );
         });
@@ -373,7 +373,7 @@ opening 2026-01-01
         };
         with_run(&buy("2.00 USD #fee"), day(2026, 1, 31), |book, run| {
             assert!(run.diagnostics.iter().any(|diagnostic| diagnostic.code == "contract-occurrence-materialization"));
-            assert_eq!(held(book, run, "checking"), Qty(10_000_00), "the occurrence did not post");
+            assert_eq!(held(book, run, "checking"), Qty(1_000_000), "the occurrence did not post");
         });
         with_run(&buy("1 VTI #fee"), day(2026, 1, 31), |_, run| {
             assert!(
@@ -403,7 +403,7 @@ opening 2026-01-01
         let text = format!(
             "{PRELUDE}contract mortgage with lender\n  1_000.00 USD monthly on 1 from checking\n  from 2026-01-01\n  law derived\n    on flow\n    derive -> escrow 100.00 USD #match\ncontract rent with lender\n  300.00 USD monthly on 1 from checking\n  from 2026-01-01\n2026-01-01 mortgage\n2026-01-01 rent\n"
         );
-        with_run(&text, day(2026, 1, 31), |book, run| assert_eq!(held(book, run, "escrow"), Qty(100_00)));
+        with_run(&text, day(2026, 1, 31), |book, run| assert_eq!(held(book, run, "escrow"), Qty(10_000)));
     }
 
     #[test]
@@ -417,12 +417,13 @@ opening 2026-01-01
             ledger.promise(|_| true);
             ledger.advance(day(2026, 4, 30));
             let planned = ledger.recorded().planned.clone();
-            let flows = planned[0].made.unwrap().flows(ledger.recorded().promised_flows).unwrap();
+            let recorded = ledger.recorded();
+            let flows = planned[0].made.unwrap().flows(recorded.promised_flows.as_slice()).unwrap();
             assert_eq!(planned.len(), 2, "03-01 and 04-01, and nothing more");
             assert_eq!(flows.len(), 2, "the payment and the escrow");
             let (checking, escrow) = (book.place("checking").unwrap(), book.place("escrow").unwrap());
-            assert_eq!(ledger.balance(escrow, book.base), Qty(4 * 100_00));
-            assert_eq!(ledger.balance(checking, book.base), Qty(10_000_00 - 4 * 1_100_00));
+            assert_eq!(ledger.balance(escrow, book.base), Qty(4 * 10_000));
+            assert_eq!(ledger.balance(checking, book.base), Qty(1_000_000 - 4 * 110_000));
         });
     }
 
@@ -431,7 +432,7 @@ opening 2026-01-01
         let text = mortgage("    derive 5.00 EUR #fee\n");
         with_run(&text, day(2026, 3, 1), |book, run| {
             assert_eq!(held(book, run, "escrow"), Qty::ZERO);
-            assert_eq!(held(book, run, "checking"), Qty(10_000_00), "neither occurrence posted");
+            assert_eq!(held(book, run, "checking"), Qty(1_000_000), "neither occurrence posted");
             assert!(run.diagnostics.iter().any(|diagnostic| diagnostic.code == "contract-occurrence-materialization"));
         });
     }

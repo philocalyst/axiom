@@ -14,12 +14,12 @@
 2025-08-20 checking -> grocer 340.05 USD
 2025-08-24 checking -> misc-vendor 126.14 USD
 2025-08-28 dividend-source -> schwab 30.23 USD
-2025-08-31 northwind -> 14_000.00 USD
-  retirement          1_958.33 USD   // 401(k) deferral
-  espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
-  irs       2_650.00 USD
-  payroll-office       1_071.00 USD   // Social Security and Medicare
-  checking            ...
+2025-08-31 me <- northwind 14_000.00 USD
+  -> retirement          1_958.33 USD #pre-tax-deferral   // 401(k) deferral
+  -> espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
+  -> irs       2_650.00 USD
+  -> payroll-office       1_071.00 USD   // Social Security and Medicare
+  -> checking            ...
 2025-08-31 interest-source -> savings 272.43 USD
 2025-08-31 interest-source -> fidelity 214.84 USD
 2025-08-31 checking = 47_574.77 USD

@@ -2,7 +2,7 @@
 
 Jamie is a nurse practitioner with one rental house. She bought it on 2024-12-18 for
 $376,850 including closing costs, borrowed $279,000 at 6.75%, and sold it on 2025-12-29
-for $431,500. The source uses the v4 model: identified assets, parties, purposes,
+for $431,500. The source uses the native v5 model: identified assets, parties, purposes,
 contracts, and dated journal statements. The loan contract originates the
 $279,000 draw; its name is the canonical subject of debt assertions and payoff.
 
@@ -28,7 +28,7 @@ $279,000 draw; its name is the canonical subject of debt assertions and payoff.
   repeats depreciation as a manually typed flow; the independent verifier
   derives it from the asset parts.
 - `prices/home.ax` retains the quarter-end home value observations in native price form.
-- `outputs/` are historical v3 captures. They are not evidence of v4 runtime behavior.
+- `outputs/` are historical v3 captures, not current runtime output.
 
 ## Independent arithmetic check
 
@@ -72,12 +72,15 @@ income, the qualified business income deduction, and state tax. It assumes the f
 $25,000 active-participation allowance and taxes recapture as ordinary income below
 the 25% recapture ceiling.
 
-## Cutover status
+## Native v5 verification
 
-The source parses with no syntax diagnostics. The current model inventory still reports
-44 `statement-lowering` errors on contract occurrences and the dated invoice/claim
-records; these are implementation gaps in native record lowering, not numbers waived
-from the example. The native engine has not yet been run against this source, so no
-runtime or report parity is claimed. The independent arithmetic and month-end statement
-checks pass, but the old files under `outputs/` must be regenerated after contract,
-claim, asset-disposal, and tax execution are implemented.
+`python3 ../verify/verify07.py` passes its independent loan, depreciation, sale,
+tax, and statement calculations. Native v5 matches the verifier across the roof
+improvement, rental result, sale gain, and return: Schedule E net is -$17,340.18,
+total income $78,659.82, AGI $102,319.49, taxable income $86,569.49, federal tax
+$13,015.59, and refund $1,564.41. The check completes without errors: 90 flows,
+39 places, 21 laws, and net worth of $173,866.60, with three missed-occurrence
+warnings. The roof invoice and payment remain in the journal and contribute once
+to the improvement basis; native depreciation and recapture match the independent
+calculation. Deposit handling and loan assertions are represented in the native
+book. `outputs/` remains historical v3 evidence and has not been regenerated.

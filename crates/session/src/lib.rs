@@ -48,9 +48,9 @@
 //! commodity USD
 //!   precision 2
 //! entity me
+//!   checking : asset
 //! entity grocer
-//! purpose food : spending
-//! account checking : asset
+//! purpose food
 //! opening 2026-01-01
 //!   checking 100 USD
 //! ";

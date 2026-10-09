@@ -85,7 +85,7 @@ pretax = total(lambda f: tagged(f, "household-pre-tax") or tagged(f, "household-
 federal = total(lambda f: tagged(f, "federal-tax"))
 state = total(lambda f: tagged(f, "state-tax") or tagged(f, "prior-year-state-tax"))
 sdi = total(lambda f: tagged(f, "state-disability"))
-interest = total(lambda f: tagged(f, "interest-income"))
+interest = total(lambda f: f["src"] == "interest-source")
 mortgage_interest = total(lambda f: tagged(f, "interest") and "house" in f["tail"].split())
 property_tax = total(lambda f: tagged(f, "property-tax"))
 charity = total(lambda f: tagged(f, "charity"))

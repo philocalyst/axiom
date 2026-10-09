@@ -58,9 +58,9 @@ use std
 
 // ─── Kinds and entities ─────────────────────────────────────────────────────
 
-purpose education : spending
-purpose medical : spending
-purpose nondeductible : spending
+purpose education
+purpose medical
+purpose nondeductible
 
 /// An account whose growth is not taxed while it stays inside: a 401(k), an
 /// IRA, a 529 plan, an HSA. Tax falls due when value leaves for an account
@@ -95,16 +95,26 @@ kind tax-deferred : asset
     when not purpose is #nondeductible
     count amount as adjustments
 
+  /// A gross owner-junction paystub has already counted the whole wage.
+  /// Its separately classified payroll deferral reaches this position from
+  /// the owner, so this position's arrival excludes it from taxable income.
+  /// A contribution marked nondeductible remains taxed.
+  law exclude-payroll-deferral
+    on in
+    when purpose is #pre-tax-deferral
+    count amount as pretax
+    count -amount as total-income
+
 /// Health premiums, commuter benefits and anything else taken from pay before
 /// tax (IRC §125). Pay counts whole, and what goes here comes back out of it.
-purpose pretax-benefit : spending
+purpose pretax-benefit
 
 /// Tax on the home, paid to the county or from escrow (IRC §164): itemized,
 /// with state income tax, up to a cap.
-purpose property-tax : spending
+purpose property-tax
 
 /// Gifts to a charity (IRC §170): itemized.
-purpose charity : spending
+purpose charity
 
 /// Your main home, held for your own use. A loss on it is not deductible, and
 /// part of a gain on it is excluded when it is sold (IRC §121).
@@ -162,7 +172,8 @@ law exclude-pretax
 /// `interest`.
 law count-interest
   on in
-  when purpose is #interest-income
+  when purpose is #interest
+  when to is asset | claim
   when not to is tax-deferred
   count amount as interest
   count amount as total-income

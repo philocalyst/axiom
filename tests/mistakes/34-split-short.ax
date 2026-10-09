@@ -3,14 +3,13 @@
 base USD
 use std
 
-account assets/checking : bank
-account assets/savings  : bank
-account income/salary   : wages
-account equity/opening
-
 entity acme : employer
-  via income/salary
 
 2026-01-15 me <- acme 5_000 USD
   -> savings    800 USD
   -> checking 4_000 USD
+entity me
+
+entity chase : bank
+  checking : deposit
+  savings : deposit

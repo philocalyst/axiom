@@ -16,7 +16,7 @@ journal/2024/12   opening balances and tax bases at 2024-12-31
 journal/2025/*    dated native flows and month-end statements
 ```
 
-The source uses the native v4 model. A journal movement is a dated flow such as
+The source uses the native v5 model. A journal movement is a dated flow such as
 `checking -> lender 2_019.18 USD #interest of house`; the source and destination,
 amount, purpose, and optional code are explicit. Opening values are `opening`
 statements, and market changes are dated account statements `via market`.
@@ -70,24 +70,25 @@ taxable-distribution oracle.
 
 The tax calculation uses the displayed 2025 federal and California schedules in
 `verify05.py`, rounds each bracket slice to cents, and uses the source's one-child
-filing status. It is a reproducible example oracle, not tax advice or an Axiom
-runtime result.
+filing status. It is an independently reproducible example calculation, not tax advice.
 
 ## Verification status
 
-The current native model inventory accepts this project with 30 source files, 864
-flows, 853 transactions, 9 contracts, 52 laws, and zero model diagnostics. The
-independent arithmetic oracle passes. These checks do not establish that every
-flow has been folded into the expected runtime tax, purpose, and balance reports.
+The native v5 check completes without errors: 864 flows, 65 places, 27 laws,
+net worth of $46,463.25, and two unpriced holdings. It reports four missed
+contract occurrences and the expected 529/HSA tax notes. The independent arithmetic
+oracle passes. Native `tax 2025` matches its return lines: AGI $213,985.67,
+taxable income $165,100.60, federal tax after credit $23,950.13, federal refund
+$3,643.87, California tax $11,716.63, and California balance due $477.03. Native
+total owed is a $3,127.55 refund because it also includes $39.29 of nonqualified
+529 penalties ($20.67 and $18.62); the independent verifier's return table omits
+those penalties. The HSA penalty is waived in the source.
 
 The journal retains the monthly 250.00 USD checking-to-529 contributions and
 2,800.00 USD checking-to-savings transfers from 2025. They remain history-derived
 rhythms rather than newly invented outside-party contracts. The independent
-verifier checks all 12 monthly rows and their dates and amounts; the native runtime
-report forecast still needs an end-to-end regression in the integrated CLI workspace.
+verifier checks all 12 monthly rows and their dates and amounts.
 
 Files under `outputs/` and the corresponding old golden snapshots were produced
-before the v4 source conversion. They are retained as historical evidence and are
-not current expected output. Regenerate and grade those reports after the native
-engine integration; do not compare the converted source against those old text
-files as if they were v4 results.
+before the native v5 source conversion. They are retained as historical evidence
+and are not current output captures.

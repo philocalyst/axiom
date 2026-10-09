@@ -8,11 +8,7 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account income/salary : wages
-account expenses/taxes/federal : federal-tax
 entity acme : employer
-  via income/salary
 
 law wages-note
   on in
@@ -20,5 +16,8 @@ law wages-note
   require tally(wagess) <= 500_000 USD "wages over 500_000 USD"
 
 2026-01-15 me <- acme 8_000 USD
-  -> taxes/federal 880 USD
+  -> irs 880 USD #federal-tax
   -> checking      ...
+
+entity chase : bank
+  checking : deposit

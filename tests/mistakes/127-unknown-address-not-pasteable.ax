@@ -6,13 +6,13 @@ use std
 use us/401k
 use us/ira
 
-entity fidelity : org
+entity fidelity : broker
+  jordan/bluefin/401k
+  jordan/roth-ira : roth-ira
+    established 2015-01-01
+
 entity bluefin : employer
 entity jordan : person
-
-account jordan/bluefin/401k at fidelity
-account jordan/roth-ira : roth-ira at fidelity
-  established 2015-01-01
 
 opening 2026-01-01
   jordan/bluefin/401k 5_000 USD

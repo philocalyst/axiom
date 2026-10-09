@@ -17,42 +17,41 @@ use crate::source_tests::{day, with_run};
 /// itself, in the owner's `books`.
 fn prelude(books: &str) -> String {
     format!(
-        "\
-base USD
+        r#"base USD
 commodity USD
   precision 2
 kind receivable : asset
   claim
-purpose design : income
+purpose design
   law receipts
     on flow
     count amount as receipts
   law running
     on flow
-    count total(ever) as running
+    count -total(ever) as running
   law cap
     on flow
-    warn value(total(ever), USD) <= 250 USD \"over the cap\"
-purpose retail : income
+    warn -value(total(ever), USD) <= 250 USD "over the cap"
+purpose retail
   law retail
     on flow
     count amount as retail-receipts
   law retail-running
     on flow
-    count total(ever) as retail-running
-purpose fees : spending
+    count -total(ever) as retail-running
+purpose fees
   law fees
     on flow
     count amount as fee-expenses
-account checking
-account owed : receivable
 entity me
   books {books}
+  checking : asset
+  owed : receivable
 entity ann
 entity stripe
 opening 2026-01-01
   checking 1_000 USD
-"
+"#
     )
 }
 

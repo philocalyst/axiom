@@ -1,24 +1,9 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Lots at 2026-03-31
 
   Place            Quantity         Basis  Acquired    Held           Value     Unrealized  Term   Note
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ─────────────────────────────────────────────────────────────────────────────────────────────────────
   brokerage           2 VTI    582.70 USD  2026-02-18  1m13d     605.10 USD      22.40 USD  short
-  checking     1,200.00 USD  1,200.00 USD  2026-02-02  1m29d   1,200.00 USD       0.00 USD         tied to scholarship
   college      6,029.28 USD  4,468.76 USD  2025-12-31  3m      6,029.28 USD   1,560.52 USD
   retirement  43,700.00 USD      0.00 USD  2025-12-31  3m     43,700.00 USD  43,700.00 USD
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Total                      6,251.46 USD                     51,534.38 USD  45,282.92 USD
+  ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  Total                      5,051.46 USD                     50,334.38 USD  45,282.92 USD

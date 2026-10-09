@@ -5,13 +5,13 @@ use std
 use us/401k
 
 entity chase : org
-entity fidelity : org
+  family/checking : deposit
+entity fidelity : broker
+  jordan/bluefin/401k
+
 entity bluefin : employer
 entity jordan : person
 entity family : household
-
-account family/checking : deposit at chase
-account jordan/bluefin/401k at fidelity
 
 opening 2026-01-01
   family/checking 1_000 USD

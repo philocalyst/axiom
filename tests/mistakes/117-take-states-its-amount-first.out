@@ -1,7 +1,7 @@
 error[amount-before-take]: a `<-` line states its amount after the end it takes from
-   ╭─[117-take-states-its-amount-first.ax:18:31]
+   ╭─[117-take-states-its-amount-first.ax:14:31]
    │
-18 │ 2026-01-16 checking 3_200 USD <- acme
+14 │ 2026-01-16 checking 3_200 USD <- acme
    │                               ─┬
    │                                ╰── the amount belongs to the right of this arrow
    │

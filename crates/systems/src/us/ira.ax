@@ -37,7 +37,7 @@ kind ira : tax-deferred
   /// deadline.
   law contribution-limit
     on in
-    when not purpose is #income
+    when from is asset
     when not from is tax-deferred
     count amount as ira-contributions
     let extra = if owner.age >= 50y then catch-up[year] else empty

@@ -27,6 +27,8 @@ use crate::law::{Law, Owner, Ty};
 use crate::laws::{Placement, Positions, compile_also, flow_ends};
 use crate::slots::{Mult, Range, Slot, View};
 
+type RolePositions = (Vec<(Sym, Id<Place>)>, Vec<Sym>);
+
 /// The kind a contract is `: KIND` of and who fills its slots, or nothing, after what is wrong with it has been said.
 pub(super) fn relation<'a, 's>(
     world: &mut World<'s>,
@@ -221,11 +223,7 @@ pub(super) fn legs<'a, 's>(
 
 /// Where each role stands in this book, and which the contract leaves empty. Nothing, after it is said, when a role
 /// stands somewhere this version cannot put it.
-fn positions<'s>(
-    world: &mut World<'s>,
-    written: WrittenContract<'_, 's>,
-    kind: Id<Kind>,
-) -> Option<(Vec<(Sym, Id<Place>)>, Vec<Sym>)> {
+fn positions<'s>(world: &mut World<'s>, written: WrittenContract<'_, 's>, kind: Id<Kind>) -> Option<RolePositions> {
     let contract = &world.book.contracts[written.id];
     let holding = holding_of(world, written, contract)?;
     let errors = world.diags.len();

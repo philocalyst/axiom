@@ -1,79 +1,12 @@
-error[assertion]: deposit-bank holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:21:1]
-   │
-21 │ 2025-02-28 deposit-bank = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-21 + 2025-02-28 deposit-bank = 2_400.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,400.00 USD
-   ╭─[journal/2025/02.ax:22:1]
-   │
-22 │ 2025-02-28 deposits     = 2_400.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,400.00 USD more than the ledger holds
-   │
-   = note: 2,400.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-22 + 2025-02-28 deposits     = 2_400.00 USD !
-
-error[assertion]: bills holds 0.00 USD, not 14,200.00 USD
-   ╭─[journal/2025/09.ax:40:1]
-   │
-40 │ 2025-09-30 bills        = 14_200 USD
-   │ ──────────────────┬─────────────────
-   │                   ╰── 14,200.00 USD more than the ledger holds
-   │
-   = note: 14,200.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-40 + 2025-09-30 bills        = 14_200 USD !
-
-error[assertion]: deposit-bank holds -2,400.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:25:1]
-   │
-25 │ 2025-10-31 deposit-bank = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── another 2,500.00 USD more than the ledger holds
-   │
-   = note: the 2,400.00 USD gap reported at an earlier assertion is carried; only what is new is
-           explained here
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-25 + 2025-10-31 deposit-bank = 2_500.00 USD !
-
-error[assertion]: deposits holds 0.00 USD, not 2,500.00 USD
-   ╭─[journal/2025/10.ax:26:1]
-   │
-26 │ 2025-10-31 deposits     = 2_500.00 USD
-   │ ───────────────────┬──────────────────
-   │                    ╰── 2,500.00 USD more than the ledger holds
-   │
-   = note: 2,500.00 USD is neither twice a flow nor a transposition: most likely a flow is missing
-   = help: record the missing flow
-   = help: or accept the gap: it is booked from `equity/unknown` and shown in every report
-26 + 2025-10-31 deposits     = 2_500.00 USD !
-
-✗ 5 errors
-✗ rests on a book with 5 errors (`axiom check` lists them): what they touch may be wrong
-
 Balances at 2026-04-16
 
-  Place                Balance
-  ────────────────────────────
-  checking      173,866.60 USD
-  ────────────────────────────
-  deposit-bank   -4,900.00 USD
+  Place            Balance
+  ────────────────────────
+  checking  173,866.60 USD
 
   Net worth       Value (USD)
   ───────────────────────────
-  Assets       168,966.60 USD
+  Assets       173,866.60 USD
   Liabilities        0.00 USD
   ───────────────────────────
-  Net worth    168,966.60 USD
+  Net worth    173,866.60 USD

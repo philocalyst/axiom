@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 
 use axiom_core::{Arena, Day, Days, Facts, FileId, Groups, Id, Interner, Loc, Qty, Ratio, Severity, Span, Sym, Tree};
 use axiom_engine::{
-    Bound, Cause, Effect, Gain, Headroom, Histories, Holding, Owed, Parcel, Position, Posted, Run, State,
+    Bound, Cause, Effect, Gain, Headroom, Histories, Holding, Owed, Parcel, Position, Posted, Records as EngineRecords,
+    Run, State,
 };
 use axiom_model::Effect as Consequence;
 use axiom_model::builtin;
@@ -637,7 +638,7 @@ pub(crate) fn household() -> Household {
     let rules = Rules::build(keys, watching.into_iter());
     let touching =
         Groups::build(cast.places.len(), journal.flows.iter().flat_map(|(id, flow)| [(flow.from, id), (flow.to, id)]));
-    let (purposes, [income, spending, capital, transfer]) = Purpose::roots(&mut cast.names);
+    let (purposes, [capital, transfer]) = Purpose::roots(&mut cast.names);
     let roots = Roots {
         me: cast.me,
         unknown: cast.unknown,
@@ -654,7 +655,7 @@ pub(crate) fn household() -> Household {
             debt_claim: Id::new(0),
             contract: Id::new(0),
         },
-        purposes: PurposeRoots { income, spending, capital, transfer },
+        purposes: PurposeRoots { capital, transfer },
     };
     let law_count = records.laws.len();
     let holders = HolderIndex::new(cast.kinds.len(), cast.places.len(), cast.entities.len(), cast.commodities.len(), 0);
@@ -725,25 +726,30 @@ pub(crate) fn household() -> Household {
         posted: journal.posted.into(),
         holdings: records.holdings,
         histories,
-        gains: records.gains,
-        effects: records.effects,
-        violations: Vec::new(),
-        headroom: Vec::new(),
-        pads: Vec::new(),
+        records: EngineRecords {
+            gains: records.gains,
+            effects: records.effects,
+            adjustments: Vec::new(),
+            violations: Vec::new(),
+            diagnostics: Vec::new(),
+            headroom: Vec::new(),
+            pads: Vec::new(),
+            written_off: Vec::new(),
+            settlements: Vec::new(),
+            promises: Vec::new(),
+            planned: Vec::new(),
+            promised_flows: Vec::new(),
+            offspring: Vec::new(),
+            first_offspring: 0,
+            runtime_details: Arena::new(),
+            missing_inputs: Vec::new(),
+            checks: vec![0; law_count],
+            ..EngineRecords::default()
+        },
         assets: Vec::new(),
-        written_off: Vec::new(),
-        settlements: Box::default(),
-        pending_carries: Vec::new(),
-        promises: Vec::new(),
-        adjustments: Vec::new(),
-        checks: vec![0; law_count].into(),
-        promised_flows: Box::default(),
-        offspring: Box::default(),
-        runtime_details: Arena::new(),
-        missing_inputs: Box::default(),
         open_claims: Box::default(),
         monitor_complete: true,
-        diagnostics: Vec::new(),
+        pending_carries: Vec::new(),
     };
     Household { book, run }
 }
@@ -968,14 +974,21 @@ fn a_view_can_be_about_one_person_or_their_household() {
         .report_for(Query::Flow { by: FlowBy::Period(Period::Month), from: None, to: None }, Some("jordan"))
         .unwrap();
     assert!(
-        pay.sections[0].facts.iter().any(|fact| {
-            fact.concept == "unclassified" && fact.entity == "jordan" && fact.value.qty == Qty(350_000)
-        })
+        pay.sections
+            .iter()
+            .flat_map(|section| &section.facts)
+            .any(|fact| { fact.concept == "income" && fact.entity == "jordan" && fact.value.qty == Qty(300_000) })
+    );
+    assert!(
+        pay.sections
+            .iter()
+            .flat_map(|section| &section.facts)
+            .any(|fact| { fact.concept == "spending" && fact.entity == "jordan" && fact.value.qty == Qty(50_000) })
     );
     let me_pay =
         house.report_for(Query::Flow { by: FlowBy::Period(Period::Month), from: None, to: None }, Some("me")).unwrap();
-    assert!(me_pay.sections[0].facts.iter().all(|fact| fact.entity != "jordan"));
-    assert!(!lines(&pay.sections[0]).iter().any(|line| line.contains("salary")));
+    assert!(me_pay.sections.iter().flat_map(|section| &section.facts).all(|fact| fact.entity != "jordan"));
+    assert!(!pay.sections.iter().flat_map(lines).any(|line| line.contains("salary")));
 }
 
 // ─── Statements ─────────────────────────────────────────────────────────────

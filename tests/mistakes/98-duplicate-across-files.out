@@ -1,53 +1,49 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[accounts.ax:2:9]
+error[duplicate-entity]: entity `me` is declared twice
+  ╭─[journal/2026/01.ax:3:8]
   │
-2 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
+3 │ entity me
+  │        ─┬
+  │         ╰── declared again here
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[accounts.ax:3:9]
+  ├─[accounts.ax:1:8]
   │
-3 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[duplicate-account]: account `assets/checking` is declared twice
-  ╭─[journal/2026/01.ax:2:9]
-  │
-2 │ account assets/checking : bank
-  │         ───────┬───────
-  │                ╰── declared again here
-  │
-  ├─[accounts.ax:1:9]
-  │
-1 │ account assets/checking : bank
-  │         ───────┬───────
-  │                ╰── first declared here
+1 │ entity me
+  │        ─┬
+  │         ╰── first declared here
   │
   = help: keep the declaration you mean and delete the other
 
-error[flow-shape]: a flow needs a named end and at least one leg
-  ╭─[journal/2026/01.ax:5:1]
+error[duplicate-entity]: entity `chase` is declared twice
+  ╭─[journal/2026/01.ax:8:8]
   │
-5 │ 2026-01-08 checking -> food 84.20 USD
-  │ ──────────────────┬──────────────────
-  │                   ╰── no complete flow can be formed here
+8 │ entity chase : bank
+  │        ──┬──
+  │          ╰── declared again here
   │
-  = help: write both ends in the header, or write one end and indent the other legs
+  ├─[accounts.ax:3:8]
+  │
+3 │ entity chase : bank
+  │        ──┬──
+  │          ╰── first declared here
+  │
+  = help: keep the declaration you mean and delete the other
 
-error[unknown-entity]: there is no entity `food`
-  ╭─[journal/2026/01.ax:5:24]
+error[duplicate-account]: account `checking` is declared twice
+  ╭─[journal/2026/01.ax:9:3]
   │
-5 │ 2026-01-08 checking -> food 84.20 USD
-  │                        ──┬─
-  │                          ╰── not a known entity
+8 │ entity chase : bank
+9 │   checking : deposit
+  │   ────┬───
+  │       ╰── declared again here
+  │
+  ├─[accounts.ax:4:3]
+  │
+3 │ entity chase : bank
+4 │   checking : deposit
+  │   ────┬───
+  │       ╰── first declared here
+  │
+  = help: keep the declaration you mean and delete the other
 
-✗ 5 errors
+✗ 3 errors
 [exit status 1]

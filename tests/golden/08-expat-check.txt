@@ -1,11 +1,11 @@
 warning[fbar]: foreign accounts passed 10,000 USD: file FinCEN 114 (FBAR) by April 15: 38,927.16 USD against a limit of 10,000.00 USD, over by 28,927.16 USD
-    ╭─[accounts.ax:168:1]
+    ╭─[accounts.ax:103:1]
     │
-168 │ law fbar
+103 │ law fbar
     │ ────┬───
     │     ╰── checked for me on 2025-12-31
     ⋮
-172 │   warn total <= 10_000 USD "foreign accounts passed 10,000 USD: file FinCEN 114 (FBAR) by Ap…
+107 │   warn total <= 10_000 USD "foreign accounts passed 10,000 USD: file FinCEN 114 (FBAR) by Ap…
     │        ──┬──
     │          ╰── 38,927.16 USD
     │

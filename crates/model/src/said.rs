@@ -41,10 +41,33 @@ impl Book<'_> {
         self.kinds.lineage(kind).find_map(|above| self.said_of(self.holders.number(Holder::Kind(above)), name, day))
     }
 
-    /// What holds of `thing`'s slot `name` on `day`: its own, else its kind's default.
+    /// What holds of `thing`'s slot `name` on `day`: a scheduled loan's promised maturity, else its own, else its kind's
+    /// default.
     pub fn said(&self, thing: impl Into<Holder>, name: Sym, day: Day) -> Option<Value> {
         let thing = thing.into();
-        self.own(thing, name, day).or_else(|| self.by_kind(thing.kind(self), name, day))
+        self.promise_maturity(thing, name)
+            .or_else(|| self.own(thing, name, day))
+            .or_else(|| self.by_kind(thing.kind(self), name, day))
+    }
+
+    /// A scheduled loan's maturity is the last payment its promise makes; a static loan keeps its declared slot.
+    fn promise_maturity(&self, thing: Holder, name: Sym) -> Option<Value> {
+        if self.names.get("maturity") != Some(name) {
+            return None;
+        }
+        let Holder::Place(place) = thing else { return None };
+        self.contracts.iter().find_map(|(contract, terms)| {
+            let loan = terms.loan?;
+            if loan.debt != place {
+                return None;
+            }
+            let annuity = self.promises.loan(contract)?.terms();
+            let last = annuity.first().checked_add(annuity.periods().checked_sub(1)?)?;
+            self.promises
+                .schedule(contract, crate::book::ScheduleKind::Regular)
+                .and_then(|schedule| schedule.nth(last))
+                .map(Value::Day)
+        })
     }
 
     /// Whether `thing` itself says anything of its slot `name`, on some day.

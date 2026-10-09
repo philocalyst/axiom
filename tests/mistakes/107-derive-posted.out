@@ -1,8 +1,8 @@
 error[derive-posted]: a flow that has posted cannot be changed or given away in part
-   ╭─[107-derive-posted.ax:10:3]
+   ╭─[107-derive-posted.ax:12:3]
    │
- 9 │ kind rewards : credit-card
-10 │   also - 5% of amount
+11 │ kind rewards : credit-card
+12 │   also - 5% of amount
    │   ─────────┬─────────
    │            ╰── this item is a part of the flow it comes with, or takes from it
    │

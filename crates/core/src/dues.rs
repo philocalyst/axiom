@@ -664,6 +664,7 @@ mod tests {
     /// `cargo test -p axiom-core --release what_counting_costs -- --ignored --nocapture`
     #[test]
     #[ignore = "a benchmark"]
+    #[allow(clippy::double_ended_iterator_last)] // `last` deliberately runs every black-boxed sample.
     fn what_counting_costs() {
         use std::time::Instant;
         let on = [On::MonthDay(1), On::MonthDay(15)];

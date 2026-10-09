@@ -73,7 +73,7 @@
 
 /// Urgent care, HSA.
 2025-09-30 hsa         -> er-clinic       350 USD    #medical
-2025-09-30 savings     <- interest-source 232.12 USD #interest-income
+2025-09-30 savings     <- interest-source 232.12 USD #interest
 2025-09-30 me/401k     =  184_331.03 USD             via market
 2025-09-30 jordan/401k =  116_094.68 USD             via market
 2025-09-30 riley/529   =  29_057.65 USD              via market

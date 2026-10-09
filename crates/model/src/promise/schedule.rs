@@ -21,8 +21,7 @@ use crate::book::{Book, ForecastError, ScheduleKind};
 #[derive(Clone, Copy, Debug)]
 pub struct Schedule {
     pub(super) kind: ScheduleKind,
-    pub(super) every: Cadence,
-    pub(super) on: Run<On>,
+    pub(super) dues: ScheduleDues,
     /// The days the contract lives, the first being where the cadence counts from.
     pub(super) life: Days,
     pub(super) skips: Run<Skip>,
@@ -31,7 +30,27 @@ pub struct Schedule {
     pub(super) reach: i32,
 }
 
+/// Keep one-shot schedules compact without adding another word to every recurring schedule.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ScheduleDues {
+    Cadence { every: Cadence, on: Run<On> },
+    At(Day),
+}
+
 const _: () = assert!(size_of::<Schedule>() <= 48);
+
+impl Schedule {
+    pub(super) fn at(kind: ScheduleKind, day: Day) -> Schedule {
+        Schedule {
+            kind,
+            dues: ScheduleDues::At(day),
+            life: Days::on(day),
+            skips: Run::of(0..0),
+            reckoning: Id::new(0),
+            reach: 0,
+        }
+    }
+}
 
 /// A waived stretch of a schedule: its days, and where in the cadence's days it is.
 #[derive(Clone, Copy, Debug)]
@@ -127,16 +146,25 @@ impl<'p> Sched<'p> {
 
     /// The `n`th owed day, counting from 0.
     pub fn nth(&self, n: u32) -> Option<Day> {
+        if let ScheduleDues::At(day) = self.schedule.dues {
+            return (n == 0).then_some(day);
+        }
         self.nth_in(&self.dues(), n)
     }
 
     /// How many owed days are before `day`: the index of the first on or after it.
     pub fn before(&self, day: Day) -> u32 {
+        if let ScheduleDues::At(at) = self.schedule.dues {
+            return u32::from(at < day);
+        }
         self.before_in(&self.dues(), day)
     }
 
     /// The index of `due` among the owed days, if it is one.
     pub fn ordinal(&self, due: Day) -> Option<u32> {
+        if let ScheduleDues::At(at) = self.schedule.dues {
+            return (at == due).then_some(0);
+        }
         let dues = self.dues();
         let at = self.before_in(&dues, due);
         (self.nth_in(&dues, at) == Some(due)).then_some(at)
@@ -144,8 +172,19 @@ impl<'p> Sched<'p> {
 
     /// The owed days in `window`, in order.
     pub fn days(&self, window: Days) -> impl Iterator<Item = Day> + use<'p> {
+        let at = match self.schedule.dues {
+            ScheduleDues::At(day) => Some(day),
+            _ => None,
+        }
+        .into_iter()
+        .filter(move |day| window.contains(*day));
         let (this, window) = (*self, window.intersect(self.schedule.life));
-        window.into_iter().flat_map(move |window| this.dues().days(window)).filter(move |day| this.owed(*day).is_ok())
+        at.chain(
+            window
+                .into_iter()
+                .flat_map(move |window| this.dues().days(window))
+                .filter(move |day| this.owed(*day).is_ok()),
+        )
     }
 
     /// The owed day nearest `day`, within `reach` of it: the earlier of two equally near. It looks at the days within
@@ -159,12 +198,18 @@ impl<'p> Sched<'p> {
     /// The multiplier of an occurrence on `day`: what `amount_on_schedule` says of it.
     pub fn factor(&self, book: &Book<'_>, day: Day) -> Result<Ratio, ForecastError> {
         self.owed(day)?;
+        if matches!(self.schedule.dues, ScheduleDues::At(_)) {
+            return Ok(Ratio::ONE);
+        }
         self.promises.reckoning(self.schedule.reckoning).factor(book, self.schedule.life, day)
     }
 
     /// The days an occurrence on `day` is recognized over: what `recognition_on_schedule` says of it.
     pub fn recognized(&self, day: Day) -> Result<Days, ForecastError> {
         self.owed(day)?;
+        if matches!(self.schedule.dues, ScheduleDues::At(_)) {
+            return Ok(Days::on(day));
+        }
         self.promises.reckoning(self.schedule.reckoning).recognized(day)
     }
 
@@ -182,8 +227,14 @@ impl<'p> Sched<'p> {
     }
 
     fn dues(&self) -> Dues<'p> {
-        let on = self.schedule.on.get(&self.promises.landings).expect("a run of this arena");
-        Dues::new(self.schedule.every, on, self.schedule.life.first())
+        match self.schedule.dues {
+            ScheduleDues::Cadence { every, on } => Dues::new(
+                every,
+                on.get(&self.promises.landings).expect("a run of this arena"),
+                self.schedule.life.first(),
+            ),
+            ScheduleDues::At(day) => Dues::new(Cadence::Every(axiom_core::Span { months: 0, days: 1 }), &[], day),
+        }
     }
 
     fn holes(&self) -> &'p [Skip] {
@@ -233,7 +284,21 @@ impl Promise {
             let schedule = promises.schedule_of(stream?.schedule);
             schedule.nearest(day, schedule.reach())
         };
-        match (near(self.regular), near(self.standing)) {
+        let (regular, standing, deposit) = (near(self.regular), near(self.standing), near(self.deposit_return));
+        if let Some(deposit) = deposit {
+            if let Some(regular) = regular.filter(|regular| regular.due == deposit.due) {
+                return kept(ScheduleKind::Regular, regular);
+            }
+            if let Some(standing) = standing.filter(|standing| standing.due == deposit.due) {
+                return kept(ScheduleKind::Standing, standing);
+            }
+            if regular.is_none_or(|regular| deposit.apart < regular.apart)
+                && standing.is_none_or(|standing| deposit.apart < standing.apart)
+            {
+                return kept(ScheduleKind::DepositReturn, deposit);
+            }
+        }
+        match (regular, standing) {
             (Some(regular), Some(standing)) if regular.apart == standing.apart => {
                 Keep::Ambiguous { regular: regular.due, standing: standing.due }
             }

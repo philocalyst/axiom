@@ -4,15 +4,15 @@
 use axiom_core::Map;
 
 /// Memos that begin alike, which one `known-as` would cover.
-pub struct Group<'m> {
+pub struct Group {
     /// What they share, as the first of them wrote it.
-    pub stem: &'m str,
+    pub stem: String,
     pub count: usize,
     /// One of the memos, whole.
-    pub example: &'m str,
+    pub example: String,
 }
 
-impl Group<'_> {
+impl Group {
     /// The pattern that would recognize the group: `"TRADER JOE'S"`.
     pub fn pattern(&self) -> String {
         format!("\"{}\"", self.stem.replace('\\', "\\\\").replace('"', "\\\""))
@@ -25,17 +25,20 @@ impl Group<'_> {
 }
 
 /// The memos grouped by their beginning, the biggest group first.
-pub fn group<'m>(memos: impl IntoIterator<Item = &'m str>) -> Vec<Group<'m>> {
-    let mut groups: Map<String, Group<'m>> = Map::default();
+pub fn group<'m>(memos: impl IntoIterator<Item = &'m str>) -> Vec<Group> {
+    let mut groups: Map<String, Group> = Map::default();
     for memo in memos {
         let stem = stem(memo);
         if stem.is_empty() {
             continue;
         }
-        groups.entry(stem.to_uppercase()).or_insert(Group { stem, count: 0, example: memo }).count += 1;
+        groups
+            .entry(stem.to_uppercase())
+            .or_insert_with(|| Group { stem: stem.to_owned(), count: 0, example: memo.to_owned() })
+            .count += 1;
     }
-    let mut groups: Vec<Group<'m>> = groups.into_values().collect();
-    groups.sort_by(|a, b| b.count.cmp(&a.count).then(a.stem.cmp(b.stem)));
+    let mut groups: Vec<Group> = groups.into_values().collect();
+    groups.sort_by(|a, b| b.count.cmp(&a.count).then(a.stem.cmp(&b.stem)));
     groups
 }
 
@@ -107,7 +110,7 @@ mod tests {
             let (book, problems) = axiom_model::build(&sources);
             assert!(problems.is_empty(), "{}: {problems:?}", group.known_as());
             let recognizer = crate::recognize::Recognizer::new(&book);
-            let reading = recognizer.read(group.example, &mut crate::recognize::Scratch::default());
+            let reading = recognizer.read(&group.example, &mut crate::recognize::Scratch::default());
             assert!(
                 reading.who.ok().and_then(|found| found.who).is_some(),
                 "{} did not recognize {}",

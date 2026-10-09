@@ -15,7 +15,7 @@ law recapture
 /// allowance is deliberately simplified as described in README.md.
 law schedule-e
   each year closing 04-15
-  let net = value(tally(rental-income) - tally(rental-expenses), USD)
+  let net = value(tally(rental-income) - tally(rental-expenses) - tally(rental-depreciation), USD)
   let allowance = value(passive-allowance[year], USD)
   count net as rental-net
   count max(net, empty - allowance) as total-income

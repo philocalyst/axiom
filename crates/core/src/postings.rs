@@ -280,6 +280,8 @@ mod tests {
     /// tested and not only the one that `Level::new` picks.
     fn levels() -> Vec<Level> {
         let best = Level::new();
+        // The x86_64 block appends optional SIMD paths; other targets use the baseline list as-is.
+        #[allow(unused_mut)]
         let mut levels = vec![best, Level::baseline()];
         #[cfg(target_arch = "x86_64")]
         {

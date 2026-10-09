@@ -641,9 +641,8 @@ mod tests {
         for at in 0..200_000 {
             text += &format!("{} visa -> shop 1 USD\n", first.add_days(at / 55));
         }
-        let adds: Vec<(Day, String)> = (0..100_000)
-            .map(|at| (first.add_days((at * 7 % 3650) as i32), format!("visa -> new-{at} 2 USD")))
-            .collect();
+        let adds: Vec<(Day, String)> =
+            (0..100_000).map(|at| (first.add_days(at * 7 % 3650), format!("visa -> new-{at} 2 USD"))).collect();
         let inserts: Vec<Insert> = adds
             .iter()
             .map(|(day, body)| Insert { path: "journal.ax".into(), day: *day, form: Form::Item(body.clone()) })
@@ -665,12 +664,13 @@ mod tests {
             Insert { path: "a.ax".into(), day: day("2026-01-02"), form: Form::Item("a -> b 2 USD".into()) },
         ];
         let mut paths = Vec::new();
-        let mut read = |path: &str| {
-            paths.push(path.to_string());
-            (path == "a.ax").then(|| "2026-01-01 a -> b 1 USD\n".to_string())
+        let made = {
+            let mut read = |path: &str| {
+                paths.push(path.to_string());
+                (path == "a.ax").then(|| "2026-01-01 a -> b 1 USD\n".to_string())
+            };
+            changes_at(&inserts, FileId(17), &mut |path| read(path).map(Cow::Owned)).unwrap()
         };
-        let made = changes_at(&inserts, FileId(17), &mut |path| read(path).map(Cow::Owned)).unwrap();
-        drop(read);
         assert_eq!(paths, ["a.ax", "b.ax"]);
         let shown: Vec<_> = made.iter().map(|c| (c.path.as_str(), c.before.is_some(), c.after.as_str())).collect();
         assert_eq!(

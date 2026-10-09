@@ -5,7 +5,7 @@
 
 01 flat          // ▸ 2,918.60: the rent, and 12% of the building's water on top
   -> water = 155.00 USD                                // the input the contract asks for
-01 gym              // ▸ 120.00: the promotion's terms
+01 gym-promotion    // ▸ 120.00: the promotion's terms
 01 lease
 01 mortgage
 01 condo-insurance  // ▸ 1,140.00 · #insurance of condo, 95.00 a month through 2027-02
@@ -17,29 +17,29 @@
 
 15 job
   -> retirement  276.00 USD
-  -> blue-shield 184.20 USD
+  -> blue-shield 184.20 USD #premium
   -> irs         498.00 USD
   -> ftb         196.30 USD
-  -> ssa         337.81 USD
-  -> edd          52.99 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
   -> checking    ...
 
-14 me          ->  farmers-market 23.00 USD         // ▸ #groceries: the party's own purpose
+14 cash          ->  farmers-market 23.00 USD         // ▸ #groceries: the party's own purpose
 20 vti-monthly 1.640 VTI
 28 ^promo      now until 06-30              "the gym extended its promotion through June"
 
 // Quarterly dividends. A fund that pays is a party like any other, and what
 // it pays is a dividend.
-26 fidelity-brokerage <- VTI  198.12 USD             // ▸ #dividend, qualified (VTI : fund)
-26 me                 <- VXUS 25.09 USD              // ▸ #dividend, 25.09 gross
+26 fidelity/brokerage <- VTI  198.12 USD             // ▸ #dividend, qualified (VTI : fund)
+26 cash                 <- VXUS 25.09 USD              // ▸ #dividend, 25.09 gross
   -> foreign-tax        2.49 USD                       // ▸ #tax-paid abroad: a credit on the return (Form 1116)
-  -> fidelity-brokerage ...                            // ▸ 22.60
+  -> fidelity/brokerage ...                            // ▸ 22.60
 
 31 job
   -> retirement  276.00 USD
-  -> blue-shield 184.20 USD
+  -> blue-shield 184.20 USD #premium
   -> irs         498.00 USD
   -> ftb         196.30 USD
-  -> ssa         337.81 USD
-  -> edd          52.99 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
   -> checking    ...

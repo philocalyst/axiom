@@ -31,7 +31,7 @@
 /// A top-up made in January that counts toward 2025: the SEP deadline is the return's due
 /// date. `for 2025` puts it in 2025's books, and the return, which closes on 2026-04-15, counts it.
 2026-01-28 business-checking -> sep 2_000 USD for 2025
-2026-01-31 interest-source -> tax-vault 36.35 USD #interest-income for vault
+2026-01-31 interest-source -> tax-vault 36.35 USD #interest for vault
 2026-01-31 business-card = 53.20 USD
 2026-01-31 business-checking = 13_888.54 USD
 2026-01-31 personal-checking = 4_303.50 USD

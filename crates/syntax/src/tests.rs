@@ -24,16 +24,17 @@ entity acme : employer
 entity me : person
   born 1990-05-04
   lives us/ca/san-francisco from 2026-01-01
+  joint/savings : deposit
 entity aldi, kroger : grocer
   purpose groceries
-
-account checking : bank at chase
-  owner me
-  holds USD, EUR
-  opened 2020-01-01
-account joint/savings : deposit
-account retirement : 401k at fidelity
-  employer acme
+entity chase : bank
+  checking : deposit
+    owner me
+    holds USD, EUR
+    opened 2020-01-01
+entity fidelity : broker
+  retirement : 401k
+    employer acme
 
 asset condo : rental-home
   in-service 2024-03-01
@@ -441,7 +442,7 @@ fn the_v4_sketch_parses_clean() {
 #[test]
 fn a_realistic_file_parses_into_the_expected_shapes() {
     let file = parse_legacy(EXAMPLE);
-    assert_eq!(file.items.len(), 81);
+    assert_eq!(file.items.len(), 83);
     let txns = txns(&file);
 
     // A paycheck: one named side, legs for the other, the last taking the remainder.
@@ -676,19 +677,61 @@ fn a_v3_code_is_written_with_a_caret_now() {
 }
 
 #[test]
-fn a_chart_account_is_rejected_and_not_kept() {
-    let src = "account income/salary : wages\n  owner me\naccount checking : bank at chase\n";
+fn retired_accounts_and_at_have_nested_position_hints() {
+    let src = "account checking : deposit at chase\n  owner me\n";
     let (file, diags) = parse(FileId(0), src);
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, "chart-account");
+    assert_eq!(diags[0].code, "removed-form");
     assert_eq!(diags[0].severity, Severity::Error);
-    assert_eq!(&src[diags[0].anchor().unwrap().range()], "income/salary");
-    assert!(diags[0].help.iter().any(|help| help.text.contains("#purpose")));
-    assert_eq!(file.iter::<Decl>().count(), 1, "the chart account and its block are skipped");
-    assert_eq!(file.iter::<Decl>().next().unwrap().name.0, "checking");
+    assert_eq!(&src[diags[0].anchor().unwrap().range()], "account");
+    assert!(diags[0].help.iter().any(|help| help.text.contains("entity chase")));
+    assert_eq!(file.iter::<Decl>().count(), 0, "the retired declaration and its block are skipped");
+    only_error("entity chase\n  checking : deposit at chase\n", "removed-form");
 
-    // A slash remains valid in ordinary names, outside the three chart roots.
-    parse_clean("entity income/x\naccount incomes/x : y\n");
+    // Slash paths remain valid for nested positions.
+    parse_clean("entity me\n  income/x : asset\n  incomes/x : asset\n");
+}
+
+#[test]
+fn a_nested_position_can_state_loan_payment_terms() {
+    let file = parse_clean("entity rental-bank : bank\n  loan : mortgage\n    monthly on 1 from rental-bank\n");
+    let position = file.iter::<Decl>().find(|decl| decl.what == DeclKind::Account).unwrap();
+    let schedule = position.schedule.unwrap();
+    assert_eq!(schedule.terms.cadence, Cadence::Every(Span { months: 1, days: 0 }));
+    assert_eq!(schedule.terms.holding.unwrap().name.0, "rental-bank");
+}
+
+#[test]
+fn an_entity_keeps_its_direct_children_separate_from_nested_positions() {
+    let file = parse_clean(
+        "entity me\n  has employer entity\n  known-as \"OWNER\"\n  checking : asset\n    has note text\n    known-as \"BANK MEMO\"\n    also -> ? 1 USD\n",
+    );
+    let declarations: Vec<_> = file.iter::<Decl>().collect();
+    let owner = declarations.iter().find(|decl| decl.what == DeclKind::Entity).unwrap();
+    let checking = declarations.iter().find(|decl| decl.what == DeclKind::Account).unwrap();
+    assert_eq!(file[owner.slots].iter().map(|slot| slot.name.0).collect::<Vec<_>>(), ["employer"]);
+    assert_eq!(file[checking.slots].iter().map(|slot| slot.name.0).collect::<Vec<_>>(), ["note"]);
+    assert_eq!(file[owner.known_as].len(), 1);
+    assert_eq!(file[checking.known_as].len(), 1);
+    assert!(owner.alsos.is_empty());
+    assert_eq!(checking.alsos.len(), 1);
+}
+
+#[test]
+fn a_nested_position_requires_a_single_declaring_entity() {
+    let src = "entity alice, bob : person\n  has employer entity\n  checking : asset\n";
+    let (file, diagnostics) = parse(FileId(0), src);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, "grouped-entity-position");
+    assert!(diagnostics[0].help.iter().any(|help| help.text.contains("each entity on its own line")));
+
+    // The grouped declaration and its shared ordinary properties remain valid;
+    // the ambiguous position is rejected instead of being assigned to alice.
+    let entities: Vec<_> = file.iter::<Decl>().filter(|decl| decl.what == DeclKind::Entity).collect();
+    assert_eq!(entities.len(), 2);
+    assert_eq!(entities.iter().map(|decl| decl.name.0).collect::<Vec<_>>(), ["alice", "bob"]);
+    assert!(entities.iter().all(|decl| file[decl.slots].len() == 1));
+    assert_eq!(file.iter::<Decl>().filter(|decl| decl.what == DeclKind::Account).count(), 0);
 }
 
 #[test]
@@ -991,6 +1034,10 @@ fn a_claim_says_who_owes_whom_and_is_flow_shaped() {
     for said in statements(&file) {
         assert!(matches!(said.verb, Verb::Owes { amount: Some(Amount::Computed(_)), .. }), "{said:?}");
     }
+    let file = parse_clean("2026-03-31 cleo owes me = 95.70 USD\n2026-03-31 me owes cleo = 12 USD\n");
+    let said = statements(&file);
+    assert!(matches!(said[0].verb, Verb::OwesValue { creditor: Name("me"), amount: Amount::Literal(_), .. }));
+    assert!(matches!(said[1].verb, Verb::OwesValue { creditor: Name("cleo"), amount: Amount::Literal(_), .. }));
 }
 
 #[test]
@@ -1049,10 +1096,11 @@ fn every_verb_says_one_thing_about_its_subject() {
             Verb::Occurrence(_) => "occurrence",
             Verb::Value(_) => "value",
             Verb::Owes { .. } => "owes",
+            Verb::OwesValue { .. } => "owes-value",
             Verb::Now(_) => "now",
             Verb::Worked(_) => "worked",
             Verb::Used(_) => "used",
-            Verb::Waived => "waived",
+            Verb::Waived(_) => "waived",
             Verb::Ends => "ends",
             Verb::Event(_) => "event",
             Verb::Split { .. } => "split",
@@ -1090,7 +1138,7 @@ fn every_verb_says_one_thing_about_its_subject() {
     let filed = said.iter().find(|said| matches!(said.verb, Verb::Filed(2025))).unwrap();
     assert_eq!((filed.body.legs.len(), filed.body.items.len()), (2, 0));
     // A waiver may name a purpose and list what is recoverable.
-    let waived: Vec<&&Statement> = said.iter().filter(|said| matches!(said.verb, Verb::Waived)).collect();
+    let waived: Vec<&&Statement> = said.iter().filter(|said| matches!(said.verb, Verb::Waived(_))).collect();
     assert_eq!(waived.len(), 4);
     assert!(matches!(clauses(&file, waived[1].tail)[..], [ClauseKind::Until(_), ClauseKind::Description(_)]));
     assert_eq!(waived[3].body.items.len(), 1);
@@ -1227,9 +1275,10 @@ fn shown_amounts(src: &str) -> Vec<String> {
         match item.kind {
             ItemKind::Statement(id) => {
                 match &file[id].verb {
-                    Verb::Occurrence(Some(amount)) | Verb::Value(amount) | Verb::Owes { amount: Some(amount), .. } => {
-                        show_amount(amount)
-                    }
+                    Verb::Occurrence(Some(amount))
+                    | Verb::Value(amount)
+                    | Verb::OwesValue { amount, .. }
+                    | Verb::Owes { amount: Some(amount), .. } => show_amount(amount),
                     _ => {}
                 }
                 file[file[id].body.items].iter().for_each(|item| show_amount(&item.amount));
@@ -1304,14 +1353,16 @@ fn amounts_are_written_as_the_book_computes_them() {
 fn declarations_take_lists_institutions_and_several_globs() {
     let file = parse_legacy(EXAMPLE);
     let decls: Vec<&Decl> = file.iter::<Decl>().collect();
-    let names: Vec<&str> = decls.iter().map(|decl| decl.name.0).collect();
-    assert_eq!(&names[..8], ["USD", "acme", "me", "aldi", "kroger", "checking", "joint/savings", "retirement"]);
-    let institutions: Vec<Option<&str>> = decls[5..8].iter().map(|decl| decl.at.map(|at| at.0)).collect();
-    assert_eq!(institutions, [Some("chase"), None, Some("fidelity")]);
+    let positions: Vec<_> = decls.iter().filter(|decl| decl.what == DeclKind::Account).collect();
+    let position_names: Vec<&str> = positions.iter().map(|decl| decl.name.0).collect();
+    assert_eq!(position_names, ["joint/savings", "checking", "retirement"]);
+    let institutions: Vec<Option<&str>> = positions.iter().map(|decl| decl.at.map(|at| at.0)).collect();
+    assert_eq!(institutions, [Some("me"), Some("chase"), Some("fidelity")]);
     // Entities on one line share what is written under them.
-    assert_eq!(format!("{:?}", decls[3].props), format!("{:?}", decls[4].props));
-    assert_eq!(decls[3].kind.map(|kind| kind.0), Some("grocer"));
-    assert_eq!(file[decls[3].props].len(), 1);
+    let grocers: Vec<_> = decls.iter().filter(|decl| matches!(decl.name.0, "aldi" | "kroger")).collect();
+    assert_eq!(format!("{:?}", grocers[0].props), format!("{:?}", grocers[1].props));
+    assert_eq!(grocers[0].kind.map(|kind| kind.0), Some("grocer"));
+    assert_eq!(file[grocers[0].props].len(), 1);
 
     let rules: Vec<&CodeRule> = file.iter::<CodeRule>().collect();
     assert_eq!((rules[0].pattern.0, rules[1].pattern.0), ("trip-*", "meal-*"));
@@ -1424,10 +1475,11 @@ fn assets_purposes_and_budgets_are_declared() {
     // A purpose may state its budget once, and only a purpose has the line.
     only_error("purpose fun\n  budget 5 USD monthly\n  budget 6 USD monthly\n", "duplicate-clause");
 
-    // `at` belongs to accounts, and needs an institution.
+    // `at` no longer locates a position; nesting states its agent.
     only_error("entity x : person at chase\n", "expected-end-of-line");
     let (file, diags) = parse(FileId(0), "account x : deposit at\n");
-    assert_eq!((diags.len(), file.iter::<Decl>().count()), (1, 1), "the account stays, without its institution");
+    assert_eq!((diags.len(), file.iter::<Decl>().count()), (1, 0));
+    assert_eq!(diags[0].code, "removed-form");
 }
 
 #[test]
@@ -1767,7 +1819,7 @@ fn contracts_may_leave_out_their_party_and_declarations_take_the_new_lines() {
     let decls: Vec<&Decl> = file.iter().collect();
     let purposes: Vec<Option<&str>> = decls.iter().map(|decl| decl.purpose.map(|purpose| purpose.0)).collect();
     assert_eq!(purposes, [Some("groceries"), Some("groceries"), Some("groceries"), None]);
-    only_error("account a : bank #groceries\n", "expected-end-of-line");
+    only_error("account a : bank #groceries\n", "removed-form");
 
     // A budget's limit is an amount or a share of another purpose's total, and it may carry.
     let file = parse_clean(
@@ -2309,7 +2361,7 @@ fn a_short_date_that_is_not_on_the_calendar_says_so_in_its_own_form() {
     ];
     for (place, src, written, last) in cases {
         let error = place_error(place, src, "bad-date");
-        assert_eq!(&src[error.anchor().unwrap().range()].len(), &2, "{}", render(src, &[error.clone()]));
+        assert_eq!(&src[error.anchor().unwrap().range()].len(), &2, "{}", render(src, std::slice::from_ref(&error)));
         match last {
             "" => assert!(error.help.is_empty()),
             last => assert_eq!(first_fix(src, &error), (written, last)),
@@ -2723,7 +2775,7 @@ fn mistakes_in_amounts_and_dates_come_with_fixes() {
         ("01/15/2026 checking -> food 5 USD\n", "bad-date", "01/15/2026", "2026-01-15"),
         ("15/01/2026 checking -> food 5 USD\n", "bad-date", "15/01/2026", "2026-01-15"),
         ("2026/1/15 checking -> food 5 USD\n", "bad-date", "2026/1/15", "2026-01-15"),
-        ("acount assets/bank : bank\n", "unknown-keyword", "acount", "account"),
+        ("entty a\n", "unknown-keyword", "entty", "entity"),
         ("2026-01-18 checking => food 84.20 USD\n", "unknown-arrow", "=>", "->"),
         ("2026-01-18 checking → food 84.20 USD\n", "unknown-arrow", "→", "->"),
         ("2026-01-18 checking -> food 5 USD ! \"cash\n", "unterminated-string", "", "\""),
@@ -2845,10 +2897,10 @@ account assets/broken :
     let (file, diags) = parse(FileId(0), src);
     assert_eq!(
         diags.iter().map(|diag| &*diag.code).collect::<Vec<_>>(),
-        ["bare-zero", "expected-kind", "lowercase-commodity"]
+        ["bare-zero", "removed-form", "lowercase-commodity"]
     );
-    // The account is kept without its kind, so its uses are not errors too.
-    assert_eq!((file.items.len(), file.iter::<Decl>().count()), (5, 1));
+    // The retired declaration and block are skipped; later journal lines remain.
+    assert_eq!((file.items.len(), file.iter::<Decl>().count()), (4, 0));
 
     // A law keeps its good steps.
     let src = "law l\n  always\n  require\n  when x\n  let x\n";
@@ -2860,31 +2912,32 @@ account assets/broken :
 #[test]
 fn a_declaration_keeps_its_good_lines_when_one_is_bad() {
     let src = "\
-account food : expense
-  owner me
-  budget (
-  2026 single
-  opened 2020-01-01
-  law monthly-cap
-    on gian
-    warn total(in, month) <= 650 USD
-  law fine
-    on in
-    warn total(in, month) <= 650 USD
+entity me : person
+  food : expense
+    owner me
+    budget (
+    2026 single
+    opened 2020-01-01
+    law monthly-cap
+      on gian
+      warn total(in, month) <= 650 USD
+    law fine
+      on in
+      warn total(in, month) <= 650 USD
 2026-01-01 checking -> food 5 USD
 ";
     let (file, diags) = parse(FileId(0), src);
     let codes: Vec<&str> = diags.iter().map(|diag| &*diag.code).collect();
     assert_eq!(codes, ["expected-expression", "expected-property", "unknown-trigger"], "{}", render(src, &diags));
-    let ItemKind::Decl(id) = file.items[0].kind else { panic!("the declaration survives") };
+    let ItemKind::Decl(id) = file.items[0].kind else { panic!("the position declaration survives") };
     let props: Vec<&str> = file[file[id].props].iter().map(|prop| prop.name.0).collect();
     assert_eq!(props, ["owner", "opened"]);
     assert_eq!(file[file[id].laws].iter().map(|law| law.name.0).collect::<Vec<_>>(), ["fine"]);
-    assert_eq!(file.items.len(), 2);
+    assert_eq!(file.items.len(), 3);
 
     // Junk after a header, and a typo in the keyword, keep the declaration too.
     let (file, diags) = parse(FileId(0), "account a : bank junk\nacount b\n");
-    assert_eq!((file.iter::<Decl>().count(), diags.len()), (2, 2));
+    assert_eq!((file.iter::<Decl>().count(), diags.len()), (0, 2));
 }
 
 // ─── The house style ────────────────────────────────────────────────────────
@@ -3239,6 +3292,9 @@ fn dump_statement(file: &File, said: &Statement) -> String {
         Verb::Value(amount) => format!("Value({})", dump_amount(file, amount)),
         Verb::Owes { creditor, amount } => {
             format!("Owes({creditor:?} {:?})", amount.as_ref().map(|amount| dump_amount(file, amount)))
+        }
+        Verb::OwesValue { creditor, amount } => {
+            format!("OwesValue({creditor:?} {})", dump_amount(file, amount))
         }
         Verb::Basis { amount, since } => format!("Basis({} {since:?})", dump_amount(file, amount)),
         Verb::Now(Change::Terms(id)) => format!("Terms({})", dump_terms(file, &file[*id])),

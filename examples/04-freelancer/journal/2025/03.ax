@@ -38,7 +38,7 @@
   -> business-checking 4_369.20 USD
   -> stripe              130.80 USD #business-fees  // Stripe fee
 2025-03-28 business-checking -> tax-vault       873.84 USD for vault
-2025-03-31 tax-vault         <- interest-source 22.35 USD  #interest-income for vault
+2025-03-31 tax-vault         <- interest-source 22.35 USD  #interest for vault
 
 /// Quarterly statement: what the custodian says the account is worth. The gap from the
 /// balance is the market's doing, a revaluation `via market`, never a withdrawal.

@@ -19,7 +19,6 @@ use crate::scope::{Home, Scope};
 pub(crate) enum Rank {
     Suffix,
     Path,
-    Alias,
 }
 
 /// What a lookup found.
@@ -230,16 +229,6 @@ mod tests {
             other => panic!("expected ambiguity, got {other:?}"),
         }
         assert_eq!(table.shortest_unique(&names, paths[1], Id::new(1)), "broker/checking");
-    }
-
-    #[test]
-    fn an_alias_beats_a_path_and_a_path_beats_a_suffix() {
-        let mut names = Interner::default();
-        let mut table = table(&mut names, &["assets/business", "expenses/business", "x/assets/business"]);
-        assert_eq!(table.candidates(&names, "assets/business"), [Id::new(0)], "the full path wins over a suffix");
-        assert_eq!(table.candidates(&names, "business").len(), 3);
-        table.insert(&mut names, "business", Rank::Alias, Id::new(0));
-        assert_eq!(table.candidates(&names, "business"), [Id::new(0)], "an alias wins over any suffix");
     }
 
     #[test]

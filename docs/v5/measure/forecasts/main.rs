@@ -119,12 +119,12 @@ fn flow_rows(book: &Book, run: &Run) {
     for (id, flow) in book.flows.iter() {
         println!("flow {} {:?}", plain(book, flow), run.posted[id.index()].state);
     }
-    for promise in run.promises.iter().filter(|promise| promise.kept.is_some()) {
+    for promise in run.records.promises.iter().filter(|promise| promise.kept.is_some()) {
         for runtime in run.promise_flows(promise) {
             println!("flow {} Actual", plain(book, &runtime.flow));
         }
     }
-    for derived in run.offspring.iter() {
+    for derived in run.records.offspring.iter() {
         println!("flow {} {}", plain(book, &derived.flow), after(run, derived));
     }
 }
@@ -140,13 +140,20 @@ fn promise_line(
     details: &axiom_core::Arena<axiom_model::RuntimeDetail>,
 ) {
     let flows: Vec<String> = flows.iter().map(|runtime| flow(book, runtime, details)).collect();
-    println!("{kind} {} {due} {schedule:?} {ordinal} [{}]", book.name(book.contracts[contract].name), flows.join(" | "));
+    println!(
+        "{kind} {} {due} {schedule:?} {ordinal} [{}]",
+        book.name(book.contracts[contract].name),
+        flows.join(" | ")
+    );
 }
 
 fn holdings(book: &Book, at: Day, ledger: &axiom_engine::Ledger) {
     for holding in ledger.holdings() {
-        let lots: Vec<String> =
-            holding.lots.iter().map(|lot| format!("{}/{}/{}/{}", lot.qty.0, lot.basis.0, lot.acquired, lot.held_since)).collect();
+        let lots: Vec<String> = holding
+            .lots
+            .iter()
+            .map(|lot| format!("{}/{}/{}/{}", lot.qty.0, lot.basis.0, lot.acquired, lot.held_since))
+            .collect();
         println!(
             "holding {at} {} {} {} plain={} [{}]",
             place(book, holding.place),
@@ -158,8 +165,14 @@ fn holdings(book: &Book, at: Day, ledger: &axiom_engine::Ledger) {
     }
 }
 
-fn recorded(book: &Book, today: Day, recorded: axiom_engine::Recorded<'_>) {
-    for effect in recorded.effects.iter().filter(|effect| effect.day > today) {
+fn recorded(
+    book: &Book,
+    today: Day,
+    effects: &[axiom_engine::Effect],
+    violations: &[axiom_engine::Violation],
+    gains: &[axiom_engine::Gain],
+) {
+    for effect in effects.iter().filter(|effect| effect.day > today) {
         println!(
             "effect {} law={} subject={:?} owner={} {} {} {:?}",
             effect.day,
@@ -171,20 +184,43 @@ fn recorded(book: &Book, today: Day, recorded: axiom_engine::Recorded<'_>) {
             effect.consequence
         );
     }
-    for violation in recorded.violations.iter().filter(|violation| violation.day > today) {
-        println!("violation {} law={} subject={:?} {:?}", violation.day, violation.law.index(), violation.subject, violation.verdict);
+    for violation in violations.iter().filter(|violation| violation.day > today) {
+        println!(
+            "violation {} law={} subject={:?} {:?}",
+            violation.day,
+            violation.law.index(),
+            violation.subject,
+            violation.verdict
+        );
     }
-    for gain in recorded.gains.iter().filter(|gain| gain.day > today) {
-        println!("gain {} {}>{} {} {} {} {}", gain.day, place(book, gain.from), place(book, gain.to), gain.qty.0, gain.basis.0, gain.proceeds.0, gain.acquired);
+    for gain in gains.iter().filter(|gain| gain.day > today) {
+        println!(
+            "gain {} {}>{} {} {} {} {}",
+            gain.day,
+            place(book, gain.from),
+            place(book, gain.to),
+            gain.qty.0,
+            gain.basis.0,
+            gain.proceeds.0,
+            gain.acquired
+        );
     }
 }
 
 /// The occurrences nothing kept that became past their reach after `today`: the ones a fold found when it went on from there.
 fn missed(book: &Book, today: Day, promises: &[Promise]) {
-    let reach = |promise: &Promise| book.promises.schedule(promise.contract, promise.schedule).map_or(0, |schedule| schedule.reach());
+    let reach = |promise: &Promise| {
+        book.promises.schedule(promise.contract, promise.schedule).map_or(0, |schedule| schedule.reach())
+    };
     let found = |promise: &&Promise| promise.due.add_days(reach(promise) + 1) > today;
     for promise in promises.iter().filter(|promise| promise.kept.is_none()).filter(found) {
-        println!("missed {} {} {:?} {}", book.name(book.contracts[promise.contract].name), promise.due, promise.schedule, promise.ordinal);
+        println!(
+            "missed {} {} {:?} {}",
+            book.name(book.contracts[promise.contract].name),
+            promise.due,
+            promise.schedule,
+            promise.ordinal
+        );
     }
 }
 
@@ -213,7 +249,7 @@ fn main() {
         "forecast" => {
             let options = Options { today, relaxed: false };
             let (run, view) = plan.run_with_view(options);
-            for diagnostic in &run.diagnostics {
+            for diagnostic in &run.records.diagnostics {
                 println!("diagnostic {}", diagnostic.code);
             }
             let checkpoint = view.checkpoint();
@@ -226,19 +262,31 @@ fn main() {
                 holdings(&book, at, &ledger);
             }
             let recorded_ = ledger.recorded();
-            for planned in recorded_.planned {
+            for planned in &recorded_.planned {
                 let Planned { contract, schedule, ordinal, due, made } = *planned;
                 match made {
                     Ok(made) => {
-                        let flows = made.flows(recorded_.promised_flows).unwrap();
-                        promise_line(&book, "planned", contract, due, schedule, ordinal, flows, recorded_.promised_details);
+                        let flows = made.flows(recorded_.promised_flows.as_slice()).unwrap();
+                        promise_line(
+                            &book,
+                            "planned",
+                            contract,
+                            due,
+                            schedule,
+                            ordinal,
+                            flows,
+                            recorded_.promised_details,
+                        );
                     }
-                    Err(error) => println!("planned {} {due} {schedule:?} {ordinal} error {error:?}", book.name(book.contracts[contract].name)),
+                    Err(error) => println!(
+                        "planned {} {due} {schedule:?} {ordinal} error {error:?}",
+                        book.name(book.contracts[contract].name)
+                    ),
                 }
             }
-            recorded(&book, today, recorded_);
-            derived_rows(&book, today, recorded_.offspring);
-            missed(&book, today, recorded_.promises);
+            recorded(&book, today, &recorded_.effects, &recorded_.violations, &recorded_.gains);
+            derived_rows(&book, today, &recorded_.offspring);
+            missed(&book, today, &recorded_.promises);
         }
         _ => {
             let options = Options { today: until, relaxed: false };
@@ -248,30 +296,26 @@ fn main() {
                 holdings(&book, at, &ledger);
             }
             let run = plan.run(options);
-            for promise in run.promises.iter().filter(|promise| promise.kept.is_some() && promise.due > today) {
+            for promise in run.records.promises.iter().filter(|promise| promise.kept.is_some() && promise.due > today) {
                 let flows = run.promise_flows(promise);
-                promise_line(&book, "kept", promise.contract, promise.due, promise.schedule, promise.ordinal, flows, &run.runtime_details);
+                promise_line(
+                    &book,
+                    "kept",
+                    promise.contract,
+                    promise.due,
+                    promise.schedule,
+                    promise.ordinal,
+                    flows,
+                    &run.records.runtime_details,
+                );
             }
-            for diagnostic in &run.diagnostics {
+            for diagnostic in &run.records.diagnostics {
                 println!("diagnostic {}", diagnostic.code);
             }
-            recorded(&book, today, axiom_engine::Recorded {
-                gains: &run.gains,
-                effects: &run.effects,
-                adjustments: &run.adjustments,
-                violations: &run.violations,
-                diagnostics: &run.diagnostics,
-                promises: &run.promises,
-                planned: &[],
-                promised_flows: &run.promised_flows,
-                offspring: &run.offspring,
-                first_offspring: 0,
-                promised_inputs: &run.missing_inputs,
-                promised_details: &run.runtime_details,
-            });
-            derived_rows(&book, today, &run.offspring);
+            recorded(&book, today, &run.records.effects, &run.records.violations, &run.records.gains);
+            derived_rows(&book, today, &run.records.offspring);
             flow_rows(&book, &run);
-            missed(&book, today, &run.promises);
+            missed(&book, today, &run.records.promises);
         }
     }
 }

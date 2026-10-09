@@ -1,14 +1,36 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
+Why #food
 
-error[unknown-target]: no place, entity:NAME, system, ^code, #purpose, asset:NAME, contract:NAME, law, tax line or description named `budget`
+Purpose
+  Purpose  Value
+  ─────────────────
+  food     ordinary
 
-✗ 2 errors
+Governed by
+  Law     When     Explains  Written
+  ────────────────────────────────────────
+  Limits
+    food  on flow            accounts.ax:8
+
+Limits
+  Who  Limit        Window      Counted         Cap   Room left  Used
+  ───────────────────────────────────────────────────────────────────
+  me   food for me  2026-03  474.50 USD  650.00 USD  175.50 USD   73%
+
+Budgets
+  Purpose  Owner  Window          Spent         Limit        Left     Used
+  ────────────────────────────────────────────────────────────────────────
+  #food    me     2026     1,578.50 USD  1,950.00 USD  371.50 USD   80.95%
+                  2026-01    423.00 USD    650.00 USD  227.00 USD   65.08%
+                  2026-02    681.00 USD    650.00 USD  -31.00 USD  104.77%
+                  2026-03    474.50 USD    650.00 USD  175.50 USD      73%
+
+Activity
+  This year         Amount
+  ────────────────────────
+  food       -1,578.50 USD
+
+Largest parties
+  Party               Amount
+  ──────────────────────────
+  trader-joes  -1,131.90 USD
+  cafe           -446.60 USD

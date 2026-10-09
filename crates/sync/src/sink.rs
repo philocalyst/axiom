@@ -60,7 +60,7 @@ fn dated_targets(output: &str, path_of: impl Fn(Day) -> String) -> Vec<String> {
     scan(&lines, Folder::default())
         .0
         .into_iter()
-        .filter_map(|item| item.day.filter(|_| !lines[item.head].starts_with("opening")).map(|day| path_of(day)))
+        .filter_map(|item| item.day.filter(|_| !lines[item.head].starts_with("opening")).map(&path_of))
         .collect()
 }
 
@@ -266,7 +266,6 @@ mod tests {
     /// The text of every file after merging `output`, given what `files` say.
     fn merged(sink: Sink, output: &str, files: &[(&str, &str)]) -> Result<Vec<(String, String)>, Vec<Diagnostic>> {
         let read = |path: &str| files.iter().find(|(name, _)| *name == path).map(|(_, text)| text.to_string());
-        let read = read;
         let mut borrowed = |path: &str| read(path).map(Cow::Owned);
         let inserts = merge_at(sink, output, &layout(), FileId(40), &mut borrowed)?;
         Ok(changes_at(&inserts, FileId(41), &mut |path| read(path).map(Cow::Owned))
@@ -285,7 +284,7 @@ mod tests {
             [
                 (
                     "journal/2026/03.ax".to_string(),
-                    format!("{march}").replace(
+                    march.to_string().replace(
                         "30 me -> pge 9 USD\n",
                         "27 halcyon owes studio 500 USD ^inv-2026-02 due 30d\n30 me -> pge 9 USD\n"
                     )
@@ -340,17 +339,18 @@ mod tests {
     #[test]
     fn sink_and_change_planning_accept_a_mutating_read_callback() {
         let mut reads = Vec::new();
-        let mut read = |path: &str| {
-            reads.push(path.to_string());
-            None
-        };
         let output = "2026-03-27 a -> b 1 USD";
-        let inserts = merge_at(Sink::File("invoices/{year}.ax"), output, &layout(), FileId(40), &mut |path| {
-            read(path).map(Cow::Owned)
-        })
-        .unwrap();
-        let changes = changes_at(&inserts, FileId(41), &mut |path| read(path).map(Cow::Owned)).unwrap();
-        drop(read);
+        let changes = {
+            let mut read = |path: &str| {
+                reads.push(path.to_string());
+                None
+            };
+            let inserts = merge_at(Sink::File("invoices/{year}.ax"), output, &layout(), FileId(40), &mut |path| {
+                read(path).map(Cow::Owned)
+            })
+            .unwrap();
+            changes_at(&inserts, FileId(41), &mut |path| read(path).map(Cow::Owned)).unwrap()
+        };
         assert_eq!(changes.len(), 1);
         assert_eq!(reads, ["invoices/2026.ax", "invoices/2026.ax"]);
     }
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn a_line_without_a_date_is_reported_where_it_is() {
         let output = "2026-03-27 a 1 USD\nentity oops\n";
-        let problems = merged(Sink::Journal, output, &[]).err().expect("refused");
+        let problems = merged(Sink::Journal, output, &[]).expect_err("refused");
         assert_eq!(problems.len(), 1);
         let loc = problems[0].anchor().unwrap();
         assert_eq!(&output[loc.range()], "entity oops");

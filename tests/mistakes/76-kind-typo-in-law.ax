@@ -8,10 +8,7 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account income/salary : wages
 entity acme : employer
-  via income/salary
 
 law big-pay
   on in
@@ -19,3 +16,6 @@ law big-pay
   warn amount <= 10_000 USD "a very large paycheck"
 
 2026-01-15 acme -> checking 12_000 USD
+
+entity chase : bank
+  checking : deposit

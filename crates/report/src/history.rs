@@ -5,21 +5,34 @@
 //! what arrived, whether it stands, and which claims it settled. What the postings add up to on a day is not read from
 //! here: the fold records every balance as it changes (`Run::histories`), and [`crate::balances`] reads those.
 //!
-//! A flow a law derived (a card's cash back) is no line of the journal, and is a posting like any other. [`postings`]
-//! stays the journal's, so that a view that asks about lines is not told of what no line wrote; [`all_postings`] puts each
-//! derived flow right after the flow it came from, where a line that wrote it would be, and the views that list what
-//! moved read it.
+//! A flow a law derived (a card's cash back) is no line of the journal, and is a posting like any other. A kept contract
+//! line is read from its materialized occurrence, which has the solved amounts the written placeholders do not carry.
+//! [`postings`] stays the journal's; [`all_postings`] inserts those occurrence flows in transaction order and each
+//! derived flow after its root, for views that list what moved.
 
 use std::ops::Range;
 
 use axiom_core::{Day, Id};
 use axiom_engine::{Cause, Pad, Posted, Run, Settlement, State};
-use axiom_model::{Amount, Book, End, Flow, Offspring, Place};
+use axiom_model::{Amount, Book, End, Flow, Offspring, Place, RuntimeFlow, Txn};
+
+const BEFORE_SOURCE: i64 = -(1 << 32);
+const AFTER_SOURCE: i64 = 1 << 32;
+const AFTER_DERIVED: i64 = 2 << 32;
+const AFTER_TXN: i64 = 3 << 32;
 
 /// What a posting is of: a line of the journal, or a flow a law derived.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PostingId {
     Journal(Id<Flow>),
+    /// A kept contract occurrence's materialized flow, and its written row if
+    /// this occurrence flow still corresponds to one.
+    Occurrence {
+        transaction: Id<Txn>,
+        flow: Id<RuntimeFlow>,
+        ordinal: u32,
+        source: Option<Id<Flow>>,
+    },
     Derived(Id<Offspring>),
 }
 
@@ -28,6 +41,7 @@ impl PostingId {
     pub fn journal(self) -> Option<Id<Flow>> {
         match self {
             PostingId::Journal(flow) => Some(flow),
+            PostingId::Occurrence { source, .. } => source,
             PostingId::Derived(_) => None,
         }
     }
@@ -41,14 +55,29 @@ pub struct Posting<'a> {
     pub posted: Posted,
     /// The claims the flow settled, if it settled any.
     pub settlement: Option<&'a Settlement>,
+    pub(crate) runtime: Option<&'a RuntimeFlow>,
+    pub(crate) order: Option<(u32, i64)>,
 }
 
 impl<'a> Posting<'a> {
     pub fn at(book: &'a Book, run: &'a Run, id: Id<Flow>) -> Posting<'a> {
+        if let Some(promise) =
+            run.promises.iter().find(|promise| promise.kept.is_some_and(|(_, txn)| txn == book.flows[id].txn))
+        {
+            let transaction = book.flows[id].txn;
+            let state = run.posted[id.index()].state;
+            if let Some(runtime_id) = promise
+                .flows
+                .ids()
+                .find(|&runtime_id| source_flow(book, transaction, &run.promised_flows[runtime_id.index()]) == Some(id))
+            {
+                return Posting::promised(book, run, transaction, runtime_id, state);
+            }
+        }
         let settled = run.settlements.binary_search_by_key(&id, |&(flow, _)| flow);
         let settlement = settled.ok().map(|at| &run.settlements[at].1);
         let (id, flow, posted) = (PostingId::Journal(id), &book.flows[id], run.posted[id.index()]);
-        Posting { id, flow, posted, settlement }
+        Posting { id, flow, posted, settlement, runtime: None, order: None }
     }
 
     /// A flow a law derived. It stands as the flow it descends from does: returned with it, and real from the day it
@@ -63,17 +92,41 @@ impl<'a> Posting<'a> {
             _ => State::Actual,
         };
         let posted = Posted { out: flow.out.qty, arrive: flow.arrive.qty, state };
-        Posting { id: PostingId::Derived(id), flow, posted, settlement: None }
+        Posting { id: PostingId::Derived(id), flow, posted, settlement: None, runtime: None, order: None }
+    }
+
+    fn promised(book: &'a Book, run: &'a Run, transaction: Id<Txn>, id: Id<RuntimeFlow>, state: State) -> Posting<'a> {
+        let runtime = &run.promised_flows[id.index()];
+        let source = source_flow(book, transaction, runtime);
+        let settlement = source.and_then(|source| {
+            run.settlements.binary_search_by_key(&source, |&(flow, _)| flow).ok().map(|at| &run.settlements[at].1)
+        });
+        Posting {
+            id: PostingId::Occurrence { transaction, flow: id, ordinal: runtime.ordinal, source },
+            flow: &runtime.flow,
+            posted: Posted { out: runtime.flow.out.qty, arrive: runtime.flow.arrive.qty, state },
+            settlement,
+            runtime: Some(runtime),
+            order: Some(source.map_or(
+                (
+                    (book.txns[transaction].flows.start().index()
+                        + source_len(book, transaction).saturating_sub(1) as usize) as u32,
+                    AFTER_TXN + id.index() as i64,
+                ),
+                |source| (source.index() as u32, AFTER_SOURCE + id.index() as i64),
+            )),
+        }
     }
 
     /// Where it stands among the postings of its day: a line by its number, and a flow a law derived right after the line it
     /// came from, in the order it posted. What no line began comes after every line, and nothing comes after a pad.
-    pub fn sequence(&self, run: &Run) -> (u32, u32) {
+    pub fn sequence(&self, run: &Run) -> (u32, i64) {
         match self.id {
             PostingId::Journal(id) => (id.index() as u32, 0),
+            PostingId::Occurrence { flow, .. } => self.order.unwrap_or((u32::MAX - 1, flow.index() as i64)),
             PostingId::Derived(id) => match run.offspring[id.index()].root {
-                Cause::Flow(root) => (root.index() as u32, 1 + id.index() as u32),
-                _ => (u32::MAX - 1, id.index() as u32),
+                Cause::Flow(root) => (root.index() as u32, AFTER_DERIVED + id.index() as i64),
+                _ => (u32::MAX - 1, id.index() as i64),
             },
         }
     }
@@ -82,8 +135,14 @@ impl<'a> Posting<'a> {
     pub fn offspring(&self, run: &'a Run) -> Option<&'a Offspring> {
         match self.id {
             PostingId::Derived(id) => run.offspring.get(id.index()),
-            PostingId::Journal(_) => None,
+            PostingId::Journal(_) | PostingId::Occurrence { .. } => None,
         }
+    }
+
+    /// The flow's pooled metadata, including any runtime override on a kept occurrence.
+    pub fn flow_ref(&self, book: &'a Book, run: &'a Run) -> axiom_model::FlowRef<'a> {
+        self.runtime
+            .map_or_else(|| book.flow_ref(self.flow), |runtime| book.runtime_flow_ref(runtime, &run.runtime_details))
     }
 
     /// What left `flow.from`, as solved.
@@ -119,28 +178,43 @@ impl<'a> Posting<'a> {
         }
     }
 
-    /// What the flow did at `end`, as solved: what the place lost (negative)
-    /// or gained (positive), or, at a `PLACE.basis` end, how far the basis of
-    /// its parcels fell or rose.
-    pub fn change(&self, end: End) -> Change {
-        let amount = match end {
+    /// What the flow did at `end`, as solved: what the place lost (negative) or gained (positive).
+    pub fn change(&self, end: End) -> Amount {
+        match end {
             End::From => Amount::new(-self.posted.out, self.flow.out.unit),
             End::To => self.arrive(),
-        };
-        Change::Moved(amount)
+        }
     }
 
     /// What happened at `place`: once for each end of the flow that is there.
-    pub fn changes_at(self, place: Id<Place>) -> impl Iterator<Item = Change> {
+    pub fn changes_at(self, place: Id<Place>) -> impl Iterator<Item = Amount> {
         [End::From, End::To].into_iter().filter(move |&end| self.place(end) == place).map(move |end| self.change(end))
     }
 }
 
-/// What a flow did to the place at one of its ends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Change {
-    /// The place gained (positive) or lost (negative) this much.
-    Moved(Amount),
+/// A runtime flow retains a written-row identity only when its source location
+/// and structural metadata identify a row in the kept journal transaction.
+/// Runtime ordinals order the occurrence's flows; they do not stand in for
+/// journal offsets. Additional template rows remain occurrence-only.
+fn source_flow(book: &Book<'_>, transaction: Id<Txn>, runtime: &RuntimeFlow) -> Option<Id<Flow>> {
+    if runtime.txn.source_txn() != Some(transaction) {
+        return None;
+    }
+    let txn = book.txns.get(transaction)?;
+    txn.flows.ids().find(|&source| {
+        let written = &book.flows[source];
+        let same_purpose =
+            written.purpose.map(|p| (p.purpose, p.of)) == runtime.flow.purpose.map(|p| (p.purpose, p.of));
+        written.txn == transaction
+            && written.loc == runtime.flow.loc
+            && written.from == runtime.flow.from
+            && written.to == runtime.flow.to
+            && same_purpose
+    })
+}
+
+fn source_len(book: &Book<'_>, transaction: Id<Txn>) -> u32 {
+    book.txns[transaction].flows.len()
 }
 
 /// A pad, seen as the flow it stands for: from its counter place into the
@@ -156,7 +230,7 @@ pub fn postings<'a>(book: &'a Book, run: &'a Run) -> impl Iterator<Item = Postin
     let mut settlements = run.settlements.iter().peekable();
     book.flows.iter().zip(run.posted.iter()).map(move |((id, flow), &posted)| {
         let settlement = settlements.next_if(|&&(found, _)| found == id).map(|(_, settlement)| settlement);
-        Posting { id: PostingId::Journal(id), flow, posted, settlement }
+        Posting { id: PostingId::Journal(id), flow, posted, settlement, runtime: None, order: None }
     })
 }
 
@@ -208,14 +282,131 @@ impl<'a> Derivatives<'a> {
     }
 }
 
-/// Every flow that moved, in journal order, each flow a law derived right after the flow it came from. A book no law
-/// derived anything in has exactly the journal's [`postings`].
+/// Every flow that moved, in journal order, each flow a law derived right after the flow it came from. Kept contract
+/// rows are replaced by their materialized occurrence flows where source identity is known; other occurrence flows have
+/// their own typed identity and do not claim a journal row. A book with no kept occurrence and no derived flows has
+/// exactly the journal's [`postings`].
 pub fn all_postings<'a>(book: &'a Book, run: &'a Run) -> impl Iterator<Item = Posting<'a>> {
     let derivatives = Derivatives::of(run);
     let apart = derivatives.apart();
-    let journal = postings(book, run).flat_map(move |posting| {
-        let derived = posting.id.journal().into_iter().flat_map(|flow| derivatives.after(flow)).collect::<Vec<_>>();
-        std::iter::once(posting).chain(derived)
-    });
-    journal.chain(apart)
+    let occurrence_rows = kept_occurrence_rows(book, run);
+    let mut occurrence_at = 0;
+    let mut all = Vec::new();
+    for posting in postings(book, run) {
+        let id = posting.id.journal().expect("journal iterator yields journal postings");
+        if !occurrence_rows.get(occurrence_at).is_some_and(|row| row.anchor == id.index() as u32) {
+            all.push(posting);
+            all.extend(derivatives.after(id));
+            continue;
+        }
+        let mut replaced = false;
+        let start = occurrence_at;
+        while occurrence_rows.get(occurrence_at).is_some_and(|row| row.anchor == id.index() as u32) {
+            let row = occurrence_rows[occurrence_at];
+            occurrence_at += 1;
+            if row.position == OccurrencePosition::Trailing {
+                continue;
+            }
+            replaced |= row.position == OccurrencePosition::Replace;
+            let mut occurrence =
+                Posting::promised(book, run, row.transaction, row.id, row.state.unwrap_or(posting.posted.state));
+            if row.position == OccurrencePosition::Before {
+                occurrence.order = Some((row.anchor, BEFORE_SOURCE + row.ordinal as i64));
+            }
+            all.push(occurrence);
+        }
+        if !replaced {
+            all.push(posting);
+        }
+        all.extend(derivatives.after(id));
+        for row in
+            occurrence_rows[start..occurrence_at].iter().filter(|row| row.position == OccurrencePosition::Trailing)
+        {
+            let mut occurrence =
+                Posting::promised(book, run, row.transaction, row.id, row.state.unwrap_or(posting.posted.state));
+            occurrence.order = Some((row.anchor, AFTER_TXN + row.id.index() as i64));
+            all.push(occurrence);
+        }
+    }
+    for row in &occurrence_rows[occurrence_at..] {
+        all.push(Posting::promised(book, run, row.transaction, row.id, row.state.unwrap_or(State::Actual)));
+    }
+    all.extend(apart);
+    all.into_iter()
+}
+
+#[derive(Clone, Copy)]
+struct OccurrenceFlow {
+    id: Id<RuntimeFlow>,
+    ordinal: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OccurrencePosition {
+    Before,
+    Replace,
+    Trailing,
+}
+
+#[derive(Clone, Copy)]
+struct OccurrenceRow {
+    id: Id<RuntimeFlow>,
+    transaction: Id<Txn>,
+    ordinal: u32,
+    anchor: u32,
+    position: OccurrencePosition,
+    state: Option<State>,
+}
+
+fn kept_occurrence_rows(book: &Book<'_>, run: &Run) -> Vec<OccurrenceRow> {
+    let mut rows = Vec::new();
+    for promise in &run.promises {
+        let Some((_, txn)) = promise.kept else { continue };
+        let flows = &book.txns[txn].flows;
+        let empty = flows.is_empty();
+        let flow_start = flows.start().index() as u32;
+        let trailing = (flows.start().index() + flows.len().saturating_sub(1) as usize) as u32;
+        let mut flows: Vec<_> = promise
+            .flows
+            .ids()
+            .map(|id| {
+                let runtime = &run.promised_flows[id.index()];
+                (OccurrenceFlow { id, ordinal: runtime.ordinal }, source_flow(book, txn, runtime))
+            })
+            .collect();
+        flows.sort_by_key(|(flow, _)| flow.ordinal);
+        let mut next_source = None;
+        for (flow, source) in flows.into_iter().rev() {
+            let (anchor, position) = if let Some(source) = source {
+                next_source = Some(source);
+                (source.index() as u32, OccurrencePosition::Replace)
+            } else if let Some(source) = next_source {
+                (source.index() as u32, OccurrencePosition::Before)
+            } else if empty {
+                (flow_start, OccurrencePosition::Before)
+            } else {
+                (trailing, OccurrencePosition::Trailing)
+            };
+            rows.push(OccurrenceRow {
+                id: flow.id,
+                transaction: txn,
+                ordinal: flow.ordinal,
+                anchor,
+                position,
+                state: empty.then_some(State::Actual),
+            });
+        }
+    }
+    rows.sort_by_key(|row| (row.anchor, row.position.sort_rank(), row.transaction, row.ordinal, row.id));
+    rows
+}
+
+impl OccurrencePosition {
+    fn sort_rank(self) -> u8 {
+        match self {
+            OccurrencePosition::Before => 0,
+            OccurrencePosition::Replace => 1,
+            OccurrencePosition::Trailing => 2,
+        }
+    }
 }

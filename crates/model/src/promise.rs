@@ -60,6 +60,8 @@ pub enum Term {
     All(Run<TermId>),
     /// On each day a schedule falls due, `body`.
     Every { schedule: Id<Schedule>, body: TermId },
+    /// One occurrence on a fixed day.
+    At { day: Day, body: TermId },
     /// `body` is owed by `blame` on the day it is due and, if it is still owed `after` later, what the contract's `due`
     /// clause says follows (`Terms::due`).
     Due { after: Span, blame: Blame, body: TermId },
@@ -114,6 +116,8 @@ pub struct Promise {
     pub life: Days,
     pub regular: Option<Stream>,
     pub standing: Option<Stream>,
+    /// The one-shot return of a deposit, due on the contract's last day.
+    pub deposit_return: Option<Stream>,
 }
 
 /// Every contract's promise, compiled once when the book is built.
@@ -221,6 +225,7 @@ impl Promises {
         match self.term(body) {
             Term::Annuity { annuity, .. } => Some(annuity),
             Term::Due { body, .. } => self.annuity_of(body),
+            Term::At { body, .. } => self.annuity_of(body),
             _ => None,
         }
     }
@@ -230,12 +235,16 @@ impl Promises {
         match self.term(body) {
             Term::Due { blame, .. } => Some(blame),
             Term::Annuity { body, .. } => self.blame_of(body),
+            Term::At { body, .. } => self.blame_of(body),
             _ => None,
         }
     }
 
     /// Who is blamed when an occurrence of a contract's stream is missed, if the stream has a deadline.
     pub fn blame(&self, contract: Id<Contract>, kind: ScheduleKind) -> Option<Blame> {
+        if kind == ScheduleKind::DepositReturn {
+            return Some(Blame::Owner);
+        }
         let Term::Every { body, .. } = self.term(self.get(contract)?.stream(kind)?.every) else { return None };
         self.blame_of(body)
     }
@@ -245,6 +254,7 @@ impl Promises {
         match self.term(body) {
             Term::Due { after, .. } => Some(after),
             Term::Annuity { body, .. } => self.deadline_of(body),
+            Term::At { body, .. } => self.deadline_of(body),
             _ => None,
         }
     }
@@ -317,13 +327,25 @@ impl Promises {
         let regular = contract.terms.as_ref().map(|terms| self.every(contract, ScheduleKind::Regular, terms, &waived));
         let standing =
             contract.standing.as_ref().map(|terms| self.every(contract, ScheduleKind::Standing, terms, &waived));
-        let everys: Vec<TermId> = [regular, standing].iter().flatten().map(|stream| stream.every).collect();
+        let deposit_return = contract
+            .deposit
+            .map(|_| self.at(contract.deposit_due.unwrap_or(contract.days.last()), ScheduleKind::DepositReturn));
+        let everys: Vec<TermId> =
+            [regular, standing, deposit_return].iter().flatten().map(|stream| stream.every).collect();
         let root = match everys.as_slice() {
             [] => Promises::DONE,
             &[only] => only,
             _ => self.all(&everys),
         };
-        Promise { root, life: contract.days, regular, standing }
+        Promise { root, life: contract.days, regular, standing, deposit_return }
+    }
+
+    /// A one-shot return on the contract's stated deposit due day.
+    fn at(&mut self, day: Day, kind: ScheduleKind) -> Stream {
+        let body = self.terms.push(Term::Pay(kind));
+        let every = self.terms.push(Term::At { day, body });
+        let schedule = self.schedules.push(Schedule::at(kind, day));
+        Stream { schedule, every }
     }
 
     fn all(&mut self, children: &[TermId]) -> TermId {
@@ -338,8 +360,14 @@ impl Promises {
         let on = self.land(&terms.on);
         let skips = self.skips_of(contract, terms, on, waived);
         let reckoning = self.reckonings.push(Reckoning::of(terms));
-        let schedule =
-            Schedule { kind, every: terms.every, on, life: contract.days, skips, reckoning, reach: reach(terms) };
+        let schedule = Schedule {
+            kind,
+            dues: schedule::ScheduleDues::Cadence { every: terms.every, on },
+            life: contract.days,
+            skips,
+            reckoning,
+            reach: reach(terms),
+        };
         let schedule = self.schedules.push(schedule);
         Stream { schedule, every: self.terms.push(Term::Every { schedule, body }) }
     }
@@ -388,6 +416,7 @@ impl Promise {
         match kind {
             ScheduleKind::Regular => self.regular,
             ScheduleKind::Standing => self.standing,
+            ScheduleKind::DepositReturn => self.deposit_return,
         }
     }
 }

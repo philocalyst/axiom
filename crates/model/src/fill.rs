@@ -317,14 +317,14 @@ use std
 kind plan : asset
   has beneficiary person
   has coverage one of self-only | family optional
-entity me : person
 entity acme : employer
 entity riley : student
+entity me : person
 ";
 
     #[test]
     fn a_thing_of_the_wrong_kind_is_named_with_what_it_is_and_what_the_slot_takes() {
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary acme\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary acme\n"));
         let error = only(&diags, "wrong-kind");
         assert_eq!(error.message, "`acme` is an employer, and `beneficiary` takes a person");
         assert_eq!(error.labels[0].text, "an employer, not a person");
@@ -333,11 +333,11 @@ entity riley : student
 
     #[test]
     fn a_wrong_thing_is_offered_the_closest_fitting_one_by_spelling_or_the_only_one() {
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary riely\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary riely\n"));
         assert_eq!(edit(&only(&diags, "unknown-entity").clone()), ("did you mean `riley`?", "riley"));
 
         let (_, diags) = book(
-            "use std\nkind plan : asset\n  has sponsor employer\nentity acme : org\nentity me : person\nentity boss : employer\naccount college : plan\n  sponsor acme\n",
+            "use std\nkind plan : asset\n  has sponsor employer\nentity acme : org\nentity me : person\n  college : plan\n    sponsor acme\nentity boss : employer\n",
         );
         let error = only(&diags, "wrong-kind");
         assert_eq!(
@@ -347,7 +347,7 @@ entity riley : student
         );
 
         let (_, diags) = book(
-            "use std\nkind plan : asset\n  has sponsor employer\nentity acme : org\nentity a : employer\nentity b : employer\naccount college : plan\n  sponsor acme\n",
+            "use std\nkind plan : asset\n  has sponsor employer\nentity acme : org\nentity a : employer\nentity b : employer\nentity me\n  college : plan\n    sponsor acme\n",
         );
         let error = only(&diags, "wrong-kind");
         assert_eq!(error.notes[0], "it could be `a` or `b`");
@@ -355,34 +355,36 @@ entity riley : student
 
     #[test]
     fn a_word_that_is_not_one_of_the_words_is_said_with_the_words() {
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary me\n  coverage famly\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary me\n    coverage famly\n"));
         let error = only(&diags, "wrong-word");
         assert_eq!(error.message, "`famly` is not one of the words `coverage` takes");
         assert_eq!(error.notes[0], "`coverage` takes one of `self-only` or `family`");
         assert_eq!(edit(error), ("did you mean `family`?", "family"));
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary me\n  coverage 5\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary me\n    coverage 5\n"));
         only(&diags, "wrong-word");
     }
 
     #[test]
     fn a_value_of_a_type_keeps_the_errors_a_property_always_had() {
-        let source = "use std\nkind plan : asset\n  has born date\n  has fee USD\naccount a : plan\n  born 2020-01-01\n  fee 5 USD\n";
+        let source = "use std\nkind plan : asset\n  has born date\n  has fee USD\nentity me\n  a : plan\n    born 2020-01-01\n    fee 5 USD\n";
         let (_, diags) = book(source);
         assert!(diags.iter().all(|diagnostic| diagnostic.code == "missing-role"), "{diags:?}");
-        let (_, diags) = book("use std\nkind plan : asset\n  has born date optional\naccount a : plan\n  born 5 USD\n");
+        let (_, diags) =
+            book("use std\nkind plan : asset\n  has born date optional\nentity me\n  a : plan\n    born 5 USD\n");
         assert_eq!(only(&diags, "type-mismatch").message, "expected a date, but this is an amount");
-        let (_, diags) = book("use std\nkind plan : asset\n  has fee USD optional\naccount a : plan\n  fee 5 EUR\n");
+        let (_, diags) =
+            book("use std\nkind plan : asset\n  has fee USD optional\nentity me\n  a : plan\n    fee 5 EUR\n");
         only(&diags, "unknown-commodity");
     }
 
     #[test]
     fn a_slot_of_one_value_takes_one_line_and_one_value() {
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary me, riley\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary me, riley\n"));
         let error = only(&diags, "too-many");
         assert_eq!(error.message, "`beneficiary` takes one value, and this line gives 2");
         assert_eq!(edit(error), ("keep the first", ""));
 
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n  beneficiary me\n  beneficiary riley\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n    beneficiary me\n    beneficiary riley\n"));
         let error = only(&diags, "too-many");
         assert_eq!(error.message, "`beneficiary` takes one value, and it is filled twice");
         assert_eq!(error.labels.len(), 2);
@@ -390,7 +392,7 @@ entity riley : student
 
     #[test]
     fn a_slot_that_holds_several_takes_as_many_as_are_written() {
-        let project = "use std\nkind plan : asset\n  has dependents person many\n  has tags one of a | b some\nentity me : person\nentity riley : student\naccount college : plan\n  dependents me, riley\n  dependents me\n  tags a b\n";
+        let project = "use std\nkind plan : asset\n  has dependents person many\n  has tags one of a | b some\nentity me : person\n  college : plan\n    dependents me, riley\n    dependents me\n    tags a b\nentity riley : student\n";
         let (_, diags) = book(project);
         assert!(diags.is_empty(), "{diags:?}");
     }
@@ -423,29 +425,29 @@ entity riley : student
 
     #[test]
     fn a_required_slot_nothing_fills_is_said_at_the_thing_with_the_line_that_fills_it() {
-        let (_, diags) = book(&format!("{PLAN}account college : plan\n"));
+        let (_, diags) = book(&format!("{PLAN}  college : plan\n"));
         let error = only(&diags, "missing-role");
         assert_eq!(error.message, "`college` has no `beneficiary`");
         assert_eq!(error.labels[0].text, "a plan takes a person as its `beneficiary`");
         assert!(error.notes.iter().any(|note| note.starts_with("it could be")), "{error:?}");
 
         let (_, diags) =
-            book("use std\nkind plan : asset\n  has beneficiary person\nentity me : person\naccount college : plan\n");
+            book("use std\nkind plan : asset\n  has beneficiary person\nentity me : person\n  college : plan\n");
         let error = only(&diags, "missing-role");
         let (loc, text) = error.help[0].edit.clone().expect("an edit");
         assert_eq!(text, "\n  beneficiary me");
         assert_eq!(loc.start, loc.end, "inserted after the header line");
 
-        let (_, diags) = book("use std\nkind plan : asset\n  has born date\naccount college : plan\n");
+        let (_, diags) = book("use std\nkind plan : asset\n  has born date\nentity me\n  college : plan\n");
         assert_eq!(only(&diags, "missing-role").help[0].text, "add a line giving a date: `born VALUE`");
     }
 
     #[test]
     fn a_kind_above_fills_a_slot_for_its_things_and_an_optional_slot_is_not_required() {
-        let project = "use std\nkind plan : asset\n  has beneficiary person\n  has note text optional\n  has coverage one of a | b\nkind family-plan : plan\n  beneficiary me\n  coverage a\nentity me : person\naccount college : family-plan\n";
+        let project = "use std\nkind plan : asset\n  has beneficiary person\n  has note text optional\n  has coverage one of a | b\nkind family-plan : plan\n  beneficiary me\n  coverage a\nentity me : person\n  college : family-plan\n";
         let (_, diags) = book(project);
         assert!(diags.is_empty(), "{diags:?}");
-        let (_, diags) = book(&format!("{project}account other : family-plan\n  beneficiary riley\n"));
+        let (_, diags) = book(&format!("{project}  other : family-plan\n    beneficiary riley\n"));
         assert_eq!(diags.iter().map(|diagnostic| &*diagnostic.code).collect::<Vec<_>>(), ["unknown-entity"]);
     }
 }

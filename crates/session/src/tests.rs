@@ -11,9 +11,9 @@ base USD
 commodity USD
   precision 2
 entity me
+  checking : asset
 entity grocer
-purpose food : spending
-account checking : asset
+purpose food
 opening 2026-01-01
   checking 100 USD
 2026-01-02 checking -> grocer 5 USD #food
@@ -238,7 +238,7 @@ fn a_book_with_syntax_errors_can_be_edited_but_not_made_worse() {
 #[test]
 fn an_edit_to_one_file_leaves_the_others_and_every_number() {
     let files = [
-        ("axiom.ax", "base USD\ncommodity USD\n  precision 2\nentity me\naccount checking : asset\n"),
+        ("axiom.ax", "base USD\ncommodity USD\n  precision 2\nentity me\n  checking : asset\n"),
         ("journal.ax", "2026-01-02 checking 5 USD -> me\n"),
     ];
     let texts = Texts::default();
@@ -297,10 +297,11 @@ commodity EUR
 entity me
 entity jordan
 entity shop
-purpose food : spending
-account assets/mine
-account assets/theirs
-  owner jordan
+purpose food
+entity assets
+  mine : asset
+  theirs : asset
+    owner jordan
 opening 2026-01-01
   assets/mine 100 EUR
   assets/theirs 200 EUR

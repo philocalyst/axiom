@@ -1,6 +1,6 @@
 //! Purposes: what flows are for.
 //!
-//! The four roots (income, spending, capital, transfer) and every written purpose make one tree, which
+//! The two named roots (capital, transfer) and every written purpose make one tree, which
 //! [`taxonomy`](crate::taxonomy) builds. This module says what is particular to purposes: the object a purpose
 //! takes (`of KIND`).
 
@@ -17,14 +17,12 @@ use crate::problem::{self, Among, Noun};
 use crate::scope::{Home, Seeing};
 use crate::taxonomy::{Node, Repeated, Taxonomy};
 
-const INCOME: usize = 0;
-const SPENDING: usize = 1;
-const CAPITAL: usize = 2;
-const TRANSFER: usize = 3;
+const ORDINARY: usize = 0;
+const CAPITAL: usize = 1;
+const TRANSFER: usize = 2;
 
 /// Each root's place among the roots of what a purpose is.
-const KINDS: [PurposeRoot; 4] =
-    [PurposeRoot::Income, PurposeRoot::Spending, PurposeRoot::Capital, PurposeRoot::Transfer];
+const KINDS: [PurposeRoot; 3] = [PurposeRoot::Ordinary, PurposeRoot::Capital, PurposeRoot::Transfer];
 
 impl Purpose {
     fn blank(name: Sym, root: PurposeRoot) -> Purpose {
@@ -35,10 +33,11 @@ impl Purpose {
 impl Node for Purpose {
     const NOUN: Noun = Noun::Purpose;
     const DECL: DeclKind = DeclKind::Purpose;
-    const ROOTS: &'static [(&'static str, Option<usize>)] =
-        &[("income", None), ("spending", None), ("capital", None), ("transfer", None)];
-    const ORPHAN: usize = TRANSFER;
+    const ROOTS: &'static [(&'static str, Option<usize>)] = &[("", None), ("capital", None), ("transfer", None)];
+    const ROOT_HINT: &'static str = "transfer";
+    const ORPHAN: usize = ORDINARY;
     const REPEATED_ROOT: Repeated = Repeated::Allowed;
+    const PARENTLESS: bool = true;
     const PARENT_QUESTION: &'static str = "what is this purpose a kind of?";
 
     fn root(name: Sym, at: usize) -> Purpose {
@@ -46,7 +45,7 @@ impl Node for Purpose {
     }
 
     fn declared<'s>(at: &Written<'_, 's, Decl<'s>>, names: &mut Interner<'s>) -> Purpose {
-        let mut purpose = Purpose::blank(names.intern(at.node.name.0), PurposeRoot::Transfer);
+        let mut purpose = Purpose::blank(names.intern(at.node.name.0), PurposeRoot::Ordinary);
         purpose.system = match at.home() {
             Home::System(system) => Some(system),
             Home::Project | Home::Builtin => None,
@@ -70,6 +69,11 @@ impl Node for Purpose {
     }
 
     fn unresolved(miss: Miss<Purpose>, word: Word, among: &Among<Purpose>, nodes: &[Purpose]) -> Diagnostic {
+        if matches!(word.text, "income" | "spending") {
+            return Diagnostic::error("removed-form", "income and spending are directions, not purpose roots")
+                .label(word.loc, "drop this purpose parent")
+                .help("write `purpose groceries`; budgets and reports read the flow's direction");
+        }
         let describe = |ids: &[Id<Purpose>]| {
             let (name, loc) = (|id: Id<Purpose>| nodes[id.index()].name, |id: Id<Purpose>| nodes[id.index()].loc);
             problem::shortest(among.names, &among.index.names, ids, name, loc)
@@ -80,7 +84,7 @@ impl Node for Purpose {
 
 /// The roots, by the names the rest of the model gives them.
 pub(crate) fn roots(ids: &[Id<Purpose>]) -> PurposeRoots {
-    PurposeRoots { income: ids[INCOME], spending: ids[SPENDING], capital: ids[CAPITAL], transfer: ids[TRANSFER] }
+    PurposeRoots { capital: ids[CAPITAL], transfer: ids[TRANSFER] }
 }
 
 /// `of KIND` is the only property that determines a purpose's object type.

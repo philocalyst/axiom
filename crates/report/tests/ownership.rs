@@ -13,10 +13,10 @@ base USD
 commodity USD
   precision 2
 entity me
+  fund : asset
+  shared : asset
+    owner me 60%, jordan 40%
 entity jordan
-account assets/fund
-account assets/shared
-  owner me 60%, jordan 40%
 opening 2026-01-01
   fund 0.02 USD
 2026-01-02 fund -> shared 0.01 USD
@@ -33,7 +33,7 @@ opening 2026-01-01
 }
 
 fn register_steps(context: &Context<'_, '_>) -> Vec<(Qty, Qty)> {
-    let report = context.report(&Query::Register { place: "assets/shared", from: None, to: None }).unwrap();
+    let report = context.report(&Query::Register { place: "shared", from: None, to: None }).unwrap();
     report.sections[0]
         .rows
         .iter()

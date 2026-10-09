@@ -9,19 +9,17 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account assets/retirement : 401k
-  employer acme
-account income/salary : wages
+  checking : deposit
+  retirement : 401k
+    employer acme
 entity acme : employer
-  via income/salary
 
-2025-11-15 me <- acme 8_000 USD
+2025-11-15 me <- acme 8_000 USD #wages
   -> retirement 800 USD
   -> checking   ...
-2025-12-15 me <- acme 8_000 USD
+2025-12-15 me <- acme 8_000 USD #wages
   -> retirement 800 USD
   -> checking   ...
-2026-01-15 me <- acme 8_000 USD
+2026-01-15 me <- acme 8_000 USD #wages
   -> retirement 800 USD
   -> checking   ...

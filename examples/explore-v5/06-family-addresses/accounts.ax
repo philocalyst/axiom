@@ -11,14 +11,14 @@ kind dependent-care-fsa : tax-deferred
     count amount as dcfsa-contributions
     require value(tally(dcfsa-contributions), USD) <= dependent-care-limit[year] "dependent-care FSA over the yearly cap"
 
-purpose childcare : spending
-purpose payroll-tax : spending
-purpose school-expense : spending
-purpose auto-expense : spending
-purpose shopping : spending
-purpose kids : spending
-purpose subscriptions : spending
-purpose dcfsa-contributions : spending
+purpose childcare
+purpose payroll-tax
+purpose school-expense
+purpose auto-expense
+purpose shopping
+purpose kids
+purpose subscriptions
+purpose dcfsa-contributions
 purpose state-disability : tax-paid
   law itemize-sdi
     on flow
@@ -46,32 +46,32 @@ commodity CRV : commodity
 // bluefin` on two lines under it, which nothing checked against the name. A word is placed in the slot its entity's kind
 // fits, and the journal says the shortest address that means one account: `checking`, `me/401k`, `jordan/401k`,
 // `riley/529`. `at` is the custodian: a path word cannot say it until a `has` line can say `as with`.
-account family/checking : deposit at chase
-account family/savings : deposit at chase
-account family/escrow at lender
-
-account me/acme/401k at fidelity
-account jordan/bluefin/401k at fidelity
-account me/hsa at fidelity
-  coverage family
-account family/dcfsa : dependent-care-fsa at acme
-account family/riley/529 : 529-plan at fidelity
-
 asset house : home
   owner family
 asset crv : vehicle
   owner family
 
-account family/mortgage at lender
-account family/car-loan : loan at honda-finance
-account family/card : credit-card at chase
-
 entity chase : org
-entity fidelity : org
+  family/checking : deposit
+  family/savings : deposit
+  family/card : credit-card
+
+entity fidelity : broker
+  me/acme/401k
+  jordan/bluefin/401k
+  me/hsa
+    coverage family
+  family/riley/529 : 529-plan
+
 entity acme : employer
+  family/dcfsa : dependent-care-fsa
 entity bluefin : employer
 entity lender : lender
+  family/escrow
+
+  family/mortgage
 entity honda-finance : lender
+  family/car-loan : loan
 entity county : government
 entity homeguard : insurer
 entity costco : grocer
@@ -96,7 +96,7 @@ entity smile-dental #medical
 entity cvs #medical
 entity er-clinic #medical
 entity grandma : org
-entity interest-source #interest-income
+entity interest-source #interest
 entity payroll-office #payroll-tax
 entity ssa #payroll-tax
 entity edd #payroll-tax

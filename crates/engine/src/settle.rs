@@ -19,11 +19,11 @@
 //! What a flow settled is told to [`recognition`](crate::recognition), which decides what it counts as.
 
 use axiom_core::{Day, Id, Qty};
-use axiom_model::{Class, Dir, Entity, Flow, Place, Role};
+use axiom_model::{Class, Contract, Dir, Entity, Flow, Heading, Place, Role, RuntimeTxn};
 
 use crate::ledger::{Ledger, solved};
-use crate::lots::{Origin, Request};
-use crate::motion::{Course, Motion, Moves};
+use crate::lots::{Held, Origin, Relief as LotRelief, Request};
+use crate::motion::{Amounts, Course, Motion, Moves};
 use crate::recognition::{Dealing, Reaches, Settlement, claim_dir};
 use crate::{Cause, Parcel, PartId};
 
@@ -49,7 +49,8 @@ impl Claiming {
         }
     }
 
-    fn settled(&self) -> Qty {
+    /// What of this flow settled claims, irrespective of the direction those claims count.
+    pub fn settled(&self) -> Qty {
         self.settlement.parcels.iter().map(|parcel| parcel.qty).sum()
     }
 }
@@ -71,6 +72,8 @@ struct Payment {
     /// What the party pays from this flow on, in all: the exact amount of a claim that this payment is the size of.
     rest: Qty,
     reaches: Reaches,
+    /// The whole amount used for exact-claim matching across split legs.
+    exact: Option<Qty>,
 }
 
 /// Where one flow out of a party's place goes, as far as a payment is concerned.
@@ -83,6 +86,13 @@ enum Leg {
 }
 
 impl Ledger<'_, '_, '_> {
+    /// Whether settlement may change the ordinary debit or credit of this
+    /// flow. Posting uses this read-only check before applying its balance
+    /// overflow guard.
+    pub(crate) fn claim_movement_possible(&self, m: &Motion) -> bool {
+        self.payment_of(m).is_some() || matches!(m.cause, Cause::Flow(flow) if self.record.settled.contains_key(&flow))
+    }
+
     /// Where a flow goes: into an owner's money, or to a third party. A claim place or a debt is no payment.
     fn leg(&self, flow: &Flow) -> Option<Leg> {
         let place = &self.plan.book.places[flow.to];
@@ -126,11 +136,79 @@ impl Ledger<'_, '_, '_> {
     /// the owner owes; or into a place that holds what the owner owes. A flow run backwards is a payment only into a debt (a
     /// bill that is returned), for the other two would take a returned payment for one the party made.
     fn payment_of(&self, m: &Motion) -> Option<Payment> {
-        if m.opening || m.is_exchange() || m.moves != Moves::Value {
+        if m.opening() || m.is_exchange() || m.moves != Moves::Value {
             return None;
         }
+        if let Some(payment) = self.through_payment(m) {
+            return payment;
+        }
         let forward = (m.course == Course::Forward).then(|| self.paid_by_party(m).or_else(|| self.paid_to_party(m)));
-        forward.flatten().or_else(|| self.paid_into_debt(m))
+        forward.flatten().or_else(|| self.paid_into_debt(m)).or_else(|| self.forfeited_deposit(m))
+    }
+
+    /// A through group posts its gross header as a real owner-boundary flow,
+    /// while its rebased legs carry the payer's claim settlement. That keeps
+    /// a gross recognition flow from settling claims before we know which legs
+    /// actually landed.
+    fn through_payment(&self, m: &Motion) -> Option<Option<Payment>> {
+        let Cause::Flow(flow_id) = m.cause else { return None };
+        let book = self.plan.book;
+        let flow = &book.flows[flow_id];
+        let txn = &book.txns[flow.txn];
+        let offset = txn.offset(flow_id)?;
+        let program = txn.program.and_then(|id| book.journal_programs.get(id))?;
+        let group = program.group.as_deref()?;
+        let Heading::Through { end, gross, .. } = group.header else { return None };
+        if offset == gross {
+            // The gross flow carries recognition, but the children determine
+            // what the original party actually paid on this day.
+            return Some(None);
+        }
+        if !group.legs.iter().any(|leg| leg.flow == offset) {
+            return None;
+        }
+        let owner = book.places[end.place].owner;
+        let first = txn.flows.start();
+        let real_owner_leg = group.legs.iter().any(|leg| {
+            let id = Id::new(first.index() as u32 + leg.flow);
+            let child = &book.flows[id];
+            self.plan.events.state(id, child).is_real_on(m.day)
+                && matches!(self.leg(child), Some(Leg::Owner(to)) if to == owner)
+        });
+        if !real_owner_leg {
+            return Some(None);
+        }
+        let reaches = match self.leg(flow)? {
+            Leg::Owner(to) if to == owner => Reaches::Owner,
+            Leg::Elsewhere => Reaches::Elsewhere,
+            Leg::Owner(_) => return Some(None),
+        };
+        // Rebasing the legs from the owner holding means `legs_from` can no
+        // longer find the other legs by their source. Keep claim selection
+        // based on this and the remaining legs. Once an earlier leg has
+        // relieved part of a claim, its remaining parcel is the exact amount
+        // the later legs should continue to settle.
+        let rest = group
+            .legs
+            .iter()
+            .filter_map(|leg| {
+                if leg.flow < offset {
+                    return None;
+                }
+                let id = Id::new(first.index() as u32 + leg.flow);
+                let child = &book.flows[id];
+                let amount = self.plan.events.state(id, child).is_real_on(m.day).then_some(child.out.qty)?;
+                matches!(self.leg(child), Some(Leg::Owner(to)) if to == owner)
+                    .then_some(amount)
+                    .or_else(|| matches!(self.leg(child), Some(Leg::Elsewhere)).then_some(amount))
+            })
+            .sum();
+        let gross = &book.flows[Id::new(first.index() as u32 + gross)];
+        if !matches!(book.places[gross.from].role, Role::Outside(Some(_))) {
+            return Some(None);
+        }
+        let tab = self.plan.traits.tab_of(gross.from, owner, Class::Asset)?;
+        Some(Some(Payment { tab, rest, reaches, exact: Some(rest) }))
     }
 
     /// What a flow out of a party's place pays of what the party owes.
@@ -144,7 +222,7 @@ impl Ledger<'_, '_, '_> {
             Cause::Flow(this) => self.legs_from(this, m.day).map(|(id, flow)| self.pays(m, id, flow, owner)).sum(),
             _ => m.out.qty,
         };
-        Some(Payment { tab, rest, reaches })
+        Some(Payment { tab, rest, reaches, exact: None })
     }
 
     /// What a flow out of an owner's money pays of the bills the owner has from the party whose place it goes to.
@@ -154,14 +232,62 @@ impl Ledger<'_, '_, '_> {
             return None;
         }
         let tab = traits.tab_of(m.to, m.source.owner, Class::Debt)?;
-        Some(Payment { tab, rest: m.out.qty, reaches: Reaches::Owner })
+        Some(Payment { tab, rest: m.out.qty, reaches: Reaches::Owner, exact: None })
     }
 
     /// What a flow into a place that holds what the owner owes pays of it: a place of the owner's, so it is no boundary crossing
     /// and counts nothing of its own.
     fn paid_into_debt(&self, m: &Motion) -> Option<Payment> {
         let debt = m.target.class == Class::Debt && self.plan.traits.place(m.to).claim;
-        debt.then_some(Payment { tab: m.to, rest: m.out.qty, reaches: Reaches::Elsewhere })
+        debt.then_some(Payment { tab: m.to, rest: m.out.qty, reaches: Reaches::Elsewhere, exact: None })
+    }
+
+    /// An explicit release (`for OWNER`) from the contract's deposit holding
+    /// forfeits what the owner still owes the party. A plain transfer between
+    /// the owner's accounts leaves the liability open for the due date.
+    fn forfeited_deposit(&self, m: &Motion) -> Option<Payment> {
+        if m.source.class != Class::Asset
+            || m.target.class != Class::Asset
+            || m.source.owner != m.target.owner
+            || self.plan.traits.place(m.to).claim
+        {
+            return None;
+        }
+        let explicit_release =
+            matches!(m.txn, RuntimeTxn::ContractOccurrence { .. }) || m.detail().hold == Some(m.source.owner);
+        if !explicit_release {
+            return None;
+        }
+        let book = self.plan.book;
+        let contract_id = match m.txn {
+            RuntimeTxn::ContractOccurrence { contract, .. } => Some(contract),
+            RuntimeTxn::Journal(txn) => book.txns.get(txn.id()).and_then(|txn| txn.contract),
+            RuntimeTxn::Adjustment { .. } | RuntimeTxn::Derived(_) => None,
+        };
+        let matches = |contract: &Contract| {
+            contract.deposit_holding == Some(m.from)
+                && contract.owner == m.source.owner
+                && contract.deposit_tab.is_some_and(|tab| {
+                    book.places[tab].class == Class::Debt && self.world.holdings.qty(tab, m.out.unit).abs() > Qty::ZERO
+                })
+        };
+        let contract =
+            contract_id.and_then(|id| book.contracts.get(id)).filter(|contract| matches(contract)).or_else(|| {
+                let mut candidates =
+                    book.contracts.iter().map(|(_, contract)| contract).filter(|contract| matches(contract));
+                let first = candidates.next()?;
+                let exact = std::iter::once(first).chain(candidates).find(|contract| {
+                    contract.deposit_tab.is_some_and(|tab| self.world.holdings.qty(tab, m.out.unit).abs() == m.out.qty)
+                });
+                exact.or_else(|| {
+                    let mut candidates =
+                        book.contracts.iter().map(|(_, contract)| contract).filter(|contract| matches(contract));
+                    let first = candidates.next()?;
+                    candidates.next().is_none().then_some(first)
+                })
+            })?;
+        let tab = contract.deposit_tab?;
+        Some(Payment { tab, rest: m.out.qty, reaches: Reaches::Elsewhere, exact: None })
     }
 
     /// What the flow `id` pays toward the owner's claims: its own amount if it reaches the owner or goes to a third party,
@@ -192,14 +318,104 @@ impl Ledger<'_, '_, '_> {
     /// (a claim that counts Out) credits its place `arrive` less what settled, and one that opens the claims again, run
     /// backwards, gives it back what it was not credited. (A claim that counts In is the other end: [`Claiming::paid`].)
     fn credit_party(&mut self, m: &Motion, claiming: &Claiming) {
-        if claiming.dir == Dir::Out {
+        // A gross owner-junction receipt has already debited the original
+        // outside payer at its header. Rebased owner-side legs settle the
+        // payer's claim, so credit that original payer by exactly what each
+        // leg settled. The reverse flow removes the same compensation.
+        if let Some(payer) = self.through_payer(m) {
+            let settled = claiming.settled();
+            let amount = if m.course == Course::Back { -settled } else { settled };
+            self.world.holdings.credit(payer, m.out.unit, amount);
+            return;
+        }
+        // A debt claim settles either at the party endpoint or in the owner's
+        // declared debt place. In both cases the claim already accounts for
+        // what was paid, so remove that amount from the ordinary arrival too.
+        // An explicit deposit release may instead move the value between two
+        // of the owner's assets; leave that cash arrival intact.
+        let settles_debt = matches!(m.target.role, Role::Outside(Some(_)))
+            || (m.target.class == Class::Debt && self.plan.traits.place(m.to).claim);
+        if claiming.dir == Dir::Out && settles_debt {
             self.world.holdings.credit(m.to, claiming.settlement.unit, -claiming.settled());
         }
     }
 
+    fn through_payer(&self, m: &Motion) -> Option<Id<Place>> {
+        let Cause::Flow(flow_id) = m.cause else { return None };
+        let book = self.plan.book;
+        let flow = &book.flows[flow_id];
+        let txn = &book.txns[flow.txn];
+        let offset = txn.offset(flow_id)?;
+        let group = txn.program.and_then(|id| book.journal_programs.get(id))?.group.as_deref()?;
+        let Heading::Through { gross, .. } = group.header else { return None };
+        if offset == gross || !group.legs.iter().any(|leg| leg.flow == offset) {
+            return None;
+        }
+        let payer = &book.flows[Id::new(txn.flows.start().index() as u32 + gross)];
+        matches!(book.places[payer.from].role, Role::Outside(Some(_))).then_some(payer.from)
+    }
+
+    pub(crate) fn through_claimed_amount(&mut self, m: &Motion) -> Qty {
+        let Cause::Flow(flow_id) = m.cause else { return Qty::ZERO };
+        let book = self.plan.book;
+        let flow = &book.flows[flow_id];
+        let txn = &book.txns[flow.txn];
+        let Some(offset) = txn.offset(flow_id) else { return Qty::ZERO };
+        let Some(group) = txn.program.and_then(|id| book.journal_programs.get(id)).and_then(|p| p.group.as_deref())
+        else {
+            return Qty::ZERO;
+        };
+        let Heading::Through { gross, .. } = group.header else { return Qty::ZERO };
+        if offset != gross {
+            return Qty::ZERO;
+        }
+        let first = txn.flows.start();
+        let header = &book.flows[Id::new(first.index() as u32 + gross)];
+        if !matches!(book.places[header.from].role, Role::Outside(Some(_))) {
+            return Qty::ZERO;
+        }
+        let owner = book.places[header.to].owner;
+        let Some(tab) = self.plan.traits.tab_of(header.from, owner, Class::Asset) else { return Qty::ZERO };
+        let Some(mut slot) = self.world.holdings.get(tab, header.out.unit).cloned() else { return Qty::ZERO };
+        let policy = self.plan.traits.place(tab).select;
+        let mut relieved = LotRelief::default();
+        let mut total = Qty::ZERO;
+        for leg in group.legs.iter() {
+            let id = Id::new(first.index() as u32 + leg.flow);
+            let child = &book.flows[id];
+            if !self.plan.events.state(id, child).is_real_on(m.day) {
+                continue;
+            }
+            let motion = Motion::new(book, child, Cause::Flow(id), m.day, Amounts::written(child));
+            let Some(Some(payment)) = self.through_payment(&motion) else { continue };
+            let named = self.name_claims(&motion, tab);
+            let selectors = if named { self.scratch.selectors.clone() } else { motion.select().to_vec() };
+            let open = slot.admitted(&selectors, &book.codes);
+            let need = open.min(motion.out.qty);
+            if need <= Qty::ZERO {
+                continue;
+            }
+            let request = Request {
+                selectors: &selectors,
+                exact: payment.exact.unwrap_or_else(|| open.min(payment.rest)),
+                held: Held::Lots,
+                policy,
+                codes: &book.codes,
+                permits: &[],
+                spender: None,
+                now: (m.day, motion.txn),
+                need,
+                explain: &|| false,
+            };
+            slot.relieve(&request, &mut relieved);
+            total += relieved.slices.iter().map(|slice| slice.qty).sum();
+        }
+        total
+    }
+
     /// Takes out of the tab what the payment settles of the claims the flow's codes and selectors reach.
     fn relieve_tab(&mut self, m: &Motion, payment: &Payment) -> Option<Claiming> {
-        let Payment { tab, rest, reaches } = *payment;
+        let Payment { tab, rest, reaches, exact } = *payment;
         let (book, unit) = (self.plan.book, m.out.unit);
         let named = self.name_claims(m, tab);
         let selectors = if named { &self.scratch.selectors[..] } else { m.select() };
@@ -209,8 +425,11 @@ impl Ledger<'_, '_, '_> {
             return None;
         }
         let policy = self.plan.traits.place(tab).select;
-        let request =
-            Request { selectors, exact: open.min(rest), ..Request::of(need, policy, &book.codes, (m.day, m.txn)) };
+        let request = Request {
+            selectors,
+            exact: exact.unwrap_or_else(|| open.min(rest)),
+            ..Request::of(need, policy, &book.codes, (m.day, m.txn))
+        };
         self.world.holdings.relieve(tab, unit, &request, &mut self.scratch.relief);
         let parcels = self.scratch.relief.slices.iter().map(|slice| slice.lot).collect();
         let dir = claim_dir(book.places[tab].class);
@@ -235,7 +454,7 @@ impl Ledger<'_, '_, '_> {
     /// made it, the line that did and the codes it carries.
     pub(crate) fn owe(&mut self, m: &Motion) {
         let part = Some(PartId { origin: m.txn, ordinal: m.flow_ordinal });
-        let bill = Parcel { part, codes: m.code_runs, ..Parcel::new(m.out.qty, Qty::ZERO, (m.day, m.txn)) };
+        let bill = Parcel { part, codes: m.code_runs(), ..Parcel::new(m.out.qty, Qty::ZERO, (m.day, m.txn)) };
         self.world.holdings.entry(m.from, m.out.unit).owe(bill, &self.plan.book.codes);
     }
 

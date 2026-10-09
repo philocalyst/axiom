@@ -10,3 +10,4 @@ entity me : person
   born   1988-04-12
   filing single
   lives  us/ca/san-francisco
+  cash : cash

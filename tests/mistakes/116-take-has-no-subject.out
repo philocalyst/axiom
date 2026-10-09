@@ -1,7 +1,7 @@
 error[expected-subject]: a `<-` line starts with the end that takes
-   ╭─[116-take-has-no-subject.ax:18:12]
+   ╭─[116-take-has-no-subject.ax:14:12]
    │
-18 │ 2026-01-16 <- acme 3_200 USD
+14 │ 2026-01-16 <- acme 3_200 USD
    │            ─┬
    │             ╰── nothing is written before this arrow
    │

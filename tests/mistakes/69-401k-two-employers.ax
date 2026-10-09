@@ -9,25 +9,26 @@ entity me : person
   filing single
   lives  us
 
-account assets/checking : bank
-account assets/retirement : 401k
-  employer acme
-account assets/retirement-newco : 401k
-  employer newco
-account income/salary : wages
-account income/salary-newco : wages
+entity chase : bank
+  checking : deposit
+    owner me
+entity fidelity : broker
+  retirement : 401k
+    owner me
+    employer acme
+  retirement-newco : 401k
+    owner me
+    employer newco
 
 entity acme : employer
-  via income/salary
 entity newco : employer
-  via income/salary-newco
 
 // January to May at Acme: 15_000 USD deferred.
 2026-05-29 me <- acme 20_000 USD
-  -> retirement 15_000 USD
+  -> retirement 15_000 USD #pre-tax-deferral
   -> checking   ...
 
 // From June at NewCo: 12_000 USD deferred.
 2026-06-26 me <- newco 16_000 USD
-  -> retirement-newco 12_000 USD
+  -> retirement-newco 12_000 USD #pre-tax-deferral
   -> checking         ...

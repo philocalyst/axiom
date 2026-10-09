@@ -16,7 +16,8 @@ from pathlib import Path
 import re
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1] / "tests" / "v4-syntax" / "examples" / "11-sam"
+ROOT = HERE.parents[1] / "examples" / "11-sam"
+SYSTEMS = HERE.parents[1] / "crates" / "systems" / "src" / "us"
 
 
 def source(path):
@@ -88,8 +89,9 @@ assert "1,892.92" in contracts
 # rounding each monthly slice before summing would introduce a cent of drift.
 property_basis = money(require(r"condo\s+basis\s+([\d_,]+)\s+USD", opening, "condo opening basis")[1])
 land = money(require(r"land\s+([\d_,]+)\s+USD", assets, "condo land value")[1])
-life_years = D(require(r"straight-line\(self\.cost - self\.land,\s*([\d.]+)y", source("std-sketch.ax"), "rental recovery life")[1])
-mid_month = bool(re.search(r"\bmid-month\b", source("std-sketch.ax")))
+rental_law = (SYSTEMS / "rental.ax").read_text()
+life_years = D(require(r"straight-line\(self\.cost - self\.land,\s*([\d.]+)y", rental_law, "rental recovery life")[1])
+mid_month = bool(re.search(r"\bmid-month\b", rental_law))
 service_day = date.fromisoformat(
     require(r"in-service\s+(\d{4}-\d{2}-\d{2})", assets, "condo in-service date")[1]
 )
@@ -151,9 +153,10 @@ assert laptop_tax == D("138.09")
 price_file = ROOT / "prices/2026.ax"
 price = require(r"2026-02-10 EUR\s*=\s*([\d.]+)\s+USD", price_file.read_text(), "Paris EUR quote")
 eur_rate = D(price[1])
-eur_amount = money(require(r"visa\s+([\d.]+)\s+USD -> cafe-de-flore\s+([\d.]+)\s+EUR", february, "Paris card conversion")[2])
-card_amount = money(require(r"visa\s+([\d.]+)\s+USD -> cafe-de-flore", february, "Paris card charge")[1])
+paris = require(r"visa -> cafe-de-flore\s+([\d.]+)\s+EUR\s+@\s+([\d.]+)\s+USD", february, "Paris card conversion")
+eur_amount, card_rate = D(paris[1]), D(paris[2])
 eur_value = cents(eur_amount * eur_rate)
+card_amount = cents(eur_amount * card_rate)
 exchange_cost = cents(card_amount - eur_value)
 assert eur_value == D("63.73") and exchange_cost == D("0.39")
 
@@ -164,7 +167,7 @@ deferral = cents(gross * deferral_rate)
 first_stub = january.split("15 job", 1)[1].split("\n16 checking", 1)[0]
 withholding = sum(
     money(amount)
-    for amount in re.findall(r"^\s+(?:blue-shield|irs|ftb|ssa|edd)\s+([\d_,.]+)\s+USD", first_stub, re.MULTILINE)
+    for amount in re.findall(r"^\s*->\s*(?:blue-shield|irs|ftb|ssa|edd)\s+([\d_,.]+)\s+USD", first_stub, re.MULTILINE)
 )
 net_pay = cents(gross - deferral - withholding)
 annual_gross = gross * 24
@@ -177,10 +180,10 @@ assert match == D("138.00")
 
 buy = require(r"buy VTI for\s+([\d_,.]+)\s+USD monthly on 20", contracts, "VTI standing-order amount")
 opening_lot_cost = money(buy[1])
-sale_line = require(r"fidelity\[2026-01-20\]\s+([\d.]+) VTI -> ([\d.]+) USD", february, "VTI lot sale")
-sale_quantity, sale = D(sale_line[1]), money(sale_line[2])
+sale_line = require(r"fidelity/brokerage\s+([\d.]+) VTI -> fidelity/brokerage @ ([\d.]+) USD", february, "VTI lot sale")
+sale_quantity, sale = D(sale_line[1]), cents(D(sale_line[1]) * D(sale_line[2]))
 purchase_line = require(r"20 vti-monthly\s+([\d.]+) VTI", january, "January VTI purchase quantity")
-assert sale_quantity == D(purchase_line[1])
+assert sale_quantity == D(purchase_line[1]) and sale == D("481.14")
 wash_loss = opening_lot_cost - sale
 replacement_cost = opening_lot_cost
 replacement_basis = replacement_cost + wash_loss

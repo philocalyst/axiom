@@ -16,7 +16,7 @@ law student-interest-deduction
   count min(value(tally(student-interest), USD), student-loan-interest-limit[year]) as adjustments
 
 /// Interest paid on a student loan, which the law above deducts up to a limit.
-purpose student-loan-interest : spending
+purpose student-loan-interest
 
 /// Interest on a student loan, counted when it is paid.
 ///

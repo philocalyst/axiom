@@ -22,16 +22,15 @@
 //! A stream starts on the day the book does, not on its own first day: a due day before the book's first fact is not
 //! the book's to miss, and a contract with no `from` begins at the beginning of time.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::hash::{Hash, Hasher};
 
-use axiom_core::{Day, Diagnostic, Id, Loc, Map, Qty};
+use axiom_core::{Day, Diagnostic, Id, Loc, Map};
 use axiom_model::promise::{Promises, Residual};
 use axiom_model::{Book, Contract, ScheduleKind};
 
 use crate::lots::Holdings;
 use crate::plan::Plan;
+use crate::streams::Streams;
 use crate::{OmittedInputs, OpenClaim, Parcel, Promise, PromisedFlows};
 
 /// One stream of one contract, and the occurrence it waits for.
@@ -62,14 +61,21 @@ impl Waiting {
         })
     }
 
-    fn key(&self) -> (usize, bool) {
+    fn key(&self) -> (usize, u8) {
         stream_key(self.contract, self.schedule)
     }
 }
 
 /// Where a stream sorts: by contract, the regular schedule before the standing one.
-pub(crate) fn stream_key(contract: Id<Contract>, schedule: ScheduleKind) -> (usize, bool) {
-    (contract.index(), schedule == ScheduleKind::Standing)
+pub(crate) fn stream_key(contract: Id<Contract>, schedule: ScheduleKind) -> (usize, u8) {
+    (
+        contract.index(),
+        match schedule {
+            ScheduleKind::Regular => 0,
+            ScheduleKind::Standing => 1,
+            ScheduleKind::DepositReturn => 2,
+        },
+    )
 }
 
 /// Every stream of the book's promises, and when each next occurrence is missed.
@@ -77,7 +83,7 @@ pub(crate) fn stream_key(contract: Id<Contract>, schedule: ScheduleKind) -> (usi
 pub(crate) struct Monitor {
     waiting: Vec<Waiting>,
     /// When each stream's next occurrence is missed, soonest first. An entry is stale once its stream has moved.
-    misses: BinaryHeap<Reverse<(Day, u32)>>,
+    misses: Streams<u32>,
 }
 
 impl Hash for Monitor {
@@ -92,7 +98,7 @@ impl Monitor {
     pub fn start(promises: &Promises, from: Day) -> Monitor {
         let mut monitor = Monitor::default();
         for (contract, promise) in promises.by_contract() {
-            for schedule in [ScheduleKind::Regular, ScheduleKind::Standing] {
+            for schedule in [ScheduleKind::Regular, ScheduleKind::Standing, ScheduleKind::DepositReturn] {
                 let Some(stream) = promise.stream(schedule) else { continue };
                 let residual = Residual::starting_at(promises, stream.every, from);
                 let reach = promises.schedule_of(stream.schedule).reach();
@@ -114,13 +120,13 @@ impl Monitor {
         let miss = out_of_reach.into_iter().chain(deadline).max().and_then(|day| day.checked_add(1)).map(Day);
         waiting.miss = miss;
         if let Some(day) = miss {
-            self.misses.push(Reverse((day, at as u32)));
+            self.misses.push(day, at as u32);
         }
     }
 
     /// Hands over every occurrence missed on or before `day`, in the order they were missed, with the day each was.
     pub fn miss_through(&mut self, promises: &Promises, day: Day, mut missed: impl FnMut(Promise, Day)) {
-        while let Some(&Reverse((miss, at))) = self.misses.peek().filter(|&&Reverse((miss, _))| miss <= day) {
+        while let Some((miss, at)) = self.misses.peek().filter(|(miss, _)| *miss <= day) {
             self.misses.pop();
             let at = at as usize;
             if self.waiting[at].miss != Some(miss) {
@@ -250,7 +256,7 @@ pub(crate) fn open_claims(plan: &Plan, holdings: &Holdings) -> Box<[OpenClaim]> 
     let places = holdings.iter().filter(|slot| plan.traits.place(slot.place).claim);
     let parcels = places.flat_map(|slot| slot.holding.lots.iter().map(move |lot| (slot.place, slot.unit, lot)));
     parcels
-        .filter(|(.., lot)| lot.qty > Qty::ZERO)
+        .filter(|(.., lot)| !lot.qty.is_zero())
         .filter_map(|(place, unit, lot)| claim(book, place, unit, lot))
         .collect()
 }
@@ -274,7 +280,7 @@ fn claim(
         creditor: book.places[place].owner,
         owner: book.places[place].owner,
         unit,
-        amount: lot.qty,
+        amount: lot.qty.abs(),
         codes: lot.codes,
     })
 }
@@ -296,15 +302,15 @@ mod tests {
     use crate::Run;
     use crate::source_tests::{day, with_run};
 
-    const PRELUDE: &str = "\
-base USD
+    const PRELUDE: &str = r"base USD
 commodity USD
   precision 2
 commodity VTI
 entity landlord
-account checking
 opening 2026-01-01
   checking 10_000 USD
+entity me
+  checking : asset
 ";
 
     /// Every promise the run recorded of the contract `name`, in the order recorded: its due day, and whether it was kept.
@@ -328,7 +334,7 @@ opening 2026-01-01
             assert_eq!(promised(book, run, "rent"), [("2026-01-01".into(), true), ("2026-02-01".into(), false)]);
         });
         with_run(&text, day(2026, 3, 17), |book, run| {
-            let due: Vec<_> = promised(book, run, "rent").into_iter().map(|(due, kept)| (due, kept)).collect();
+            let due: Vec<_> = promised(book, run, "rent").into_iter().collect();
             assert_eq!(due.len(), 3, "{due:?}");
             assert_eq!(due[2], ("2026-03-01".to_string(), false));
         });
@@ -510,18 +516,18 @@ opening 2026-01-01
 
     #[test]
     fn the_open_claims_are_the_open_parcels_of_the_claim_places() {
-        let text = "\
-base USD
+        let text = r"base USD
 commodity USD
   precision 2
-purpose rent : spending
-account assets/checking
+purpose rent
 entity ben
 entity landlord
 opening 2025-02-01
   checking 5_000 USD
 
 2025-03-01 ben owes landlord 1_050 USD due 2025-03-08 #rent
+entity me
+  assets/checking : asset
 ";
         with_run(text, day(2025, 4, 1), |book, run| {
             assert!(run.monitor_complete);

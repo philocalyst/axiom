@@ -20,7 +20,7 @@ pub fn report<'s>(view: View<'s, '_, '_>, place: Id<Place>) -> Report<'s> {
     let book = view.book();
     let name = path(book, place);
     if !view.owns(place) {
-        return view.refuse(format!("Why {name}"), name, Some(book.places[place].owner));
+        return view.refuse(format!("Why {name}"), name.as_ref(), Some(book.places[place].owner));
     }
     let held: Vec<&Holding> = view
         .run

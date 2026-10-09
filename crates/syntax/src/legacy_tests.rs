@@ -47,7 +47,7 @@ fn a_leg_with_no_arrow_is_old_and_goes_where_its_arrowed_spelling_does() {
     assert_eq!((&*warning.code, warning.is_error()), ("v4-syntax", false));
     assert_eq!(warning.message, "2 lines are written the v4 way");
     assert_eq!(first_label(&warning), "the first of 2 legs with no arrow");
-    assert!(warning.help.iter().any(|help| help.text.contains("axiom fmt --upgrade")));
+    assert!(warning.help.iter().any(|help| help.text.contains("last Axiom release that supports v4 syntax")));
 }
 
 #[test]

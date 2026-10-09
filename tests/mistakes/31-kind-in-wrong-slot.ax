@@ -5,9 +5,12 @@ use std
 commodity VTI : fund
   precision 0
 
-account assets/brokerage : fund
-account assets/checking : bank
-account equity/opening
-
-2025-12-31 checking <- equity/opening 3_000 USD
 2026-01-22 checking -> brokerage      7 VTI     @ 285.714 USD
+entity me
+  brokerage : fund
+
+opening 2025-12-31
+  checking 3_000 USD
+
+entity chase : bank
+  checking : deposit

@@ -791,22 +791,7 @@ kind narrow : plan
 
     #[test]
     fn a_slot_that_takes_any_entity_or_any_word_is_refused_and_told_what_the_book_fills_it_with() {
-        let project = "\
-use std
-kind plan : asset
-  has sponsor entity
-  has coverage name
-account a : plan
-  sponsor acme
-  coverage family
-account b : plan
-  coverage self-only
-  coverage family
-entity acme : employer
-entity riley : student
-account c : plan
-  sponsor riley
-";
+        let project = "use std\nkind plan : asset\n  has sponsor entity\n  has coverage name\nentity acme : employer\nentity riley : student\nentity me\n  a : plan\n    sponsor acme\n    coverage family\n  b : plan\n    coverage self-only\n    coverage family\n  c : plan\n    sponsor riley\n";
         let (_, diags) = book(project);
         let sponsor = diags.iter().find(|diagnostic| diagnostic.message.contains("sponsor")).expect("sponsor");
         assert_eq!(sponsor.code, "untyped-slot");
@@ -859,7 +844,7 @@ account c : plan
         assert_eq!(error.message, "property `holder` is declared twice on this kind");
         assert_eq!(error.labels.len(), 2);
 
-        let (_, diags) = book("use std\naccount checking : bank\n  has note text\n");
+        let (_, diags) = book("use std\nentity me\n  checking : bank\n    has note text\n");
         assert_eq!(only(&diags, "unknown-property").message, "`has` is not a property of an account");
 
         let (_, diags) = book("use std\nkind plan : asset\n  has opened date\n");

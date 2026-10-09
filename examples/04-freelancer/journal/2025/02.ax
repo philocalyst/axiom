@@ -35,7 +35,7 @@
 2025-02-22 business-card     ->   freshbooks      21 USD     #business-software
 2025-02-22 personal-checking ->   restaurant      77.03 USD  #dining
 2025-02-27 personal-checking ->   trader-joes     61.21 USD  #groceries
-2025-02-28 tax-vault         <-   interest-source 16.99 USD  #interest-income for vault
+2025-02-28 tax-vault         <-   interest-source 16.99 USD  #interest for vault
 2025-02-28 business-card     =    1_013.07 USD
 2025-02-28 business-checking =    5_167.25 USD
 2025-02-28 personal-checking =    3_306.51 USD

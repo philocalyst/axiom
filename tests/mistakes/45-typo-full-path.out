@@ -1,22 +1,13 @@
-error[chart-account]: `expenses/groceries` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[45-typo-full-path.ax:7:9]
+error[unknown-purpose]: there is no purpose `grocries`
+  ╭─[45-typo-full-path.ax:6:37]
   │
-7 │ account expenses/groceries
-  │         ─────────┬────────
-  │                  ╰── what a flow is for is its purpose, and whom it is with is its party
+6 │ 2026-01-15 checking -> ? 97.10 USD #grocries
+  │                                     ────┬───
+  │                                         ╰── not a known purpose
   │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
+  = help: did you mean `groceries`?
+6 - 2026-01-15 checking -> ? 97.10 USD #grocries
+6 + 2026-01-15 checking -> ? 97.10 USD #groceries
 
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[45-typo-full-path.ax:8:9]
-  │
-8 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-✗ 2 errors
+✗ 1 error
 [exit status 1]

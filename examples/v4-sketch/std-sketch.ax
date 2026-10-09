@@ -19,15 +19,15 @@
 // ─── Purposes: what money is for (std) ──────────────────────────────────────
 
 purpose spending
-purpose food : spending
+purpose food
 purpose groceries : food
 purpose dining : food
-purpose home : spending
+purpose home
 purpose rent : home
 purpose phone : home
 purpose household : home
-purpose fun : spending
-purpose insurance : spending
+purpose fun
+purpose insurance
 purpose premium : insurance
 
 /// Money spent to make a thing last longer, work better or do something new.
@@ -37,13 +37,13 @@ purpose improvement : capital
   of asset                          // a purpose may require an object, typed
 
 /// Money spent to keep a thing as it was: spent now.
-purpose repair : spending
+purpose repair
   of asset
 
 purpose income
-purpose wages : income
-purpose dividend : income
-purpose interest : income
+purpose wages
+purpose dividend
+purpose interest
 purpose tax-paid                    // what reached a tax authority
 
 // ─── Parties: what dealing with each kind means (std) ───────────────────────

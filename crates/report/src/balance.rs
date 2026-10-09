@@ -223,7 +223,7 @@ fn push_place<'s>(
         if worth == Worth::Market {
             let valued = basket.value(view.on(day));
             if valued.priced > 0 {
-                table.fact(
+                table.fact_label(
                     "balance",
                     Some(path(book, place)),
                     view.whose.label(book),
@@ -232,7 +232,7 @@ fn push_place<'s>(
                 );
             }
             for amount in valued.unpriced {
-                table.fact(
+                table.fact_label(
                     "balance",
                     Some(path(book, place)),
                     view.whose.label(book),
@@ -242,7 +242,7 @@ fn push_place<'s>(
             }
         } else {
             for amount in basket.amounts() {
-                table.fact(
+                table.fact_label(
                     "balance",
                     Some(path(book, place)),
                     view.whose.label(book),
@@ -321,7 +321,8 @@ fn net_worth_section<'s>(view: View<'s, '_, '_>, snapshots: &Balances) -> Sectio
         .collect();
     let columns = amount_columns(book, snapshots, Worth::Market);
     let mut section = Section::new(iter::once(Column::left("Net worth")).chain(columns));
-    let rows: [(&str, Style, fn(&NetWorth) -> Qty); 3] = [
+    type WorthRow = (&'static str, Style, fn(&NetWorth) -> Qty);
+    let rows: [WorthRow; 3] = [
         ("Assets", Style::Normal, |worth| worth.assets),
         ("Liabilities", Style::Normal, |worth| -worth.liabilities),
         ("Net worth", Style::Total, |worth| worth.total()),

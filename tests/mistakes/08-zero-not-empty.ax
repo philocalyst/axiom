@@ -3,12 +3,14 @@
 base USD
 use std
 
-account assets/checking : bank
-account liabilities/visa : credit-card
-account expenses/food/groceries
-account equity/opening
-
-2026-01-02 equity/opening -> checking 1_000 USD
-2026-01-08 visa -> groceries 84.20 USD
+2026-01-08 visa -> ? 84.20 USD #groceries
 2026-01-20 checking -> visa 84.20 USD
 2026-01-31 visa = 0
+entity me
+  visa : credit-card
+
+opening 2026-01-02
+  checking 1_000 USD
+
+entity chase : bank
+  checking : deposit

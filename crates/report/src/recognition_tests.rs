@@ -3,8 +3,8 @@
 //! The fold counts what a purpose is worth by `recognition`'s rule, and `flow`, `flow --by party` and `why #purpose` ask
 //! the same rule of the run, so each of them says what a law or a limit of the purpose counted. A claim of 300.00 USD for
 //! `#design` made in January, settled by 100.00 in February, and the rest forgiven in March, is in cash books January
-//! nothing, February 100.00 and March nothing, and in accrual books January 300.00, February nothing and March minus
-//! 200.00 (the part that was forgiven, taken back).
+//! nothing, February 100.00 and March nothing, and in accrual books January 300.00 of income and March 200.00 of
+//! spending (the part that was forgiven, taken back).
 #![allow(clippy::inconsistent_digit_grouping)]
 
 use axiom_core::Day;
@@ -26,12 +26,12 @@ commodity USD
   precision 2
 kind receivable : asset
   claim
-purpose design : income
-purpose fees : spending
+purpose design
+purpose fees
 purpose tax-collected : transfer
-account checking
 entity me
   books {books}
+  checking : asset
 entity ann
 entity stripe
 opening 2026-01-01
@@ -41,10 +41,19 @@ opening 2026-01-01
 }
 
 /// The rows of the `flow` report by month, from January to March.
-fn flow(book: &Book, run: &axiom_engine::Run, by: FlowBy) -> Vec<String> {
-    let report =
-        crate::tests::report(book, run, &Query::Flow { by, from: Some(day(2026, 1, 1)), to: None }, None).unwrap();
-    lines(&report.sections[0])
+fn flow<'s>(book: &'s Book<'_>, run: &axiom_engine::Run, by: FlowBy) -> crate::Report<'s> {
+    crate::tests::report(book, run, &Query::Flow { by, from: Some(day(2026, 1, 1)), to: None }, None).unwrap()
+}
+
+fn rows(report: &crate::Report<'_>, direction: &str) -> Vec<String> {
+    if direction == "Party" {
+        return lines(&report.sections[0]);
+    }
+    let section = report
+        .sections
+        .iter()
+        .find(|section| section.heading.as_ref().is_some_and(|heading| crate::tests::cell(heading) == direction));
+    section.map_or_else(Vec::new, lines)
 }
 
 const CLAIM: &str = "\
@@ -56,18 +65,19 @@ const CLAIM: &str = "\
 #[test]
 fn flow_counts_a_claim_when_it_is_settled_in_cash_books() {
     with_run(&book("cash", CLAIM), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        assert_eq!(rows[0], "=income |  | 100.00 USD |  | 100.00 USD", "{rows:#?}");
-        assert_eq!(rows[1], "  design |  | 100.00 USD |  | 100.00 USD");
+        let rows = rows(&flow(book, run, FlowBy::Period(axiom_model::Period::Month)), "Income");
+        assert_eq!(rows, ["=design |  | 100.00 USD |  | 100.00 USD"], "{rows:#?}");
     });
 }
 
 #[test]
 fn flow_counts_a_claim_when_it_is_made_in_accrual_books_and_takes_back_what_was_forgiven() {
     with_run(&book("accrual", CLAIM), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        assert_eq!(rows[0], "=income | 300.00 USD |  | -200.00 USD | 100.00 USD", "{rows:#?}");
-        assert_eq!(rows[1], "  design | 300.00 USD |  | -200.00 USD | 100.00 USD");
+        let report = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
+        let income = rows(&report, "Income");
+        let spending = rows(&report, "Spending");
+        assert_eq!(income, ["=design | 300.00 USD |  |  | 300.00 USD"], "{income:#?}");
+        assert_eq!(spending, ["=design |  |  | 200.00 USD | 200.00 USD"], "{spending:#?}");
     });
 }
 
@@ -82,9 +92,9 @@ fn flow_takes_back_what_a_forgiven_claim_counted_of_a_purpose_that_passes_throug
 2026-03-15 ^i1 waived \"not collected\"
 ";
     with_run(&book("accrual", lines), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        let transfer: Vec<_> = rows.iter().filter(|row| row.contains("tax-collected")).collect();
-        assert_eq!(transfer, ["  tax-collected | 30.00 USD |  | -30.00 USD |"], "{rows:#?}");
+        let report = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
+        let transfer = rows(&report, "Transfer");
+        assert_eq!(transfer, ["=  tax-collected | 30.00 USD |  | -30.00 USD |"], "{transfer:#?}");
     });
 }
 
@@ -92,9 +102,15 @@ fn flow_takes_back_what_a_forgiven_claim_counted_of_a_purpose_that_passes_throug
 #[test]
 fn flow_by_party_counts_what_a_party_settled_as_the_claims_purpose() {
     with_run(&book("cash", CLAIM), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Party);
-        assert_eq!(rows[0], "=Income |  | 100.00 USD |  | 100.00 USD", "{rows:#?}");
-        assert_eq!(rows[1], "  ann |  | 100.00 USD |  | 100.00 USD");
+        let rows = rows(&flow(book, run, FlowBy::Party), "Party");
+        assert_eq!(
+            rows,
+            [
+                "=Income |  | 100.00 USD |  | 100.00 USD",
+                "  ann |  | 100.00 USD |  | 100.00 USD",
+                "=Net | 0.00 USD | 100.00 USD | 0.00 USD | 100.00 USD",
+            ]
+        );
     });
 }
 
@@ -108,10 +124,9 @@ fn a_payment_net_of_a_fee_is_the_invoice_as_income_and_the_fee_as_spending() {
   -> stripe      90.20 USD #fees
 ";
     with_run(&book("cash", lines), day(2026, 1, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        let wanted =
-            ["=income | 3,100.00 USD", "  design | 3,100.00 USD", "=spending | 90.20 USD", "  fees | 90.20 USD"];
-        assert_eq!(rows[..4], wanted);
+        let report = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
+        assert_eq!(rows(&report, "Income"), ["=design | 3,100.00 USD"]);
+        assert_eq!(rows(&report, "Spending"), ["=fees | 90.20 USD"]);
     });
 }
 
@@ -138,18 +153,19 @@ const BILL: &str = "\
 #[test]
 fn flow_counts_a_bill_when_it_is_paid_in_cash_books() {
     with_run(&book("cash", BILL), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        assert_eq!(rows[0], "=spending |  | 100.00 USD |  | 100.00 USD", "{rows:#?}");
-        assert_eq!(rows[1], "  fees |  | 100.00 USD |  | 100.00 USD");
+        let spending = rows(&flow(book, run, FlowBy::Period(axiom_model::Period::Month)), "Spending");
+        assert_eq!(spending, ["=fees |  | 100.00 USD |  | 100.00 USD"], "{spending:#?}");
     });
 }
 
 #[test]
 fn flow_counts_a_bill_when_it_is_made_in_accrual_books_and_takes_back_what_was_forgiven() {
     with_run(&book("accrual", BILL), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        assert_eq!(rows[0], "=spending | 300.00 USD |  | -200.00 USD | 100.00 USD", "{rows:#?}");
-        assert_eq!(rows[1], "  fees | 300.00 USD |  | -200.00 USD | 100.00 USD");
+        let report = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
+        let spending = rows(&report, "Spending");
+        let income = rows(&report, "Income");
+        assert_eq!(spending, ["=fees | 300.00 USD |  |  | 300.00 USD"], "{spending:#?}");
+        assert_eq!(income, ["=fees |  |  | 200.00 USD | 200.00 USD"], "{income:#?}");
     });
 }
 
@@ -164,14 +180,12 @@ fn flow_counts_a_bill_of_a_purpose_that_passes_through_as_volume_and_takes_back_
 ";
     let paid = format!("{bill}2026-02-10 checking -> stripe 330 USD ^b1\n");
     with_run(&book("cash", &paid), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        let transfer: Vec<_> = rows.iter().filter(|row| row.contains("tax-collected")).collect();
-        assert_eq!(transfer, ["  tax-collected |  | 30.00 USD |  | 30.00 USD"], "{rows:#?}");
+        let transfer = rows(&flow(book, run, FlowBy::Period(axiom_model::Period::Month)), "Transfer");
+        assert_eq!(transfer, ["=  tax-collected |  | 30.00 USD |  | 30.00 USD"], "{transfer:#?}");
     });
     let forgiven = format!("{bill}2026-03-15 ^b1 waived \"a credit\"\n");
     with_run(&book("accrual", &forgiven), day(2026, 3, 31), |book, run| {
-        let rows = flow(book, run, FlowBy::Period(axiom_model::Period::Month));
-        let transfer: Vec<_> = rows.iter().filter(|row| row.contains("tax-collected")).collect();
-        assert_eq!(transfer, ["  tax-collected | 30.00 USD |  | -30.00 USD |"], "{rows:#?}");
+        let transfer = rows(&flow(book, run, FlowBy::Period(axiom_model::Period::Month)), "Transfer");
+        assert_eq!(transfer, ["=  tax-collected | 30.00 USD |  | -30.00 USD |"], "{transfer:#?}");
     });
 }

@@ -274,10 +274,10 @@ impl<'b, 's> Recognizer<'b, 's> {
         self.find_hits(lower, run, hits);
         let mut codes = self.codes_in(memo, lower, run);
         for hit in hits.iter() {
-            if let Some((start, end)) = hit.part(Capture::Code) {
-                if memo.get(start..end).is_some() {
-                    codes.push(start..end);
-                }
+            if let Some((start, end)) = hit.part(Capture::Code)
+                && memo.get(start..end).is_some()
+            {
+                codes.push(start..end);
             }
         }
         let (who, parts) = match self.decide(lower, hits, 0) {
@@ -350,7 +350,7 @@ impl<'b, 's> Recognizer<'b, 's> {
         Who { id: known.id, name: known.name, account: known.account }
     }
 
-    fn decide<'a>(&self, hay: &[u8], hits: &mut [Hit], depth: usize) -> Result<(Recognized<'s>, Parts), Tie<'s>> {
+    fn decide(&self, hay: &[u8], hits: &mut [Hit], depth: usize) -> Result<(Recognized<'s>, Parts), Tie<'s>> {
         if depth > 32 {
             return Ok((Recognized::default(), [None; 5]));
         }

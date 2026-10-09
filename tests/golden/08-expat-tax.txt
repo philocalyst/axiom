@@ -5,7 +5,6 @@ Counted
   ─────────────────────────────────────────────────────────────
   project
     student-interest        1,333.42 USD  12 sources
-    pretax                  3,750.00 USD  6 sources
     fbar-girokonto          9,444.90 USD  journal/2025/06.ax:27
     fbar-kaution            4,223.52 USD  journal/2025/06.ax:37
     fbar-tagesgeld         24,093.88 USD  4 sources
@@ -19,6 +18,7 @@ Counted
   us
     wages                 100,064.58 USD  12 sources
     total-income           97,809.02 USD  36 sources
+    pretax                  3,750.00 USD  6 sources
     payments                8,280.00 USD  7 sources
     salt                    2,820.00 USD  6 sources
     interest                1,494.44 USD  18 sources

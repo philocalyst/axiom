@@ -1,0 +1,36 @@
+warning[overdue]: halcyon still owes 3,000.00 USD, 33 days past its due day 2026-02-26
+   ╭─[journal/2026/01.ax:58:3]
+   │
+57 │ 27 halcyon owes studio ^inv-2026-01 due 30d         // ▸ invoiced: halcyon owes 3,800.00, due…
+58 │   3_000 USD #design "brand refresh"
+   │   ────────────────┬────────────────
+   │                   ╰── claimed on 2026-01-27, due 2026-02-26
+   │
+   = note: open for 2m4d since it was made
+   = help: if it has been paid, record the payment `for` the claim's code
+
+warning[overdue]: halcyon still owes 800.00 USD, 33 days past its due day 2026-02-26
+   ╭─[journal/2026/01.ax:58:3]
+   │
+57 │ 27 halcyon owes studio ^inv-2026-01 due 30d         // ▸ invoiced: halcyon owes 3,800.00, due…
+58 │   3_000 USD #design "brand refresh"
+   │   ────────────────┬────────────────
+   │                   ╰── claimed on 2026-01-27, due 2026-02-26
+   │
+   = note: open for 2m4d since it was made
+   = help: if it has been paid, record the payment `for` the claim's code
+
+note[loan-opening]: `mortgage` opens owing 312,441.12 USD, what its terms say on 2026-01-01
+   ╭─[contracts.ax:60:1]
+   │
+60 │ contract mortgage with rocket
+   │ ──────────────┬──────────────
+   │               ╰── made on 2024-02-20, before the book begins
+   │
+   = note: the payments due since are not in the book, so the debt opens after them
+   = help: if the lender says another number, write it in an opening: that replaces this
+   ├─[journal/2026/01.ax:11:1]
+11 +   mortgage 312_441.12 USD
+
+2 warnings
+✓ 75 flows · 52 places · 15 laws enforced · net worth -147,208.40 USD · 2 holdings unpriced

@@ -24,6 +24,9 @@ entity me : traveler
   lives   us                     // ✎ 04b1: a citizen's obligation is written as a residence
   in      us/tx
 
+  metamask : wallet // a self-custody wallet: ETH and USDC
+    holds ETH, USDC
+
 2026-03-01 me lives pt           // ▸ Portuguese tax resident from the day he signs a twelve-month lease
 2026-03-01 me in pt
 2026-07-14 me in ch until 2026-07-24    // Zurich, ten days: the laptop (§3 `until`: `pt` resumes on the 25th)
@@ -40,14 +43,14 @@ commodity USDC : crypto
   name "USD Coin"
   // ✎ 04b2: a stablecoin is a `crypto` kind that is also money; every swap into it is a disposal with a gain of cents
 
-purpose consulting    : income
-purpose staking       : income
-purpose fees          : spending
-purpose software      : spending
-purpose rent          : spending
-purpose coworking     : spending
-purpose travel        : spending
-purpose utilities     : spending
-purpose insurance     : spending
+purpose consulting
+purpose staking
+purpose fees
+purpose software
+purpose rent
+purpose coworking
+purpose travel
+purpose utilities
+purpose insurance
 purpose gas-fees      : fees                   // a network fee, in ETH
 purpose exchange-cost : fees                   // what a conversion cost (derived, §9)

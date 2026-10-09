@@ -103,7 +103,8 @@ struct Line {
 /// they work through them, so that order reads as the return does.
 fn lines(effects: &[&Effect]) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
-    let mut at: Map<(Id<Entity>, Sym, Option<(Id<Entity>, Day)>, bool, Id<Commodity>), usize> = Map::default();
+    type LineKey = (Id<Entity>, Sym, Option<(Id<Entity>, Day)>, bool, Id<Commodity>);
+    let mut at: Map<LineKey, usize> = Map::default();
     for effect in effects {
         let key = (
             effect.owner,

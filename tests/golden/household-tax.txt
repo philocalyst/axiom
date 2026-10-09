@@ -1,34 +1,22 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
-
-✗ 1 error
-✗ rests on a book with 1 error (`axiom check` lists them): what they touch may be wrong
-
 Taxes 2026 for me
 
 Counted
   Tally                          Amount  From
   ────────────────────────────────────────────────────────────
   us
+    wages                 24,000.00 USD  3 sources
+    total-income          22,898.30 USD  10 sources
     payments               2,640.00 USD  3 sources
     salt                   1,110.00 USD  3 sources
-    wages                 17,850.00 USD  6 sources
-    total-income          18,201.25 USD  8 sources
+    interest                 147.05 USD  3 sources
+    investment-income        148.93 USD  4 sources
+    pretax                 1,600.00 USD  2 sources
     short-term-gains         141.55 USD  2 sources
     distributions            349.37 USD  journal/2026/03.ax:28
     dividends                  1.88 USD  journal/2026/03.ax:31
-    investment-income          1.88 USD  journal/2026/03.ax:31
   ────────────────────────────────────────────────────────────
     us/401k
-      elective-deferrals   2,400.00 USD  3 sources
+      elective-deferrals   1,600.00 USD  2 sources
   ────────────────────────────────────────────────────────────
     us/529
       529-contributions      900.00 USD  3 sources

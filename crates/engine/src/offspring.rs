@@ -133,7 +133,7 @@ impl Brood {
     /// The flow being posted is one no law derived: its chain begins with it. This is said when its first law derives
     /// something and not before, so that a flow no law derives from pays nothing for it.
     fn begin(&mut self, root: &Motion) {
-        (self.lineage, self.root, self.started) = (Lineage::ROOT, root.cause, root.loc);
+        (self.lineage, self.root, self.started) = (Lineage::ROOT, root.cause, root.loc());
     }
 
     /// A derived flow is about to post: what it derives descends through the chain it was made in.

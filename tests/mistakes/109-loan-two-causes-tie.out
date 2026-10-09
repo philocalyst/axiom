@@ -1,7 +1,7 @@
 error[loan-balance]: `mortgage` owes 110,786.79 USD on 2026-03-02 by its schedule, and the statement says 113,868.08 USD
-   ╭─[109-loan-two-causes-tie.ax:21:1]
+   ╭─[109-loan-two-causes-tie.ax:20:1]
    │
-21 │ 2026-03-02 mortgage = 113_868.08 USD
+20 │ 2026-03-02 mortgage = 113_868.08 USD
    │ ──────────────────┬─────────────────
    │                   ╰── 3,081.29 USD more than the schedule
    │
@@ -14,9 +14,9 @@ error[loan-balance]: `mortgage` owes 110,786.79 USD on 2026-03-02 by its schedul
            changed the rate
 
 warning[missed-occurrence]: `mortgage` was due on 2026-03-01 and no occurrence was written
-   ╭─[109-loan-two-causes-tie.ax:12:1]
+   ╭─[109-loan-two-causes-tie.ax:11:1]
    │
-12 │ contract mortgage with bank
+11 │ contract mortgage with bank
    │ ─────────────┬─────────────
    │              ╰── last due 121 days ago, on 2026-03-01
    │

@@ -8,7 +8,7 @@
 #   sh tests/mistakes/run.sh 07 14      only the cases whose name starts 07 or 14
 set -u
 cd "$(dirname "$0")"
-axiom=../../target/release/axiom
+axiom=${AXIOM:-../../target/release/axiom}
 [ -x "$axiom" ] || (cd ../.. && cargo build --release -q)
 today=2026-06-30
 
@@ -17,7 +17,12 @@ here=$(pwd -P)
 case_out() {
     name=$1
     shift
-    timeout 60 "$axiom" "$@" --today "$today" --color never > "$name.out" 2>&1
+    case_today=$today
+    # Exercise the full daily schedule horizon, not just the default sample day.
+    if [ "$name" = robust/r19-plan-every-day ]; then
+        case_today=9999-12-31
+    fi
+    timeout 60 "$axiom" "$@" --today "$case_today" --color never > "$name.out" 2>&1
     status=$?
     # absolute paths in messages (`no axiom.ax in /home/…`) would make the output machine-specific
     sed "s|$here|<mistakes>|g" "$name.out" > "$name.out.tmp" && mv "$name.out.tmp" "$name.out"
@@ -49,9 +54,9 @@ done
 # panic or hang. Named robust/rNN-*.ax; `want` matches on `robust/rNN`.
 # The long-line probe is 2 MB of comment, so it is written here, not kept.
 [ -e robust/r10-long-line.ax ] || {
-    printf 'base USD\nuse std\n\naccount assets/checking : bank\naccount expenses/food\naccount equity/opening\n\n2025-12-31 equity/opening -> checking 1_000 USD\n// '
+    printf 'base USD\nuse std\n\nentity me : person\nentity bank : bank\n  checking : deposit\n    owner me\nentity food-store : org\n\nopening 2025-12-31\n  checking 1_000 USD\n// '
     head -c 2000000 /dev/zero | tr '\0' x
-    printf '\n2026-01-08 checking -> food 84.20 USD\n'
+    printf '\n2026-01-08 checking -> food-store 84.20 USD #food\n'
 } > robust/r10-long-line.ax
 for f in robust/r[0-9][0-9]-*.ax; do
     [ -e "$f" ] || continue

@@ -1,3 +1,5 @@
-account assets/checking : bank
-account expenses/food
-account equity/opening
+entity me
+  piggy : piggy-bank
+
+entity chase : bank
+  checking : deposit

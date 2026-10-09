@@ -4,17 +4,7 @@ use axiom_core::FileId;
 use axiom_model::{Book, Effect, Shape, Sign, Source, Stand, StepKind, Watch, build};
 use axiom_syntax::{Folder, parse};
 
-const PRELUDE: &str = "\
-base USD
-commodity USD
-  precision 2
-purpose fee : spending
-purpose match : transfer
-entity lender
-entity acme
-account checking
-account escrow
-";
+const PRELUDE: &str = "base USD\ncommodity USD\n  precision 2\npurpose fee\npurpose match : transfer\nentity lender\nentity acme\nentity me\n  checking : asset\n  escrow : asset\n";
 
 fn lowered(text: &str) -> (Book<'_>, Vec<String>) {
     let path = "contracts.ax";
@@ -73,7 +63,7 @@ fn a_law_that_judges_is_read_as_a_flow_posts_and_one_that_derives_as_an_occurren
 
 #[test]
 fn a_derive_that_cannot_be_made_is_said_where_it_is_written() {
-    let under = |step: &str| format!("{PRELUDE}purpose gifts : spending\n  law gives\n    on flow\n    {step}\n");
+    let under = |step: &str| format!("{PRELUDE}purpose gifts : transfer\n  law gives\n    on flow\n    {step}\n");
     assert!(
         lowered(&under("derive -> escrow 5 USD")).1.is_empty(),
         "a law that is not a contract's derives from a flow that has posted"

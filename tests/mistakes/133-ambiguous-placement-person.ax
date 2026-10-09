@@ -4,10 +4,10 @@ base USD
 use std
 use us/529
 
-entity fidelity : org
-entity jordan : person
+entity fidelity : broker
+  jordan/529-plan
 
-account jordan/529-plan at fidelity
+entity jordan : person
 
 opening 2026-01-01
   jordan/529-plan 5_000 USD

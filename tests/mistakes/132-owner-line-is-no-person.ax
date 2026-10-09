@@ -5,12 +5,12 @@ use std
 use us/529
 
 entity acme : employer
+  college : 529-plan
+    owner acme
+    beneficiary riley
+
 entity riley : person
 entity family : household
-
-account college : 529-plan
-  owner acme
-  beneficiary riley
 
 opening 2026-01-01
   college 5_000 USD

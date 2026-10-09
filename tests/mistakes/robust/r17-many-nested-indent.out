@@ -1,45 +1,25 @@
-error[chart-account]: `expenses/food` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r17-many-nested-indent.ax:5:9]
-  │
-5 │ account expenses/food
-  │         ──────┬──────
-  │               ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-  ╭─[r17-many-nested-indent.ax:6:9]
-  │
-6 │ account equity/opening
-  │         ───────┬──────
-  │                ╰── what a flow is for is its purpose, and whom it is with is its party
-  │
-  = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-          for; declare institution positions as `account checking : bank at chase`
-
 error[expected-amount]: expected an amount such as `50 USD`, found the end of the line
-   ╭─[r17-many-nested-indent.ax:10:4]
-   │
- 9 │ 2026-01-08 checking -> food 1 USD
-10 │   x
-   │    ┬
-   │    ╰── expected an amount such as `50 USD`
+  ╭─[r17-many-nested-indent.ax:6:4]
+  │
+5 │ 2026-01-08 checking -> food-store 1 USD #food
+6 │   x
+  │    ┬
+  │    ╰── expected an amount such as `50 USD`
 
 error[unexpected-indent]: this line is indented further than the lines above it
-   ╭─[r17-many-nested-indent.ax:11:5]
-   │
- 9 │ 2026-01-08 checking -> food 1 USD
-10 │   x
-   │   ┬
-   │   ╰── this line takes no indented block
-11 │     x
-   │     ┬
-   │     ╰── indented 4 spaces, where the block uses 2
-   │
-   = help: align it with the block
-11 -     x
-11 +   x
+  ╭─[r17-many-nested-indent.ax:7:5]
+  │
+5 │ 2026-01-08 checking -> food-store 1 USD #food
+6 │   x
+  │   ┬
+  │   ╰── this line takes no indented block
+7 │     x
+  │     ┬
+  │     ╰── indented 4 spaces, where the block uses 2
+  │
+  = help: align it with the block
+7 -     x
+7 +   x
 
-✗ 4 errors
+✗ 2 errors
 [exit status 1]

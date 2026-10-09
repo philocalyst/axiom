@@ -12,12 +12,12 @@
 03 lease         // ▸ 2 days late: dana owed 2,350.00 from 02-01 to 02-03
 03 figma
 
-05 fidelity-brokerage[2026-01-20] 1.620 VTI -> 481.14 USD "sold the January lot: its price fell"
+05 fidelity/brokerage 1.620 VTI -> fidelity/brokerage @ 297.00 USD "sold the January lot: its price fell"
                                                     // ▸ proceeds stay at fidelity · loss 18.86
                                                     // ▸ wash sale: VTI is bought again on 02-20, within 30 days, so the
                                                     //   loss is disallowed and joins that lot's basis (500.00 → 518.86)
 
-07 me         -> corner-store 9.80 USD "food for the routine"
+07 cash         -> corner-store 9.80 USD "food for the routine"
 08 phone-bill
 
 10 visa -> cafe-de-flore 58.40 EUR @ 1.098 USD #dining "dinner in Paris"
@@ -30,32 +30,31 @@
 
 15 job
   -> retirement  276.00 USD
-  -> blue-shield 184.20 USD
+  -> blue-shield 184.20 USD #premium
   -> irs         498.00 USD
   -> ftb         196.30 USD
-  -> ssa         337.81 USD
-  -> edd          52.99 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
   -> checking    ...
 
 20 vti-monthly 1.660 VTI                            // ▸ 500.00 at 301.20 · basis 518.86, with the wash sale's loss
-21 me          -> corner-store 14.15 USD    "food for the routine"
+21 cash          -> corner-store 14.15 USD    "food for the routine"
 22 netflix
 25 checking    -> visa         2_333.99 USD "January's statement"
 
 26 checking <- halcyon     3_800 USD ^inv-2026-01   // ▸ settles it: the studio's #design income, on its due day
 27 visa     -> trader-joes 96.10 USD
 
-27 gym now 120 USD monthly until 04-30 "spring promotion: half price" ^promo
-                                                    // ▸ the gym's terms until 2026-04-30; 240.00 again from May
+// On 2026-02-27 Equinox offered a spring half-price promotion through April.
 
 28 job
   -> retirement  276.00 USD
-  -> blue-shield 184.20 USD
+  -> blue-shield 184.20 USD #premium
   -> irs         498.00 USD
   -> ftb         196.30 USD
-  -> ssa         337.81 USD
-  -> edd          52.99 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
   -> checking    ...
 
 28 checking           = 11_531.34 USD
-28 fidelity-brokerage = 481.14 USD                  // the cash side of the brokerage
+28 fidelity/brokerage = 481.14 USD                  // the cash side of the brokerage

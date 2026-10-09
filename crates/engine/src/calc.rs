@@ -2,7 +2,7 @@
 //!
 //! Everything is exact. An amount times a number rounds half to even to the
 //! commodity's quantum; a number is a rational. Amounts of different
-//! commodities are converted at the context day's prices: a comparison converts
+//! commodities are converted at the owner's system rates on the context day: a comparison converts
 //! its left side into the right side's commodity, a sum converts its right side
 //! into the left's. A missing price is a [`Fault`], and faults propagate.
 //!
@@ -12,12 +12,15 @@
 use std::cmp::Ordering;
 
 use axiom_core::{Day, Days, Dim, Id, Qty, Ratio, Span, day::days_in_month};
-use axiom_model::{Amount, BinOp, Book, Bracket, Commodity, Fault, Ty, Value, Window};
+use axiom_model::{
+    Amount, BinOp, Book, Bracket, Commodity, ConversionError, Entity, Fault, RatePolicy, Ty, Value, Window,
+};
 
 pub(crate) struct Calc<'a, 's> {
     pub book: &'a Book<'s>,
     /// The day prices are read on.
     pub day: Day,
+    pub owner: Id<Entity>,
 }
 
 const TYPED: &str = "the model type-checks operands";
@@ -31,10 +34,10 @@ fn dimension(ty: Ty) -> Option<Dim<Id<Commodity>>> {
 
 impl Calc<'_, '_> {
     pub fn convert(&self, amount: Amount, unit: Id<Commodity>) -> Result<Amount, Fault> {
-        if amount.unit == unit {
-            return Ok(amount);
-        }
-        self.book.convert(amount, unit, self.day).ok_or(Fault::NoPrice { unit: amount.unit, quote: unit })
+        self.book
+            .convert_for(amount, unit, self.owner, self.day, None)
+            .map(|value| value.amount())
+            .map_err(conversion_fault)
     }
 
     pub fn binary(&self, op: BinOp, left: Value, right: Value) -> Value {
@@ -287,6 +290,15 @@ impl Calc<'_, '_> {
     }
 }
 
+pub(crate) fn conversion_fault(error: ConversionError) -> Fault {
+    match error {
+        ConversionError::Missing { from, to, policy: RatePolicy::Spot, .. } => Fault::NoPrice { unit: from, quote: to },
+        ConversionError::Missing { policy: RatePolicy::Param(param), .. } => Fault::NoRow(param),
+        ConversionError::PolicyConflict { first, second } => Fault::RatePolicyConflict { first, second },
+        ConversionError::Overflow => Fault::Overflow,
+    }
+}
+
 /// `and` / `or` over values already computed. One decisive operand settles the
 /// result even if the other is a fault: `false and <fault>` is `false`.
 fn logic(left: Value, right: Value, or: bool) -> Value {
@@ -387,13 +399,13 @@ mod tests {
 
     #[test]
     fn progressive_taxes_each_slice_at_its_rate() {
-        let brackets = [bracket(0, 10), bracket(1_000_00, 12), bracket(5_000_00, 22)];
+        let brackets = [bracket(0, 10), bracket(100_000, 12), bracket(500_000, 22)];
         assert_eq!(progressive(&brackets, Qty(0)), Some(Qty(0)));
-        assert_eq!(progressive(&brackets, Qty(800_00)), Some(Qty(80_00)));
-        assert_eq!(progressive(&brackets, Qty(3_000_00)), Some(Qty(100_00 + 240_00)));
-        assert_eq!(progressive(&brackets, Qty(6_000_00)), Some(Qty(100_00 + 480_00 + 220_00)));
+        assert_eq!(progressive(&brackets, Qty(80_000)), Some(Qty(8_000)));
+        assert_eq!(progressive(&brackets, Qty(300_000)), Some(Qty(10_000 + 24_000)));
+        assert_eq!(progressive(&brackets, Qty(600_000)), Some(Qty(10_000 + 48_000 + 22_000)));
         // 12% of 1 cent is 0.12 cents: half-even rounds each bracket to zero.
-        assert_eq!(progressive(&brackets, Qty(1_000_01)), Some(Qty(100_00)));
+        assert_eq!(progressive(&brackets, Qty(100_001)), Some(Qty(10_000)));
     }
 
     #[test]
@@ -491,13 +503,13 @@ mod tests {
     fn acquisition_land_and_improvement_service_are_independent() {
         let day = |y, m, d| Day::from_ymd(y, m, d).unwrap();
         let month = |year, month| Days::new(day(year, month, 1), day(year, month, days_in_month(year, month))).unwrap();
-        let (life, land) = (Span::months(330), Qty(93_000_00));
+        let (life, land) = (Span::months(330), Qty(9_300_000));
         let part =
             |cost: Qty, from, over| straight_line_with_terminal(cost, life, from, over, Window::Month, true, false);
-        let acquisition = part(Qty(376_850_00) - land, day(2024, 12, 18), month(2024, 12)).unwrap();
-        let improvement = |over| part(Qty(14_200_00), day(2025, 9, 15), over).unwrap();
+        let acquisition = part(Qty(37_685_000) - land, day(2024, 12, 18), month(2024, 12)).unwrap();
+        let improvement = |over| part(Qty(1_420_000), day(2025, 9, 15), over).unwrap();
         assert!(acquisition > Qty::ZERO);
         assert_eq!((improvement(month(2025, 8)), improvement(month(2025, 9)) > Qty::ZERO), (Qty::ZERO, true));
-        assert_eq!(acquisition, part(Qty(283_850_00), day(2024, 12, 18), month(2024, 12)).unwrap(), "land is excluded");
+        assert_eq!(acquisition, part(Qty(28_385_000), day(2024, 12, 18), month(2024, 12)).unwrap(), "land is excluded");
     }
 }

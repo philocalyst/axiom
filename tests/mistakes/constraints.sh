@@ -7,9 +7,10 @@
 #   sh tests/mistakes/constraints.sh
 set -u
 cd "$(dirname "$0")"
-axiom=../../target/release/axiom
+axiom=${AXIOM:-../../target/release/axiom}
 [ -x "$axiom" ] || (cd ../.. && cargo build --release -q)
 household=../../examples/02-household
+budget_cause_line=$(awk '/^2026-01-19 / {print NR; exit}' 77-budget-overspend.ax)
 
 probe() {
     title=$1
@@ -22,36 +23,36 @@ probe() {
 {
     echo "Constraint-surfacing probes. Household example at 2026-03-31 unless a case file is named."
 
-    probe "1. Which laws govern an account? (401k: 13 laws listed, no limits, no headroom)" \
+    probe "1. Laws governing the retirement position" \
         why retirement -C "$household" --today 2026-03-31
-    probe "2. What limit applies this year, and how close am I? (budget lists only budgets)" \
-        budget 2026-03 -C "$household" --today 2026-03-31
-    probe "3. The 401(k) deferral cap is a law: what does it say it has counted?" \
+    probe "2. Current limits, counted amounts and headroom" \
+        limits -C "$household" --today 2026-03-31
+    probe "3. The deferral cap and its counted values" \
         why deferral-limit -C "$household" --today 2026-03-31
-    probe "4. The tally behind the cap" \
+    probe "4. The elective-deferral tally" \
         why elective-deferrals -C "$household" --today 2026-03-31
-    probe "5. The same on the year's tax page (a tally, but no limit next to it)" \
+    probe "5. The year’s tax tallies" \
         tax 2026 -C "$household" --today 2026-03-31
-    probe "6. A priced violation (529 non-qualified withdrawal) is invisible in check" \
+    probe "6. Household diagnostics, including priced violations" \
         check -C "$household" --today 2026-03-31
-    probe "7. A priced violation of the 401(k): check says nothing" \
+    probe "7. Early-withdrawal diagnostics" \
         check 71-early-withdrawal.ax --today 2026-06-30
-    probe "8. ...the cost is only visible in tax" \
+    probe "8. The early-withdrawal tax cost" \
         tax 2026 -C 71-early-withdrawal.ax --today 2026-06-30
-    probe "9. A law whose name exists in two systems cannot be asked about" \
+    probe "9. A law name shared by two systems" \
         why early-withdrawal -C 71-early-withdrawal.ax --today 2026-06-30
-    probe "10. Reports refuse while any error stands (69: 401k over the limit)" \
+    probe "10. Report access while a deferral limit is exceeded" \
         why retirement -C 69-401k-two-employers.ax --today 2026-06-30
-    probe "11. ...unless --relaxed, which the refusal does not mention" \
+    probe "11. Explicit relaxed report access" \
         why retirement -C 69-401k-two-employers.ax --today 2026-06-30 --relaxed
-    probe "12. Money tied to a grant: which laws govern the account it landed in?" \
+    probe "12. Laws governing a grant’s destination position" \
         why checking -C 70-grant-wrong-purpose.ax --today 2026-06-30 --relaxed
-    probe "13. Asking about the grant entity shows its via place, not its laws" \
+    probe "13. The grant entity, purpose and laws" \
         why scholarship -C 70-grant-wrong-purpose.ax --today 2026-06-30 --relaxed
-    probe "14. Why did this line warn? (a budget: the value that broke it is not shown)" \
-        why journal/2026/02.ax:57 -C "$household" --today 2026-03-31
-    probe "15. Why did the law fire? Only a count and the doc text (the values are in check)" \
-        why budget -C "$household" --today 2026-03-31
-    probe "16. Available: what would I owe if I drew the 401k today? (works: the one good answer)" \
+    probe "14. The flow that first crossed the food budget" \
+        why "77-budget-overspend.ax:$budget_cause_line" -C 77-budget-overspend.ax --today 2026-01-31
+    probe "15. Budget law provenance and counted values" \
+        why '#food' -C "$household" --today 2026-03-31
+    probe "16. Available money and the cost of drawing retirement funds" \
         available -C "$household" --today 2026-03-31
 } > constraints.out

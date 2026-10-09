@@ -20,10 +20,17 @@ kind processor : org
   purpose fees
 entity stripe : processor
   known-as "STRIPE*"
+  stripe-bal : processor-balance // what Stripe holds until it pays out
 entity paypal : processor
   known-as "PAYPAL*"
+  paypal-bal : processor-balance
+    holds USD, EUR
+
 entity wise : processor
   known-as "WISE*", "TRANSFERWISE*"
+  wise-bal : multi-currency
+    holds EUR, GBP, USD
+
 entity global-blue : processor               // tax-free shopping refunds
 
 // Lisbon
@@ -51,6 +58,8 @@ entity github, notion, cloudflare : software-vendor
 // The chain
 kind protocol : org
 entity kraken : exchange
+  kraken-stake : exchange // ETH bonded there, earning rewards
+    holds ETH, USD
 entity lido-like : protocol                  // where staking rewards come from ("the network")
 entity uniswap : protocol                    // a swap venue; its 0.3% is inside the price
 entity ethereum : protocol                   // gas is paid to it

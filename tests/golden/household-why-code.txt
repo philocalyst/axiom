@@ -1,14 +1,11 @@
-error[cannot-infer]: cannot infer the amount of this flow
-   ╭─[journal/2026/02.ax:22:1]
-   │
-22 │ 10 checking -> cash ? USD
-   │ ────────────┬────────────
-   │             ╰── this amount is unknown
-   │
-   = note: the next assertion on cash accepts a gap with `!`, so it cannot pin this amount down
-   = note: the assertions on checking imply -5,238.00 USD, which runs this flow backwards; check the
-           assertions or the direction
+Why ^check-1041
 
-error[unknown-target]: no purpose named `check-1041`
+Flows
+  Date        Flow                    Amount  State               From
+  ─────────────────────────────────────────────────────────────────────────────────────
+  2026-02-05  checking → plumber  350.00 USD  settled 2026-02-12  journal/2026/02.ax:16
 
-✗ 2 errors
+Events
+  Date        Event    From
+  ──────────────────────────────────────────
+  2026-02-12  settled  journal/2026/02.ax:25

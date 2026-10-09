@@ -4,8 +4,6 @@ base USD
 use std
 
 entity gym-co
-account checking : bank
-
 opening 2026-01-01
   checking 10_000 USD
 
@@ -15,3 +13,5 @@ contract gym with gym-co
 
 2026-01-01 gym
 2026-04-01 gym
+entity me
+  checking : deposit

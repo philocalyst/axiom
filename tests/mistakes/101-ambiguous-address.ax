@@ -5,13 +5,13 @@ base USD
 use std
 use us/401k
 
-entity fidelity : org
+entity fidelity : broker
+  jordan/bluefin/401k
+  me/acme/401k
+
 entity bluefin : employer
 entity acme : employer
 entity jordan : person
-
-account jordan/bluefin/401k at fidelity
-account me/acme/401k at fidelity
 
 opening 2026-01-01
   jordan/bluefin/401k 5_000 USD

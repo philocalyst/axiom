@@ -10,6 +10,7 @@
 use axiom_core::{Day, Id, Qty};
 use axiom_engine::Holding;
 use axiom_model::{Amount, Book, Class, Entity, Place, RuntimeTxn};
+use std::borrow::Cow;
 
 use crate::places::path;
 use crate::table::{code_labels, doc_headline};
@@ -32,9 +33,9 @@ pub struct Claim {
 
 impl Claim {
     /// Who owes it, or is owed: the payee, else the place the claim sits in.
-    pub fn counterparty<'s>(&self, book: &'s Book<'_>) -> &'s str {
+    pub fn counterparty<'s>(&self, book: &'s Book<'_>) -> Cow<'s, str> {
         match self.payee {
-            Some(payee) => book.name(book.entities[payee].path),
+            Some(payee) => Cow::Borrowed(book.name(book.entities[payee].path)),
             None => path(book, self.place),
         }
     }

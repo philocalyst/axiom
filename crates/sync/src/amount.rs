@@ -78,11 +78,11 @@ fn sign(cell: &str) -> Result<(bool, &str), Why> {
     }
     if let Some(ch @ ('$' | '€' | '£' | '¥')) = rest.chars().next() {
         rest = rest[ch.len_utf8()..].trim_start();
-        if sign.is_none() {
-            if let Some(next @ ('+' | '-')) = rest.chars().next() {
-                sign = Some(next);
-                rest = rest[next.len_utf8()..].trim_start();
-            }
+        if sign.is_none()
+            && let Some(next @ ('+' | '-')) = rest.chars().next()
+        {
+            sign = Some(next);
+            rest = rest[next.len_utf8()..].trim_start();
         }
     }
     if rest.starts_with(['+', '-', '$', '€', '£', '¥']) {

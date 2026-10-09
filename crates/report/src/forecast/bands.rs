@@ -60,7 +60,7 @@ pub fn simulate(
     seed: u64,
 ) -> Bands {
     debug_assert!(months > 0);
-    debug_assert!(history.len() % months == 0);
+    debug_assert!(history.len().is_multiple_of(months));
     debug_assert!(categories.iter().all(|&index| index < history.len() / months));
     let groups = paths.div_ceil(LANES);
     let mut bands = Bands { paths: groups * LANES, values: vec![0; committed.len() * groups * LANES] };
@@ -84,8 +84,8 @@ fn draw_month(streams: &mut Streams, history: &[i64], categories: &[usize], mont
     for &index in categories {
         let category = &history[index * months..][..months];
         let picks = streams.below(category.len());
-        for lane in 0..LANES {
-            drawn[lane] += category[picks[lane]];
+        for (lane, amount) in drawn.iter_mut().enumerate() {
+            *amount += category[picks[lane]];
         }
     }
     drawn
@@ -111,13 +111,13 @@ impl Streams {
 
     fn next(&mut self) -> [u64; LANES] {
         let mut out = [0u64; LANES];
-        for lane in 0..LANES {
+        for (lane, item) in out.iter_mut().enumerate() {
             let mut x = self.state[lane];
             x ^= x >> 12;
             x ^= x << 25;
             x ^= x >> 27;
             self.state[lane] = x;
-            out[lane] = x.wrapping_mul(MULTIPLIER);
+            *item = x.wrapping_mul(MULTIPLIER);
         }
         out
     }

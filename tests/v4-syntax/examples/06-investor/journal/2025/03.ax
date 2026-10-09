@@ -20,12 +20,12 @@
 2025-03-26 dividend-source 58.08 USD -> fidelity 0.2124 VTI @ 273.46 USD // reinvested: 58.09 USD dividend
 2025-03-26 dividend-source -> fidelity 0.01 USD
 2025-03-28 dividend-source -> schwab 75.53 USD
-2025-03-31 northwind -> 14_000.00 USD
-  retirement          1_958.33 USD   // 401(k) deferral
-  espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
-  irs       2_650.00 USD
-  payroll-office       1_071.00 USD   // Social Security and Medicare
-  checking            ...
+2025-03-31 me <- northwind 14_000.00 USD
+  -> retirement          1_958.33 USD #pre-tax-deferral   // 401(k) deferral
+  -> espp-cash           1_400.00 USD for espp   // ESPP contribution, after tax
+  -> irs       2_650.00 USD
+  -> payroll-office       1_071.00 USD   // Social Security and Medicare
+  -> checking            ...
 2025-03-31 interest-source -> savings 284.55 USD
 2025-03-31 interest-source -> fidelity 179.78 USD
 2025-03-31 checking = 21_540.34 USD

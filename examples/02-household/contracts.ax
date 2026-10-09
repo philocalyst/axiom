@@ -15,9 +15,9 @@ contract utility-bill with utility
 /// The paycheck is gross. The 401(k) takes its pre-tax deferral from wages;
 /// the other legs go straight to the tax authorities.
 contract paycheck with acme
-  8_000 USD monthly on 13 into checking
+  8_000 USD monthly on 13 into me
   from 2026-02-13
-  -> retirement 800 USD
+  -> retirement 800 USD #pre-tax-deferral
   -> irs 880 USD
   -> ftb 370 USD
   -> ssa 612 USD
@@ -44,9 +44,9 @@ contract next-renter-policy with insurer
 
 /// The year-end bonus is a separate paycheck with its own withholding.
 contract bonus with acme
-  4_000 USD yearly on 12-15 into checking
+  4_000 USD yearly on 12-15 into me
   from 2026-12-15
-  -> retirement 400 USD
+  -> retirement 400 USD #pre-tax-deferral
   -> irs 880 USD
   -> ftb 409 USD
   -> ssa 306 USD

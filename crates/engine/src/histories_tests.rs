@@ -112,11 +112,9 @@ fn a_padded_gap_is_a_step_on_the_day_of_its_assertion() {
 
 /// A tenant who does not pay: each claim is made on the day the monitor finds a due day missed, a day that holds no fact of
 /// the journal, so the history must have a step there and not wait for the next fact (there is none).
-const RENT: &str = "\
-base USD
+const RENT: &str = r"base USD
 commodity USD
   precision 2
-account assets/checking
 entity ann
 opening 2026-01-01
   checking 1_000 USD
@@ -124,6 +122,8 @@ contract rent with ann
   1_000 USD monthly on 1 into checking
   from 2026-01-01
   due 5d
+entity me
+  assets/checking : asset
 ";
 
 #[test]
@@ -144,12 +144,10 @@ fn a_claim_the_monitor_makes_is_a_step_on_the_day_it_finds_a_due_day_missed() {
 
 /// Claims: made, settled in part by a payment from the party, and the rest forgiven, are changes to the places a flow does
 /// not name: the tab is relieved by a payment and by a write-off.
-const CLAIMS: &str = "\
-base USD
+const CLAIMS: &str = r#"base USD
 commodity USD
   precision 2
-purpose design : income
-account assets/checking
+purpose design
 entity ann
 entity bob
 opening 2026-01-01
@@ -157,9 +155,11 @@ opening 2026-01-01
 2026-01-02 ann      owes   me  300 USD ^i1 due 2026-02-01
 2026-01-03 bob      owes   me  200 USD ^i2 due 2026-02-01
 2026-01-20 checking <-     ann 100 USD ^i1
-2026-02-15 ^i1      waived             \"not collected\"
+2026-02-15 ^i1      waived             "not collected"
 2026-02-16 checking <-     bob 200 USD
-";
+entity me
+  assets/checking : asset
+"#;
 
 #[test]
 fn a_payment_from_a_party_and_a_write_off_relieve_the_tab_on_their_days() {

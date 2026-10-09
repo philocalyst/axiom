@@ -989,8 +989,8 @@ mod tests {
             let count = 40usize;
             for at in 0..count {
                 let callee = if reverse { at.checked_sub(1) } else { (at + 1 < count).then_some(at + 1) };
-                let program = callee
-                    .map_or_else(|| Box::<[Op]>::default(), |callee| Box::new([Op::Call(Id::new(callee as u32))]));
+                let program =
+                    callee.map_or_else(Box::<[Op]>::default, |callee| Box::new([Op::Call(Id::new(callee as u32))]));
                 arena.push(Pattern { name: None, program, loc: Loc::new(FileId(0), at as u32, at as u32 + 1) });
             }
             let named = (0..count)

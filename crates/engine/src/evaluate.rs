@@ -65,7 +65,7 @@ impl Lent<'_, '_, '_, '_> {
         let amounts = Amounts::written(flow);
         let motion = Motion::from_view_at(
             book,
-            book.flow_view(flow),
+            book.flow_ref(flow),
             reading.txn,
             reading.cause,
             reading.day,

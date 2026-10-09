@@ -5,10 +5,6 @@ use std
 commodity VTI : security
   precision 0
 
-account assets/brokerage : brokerage
-account assets/checking : bank
-account assets/savings  : bank
-
 entity acme : employer
 
 opening 2025-12-31
@@ -16,3 +12,9 @@ opening 2025-12-31
   brokerage 10 VTI basis 2_800 USD since 2024-03-01
 
 2026-01-16 checking <-
+entity me : person
+entity fidelity : broker
+  brokerage : brokerage
+entity chase : bank
+  checking : deposit
+  savings : deposit

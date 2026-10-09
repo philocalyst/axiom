@@ -83,11 +83,14 @@ fn declare_in<'s>(world: &mut World<'s>, site: &Site<'_, 's>, decl: &ast::Decl<'
     };
     if seen.insert((decl.what, key)) {
         let placement = Placement { file, home: site.home, owner, subject };
-        for law in &file[decl.laws] {
-            compile_native(world, &placement, law);
-        }
-        for also in &file[decl.alsos] {
-            compile_also(world, &placement, also, Positions::NONE);
+        let loan_position = decl.what == DeclKind::Account && file[decl.props].iter().any(|prop| prop.name.0 == "loan");
+        if !loan_position {
+            for law in &file[decl.laws] {
+                compile_native(world, &placement, law);
+            }
+            for also in &file[decl.alsos] {
+                compile_also(world, &placement, also, Positions::NONE);
+            }
         }
     }
 }
@@ -114,7 +117,10 @@ fn governed<'s>(world: &mut World<'s>, home: Home, file: &ast::File<'s>, decl: &
             (Owner::Kind(kind), subject, kind.index())
         }
         DeclKind::Account => {
-            let place = world.place(word).or_report(world)?;
+            let place = match world.declared_position(file.loc(decl.name.0)) {
+                Some(place) => place,
+                None => world.place(word).or_report(world)?,
+            };
             (Owner::Place(place), Ty::Place, place.index())
         }
         DeclKind::Entity => {

@@ -105,7 +105,7 @@ pub(crate) enum Says<'a, 's> {
 }
 
 /// A header line cut into the cells it is laid out in. The amount written between the subject and the verb stays
-/// apart from the subject, so that an upgrade can move it.
+/// apart from the subject, so formatting can align it with neighboring lines.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Header {
     pub date: String,
@@ -131,12 +131,6 @@ impl Header {
             true => (fixed("", ""), Some(self.amount.clone()).filter(|amount| !amount.is_empty())),
             false => (fixed(&self.object, &self.amount), None),
         }
-    }
-
-    /// The line as one run of single blanks, for a rewrite to put in the place of the one it was cut from.
-    pub fn line(&self) -> String {
-        let (cells, spill) = self.cells();
-        cells.into_iter().chain(spill).filter(|cell| !cell.is_empty()).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -179,11 +173,6 @@ const TOP: usize = usize::MAX;
 impl<'a, 's> Reader<'a, 's> {
     pub fn new(src: &'s str, file: &'a File<'s>) -> Reader<'a, 's> {
         Reader { src, file, rows: Vec::new() }
-    }
-
-    /// The file being read.
-    pub fn file(&self) -> &'a File<'s> {
-        self.file
     }
 
     fn read(&mut self) {

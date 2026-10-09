@@ -1,7 +1,7 @@
-account payroll : deposit at chase
-  owner acme
+entity chase : bank
 
-entity chase : org
+  payroll : deposit
+    owner acme
 
-purpose payroll-tax : spending
+purpose payroll-tax
 purpose state-disability : tax-paid

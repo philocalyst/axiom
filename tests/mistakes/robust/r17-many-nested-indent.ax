@@ -1,12 +1,8 @@
 base USD
 use std
 
-account assets/checking : bank
-account expenses/food
-account equity/opening
-
-2025-12-31 equity/opening -> checking 1_000 USD
-2026-01-08 checking -> food 1 USD
+2025-12-31 opening-source -> checking 1_000 USD
+2026-01-08 checking -> food-store 1 USD #food
   x
     x
       x
@@ -306,3 +302,7 @@ account equity/opening
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   x
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     x
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       x
+entity me : person
+  checking : deposit
+entity opening-source : org
+entity food-store : org

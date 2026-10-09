@@ -27,13 +27,7 @@ fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
 
 #[test]
 fn account_suffix_and_entity_name_are_reported_at_the_later_declaration() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account assets/lantern : bank
-entity lantern : person
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity lantern : person\nentity me\n  lantern : bank\n";
     let (_, diagnostics) = build_project(project);
 
     assert_eq!(codes(&diagnostics), ["ambiguous-name"], "{diagnostics:?}");
@@ -42,22 +36,12 @@ entity lantern : person
     assert!(diagnostic.labels[0].primary);
     assert_eq!(&project[diagnostic.labels[0].loc.start as usize..diagnostic.labels[0].loc.end as usize], "lantern");
     assert!(!diagnostic.labels[1].primary);
-    assert_eq!(
-        &project[diagnostic.labels[1].loc.start as usize..diagnostic.labels[1].loc.end as usize],
-        "assets/lantern"
-    );
+    assert_eq!(&project[diagnostic.labels[1].loc.start as usize..diagnostic.labels[1].loc.end as usize], "lantern");
 }
 
 #[test]
 fn endpoint_lookup_does_not_let_a_place_suffix_hide_an_entity() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-account bank/checking : bank
-entity checking : person
-2026-01-01 bank/checking <- checking 1 USD
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity checking : person\n2026-01-01 bank/checking <- checking 1 USD\nentity bank : bank-agent\n  checking : bank\n";
     let (_, diagnostics) = build_project(project);
 
     assert!(diagnostics.iter().any(|diagnostic| diagnostic.code == "ambiguous-name"), "{diagnostics:?}");
@@ -65,50 +49,25 @@ entity checking : person
         .iter()
         .find(|diagnostic| diagnostic.code == "ambiguous-end")
         .expect("endpoint lookup should preserve both namespace candidates");
-    assert!(endpoint.message.contains("account `bank/checking`"), "{endpoint:?}");
+    assert!(endpoint.message.contains("account `checking`"), "{endpoint:?}");
     assert!(endpoint.message.contains("entity `checking`"), "{endpoint:?}");
     assert_eq!(endpoint.labels.len(), 3, "use site plus both declarations: {endpoint:?}");
 }
 
 #[test]
 fn contract_can_share_its_party_name_but_not_an_unrelated_entity_name() {
-    let matching = "\
-use std
-base USD
-commodity USD : currency
-account checking : bank
-contract lantern with lantern
-  1 USD monthly from checking
-entity lantern : person
-";
+    let matching = "use std\nbase USD\ncommodity USD : currency\ncontract lantern with lantern\n  1 USD monthly from checking\nentity lantern : person\nentity me\n  checking : bank\n";
     let (_, diagnostics) = build_project(matching);
     assert!(!diagnostics.iter().any(|diagnostic| diagnostic.code == "ambiguous-name"), "{diagnostics:?}");
 
-    let unrelated = "\
-use std
-base USD
-commodity USD : currency
-account checking : bank
-contract lantern with landlord
-  1 USD monthly from checking
-entity lantern : person
-entity landlord : person
-";
+    let unrelated = "use std\nbase USD\ncommodity USD : currency\ncontract lantern with landlord\n  1 USD monthly from checking\nentity lantern : person\nentity landlord : person\nentity me\n  checking : bank\n";
     let (_, diagnostics) = build_project(unrelated);
     assert_eq!(codes(&diagnostics), ["ambiguous-name"], "{diagnostics:?}");
 }
 
 #[test]
 fn an_ambiguous_owner_says_where_each_candidate_is_declared_and_how_to_write_only_it() {
-    let project = "\
-use std
-base USD
-commodity USD : currency
-entity x/bob : person
-entity y/bob : person
-account checking : bank
-  owner bob
-";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity x/bob : person\nentity y/bob : person\nentity me\n  checking : bank\n    owner bob\n";
     let (_, diagnostics) = build_project(project);
 
     let owner = diagnostics.iter().find(|diagnostic| diagnostic.code == "ambiguous-owner").expect("bob is ambiguous");
@@ -123,7 +82,7 @@ account checking : bank
 fn a_kind_a_system_declares_is_offered_when_the_project_has_not_used_it() {
     let std = parse(FileId(0), STD, Folder::default()).0;
     let extra = parse(FileId(1), "system extra\nkind gadget : asset\n", Folder::default()).0;
-    let project = "use std\nbase USD\ncommodity USD : currency\naccount checking : gadget\n";
+    let project = "use std\nbase USD\ncommodity USD : currency\nentity me\n  checking : gadget\n";
     let file = parse(FileId(2), project, Folder::default()).0;
     let sources = [
         Source { path: "std.ax", file: std, embedded: true },

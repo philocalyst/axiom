@@ -1,41 +1,20 @@
-error[unknown-kind]: there is no kind `broker`
-  ╭─[36-price-disagrees.ax:8:28]
-  │
-8 │ account assets/brokerage : broker
-  │                            ───┬──
-  │                               ╰── not a known kind
-  │
-  = help: did you mean `grocer`?
-8 - account assets/brokerage : broker
-8 + account assets/brokerage : grocer
-
-error[chart-account]: `equity/opening` is a v3 chart account: v4 has no income, expense or equity accounts
-   ╭─[36-price-disagrees.ax:10:9]
-   │
-10 │ account equity/opening
-   │         ───────┬──────
-   │                ╰── what a flow is for is its purpose, and whom it is with is its party
-   │
-   = help: declare the party (`entity lumen : employer`) and use `#purpose` for what each flow is
-           for; declare institution positions as `account checking : bank at chase`
-
 error[price-disagrees]: the stated price does not match the flow amounts
-   ╭─[36-price-disagrees.ax:13:50]
-   │
-13 │ 2026-01-22 checking 2_000 USD -> brokerage 7 VTI @ 285.70 USD
-   │ ──────────────────────────────┬────────────────────────┬─────
-   │                               │                        ╰── this price implies a different amount
-   │                               ╰── the written quantities disagree with the price
+  ╭─[36-price-disagrees.ax:8:50]
+  │
+8 │ 2026-01-22 checking 2_000 USD -> brokerage 7 VTI @ 285.70 USD
+  │ ──────────────────────────────┬────────────────────────┬─────
+  │                               │                        ╰── this price implies a different amount
+  │                               ╰── the written quantities disagree with the price
 
 warning[v4-syntax]: a line is written the v4 way
-   ╭─[36-price-disagrees.ax:13:21]
-   │
-13 │ 2026-01-22 checking 2_000 USD -> brokerage 7 VTI @ 285.70 USD
-   │                     ──────────────┬─────────────
-   │                                   ╰── an amount on both sides of the arrow
-   │
-   = help: an exchange states one amount and its price: `checking -> broker 5.58 VTI @ 268.57 USD`
-   = help: `axiom fmt --upgrade` writes them the v5 way, and checks that the book says the same
+  ╭─[36-price-disagrees.ax:8:21]
+  │
+8 │ 2026-01-22 checking 2_000 USD -> brokerage 7 VTI @ 285.70 USD
+  │                     ──────────────┬─────────────
+  │                                   ╰── an amount on both sides of the arrow
+  │
+  = help: an exchange states one amount and its price: `checking -> broker 5.58 VTI @ 268.57 USD`
+  = help: use the last Axiom release that supports v4 syntax to migrate this source
 
-✗ 3 errors · 1 warning
+✗ 1 error · 1 warning
 [exit status 1]

@@ -892,12 +892,20 @@ mod tests {
 
         fn payment(&mut self, _: Line) -> Result<Answer, u8> {
             self.asked.push((Line::Header(FlowSide::Out), None, Expr::Computed(NodeId(u32::MAX))));
-            Ok(if self.seed % 3 == 0 { Answer::Later } else { Answer::Amount(usd(777)) })
+            Ok(if self.seed.is_multiple_of(3) { Answer::Later } else { Answer::Amount(usd(777)) })
         }
 
         fn lands(&mut self, at: Line, marker: &Resolved) -> Result<Option<Amount>, u8> {
             self.asked.push((at, None, Expr::Computed(NodeId(u32::MAX - 1))));
-            Ok((self.seed % 5 == 0).then(|| Amount::new(Qty(marker.amount.qty.0 + 5), marker.amount.unit)))
+            if self.seed.is_multiple_of(5) {
+                // The generated marker can itself be i64::MAX. Model a failed
+                // environment computation explicitly rather than overflowing
+                // the oracle in debug builds (250 is outside amount()'s 0..250 errors).
+                let Some(qty) = marker.amount.qty.0.checked_add(5) else { return Err(250) };
+                Ok(Some(Amount::new(Qty(qty), marker.amount.unit)))
+            } else {
+                Ok(None)
+            }
         }
     }
 
@@ -979,13 +987,13 @@ mod tests {
             Ok(())
         };
         let settle = |totals: &mut Totals, drawn: &mut Vec<Drawn>| -> Result<(), Failed<u8>> {
-            for index in 0..drawn.len() {
-                if let Drawn::Rest(_) = drawn[index] {
+            for (index, one) in drawn.iter_mut().enumerate() {
+                if let Drawn::Rest(_) = one {
                     let (side, unit) = (group.legs[index].side, group.legs[index].unit);
                     let amount = totals
                         .map_or(Amount::zero(unit), |t| Amount::new(Qty(t[side.index()].1 as i64), t[side.index()].0));
                     take(totals, side, amount, Line::Leg(index))?;
-                    drawn[index] = Drawn::Rest(amount);
+                    *one = Drawn::Rest(amount);
                 }
             }
             Ok(())

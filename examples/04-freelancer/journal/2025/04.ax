@@ -35,7 +35,7 @@
 2025-04-22 personal-checking ->   restaurant      73.75 USD    #dining
 2025-04-24 car               used 31 MI                        #business-mile for orbit-labs
 2025-04-27 personal-checking ->   trader-joes     127.58 USD   #groceries
-2025-04-30 tax-vault         <-   interest-source 18.18 USD    #interest-income for vault
+2025-04-30 tax-vault         <-   interest-source 18.18 USD    #interest for vault
 2025-04-30 business-card     =    424.19 USD
 2025-04-30 business-checking =    6_015.55 USD
 2025-04-30 personal-checking =    3_360.01 USD
