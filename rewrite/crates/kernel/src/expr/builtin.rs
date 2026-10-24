@@ -70,7 +70,11 @@ impl Builtin {
         match self {
             Self::Tally if index == 0 => Some(ArgumentLookup::Unqualified),
             Self::Total
-                if index == 0 && matches!(name, "in" | "out" | "gain")
+                if index == 0
+                    && matches!(
+                        name,
+                        "in" | "out" | "gain" | "week" | "month" | "year" | "ever"
+                    )
                     || index == 1 && matches!(name, "week" | "month" | "year" | "ever")
                     || index == 2 && matches!(name, "cash" | "accrual" | "accrual-rounded") =>
             {

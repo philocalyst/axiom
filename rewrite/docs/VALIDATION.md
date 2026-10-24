@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 474 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 490 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 363 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -135,3 +135,7 @@ The [Lots index iteration](spikes/lots-index.md) first completes the visible dec
 The [loan terms port](spikes/loan-terms.md) shares one dated parameter lookup and one schedule transition for nested recast/reset options and cadence-derived payment rates/counts. Its merged focused loan/computed/local-binding checks and strict workspace Clippy/formatting pass. The frozen proof compares 161 actual-reference amortization rows and 242 complete native/WASM tables. Boxed immutable loan configuration shrinks Promise from 200 to 168 bytes, adding one cold allocation per actual loan. Dynamic ledger-dependent prepayments and broader ACTUS conventions remain outside this port; combined financial/browser checks follow the remaining integrations.
 
 The [source-context correction](spikes/source-context.md) shares one contextual-name availability policy between execution and reference binding. Journal self is an opaque Flow; assertions retain their holding receiver. Unavailable names cannot bind unrelated globals. Exact dotted locals are resolved before receiver decomposition, closing a demonstrated rename that changed a 1 USD tally to 10 USD. Combined main passes 474 workspace tests, all 21 protocol cases, strict Clippy and formatting. The serial count above remains the earlier pinned checkpoint; final combined serial/WASM checks follow the remaining integrations.
+
+The integrated [claim recognition port](spikes/claim-recognition.md) now passes 490 workspace tests and strict Clippy on the combined source, preserving the newer adaptive cash, computed amounts, loan resets and source-context policy. Its separately pinned native/WASM proof compares 2,112 complete tables and 132 forecasts. Direct ClaimId/PostId and typed PostingCause replace duplicated settlement metadata; one borrowed fact projector supplies purpose laws and reports. The port adds financial work and has measured fold regressions, enumerated in the report; it is not a performance improvement. Two reference anomalies (duplicate positive laws on cash return and omitted generated claims in Flow) are explicit corrections.
+
+Luna's [corrected native/WASM assembly review](spikes/luna-lots-review.md) verifies the index-based Lots sort and Event clone layout. Sorting moves machine-word indices instead of 68-byte rows; native helper code grows slightly. The corrected source-backed result is that Event promotion shares its Arc-backed codes and does not allocate. The superseded generic clone claim remains recorded in the proof bundle.

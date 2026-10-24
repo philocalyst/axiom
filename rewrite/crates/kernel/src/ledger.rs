@@ -421,13 +421,19 @@ pub struct Posting {
     pub object: Sym,
     pub owner: Sym,
     pub anchor: Anchor,
-    pub cause: Option<Anchor>,
+    pub cause: PostingCause,
     pub location: Location,
     pub gain: Money,
     pub basis: Money,
     pub covers: Option<(Day, Day)>,
 }
 impl Posting {
+    pub fn source(&self) -> Anchor {
+        match self.cause {
+            PostingCause::Settled(anchor) | PostingCause::Returned(anchor) => anchor,
+            _ => self.anchor,
+        }
+    }
     pub fn measure(&self) -> crate::recognition::Measure {
         crate::recognition::Measure::covered(self.day, self.quantity, self.covers)
     }
@@ -451,40 +457,93 @@ pub struct Realization {
     pub location: Location,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct ClaimId(pub usize);
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PostId(pub usize);
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum ClaimOrigin {
+    Source { covers: Option<(Day, Day)> },
+    Opening,
+    Generated { contract: Sym, recognized: Day },
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum PostingCause {
+    Source,
+    Derived(Anchor),
+    Settled(Anchor),
+    Returned(Anchor),
+}
+impl PostingCause {
+    pub fn parent(self) -> Option<Anchor> {
+        match self {
+            Self::Source => None,
+            Self::Derived(anchor) | Self::Settled(anchor) | Self::Returned(anchor) => Some(anchor),
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Claim {
     pub anchor: Anchor,
     pub debtor: Sym,
     pub creditor: Sym,
+    pub owner: Sym,
     pub amount: Quantity,
     pub remaining: Money,
     pub due: Day,
     pub made: Day,
+    pub origin: ClaimOrigin,
     pub purpose: Sym,
+    pub object: Sym,
     pub codes: Codes,
     pub location: Location,
+}
+impl Claim {
+    pub fn measure(&self) -> crate::recognition::Measure {
+        use crate::recognition::{Measure, Support};
+        let support = match self.origin {
+            ClaimOrigin::Generated { recognized, .. } => Support::On(recognized),
+            ClaimOrigin::Source {
+                covers: Some((from, until)),
+            } => Support::Over { from, until },
+            _ => Support::On(self.made),
+        };
+        Measure {
+            occurred: self.made,
+            quantity: self.amount,
+            support,
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct WriteOff {
     pub day: Day,
-    pub claim: Anchor,
+    pub claim: ClaimId,
     pub quantity: Quantity,
-    pub made: Day,
     pub anchor: Anchor,
     pub description: Sym,
     pub location: Location,
 }
+impl WriteOff {
+    pub fn claim<'a>(&self, run: &'a Run) -> &'a Claim {
+        &run.claims[self.claim.0]
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settlement {
-    pub claim: Anchor,
-    pub payment: Anchor,
-    pub day: Day,
+    pub claim: ClaimId,
+    pub posting: PostId,
     pub amount: Money,
-    pub cause: Option<Anchor>,
 }
 impl Settlement {
-    pub fn source(&self) -> Anchor {
-        self.cause.unwrap_or(self.payment)
+    pub fn claim<'a>(&self, run: &'a Run) -> &'a Claim {
+        &run.claims[self.claim.0]
+    }
+    pub fn posting<'a>(&self, run: &'a Run) -> &'a Posting {
+        &run.postings[self.posting.0]
+    }
+    pub fn source(&self, run: &Run) -> Anchor {
+        self.posting(run).source()
     }
 }
 
@@ -1002,14 +1061,21 @@ impl ReliefPlan {
     }
 }
 struct Movement {
+    fact: crate::recognition::Fact,
     quantities: (Quantity, Quantity),
     gain: Money,
     spent: SmallVec<[(Sym, Quantity); 2]>,
     realizations: std::ops::Range<usize>,
 }
 impl Movement {
-    fn new(out: Quantity, incoming: Quantity, realized: usize) -> Self {
+    fn new(
+        out: Quantity,
+        incoming: Quantity,
+        realized: usize,
+        fact: crate::recognition::Fact,
+    ) -> Self {
         Self {
+            fact,
             quantities: (out, incoming),
             gain: Money::ZERO,
             spent: SmallVec::new(),
@@ -1075,8 +1141,16 @@ struct PromiseProgress {
     missed: usize,
     first: Option<Day>,
 }
+#[derive(Clone, Copy)]
+struct PaymentMatch {
+    header: Anchor,
+    party: Sym,
+    remaining: Quantity,
+}
 #[derive(Clone)]
 struct Fold<'b> {
+    has_claim_places: bool,
+    payment_match: Option<PaymentMatch>,
     book: &'b Book,
     has_custody: bool,
     run: Run,
@@ -1213,6 +1287,11 @@ fn initialize<'b>(
         book.events.partition_point(|event| event.day <= through)
     });
     let mut f = Fold {
+        has_claim_places: book
+            .definitions
+            .values()
+            .any(|definition| definition.sort == Sort::Account && book.is_claim(definition.name)),
+        payment_match: None,
         book,
         // Book is immutably borrowed throughout this fold. Additional motions
         // cannot introduce declarations or change the reference's static via binding.
@@ -1474,7 +1553,7 @@ impl Fold<'_> {
         self.close_through(at, true);
     }
 }
-impl Fold<'_> {
+impl<'book> Fold<'book> {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
             undo: self.undo.len(),
@@ -1630,10 +1709,11 @@ impl Fold<'_> {
             },
         });
     }
-    fn add_claim(&mut self, claim: Claim, origin: HistoryOrigin) {
+    fn add_claim(&mut self, claim: Claim, origin: HistoryOrigin) -> ClaimId {
         let (index, day) = (self.run.claims.len(), claim.made);
         self.run.claims.push(claim);
         self.record_claim(index, day, origin);
+        ClaimId(index)
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
         // Suppression is a committed transition, never a prediction from a code.
@@ -1658,7 +1738,7 @@ impl Fold<'_> {
                     None => self.opening(e, HistoryOrigin::Source(e.anchor)),
                 }
             }
-            Action::Compound(id) => self.compound(e, id),
+            Action::Compound(id) | Action::ClaimItems(id) => self.compound(e, id),
             Action::Transfer | Action::Exchange => {
                 if e.mode == Mode::Pending {
                     self.run.payments.push(
@@ -1696,13 +1776,21 @@ impl Fold<'_> {
                     object: e.object,
                     owner: e.owner,
                     anchor: e.anchor,
-                    cause: e.cause,
+                    cause: e.cause.map_or(PostingCause::Source, PostingCause::Derived),
                     location: e.location,
                     gain: Money::ZERO,
                     basis: Money::ZERO,
                     covers: e.covers,
                 });
-                self.rules(e, Movement::new(q, q, self.run.realizations.len()))?;
+                self.rules(
+                    e,
+                    Movement::new(
+                        q,
+                        q,
+                        self.run.realizations.len(),
+                        crate::recognition::Fact::Posted(PostId(self.run.postings.len() - 1)),
+                    ),
+                )?;
                 Ok(())
             }
             Action::Settle | Action::Void | Action::Returned => self.lifecycle(e),
@@ -1742,6 +1830,29 @@ impl Fold<'_> {
             .book
             .custody(account)
             .map_err(crate::flow::Error::Inventory)?;
+        if self.has_claim_places && self.book.is_claim(account) {
+            let balance = self
+                .run
+                .claims
+                .iter()
+                .filter(|claim| claim.amount.unit == unit)
+                .try_fold(Money::ZERO, |sum, claim| {
+                    let change = if claim.creditor == account {
+                        claim.remaining
+                    } else if claim.debtor == account {
+                        -claim.remaining
+                    } else {
+                        Money::ZERO
+                    };
+                    sum.checked_add(change)
+                })
+                .ok_or(crate::flow::Error::Overflow)?;
+            return Ok(crate::flow::Inventory {
+                account,
+                balance,
+                available: balance.max(Money::ZERO),
+            });
+        }
         let Some(&index) = self.run.index.get(&PositionKey { account, unit }) else {
             return Ok(crate::flow::Inventory {
                 account,
@@ -1761,6 +1872,55 @@ impl Fold<'_> {
                 .max(Money::ZERO),
         })
     }
+    fn bind_flow(
+        &self,
+        header: &Event,
+        flow: &crate::flow::Flow,
+    ) -> Result<SmallVec<[crate::flow::Bound<'book>; 8]>, Fault> {
+        let book = self.book;
+        flow.bind(
+            header,
+            book,
+            |account, unit| self.inventory(account, unit),
+            |account| {
+                let account = book.custody(account).ok()?;
+                let mut unit = None;
+                for holding in self.run.holdings(book) {
+                    if holding.account == account
+                        && self
+                            .inventory(account, holding.quantity.unit)
+                            .is_ok_and(|inventory| inventory.available > Money::ZERO)
+                    {
+                        if unit.is_some_and(|unit| unit != holding.quantity.unit) {
+                            return None;
+                        }
+                        unit = Some(holding.quantity.unit);
+                    }
+                }
+                unit
+            },
+            |expression, part| {
+                let draft = part.map(|part| {
+                    crate::flow::Bound {
+                        part: Some(part),
+                        quantity: header
+                            .quantity
+                            .unwrap_or(Quantity::new(Money::ZERO, book.base)),
+                        received: None,
+                        from: part.from,
+                        to: part.to,
+                    }
+                    .event(header)
+                });
+                self.expression_quantity(expression, draft.as_ref().unwrap_or(header))
+                    .map_err(|fault| crate::flow::Error::Expression {
+                        code: fault.code,
+                        message: fault.message,
+                    })
+            },
+        )
+        .map_err(|error| Fault::new(error.code(), error.to_string()))
+    }
     fn compound(&mut self, header: &Event, id: u32) -> Result<(), Fault> {
         let book = self.book;
         let flow = &book.flows[id as usize];
@@ -1768,48 +1928,24 @@ impl Fold<'_> {
         if !flow.valid {
             return Ok(());
         }
-        let bound = flow
-            .bind(
-                header,
-                book,
-                |account, unit| self.inventory(account, unit),
-                |account| {
-                    let account = book.custody(account).ok()?;
-                    let mut units = self
-                        .run
-                        .positions
-                        .iter()
-                        .filter(|p| {
-                            account == p.key.account
-                                && self
-                                    .inventory(account, p.key.unit)
-                                    .is_ok_and(|held| held.available > Money::ZERO)
-                        })
-                        .map(|p| p.key.unit);
-                    let first = units.next()?;
-                    units.next().is_none().then_some(first)
-                },
-                |expression, part| {
-                    let draft = part.map(|part| {
-                        crate::flow::Bound {
-                            part: Some(part),
-                            quantity: header
-                                .quantity
-                                .unwrap_or(Quantity::new(Money::ZERO, book.base)),
-                            received: None,
-                            from: part.from,
-                            to: part.to,
-                        }
-                        .event(header)
-                    });
-                    self.expression_quantity(expression, draft.as_ref().unwrap_or(header))
-                        .map_err(|fault| crate::flow::Error::Expression {
-                            code: fault.code,
-                            message: fault.message,
-                        })
-                },
-            )
-            .map_err(|error| Fault::new(error.code(), error.to_string()))?;
+        let mut bound = SmallVec::new();
+        if matches!(header.action, Action::ClaimItems(_))
+            && header.quantity.is_none()
+            && book.parts[flow.parts.clone()].iter().all(|part| {
+                part.role == crate::flow::Role::Carve
+                    && matches!(part.amount, crate::flow::Amount::Exact(_))
+            })
+        {
+            for at in flow.parts.clone() {
+                let single = crate::flow::Flow {
+                    parts: at..at + 1,
+                    ..flow.clone()
+                };
+                bound.extend(self.bind_flow(header, &single)?);
+            }
+        } else {
+            bound = self.bind_flow(header, flow)?;
+        }
         // Cash conservation and economic costs are separate: a cost leg still
         // posts once, while its value also qualifies the paired exchange.
         let exchange = bound.iter().position(|value| {
@@ -1834,37 +1970,81 @@ impl Fold<'_> {
                 }
             }
         }
-        for (index, value) in bound.into_iter().enumerate() {
-            let mut event = value.event(header);
-            let (physical, _) = self.motion(&event)?;
-            if !book.owned(physical.from) && !book.owned(physical.to) {
-                // A party-to-party leg passes through this transaction's owner.
-                // Cash at its holding changes only by the net leg.
-                let owner = if header.owner != Sym(0) {
-                    header.owner
-                } else {
-                    book.owner(header.from)
-                };
-                let mut arrival = event.clone();
-                arrival.to = owner;
-                arrival.purpose = header.purpose;
-                self.post_controlled(&arrival, Money::ZERO)?;
-                event.from = owner;
+        let previous = self.payment_match;
+        if !matches!(header.action, Action::ClaimItems(_)) && !book.owned(header.from) {
+            let mut total: Option<Quantity> = None;
+            for value in &bound {
+                if value.from == header.from {
+                    total = Some(match total {
+                        None => value.quantity,
+                        Some(quantity) => {
+                            if quantity.unit != value.quantity.unit {
+                                total = None;
+                                break;
+                            }
+                            quantity
+                                .checked_add(value.quantity)
+                                .ok_or_else(Fault::overflow)?
+                        }
+                    });
+                }
             }
-            if Some(index) == exchange && event.mode != Mode::Pending {
-                self.post_controlled(&event, exchange_cost)?;
-            } else if Some(index) == exchange && !exchange_cost.is_zero() {
-                return Err(Fault::new(
-                    Code::Unsupported,
-                    "pending compound exchange cost attribution needs lifecycle semantics",
-                ));
-            } else {
-                self.event(&event)?;
-            }
+            self.payment_match = total.map(|remaining| PaymentMatch {
+                header: header.anchor,
+                party: header.from,
+                remaining,
+            });
         }
-        Ok(())
+        let result = (|| {
+            for (index, value) in bound.into_iter().enumerate() {
+                let mut event = value.event(header);
+                if matches!(header.action, Action::ClaimItems(_)) {
+                    event.action = Action::Claim;
+                    self.claim(&event, HistoryOrigin::Source(event.anchor))?;
+                    continue;
+                }
+                let (physical, _) = self.motion(&event)?;
+                if !book.owned(physical.from) && !book.owned(physical.to) {
+                    // A party-to-party leg passes through this transaction's owner.
+                    // Cash at its holding changes only by the net leg.
+                    let owner = if header.owner != Sym(0) {
+                        header.owner
+                    } else {
+                        book.owner(header.from)
+                    };
+                    let mut arrival = event.clone();
+                    arrival.to = owner;
+                    arrival.purpose = header.purpose;
+                    self.post_controlled(&arrival, Money::ZERO)?;
+                    event.from = owner;
+                }
+                if Some(index) == exchange && event.mode != Mode::Pending {
+                    self.post_controlled(&event, exchange_cost)?;
+                } else if Some(index) == exchange && !exchange_cost.is_zero() {
+                    return Err(Fault::new(
+                        Code::Unsupported,
+                        "pending compound exchange cost attribution needs lifecycle semantics",
+                    ));
+                } else {
+                    self.event(&event)?;
+                }
+            }
+            Ok(())
+        })();
+        self.payment_match = previous;
+        result
     }
     fn opening(&mut self, e: &Event, origin: HistoryOrigin) -> Result<(), Fault> {
+        if self.has_claim_places && self.book.is_claim(e.to) {
+            let mut claim = e.clone();
+            claim.action = Action::Claim;
+            claim.mode = Mode::Opening;
+            if self.book.is_debt(e.to) {
+                claim.from = e.to;
+                claim.to = Sym(0);
+            }
+            return self.claim(&claim, origin);
+        }
         let quantity = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "opening needs a quantity"))?;
@@ -2281,7 +2461,39 @@ impl Fold<'_> {
     }
     fn post(&mut self, e: &Event, cost: Money) -> Result<(), Fault> {
         let oriented = oriented(e)?;
-        let (event, spender) = self.motion(&oriented)?;
+        let e = &*oriented;
+        if self.has_claim_places && !e.reversal {
+            let from = self.book.is_claim(e.from);
+            let to = self.book.is_claim(e.to);
+            if to && !self.book.is_debt(e.to) && !self.book.owned(e.from)
+                || from && self.book.is_debt(e.from) && !self.book.owned(e.to)
+            {
+                if e.action == Action::Exchange {
+                    return Err(Fault::new(
+                        Code::Unsupported,
+                        "claim creation needs one stated commodity",
+                    ));
+                }
+                return self.claim(e, HistoryOrigin::Source(e.anchor));
+            }
+            if from || to {
+                if e.action == Action::Exchange {
+                    return Err(Fault::new(
+                        Code::Unsupported,
+                        "a claim-place exchange needs explicit same-commodity settlement legs",
+                    ));
+                }
+                let paying = from && !self.book.is_debt(e.from) && !to
+                    || to && self.book.is_debt(e.to) && !from;
+                if !paying {
+                    return Err(Fault::new(
+                        Code::Unsupported,
+                        "this claim-place flow needs explicit claim creation or settlement",
+                    ));
+                }
+            }
+        }
+        let (event, spender) = self.motion(e)?;
         if let Some(movement) = self.post_movement(&event, cost, spender)? {
             self.rules(&event, movement)?;
         }
@@ -2373,8 +2585,10 @@ impl Fold<'_> {
         if e.from == e.to && out.unit == incoming.unit {
             return Ok(None);
         }
-        let from_owned = self.book.owned(e.from);
-        let to_owned = self.book.owned(e.to);
+        let from_owned =
+            self.book.owned(e.from) && !(self.has_claim_places && self.book.is_claim(e.from));
+        let to_owned =
+            self.book.owned(e.to) && !(self.has_claim_places && self.book.is_claim(e.to));
         let growth = !from_owned && self.book.text(e.from) == "market" && to_owned;
         let loss = from_owned && !to_owned && self.book.text(e.to) == "market";
         if from_owned && !self.book.active_at(e.from, e.day)
@@ -2501,7 +2715,12 @@ impl Fold<'_> {
         } else {
             basis
         };
-        let mut movement = Movement::new(out, incoming, self.run.realizations.len());
+        let mut movement = Movement::new(
+            out,
+            incoming,
+            self.run.realizations.len(),
+            crate::recognition::Fact::Posted(PostId(posting)),
+        );
         if realizes {
             self.realize(e, out, proceeds, &plan.takes, &mut movement)?;
         }
@@ -2686,22 +2905,22 @@ impl Fold<'_> {
             object: e.object,
             owner: e.owner,
             anchor: e.anchor,
-            cause: e.cause,
+            cause: if e.reversal {
+                PostingCause::Returned(e.cause.expect("a return names its payment"))
+            } else if let Some(source) = self.controls.settlement_cause(e) {
+                PostingCause::Settled(source)
+            } else {
+                e.cause.map_or(PostingCause::Source, PostingCause::Derived)
+            },
             location: e.location,
             gain: movement.gain,
             basis,
             covers: e.covers,
         });
-        if !e.reversal {
+        if e.reversal {
+            self.reverse_settlements(e.cause.unwrap(), e.day, PostId(posting))?;
+        } else {
             self.pay_claims(e, incoming, HistoryOrigin::Posting(posting))?;
-        }
-        if e.due.is_some() && !to_owned && from_owned {
-            let mut claim = e.clone();
-            claim.action = Action::Claim;
-            claim.from = e.to;
-            claim.to = e.from;
-            claim.quantity = Some(out);
-            self.claim(&claim, HistoryOrigin::Posting(posting))?;
         }
         Ok(Some(movement))
     }
@@ -2734,9 +2953,8 @@ impl Fold<'_> {
             }
             let off = WriteOff {
                 day: event.day,
-                claim: claim.anchor,
+                claim: ClaimId(index),
                 quantity: Quantity::new(claim.remaining, claim.amount.unit),
-                made: claim.made,
                 anchor: event.anchor,
                 description: event.description,
                 location: event.location,
@@ -2777,11 +2995,23 @@ impl Fold<'_> {
                 "claim amount must be nonnegative and fit its commodity precision",
             ));
         }
-        self.add_claim(
+        let id = self.add_claim(
             Claim {
                 anchor: e.anchor,
                 debtor: e.from,
                 creditor: e.to,
+                owner: if e.owner == Sym(0) {
+                    self.book
+                        .owner(if self.book.owned(e.to) { e.to } else { e.from })
+                } else {
+                    e.owner
+                },
+                origin: if e.mode == Mode::Opening {
+                    ClaimOrigin::Opening
+                } else {
+                    ClaimOrigin::Source { covers: e.covers }
+                },
+                object: e.object,
                 amount: q,
                 remaining: q.value,
                 due: e.due.unwrap_or(e.day),
@@ -2792,14 +3022,40 @@ impl Fold<'_> {
             },
             origin,
         );
+        if e.mode != Mode::Opening && matches!(origin, HistoryOrigin::Source(_)) {
+            self.rules(
+                e,
+                Movement::new(
+                    q,
+                    q,
+                    self.run.realizations.len(),
+                    crate::recognition::Fact::Claim(id),
+                ),
+            )?;
+        }
         Ok(())
     }
     fn pay_claims(&mut self, e: &Event, q: Quantity, origin: HistoryOrigin) -> Result<(), Fault> {
+        if e.action == Action::Exchange {
+            return Ok(());
+        }
         let mut amount = q.value;
-        let from_owned = self.book.owned(e.from);
-        let to_owned = self.book.owned(e.to);
-        if !from_owned && !to_owned
-            || from_owned && to_owned && self.book.owner(e.from) == self.book.owner(e.to)
+        let matching = self.payment_match.filter(|payment| {
+            e.cause == Some(payment.header)
+                && e.from == payment.party
+                && q.unit == payment.remaining.unit
+        });
+        let exact = matching.map_or(amount, |payment| payment.remaining.value);
+        let claim_source =
+            self.has_claim_places && self.book.is_claim(e.from) && !self.book.is_debt(e.from);
+        let claim_target =
+            self.has_claim_places && self.book.is_claim(e.to) && self.book.is_debt(e.to);
+        let from_owned = self.book.owned(e.from) && !claim_source;
+        let to_owned = self.book.owned(e.to) && !claim_target;
+        if !claim_source
+            && !claim_target
+            && (!from_owned && !to_owned
+                || from_owned && to_owned && self.book.owner(e.from) == self.book.owner(e.to))
         {
             return Ok(());
         }
@@ -2817,7 +3073,12 @@ impl Fold<'_> {
             .filter(|(_, c)| {
                 c.remaining > Money::ZERO
                     && c.amount.unit == q.unit
-                    && (if from_owned && to_owned {
+                    && (if claim_source {
+                        c.creditor == e.from
+                            && (e.selector == Sym(0) || c.codes.contains(&e.selector))
+                    } else if claim_target {
+                        c.debtor == e.to && (e.selector == Sym(0) || c.codes.contains(&e.selector))
+                    } else if from_owned && to_owned {
                         self.book.owned(c.debtor)
                             && self.book.owned(c.creditor)
                             && self.book.owner(c.debtor) == self.book.owner(e.from)
@@ -2832,17 +3093,17 @@ impl Fold<'_> {
             .collect();
         candidates.sort_unstable_by_key(|&i| {
             let c = &self.run.claims[i];
-            (
-                !e.codes.iter().any(|&code| {
+            let named = e
+                .codes
+                .iter()
+                .position(|&code| {
                     c.codes.iter().any(|&alias| {
                         code == alias
                             || self.book.text(code).trim_start_matches('^') == self.book.text(alias)
                     })
-                }),
-                c.remaining != amount,
-                c.due,
-                c.anchor,
-            )
+                })
+                .unwrap_or(usize::MAX);
+            (named, c.remaining != exact, c.made, i)
         });
         for i in candidates {
             if amount.is_zero() {
@@ -2854,13 +3115,29 @@ impl Fold<'_> {
             c.remaining = c.remaining.checked_sub(paid).ok_or_else(Fault::overflow)?;
             amount = amount.checked_sub(paid).ok_or_else(Fault::overflow)?;
             self.run.settlements.push(Settlement {
-                claim: c.anchor,
-                payment: e.anchor,
-                day: e.day,
+                claim: ClaimId(i),
+                posting: match origin {
+                    HistoryOrigin::Posting(index) => PostId(index),
+                    _ => unreachable!("a settlement has a posting"),
+                },
                 amount: paid,
-                cause: self.controls.settlement_cause(e),
             });
             self.record_claim(i, e.day, origin);
+        }
+        if (claim_source || claim_target) && amount > Money::ZERO {
+            return Err(Fault::new(
+                Code::Insufficient,
+                "the selected claims do not cover this settlement",
+            ));
+        }
+        if matching.is_some()
+            && let Some(payment) = &mut self.payment_match
+        {
+            payment.remaining.value = payment
+                .remaining
+                .value
+                .checked_sub(q.value)
+                .ok_or_else(Fault::overflow)?;
         }
         Ok(())
     }
@@ -2868,10 +3145,15 @@ impl Fold<'_> {
         &mut self,
         cause: Anchor,
         day: Day,
-        payment: Anchor,
+        posting: PostId,
     ) -> Result<(), Fault> {
-        let mut net = BTreeMap::<Anchor, Money>::new();
-        for settlement in self.run.settlements.iter().filter(|s| s.source() == cause) {
+        let mut net = BTreeMap::<ClaimId, Money>::new();
+        for settlement in self
+            .run
+            .settlements
+            .iter()
+            .filter(|s| s.source(&self.run) == cause)
+        {
             let value = net.entry(settlement.claim).or_default();
             *value = value
                 .checked_add(settlement.amount)
@@ -2881,14 +3163,7 @@ impl Fold<'_> {
             if amount <= Money::ZERO {
                 continue;
             }
-            let index = self
-                .run
-                .claims
-                .iter()
-                .position(|c| c.anchor == claim)
-                .ok_or_else(|| {
-                    Fault::new(Code::UnknownName, "settlement refers to an absent claim")
-                })?;
+            let index = claim.0;
             self.undo
                 .push(Undo::Claim(index, self.run.claims[index].remaining));
             let remaining = self.run.claims[index]
@@ -2902,13 +3177,15 @@ impl Fold<'_> {
                 ));
             }
             self.run.claims[index].remaining = remaining;
-            self.record_claim(index, day, HistoryOrigin::Source(payment));
+            self.record_claim(
+                index,
+                day,
+                HistoryOrigin::Source(self.run.postings[posting.0].anchor),
+            );
             self.run.settlements.push(Settlement {
                 claim,
-                payment,
-                day,
+                posting,
                 amount: -amount,
-                cause: Some(cause),
             });
         }
         Ok(())
@@ -2916,9 +3193,6 @@ impl Fold<'_> {
     fn post_payment(&mut self, posted: Option<Event>) -> Result<(), Fault> {
         if let Some(posted) = posted {
             self.post(&posted, Money::ZERO)?;
-            if posted.reversal {
-                self.reverse_settlements(posted.cause.unwrap(), posted.day, posted.anchor)?;
-            }
         }
         Ok(())
     }
@@ -3018,6 +3292,7 @@ impl Fold<'_> {
         let mut event = e.clone();
         event.action = Action::Transfer;
         event.purpose = p.purpose;
+        event.object = p.object;
         event.owner = self.book.owner(p.holding);
         event.from = if p.incoming { p.party } else { p.holding };
         event.to = if p.incoming { p.holding } else { p.party };
@@ -3080,6 +3355,7 @@ impl Fold<'_> {
             self.run.loans.insert(p.name, state);
             event.to = p.party;
             event.purpose = p.purpose;
+            event.object = p.object;
             event.quantity = Some(Quantity::new(
                 principal
                     .checked_add(interest)
@@ -3224,11 +3500,17 @@ impl Fold<'_> {
         hash.update(&due.epoch_days().to_le_bytes());
         let mut anchor = Anchor::default();
         anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-        self.add_claim(
+        let id = self.add_claim(
             Claim {
                 anchor,
                 debtor: terms.party,
                 creditor: self.book.owner(terms.holding),
+                owner: self.book.owner(terms.holding),
+                origin: ClaimOrigin::Generated {
+                    contract: terms.name,
+                    recognized: due,
+                },
+                object: terms.object,
                 amount,
                 remaining: amount.value,
                 due,
@@ -3239,6 +3521,22 @@ impl Fold<'_> {
             },
             HistoryOrigin::Source(anchor),
         );
+        let mut event = Event::at(found, terms.party, Action::Claim, terms.location, anchor);
+        event.to = self.book.owner(terms.holding);
+        event.owner = event.to;
+        event.quantity = Some(amount);
+        event.purpose = terms.purpose;
+        event.object = terms.object;
+        event.covers = Some((due, due));
+        self.rules(
+            &event,
+            Movement::new(
+                amount,
+                amount,
+                self.run.realizations.len(),
+                crate::recognition::Fact::Claim(id),
+            ),
+        )?;
         Ok(())
     }
     fn monitor(&mut self) {
@@ -3904,6 +4202,30 @@ mod tape_tests {
         assert_eq!(
             Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap()),
             parent
+        );
+    }
+    #[test]
+    fn recognition_ids_and_history_survive_shared_prefix_and_repeated_branches() {
+        let source = "use std\nbase USD\npurpose design : income\n  law income\n    on flow\n    count amount as receipts\nentity me\n  books accrual\naccount checking : bank\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 ann owes me 300 USD #design ^i1\n2026-01-20 ann -> checking 100 USD ^pay\n2026-01-25 ^pay returned\n2026-02-01 ann -> checking 50 USD #design\n2026-02-15 ^i1 waived \"not collected\"\n";
+        let book = crate::compile(vec![Source::new("recognition.ax", source)]);
+        let at = day("2026-01-15");
+        let until = day("2026-03-01");
+        let mut continuation = Continuation::new(&book, at, until, &[]);
+        let mut worker = continuation.clone();
+        let full = evaluate(&book, until);
+        assert!(!full.has_errors(), "{:?}", full.diagnostics);
+        let expected = super::continuation_tests::observable(&full);
+        assert_eq!(
+            continuation.with_events(&[], super::continuation_tests::observable),
+            expected
+        );
+        assert_eq!(
+            worker.with_events(&[], super::continuation_tests::observable),
+            expected
+        );
+        assert_eq!(
+            worker.with_events(&[], super::continuation_tests::observable),
+            expected
         );
     }
 }

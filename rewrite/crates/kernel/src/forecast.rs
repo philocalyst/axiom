@@ -26,7 +26,7 @@ pub struct Stream {
 pub fn streams(book: &Book, run: &Run) -> Vec<Stream> {
     let mut groups = BTreeMap::<(Sym, Sym, Sym), Vec<_>>::new();
     for p in &run.postings {
-        if p.cause.is_some()
+        if p.cause.parent().is_some()
             || book.promises.iter().any(|plan| {
                 plan.holding == p.from && plan.party == p.to
                     || plan.holding == p.to && plan.party == p.from

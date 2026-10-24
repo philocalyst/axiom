@@ -1,0 +1,28 @@
+use std
+base USD
+purpose design : income
+  law receipts
+    on flow
+    count amount as receipts
+  law running
+    on flow
+    count total(ever) as running
+purpose retail : income
+purpose fees : spending
+budget fees 100 USD yearly
+entity me
+  books accrual
+entity ann
+entity stripe
+account checking : bank
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 ann owes me ^i1 due 2026-02-01
+  300 USD #design ^line-design
+    100 USD #retail
+2026-01-03 me owes stripe 80 USD #fees ^b1
+2026-01-20 ann -> checking 100 USD ^line-design
+2026-02-10 checking -> stripe 30 USD ^b1
+2026-02-15 ^i1 waived "not collected"
+2026-02-15 ^b1 waived "credit"
+2026-03-01 ann -> checking 50 USD #design

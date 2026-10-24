@@ -101,10 +101,28 @@ impl Run {
                     location: Some(claim.location),
                 };
                 [
-                    book.owned(claim.creditor)
-                        .then(|| holding(claim.debtor, claim.creditor, HoldingKind::Receivable)),
-                    book.owned(claim.debtor)
-                        .then(|| holding(claim.creditor, claim.debtor, HoldingKind::Payable)),
+                    book.owned(claim.creditor).then(|| {
+                        holding(
+                            if book.is_claim(claim.creditor) {
+                                claim.creditor
+                            } else {
+                                claim.debtor
+                            },
+                            claim.creditor,
+                            HoldingKind::Receivable,
+                        )
+                    }),
+                    book.owned(claim.debtor).then(|| {
+                        holding(
+                            if book.is_claim(claim.debtor) {
+                                claim.debtor
+                            } else {
+                                claim.creditor
+                            },
+                            claim.debtor,
+                            HoldingKind::Payable,
+                        )
+                    }),
                 ]
                 .into_iter()
                 .flatten()

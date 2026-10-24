@@ -108,9 +108,15 @@ impl Fold<'_> {
             account: event.from,
             unit: expected.unit,
         };
-        let raw = self.run.index.get(&key).map_or(Money::ZERO, |&position| {
-            self.run.positions[position].balance
-        });
+        let raw = if self.has_claim_places && self.book.is_claim(event.from) {
+            self.inventory(event.from, expected.unit)
+                .map_err(|error| Fault::new(error.code(), error.to_string()))?
+                .balance
+        } else {
+            self.run.index.get(&key).map_or(Money::ZERO, |&position| {
+                self.run.positions[position].balance
+            })
+        };
         let debt = self.book.is_debt(event.from);
         let actual = if debt { -raw } else { raw };
         let difference = expected

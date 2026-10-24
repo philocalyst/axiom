@@ -31,10 +31,15 @@ impl Contracts {
     }
     pub(crate) fn endpoints_mut(
         &mut self,
-    ) -> impl Iterator<Item = (&mut Sym, &mut Sym, super::Location)> {
-        self.rows
-            .iter_mut()
-            .map(|promise| (&mut promise.holding, &mut promise.party, promise.location))
+    ) -> impl Iterator<Item = (&mut Sym, &mut Sym, &mut Sym, super::Location)> {
+        self.rows.iter_mut().map(|promise| {
+            (
+                &mut promise.holding,
+                &mut promise.party,
+                &mut promise.object,
+                promise.location,
+            )
+        })
     }
     pub(crate) fn reset_indexes_mut(
         &mut self,

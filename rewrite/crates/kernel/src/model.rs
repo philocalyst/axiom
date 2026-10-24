@@ -273,6 +273,7 @@ pub struct Commodity {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Mode {
+    Opening,
     Posted,
     Pending,
     Planned,
@@ -287,6 +288,7 @@ pub enum Action {
     Price,
     Measure,
     Claim,
+    ClaimItems(u32),
     Settle,
     Void,
     Returned,
@@ -477,6 +479,7 @@ pub struct Promise {
     pub start: Day,
     pub end: Day,
     pub purpose: Sym,
+    pub object: Sym,
     pub grace: Option<CalendarSpan>,
     pub deadline: Option<CalendarSpan>,
     pub location: Location,
@@ -1296,6 +1299,7 @@ impl Book {
                         | Action::Assert
                         | Action::Keep
                         | Action::Claim
+                        | Action::ClaimItems(_)
                 )
             })
             .map(|event| event.day)
@@ -1371,6 +1375,9 @@ impl Book {
             Some("exact") => Relief::Exact,
             _ => Relief::Fifo,
         }
+    }
+    pub fn is_claim(&self, name: Sym) -> bool {
+        self.is_a(name, "claim") || self.property(name, "claim").is_some()
     }
     pub fn owner(&self, name: Sym) -> Sym {
         if self.owners.contains(&name) {

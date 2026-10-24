@@ -132,3 +132,32 @@ test('forecast sampling preserves a full seed with three observed amounts', asyn
     ledger.free();
   }
 });
+
+test('claim recognition shares source facts across laws, flow and budgets', async () => {
+  const ledger = new Ledger('2026-04-01');
+  try {
+    const text = await readFile(
+      new URL('../../crates/kernel/tests/fixtures/claim-recognition.ax', import.meta.url),
+      'utf8',
+    );
+    ledger.load(JSON.stringify([{ path: 'claim-recognition.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const query = (view, extra = {}) =>
+      JSON.parse(ledger.query(JSON.stringify({ view, ...extra })));
+    const flow = query('flow');
+    const recognized = Object.fromEntries(
+      flow.rows.map((row) => {
+        const [purpose, amount] = flow.cells.slice(row.cells.start, row.cells.end);
+        return [purpose.value, Number(amount.value.value)];
+      }),
+    );
+    assert.deepEqual(recognized, { design: 150, retail: 0, fees: -30 });
+    const amounts = (table) =>
+      table.cells.filter((cell) => cell.type === 'amount').map((cell) => Number(cell.value.value));
+    assert.deepEqual(amounts(query('balance')), [1120]);
+    assert.deepEqual(amounts(query('budget')), [100, 30, 70]);
+    assert.deepEqual(amounts(query('tax')), [350, 450]);
+  } finally {
+    ledger.free();
+  }
+});

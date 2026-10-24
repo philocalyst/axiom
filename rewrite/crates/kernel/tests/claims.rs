@@ -42,7 +42,7 @@ opening 2026-01-01
     assert_eq!(book.run().written_off.len(), 1);
     let off = &book.run().written_off[0];
     assert_eq!(off.quantity.value, money("200"));
-    assert_eq!(off.made.to_string(), "2026-01-02");
+    assert_eq!(off.claim(book.run()).made.to_string(), "2026-01-02");
     assert_eq!(book.book().text(off.description), "not collected");
     assert_eq!(
         book.run()
@@ -318,7 +318,7 @@ fn reports_laws_and_forecasts_share_economic_wealth_but_available_remains_cash()
             "axiom.ax",
             "account checking : bank
 law observe
-  on 2026-01-11
+  by 2026-01-11
   count me.balance as wealth
   count checking.balance as cash
 opening 2026-01-01

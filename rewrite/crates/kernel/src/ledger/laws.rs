@@ -12,7 +12,15 @@ struct Occurrence {
     supplied: std::ops::Range<usize>,
 }
 #[derive(Clone, Copy)]
+struct Focus {
+    purpose: Sym,
+    object: Sym,
+    owner: Sym,
+    covers: Option<(Day, Day)>,
+}
+#[derive(Clone, Copy)]
 struct Occasion {
+    focus: Option<Focus>,
     event: usize,
     // Components share a calendar event while retaining distinct audit causes.
     anchor: Anchor,
@@ -20,6 +28,17 @@ struct Occasion {
     realized: Option<usize>,
     amount: Quantity,
     depth: u16,
+}
+impl Occasion {
+    fn covers(self, event: &Event) -> Option<(Day, Day)> {
+        self.focus.map_or(event.covers, |focus| focus.covers)
+    }
+    fn purpose(self, event: &Event) -> Sym {
+        self.focus.map_or(event.purpose, |focus| focus.purpose)
+    }
+    fn object(self, event: &Event) -> Sym {
+        self.focus.map_or(event.object, |focus| focus.object)
+    }
 }
 #[derive(Clone)]
 struct RuleFrame {
@@ -127,6 +146,9 @@ impl Fold<'_> {
         self.fire(event, Money::ZERO, Selection::Timed { binding, terminal })
     }
     pub(super) fn rules(&mut self, event: &Event, movement: Movement) -> Result<(), Fault> {
+        if self.book.governance.places.is_empty() && self.book.governance.owners.is_empty() {
+            return Ok(());
+        }
         self.fire(event, movement.gain, Selection::Flow(movement))
     }
     /// A permission is the same program, run in a nested transaction and
@@ -144,6 +166,7 @@ impl Fold<'_> {
                 .filter(|binding| binding.active(event.day))
             {
                 let input = Occasion {
+                    focus: None,
                     event: 0,
                     anchor: event.anchor,
                     gain: Money::ZERO,
@@ -205,6 +228,7 @@ impl Fold<'_> {
                         && binding.active(event.day)
                     {
                         let input = Occasion {
+                            focus: None,
                             event: 0,
                             anchor: event.anchor,
                             gain,
@@ -223,10 +247,11 @@ impl Fold<'_> {
                 }
             }
             Selection::Flow(movement) => {
-                self.queue_rules(&mut machine.tasks, 0, event, &movement, 0)
+                self.queue_rules(&mut machine.tasks, 0, event, &movement, 0)?
             }
             Selection::Timed { binding, terminal } => {
                 let input = Occasion {
+                    focus: None,
                     event: 0,
                     anchor: event.anchor,
                     gain,
@@ -336,7 +361,7 @@ impl Fold<'_> {
                                 &machine.events[event].event,
                                 &movement,
                                 depth,
-                            );
+                            )?;
                         }
                     }
                 }
@@ -358,9 +383,10 @@ impl Fold<'_> {
         event: &Event,
         movement: &Movement,
         depth: u16,
-    ) {
+    ) -> Result<(), Fault> {
         let (out, incoming) = movement.quantities;
         let input = Occasion {
+            focus: None,
             event: event_index,
             anchor: event.anchor,
             gain: movement.gain,
@@ -415,6 +441,7 @@ impl Fold<'_> {
                 }
                 sort_tasks(&mut tasks[start..]);
             } else {
+                let first = tasks.len();
                 self.queue_trigger(
                     tasks,
                     event,
@@ -428,8 +455,45 @@ impl Fold<'_> {
                     },
                     trigger,
                 );
+                if trigger == Trigger::Post && movement.fact.has_purpose(&self.run) {
+                    let mut pieces = crate::recognition::Pieces::new();
+                    crate::recognition::project(self.book, &self.run, movement.fact, &mut pieces)
+                        .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
+                    for piece in pieces {
+                        if piece.change == crate::recognition::Change::TakeBack {
+                            continue;
+                        }
+                        let projected = Occasion {
+                            amount: piece.measure.quantity,
+                            focus: Some(Focus {
+                                purpose: piece.purpose,
+                                object: piece.object,
+                                owner: piece.owner,
+                                covers: piece.covers(),
+                            }),
+                            ..input
+                        };
+                        for endpoint in [piece.purpose, piece.object] {
+                            if endpoint == Sym(0) {
+                                continue;
+                            }
+                            for &binding in self
+                                .book
+                                .governance
+                                .places
+                                .get(&(trigger, endpoint))
+                                .into_iter()
+                                .flatten()
+                            {
+                                self.queue_binding(tasks, binding, projected, event, trigger);
+                            }
+                        }
+                    }
+                    sort_tasks(&mut tasks[first..]);
+                }
             }
         }
+        Ok(())
     }
     fn queue_trigger(
         &self,
@@ -446,7 +510,7 @@ impl Fold<'_> {
         let endpoints = match trigger {
             Trigger::In => [event.to, Sym(0), Sym(0), Sym(0)],
             Trigger::Out | Trigger::Gain => [from, Sym(0), Sym(0), Sym(0)],
-            Trigger::Post => [event.from, event.to, event.purpose, event.object],
+            Trigger::Post => [event.from, event.to, Sym(0), Sym(0)],
             _ => [event.from, event.to, Sym(0), Sym(0)],
         };
         for (slot, endpoint) in endpoints.into_iter().enumerate() {
@@ -513,12 +577,15 @@ impl Fold<'_> {
         event: &Event,
         trigger: Trigger,
     ) {
-        let window = event.covers.unwrap_or((event.day, event.day));
+        let window = input.covers(event).unwrap_or((event.day, event.day));
         if !binding.overlaps(window.0, window.1) {
             return;
         }
         if binding.subject == Sym(0) {
-            binding.subject = self.book.governance.household(event.owner, event.day);
+            binding.subject = self.book.governance.household(
+                input.focus.map_or(event.owner, |focus| focus.owner),
+                event.day,
+            );
         }
         if matches!(trigger, Trigger::In | Trigger::Out)
             && self.book.contains(binding.subject, event.from, event.day)
@@ -707,8 +774,14 @@ impl Fold<'_> {
                         let mut id = [0; 16];
                         id.copy_from_slice(&hash.finalize().as_bytes()[..16]);
                         let anchor = Anchor(id);
-                        let owner = binding_owner(book, event, subject);
-                        let recognized = event.covers.map_or(event.day, |window| window.0);
+                        let owner = frame.input.focus.map_or_else(
+                            || binding_owner(book, event, subject),
+                            |focus| focus.owner,
+                        );
+                        let recognized = frame
+                            .input
+                            .covers(event)
+                            .map_or(event.day, |window| window.0);
                         self.run.effects.push(Effect {
                             anchor,
                             cause: Some(frame.input.anchor),
@@ -771,12 +844,12 @@ impl Fold<'_> {
                                     .rounded(book.precision(unit)),
                             );
                             derived.purpose = if flow.purpose == Sym(0) {
-                                event.purpose
+                                frame.input.purpose(event)
                             } else {
                                 flow.purpose
                             };
                             derived.object = if flow.object == Sym(0) {
-                                event.object
+                                frame.input.object(event)
                             } else {
                                 flow.object
                             };
@@ -890,11 +963,17 @@ impl Fold<'_> {
         if quantity.value.is_zero() {
             return Ok(());
         }
-        let owner = binding_owner(self.book, event, subject);
+        let owner = frame.input.focus.map_or_else(
+            || binding_owner(self.book, event, subject),
+            |focus| focus.owner,
+        );
         let base = self.value(quantity, event.day)?;
-        let measure =
-            Measure::covered(event.day, Quantity::new(base, self.book.base), event.covers);
-        let (from, until) = event.covers.unwrap_or((event.day, event.day));
+        let measure = Measure::covered(
+            event.day,
+            Quantity::new(base, self.book.base),
+            frame.input.covers(event),
+        );
+        let (from, until) = frame.input.covers(event).unwrap_or((event.day, event.day));
         if from > until {
             return Err(Fault::new(
                 Code::InvalidDate,
@@ -1087,8 +1166,22 @@ impl<'a> Context<'a> {
         }
         Ok(endpoint)
     }
+    fn focus(&self) -> Option<Focus> {
+        self.frame.and_then(|frame| frame.input.focus)
+    }
+    fn covers(&self) -> Option<(Day, Day)> {
+        self.frame
+            .map_or(self.event.covers, |frame| frame.input.covers(self.event))
+    }
+    fn purpose(&self) -> Sym {
+        self.frame
+            .map_or(self.event.purpose, |frame| frame.input.purpose(self.event))
+    }
     fn owner(&self) -> Sym {
-        binding_owner(self.book, self.event, self.subject())
+        self.focus().map_or_else(
+            || binding_owner(self.book, self.event, self.subject()),
+            |focus| focus.owner,
+        )
     }
     fn property(&self, subject: Sym, name: &str) -> Result<Value, expr::Error> {
         if self.book.is_asset(subject) {
@@ -1282,8 +1375,7 @@ impl<'a> Context<'a> {
         )
     }
     fn year(&self) -> i32 {
-        self.event
-            .covers
+        self.covers()
             .map_or(self.event.day, |window| window.0)
             .year()
     }
@@ -1298,7 +1390,7 @@ impl<'a> Context<'a> {
                 1,
             )
             .ok_or(expr::Error::Arithmetic)?,
-            None => self.event.covers.map_or(self.event.day, |window| window.0),
+            None => self.covers().map_or(self.event.day, |window| window.0),
         };
         let keys: SmallVec<[Sym; 2]> = args
             .iter()
@@ -1329,9 +1421,16 @@ impl<'a> Context<'a> {
         }
     }
     fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
-        let target = args.first().copied().unwrap_or(Value::Name(self.subject()));
+        let shorthand = args.first().is_some_and(|value| matches!(value, Value::Name(name) if matches!(self.book.text(*name), "week" | "month" | "year" | "ever")));
+        let target = if shorthand {
+            Value::Name(self.focus().map_or(self.subject(), |focus| focus.purpose))
+        } else {
+            args.first().copied().unwrap_or(Value::Name(
+                self.focus().map_or(self.subject(), |focus| focus.purpose),
+            ))
+        };
         let window = args
-            .get(1)
+            .get(usize::from(!shorthand))
             .and_then(|v| {
                 if let Value::Name(s) = v {
                     Some(self.book.text(*s))
@@ -1340,8 +1439,8 @@ impl<'a> Context<'a> {
                 }
             })
             .unwrap_or("ever");
-        let anchor = if self.event.period_end {
-            self.event.covers.map_or(self.event.day, |window| window.0)
+        let anchor = if self.event.period_end || self.focus().is_some() {
+            self.covers().map_or(self.event.day, |window| window.0)
         } else {
             self.event.day
         };
@@ -1361,8 +1460,7 @@ impl<'a> Context<'a> {
             _ => Day::MAX,
         };
         let day = boundary.min(
-            self.event
-                .covers
+            self.covers()
                 .filter(|_| self.event.period_end)
                 .map_or(self.event.day, |window| window.1),
         );
@@ -1373,7 +1471,7 @@ impl<'a> Context<'a> {
         };
         let name = self.book.text(target);
         let policy = args
-            .get(2)
+            .get(if shorthand { 1 } else { 2 })
             .map(|value| match value {
                 Value::Name(name) => self.book.text(*name).parse(),
                 _ => Err("recognition policy must be a name"),
@@ -1381,29 +1479,8 @@ impl<'a> Context<'a> {
             .transpose()
             .map_err(expr::Error::Type)?
             .unwrap_or_default();
-        let mut sum = Money::ZERO;
-        for p in &self.run.postings {
-            let matches = match name {
-                "in" => {
-                    self.book.contains(self.subject(), p.to, p.day)
-                        && !self.book.contains(self.subject(), p.from, p.day)
-                }
-                "out" => {
-                    self.book.contains(self.subject(), p.from, p.day)
-                        && !self.book.contains(self.subject(), p.to, p.day)
-                }
-                "gain" => true,
-                _ => p.purpose == target || self.book.is_a(p.purpose, name),
-            };
-            if !matches {
-                continue;
-            }
-            let measure = if name == "gain" {
-                crate::recognition::Measure::impulse(p.day, Quantity::new(p.gain, self.book.base))
-            } else {
-                p.measure()
-            };
-            let mut value = measure
+        let recognized = |measure: crate::recognition::Measure| {
+            measure
                 .recognize(
                     start,
                     day,
@@ -1415,17 +1492,53 @@ impl<'a> Context<'a> {
                     Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
                     Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
                     _ => expr::Error::Arithmetic,
-                })?;
-            if self.book.is_a(target, "spending")
-                && self.book.owned(p.to)
-                && !self.book.owned(p.from)
-                || self.book.is_a(target, "income")
-                    && self.book.owned(p.from)
-                    && !self.book.owned(p.to)
-            {
-                value = -value;
+                })
+        };
+        let mut sum = Money::ZERO;
+        if !matches!(name, "in" | "out" | "gain") {
+            for piece in self.run.purpose_pieces(self.book) {
+                let piece = piece.map_err(|_| expr::Error::Arithmetic)?;
+                if piece.owner != self.owner()
+                    || !(piece.purpose == target || self.book.is_a(piece.purpose, name))
+                {
+                    continue;
+                }
+                let value = recognized(piece.measure)?
+                    .checked_mul(Money::from(piece.sign(self.book)))
+                    .ok_or(expr::Error::Arithmetic)?;
+                sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
             }
-            sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
+        } else if name == "gain" {
+            for post in &self.run.postings {
+                let value = recognized(crate::recognition::Measure::impulse(
+                    post.day,
+                    Quantity::new(post.gain, self.book.base),
+                ))?;
+                sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
+            }
+        } else {
+            let claims = self
+                .run
+                .claims
+                .iter()
+                .filter(|claim| !matches!(claim.origin, ClaimOrigin::Opening))
+                .map(|claim| (claim.debtor, claim.creditor, claim.measure()));
+            let posts = self
+                .run
+                .postings
+                .iter()
+                .map(|post| (post.from, post.to, post.measure()));
+            for (from, to, measure) in posts.chain(claims) {
+                let incoming = self.book.contains(self.subject(), to, measure.occurred)
+                    && !self.book.contains(self.subject(), from, measure.occurred);
+                let outgoing = self.book.contains(self.subject(), from, measure.occurred)
+                    && !self.book.contains(self.subject(), to, measure.occurred);
+                if if name == "in" { incoming } else { outgoing } {
+                    sum = sum
+                        .checked_add(recognized(measure)?)
+                        .ok_or(expr::Error::Arithmetic)?;
+                }
+            }
         }
         Ok(self.amount(sum, self.book.base))
     }
@@ -1610,7 +1723,7 @@ impl Environment for Context<'_> {
                     );
                 }
                 Owner => return Ok(self.receiver(self.owner())),
-                Purpose => return Ok(Value::Name(self.event.purpose)),
+                Purpose => return Ok(Value::Name(self.purpose())),
                 Date => return Ok(Value::Date(self.event.day)),
             }
         }

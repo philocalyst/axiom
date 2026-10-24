@@ -327,11 +327,21 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
         View::Flow => {
             let mut table = Table::new(snapshot, "Flow", &["Purpose", "Amount"]);
             let mut totals = BTreeMap::<Sym, Money>::new();
-            for p in &run.postings {
-                if !matches(p.purpose) || belongs(p.from) == belongs(p.to) {
+            for piece in run.purpose_pieces(book) {
+                let p = match piece {
+                    Ok(piece) => piece,
+                    Err((code, location)) => {
+                        table.diagnostics.push(report_error(code, location));
+                        continue;
+                    }
+                };
+                if !matches(p.purpose)
+                    || belongs(p.ends.0) == belongs(p.ends.1)
+                    || owner.is_some_and(|owner| !book.contains(owner, p.owner, p.measure.occurred))
+                {
                     continue;
                 }
-                let value = p.measure().recognize(
+                let value = p.measure.recognize(
                     range.0,
                     range.1,
                     q.recognition,
@@ -340,7 +350,12 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 );
                 match value {
                     Ok(value) => {
-                        let signed = if belongs(p.from) { -value } else { value };
+                        let signed = value * Money::from(p.sign(book));
+                        let signed = if book.is_a(p.purpose, "spending") {
+                            -signed
+                        } else {
+                            signed
+                        };
                         let current = totals.entry(p.purpose).or_default();
                         if let Some(sum) = current.checked_add(signed) {
                             *current = sum;
@@ -565,7 +580,14 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 }
                 table.push(
                     [
-                        text(book, c.debtor),
+                        text(
+                            book,
+                            if c.debtor == Sym(0) {
+                                c.creditor
+                            } else {
+                                c.debtor
+                            },
+                        ),
                         text(book, c.creditor),
                         date(c.due),
                         amount(book, c.amount),
@@ -718,7 +740,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 &["Date", "Fact", "Amount", "Cause"],
             );
             for off in &run.written_off {
-                let claim = run.claims.iter().find(|claim| claim.anchor == off.claim);
+                let claim = Some(off.claim(run));
                 if let Some(claim) = claim
                     && (owner.is_some_and(|owner| {
                         !book.contains(owner, claim.creditor, off.day)
@@ -739,7 +761,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         date(off.day),
                         description.into(),
                         amount(book, off.quantity),
-                        off.claim.to_string().into(),
+                        off.claim(run).anchor.to_string().into(),
                     ],
                     Some(off.anchor),
                     Some(off.location),
@@ -852,7 +874,51 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     );
                 }
             }
-            for p in &run.postings {
+            if target.is_some_and(|target| target.namespace() == Namespace::Purpose) {
+                for piece in run.purpose_pieces(book) {
+                    let piece = match piece {
+                        Ok(piece) => piece,
+                        Err((code, location)) => {
+                            table.diagnostics.push(report_error(code, location));
+                            continue;
+                        }
+                    };
+                    if !matches(piece.purpose)
+                        || owner.is_some_and(|owner| {
+                            !book.contains(owner, piece.owner, piece.measure.occurred)
+                        })
+                    {
+                        continue;
+                    }
+                    let sign = piece.sign(book);
+                    if sign == 0 {
+                        continue;
+                    }
+                    let quantity = Quantity::new(
+                        piece.measure.quantity.value * Money::from(sign),
+                        piece.measure.quantity.unit,
+                    );
+                    table.push(
+                        [
+                            date(
+                                piece
+                                    .covers()
+                                    .map_or(piece.measure.occurred, |window| window.0),
+                            ),
+                            format!("recognized {}", book.text(piece.purpose)).into(),
+                            amount(book, quantity),
+                            piece.anchor.to_string().into(),
+                        ],
+                        Some(piece.anchor),
+                        Some(piece.location),
+                    );
+                }
+            }
+            for p in run
+                .postings
+                .iter()
+                .filter(|_| !target.is_some_and(|target| target.namespace() == Namespace::Purpose))
+            {
                 if owner.is_some_and(|owner| {
                     !book.contains(owner, p.from, p.day) && !book.contains(owner, p.to, p.day)
                 }) {
@@ -870,7 +936,9 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                             date(p.day),
                             format!("{} → {}", book.text(p.from), book.text(p.to)).into(),
                             amount(book, p.quantity),
-                            p.cause.map_or(Cell::Empty, |a| a.to_string().into()),
+                            p.cause
+                                .parent()
+                                .map_or(Cell::Empty, |a| a.to_string().into()),
                         ],
                         Some(p.anchor),
                         Some(p.location),
@@ -953,11 +1021,19 @@ fn budget<'a>(
             at.month_start()
         };
         let mut spent = Some(Money::ZERO);
-        for p in &run.postings {
+        for piece in run.purpose_pieces(book) {
+            let p = match piece {
+                Ok(piece) => piece,
+                Err((code, location)) => {
+                    table.diagnostics.push(report_error(code, location));
+                    spent = None;
+                    continue;
+                }
+            };
             if p.purpose != b.purpose && !book.is_a(p.purpose, book.text(b.purpose)) {
                 continue;
             }
-            match p.measure().recognize(
+            match p.measure.recognize(
                 start,
                 at,
                 recognition,
@@ -965,7 +1041,7 @@ fn budget<'a>(
                 |quantity, day| run.convert(quantity, b.limit.unit, day),
             ) {
                 Ok(value) => {
-                    let signed = if book.owned(p.to) && !book.owned(p.from) {
+                    let signed = if p.direction == Some(crate::recognition::Direction::In) {
                         -value
                     } else {
                         value

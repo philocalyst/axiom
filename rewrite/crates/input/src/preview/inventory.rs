@@ -204,7 +204,7 @@ impl Inventory {
             let direct = source(posted.anchor);
             let event = match direct {
                 Some(event) if matches!(event.action, Action::Settle | Action::Returned) => {
-                    posted.cause.and_then(source)
+                    source(posted.source())
                 }
                 other => other,
             };

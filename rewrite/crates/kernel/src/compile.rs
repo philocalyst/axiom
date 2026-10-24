@@ -721,7 +721,7 @@ impl Compiler<'_> {
                             (start <= end).then_some((start, end))
                         })();
                         if let Some((start, end)) = covered {
-                            self.event(doc, file, node, start, Some((start, end)));
+                            self.event(doc, file, node, start, Some((start, end)), false);
                         } else {
                             self.error(
                                 Code::InvalidDate,
@@ -730,7 +730,7 @@ impl Compiler<'_> {
                             );
                         }
                     } else if let Some(day) = date_context(first, year, month) {
-                        self.event(doc, file, node, day, None);
+                        self.event(doc, file, node, day, None, false);
                     } else {
                         self.error(
                             Code::Syntax,
@@ -778,6 +778,10 @@ impl Compiler<'_> {
                 file,
                 span: doc.nodes[child].span,
             };
+            if words.get(1).is_some_and(|word| word.text == "owes") {
+                self.event(doc, file, child, day, None, true);
+                continue;
+            }
             let mut event = Event::at(
                 day,
                 Sym(0),
@@ -967,21 +971,26 @@ impl Compiler<'_> {
         node: usize,
         day: Day,
         covers: Option<(Day, Day)>,
+        opening: bool,
     ) {
         let t = doc.words(node);
         let location = Location {
             file,
             span: doc.nodes[node].span,
         };
-        if t.len() < 2 {
+        let subject = usize::from(!opening);
+        if t.len() <= subject {
             self.error(Code::Syntax, location, "a dated line needs a subject");
             return;
         }
-        let from = self.sym(t.at(1).text);
+        let from = self.sym(t.at(subject).text);
         let anchor = self.anchor(file, t);
         let mut e = Event::at(day, from, Action::Keep, location, anchor);
         e.covers = covers;
-        let mut at = 2;
+        if opening {
+            e.mode = Mode::Opening;
+        }
+        let mut at = subject + 1;
         if t.get(at).is_some_and(|t| t.text == "[") {
             let start = at + 1;
             while at < t.len() && t.at(at).text != "]" {
@@ -1108,7 +1117,7 @@ impl Compiler<'_> {
             }
             "=" => {
                 at += 1;
-                e.action = if is_unit(t.at(1).text) {
+                e.action = if is_unit(t.at(subject).text) {
                     Action::Price
                 } else {
                     Action::Assert
@@ -1144,17 +1153,6 @@ impl Compiler<'_> {
                 if let Some((q, n)) = self.amount(t.slice(at..), location) {
                     e.quantity = Some(q);
                     at += n;
-                } else {
-                    let mut total = None;
-                    for ch in doc.children(node) {
-                        if let Some((q, _)) = self.amount(doc.words(ch), location) {
-                            total = match total {
-                                None => Some(q),
-                                Some(prev) => prev.checked_add(q),
-                            };
-                        }
-                    }
-                    e.quantity = total;
                 }
             }
             "worked" | "used" => {
@@ -1224,17 +1222,43 @@ impl Compiler<'_> {
         if matches!(
             e.action,
             Action::Keep | Action::End | Action::Waive | Action::Change
-        ) && let Some(name) = self.book.names.get_in(Namespace::Contract, t.at(1).text)
+        ) && let Some(name) = self
+            .book
+            .names
+            .get_in(Namespace::Contract, t.at(subject).text)
         {
             e.from = name;
         }
-        self.tail(&mut e, t.slice(at..));
+        if e.action == Action::Claim {
+            if covers.is_some() {
+                self.error(Code::Unsupported, location, "an owes statement needs one creation day; use an explicitly ranged claim-place flow for covered value");
+                return;
+            }
+            if !self.compound_tail(&mut e, t.slice(at..)) {
+                return;
+            }
+        } else {
+            self.tail(&mut e, t.slice(at..));
+        }
         if e.action == Action::Waive && self.book.text(e.from).starts_with('^') {
             self.book.events.push(e);
             return;
         }
         if matches!(e.action, Action::Change | Action::End | Action::Waive) {
             self.term_change(&e, t.slice(at + usize::from(e.action == Action::Change)..));
+        }
+        if e.action == Action::Claim {
+            let mut children: Vec<_> = doc.children(node).collect();
+            let mut at = 0;
+            while at < children.len() {
+                children.extend(doc.children(children[at]));
+                at += 1;
+            }
+            children.sort_unstable();
+            if !children.is_empty() {
+                let id = self.compound(doc, file, &e, &children, false, None);
+                e.action = Action::ClaimItems(id);
+            }
         }
         self.book.events.push(e);
     }
@@ -1558,7 +1582,7 @@ impl Compiler<'_> {
                 file,
                 span: doc.nodes[child].span,
             };
-            if doc.children(child).next().is_some() {
+            if header.action != Action::Claim && doc.children(child).next().is_some() {
                 self.error(
                     Code::Unsupported,
                     location,
@@ -1723,6 +1747,7 @@ impl Compiler<'_> {
             start: Day::MIN,
             end: Day::MAX,
             purpose: Sym(0),
+            object: Sym(0),
             grace: None,
             deadline: None,
             location,
@@ -1864,6 +1889,11 @@ impl Compiler<'_> {
             }
             if let Some(purpose) = words.iter().find_map(|t| t.text.strip_prefix('#')) {
                 p.purpose = self.purpose_sym(purpose);
+                if let Some(at) = words.iter().position(|word| word.text == "of")
+                    && let Some(object) = words.get(at + 1)
+                {
+                    p.object = self.sym(object.text);
+                }
             }
             for (i, token) in w.iter().enumerate() {
                 match token.text {
@@ -1940,6 +1970,7 @@ impl Compiler<'_> {
             header.to = if p.incoming { p.holding } else { p.party };
             header.quantity = Some(p.amount);
             header.purpose = p.purpose;
+            header.object = p.object;
             p.template = Some(self.compound(doc, file, &header, &legs, true, None));
         }
         p.on.sort_unstable_by_key(|day| day.order());
@@ -3015,8 +3046,8 @@ impl Compiler<'_> {
                 None,
             );
         }
-        for (holding, party, location) in self.book.promises.endpoints_mut() {
-            for name in [holding, party] {
+        for (holding, party, object, location) in self.book.promises.endpoints_mut() {
+            for name in [holding, party, object] {
                 match resolve(*name, None) {
                     Ok(canonical) => *name = canonical,
                     Err(code) => problems.push(Diagnostic::error(

@@ -51,6 +51,15 @@ impl<T> Journal<T> {
     pub fn iter(&self) -> Chain<slice::Iter<'_, T>, slice::Iter<'_, T>> {
         self.prefix().iter().chain(self.appended.iter())
     }
+    pub fn partition_point(&self, predicate: impl Fn(&T) -> bool) -> usize {
+        let prefix = self.prefix();
+        let at = prefix.partition_point(&predicate);
+        if at < prefix.len() {
+            at
+        } else {
+            at + self.appended.partition_point(predicate)
+        }
+    }
     pub fn since(&self, index: usize) -> Chain<slice::Iter<'_, T>, slice::Iter<'_, T>> {
         let prefix = self.prefix();
         prefix[index.min(prefix.len())..].iter().chain(

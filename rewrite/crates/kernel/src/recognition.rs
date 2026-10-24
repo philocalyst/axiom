@@ -183,3 +183,288 @@ fn allocated(
         .and_then(|n| money(n, precision))
         .ok_or(Code::Overflow)
 }
+
+/// Stable canonical rows, projected without retaining another amount journal.
+#[derive(Clone, Copy, Debug)]
+pub enum Fact {
+    Posted(crate::ledger::PostId),
+    Claim(crate::ledger::ClaimId),
+    WrittenOff(usize),
+}
+impl Fact {
+    pub(crate) fn has_purpose(self, run: &crate::Run) -> bool {
+        match self {
+            Self::Posted(id) => {
+                let post = &run.postings[id.0];
+                post.purpose != crate::Sym(0)
+                    || post.object != crate::Sym(0)
+                    || !run.settlements.is_empty() && run.settlements_for(id).next().is_some()
+            }
+            Self::Claim(id) => run.claims[id.0].purpose != crate::Sym(0),
+            Self::WrittenOff(index) => run.written_off[index].claim(run).purpose != crate::Sym(0),
+        }
+    }
+    fn location(self, run: &crate::Run) -> crate::Location {
+        match self {
+            Self::Posted(id) => run.postings[id.0].location,
+            Self::Claim(id) => run.claims[id.0].location,
+            Self::WrittenOff(index) => run.written_off[index].location,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Direction {
+    In,
+    Out,
+}
+impl Direction {
+    fn reversed(self) -> Self {
+        match self {
+            Self::In => Self::Out,
+            Self::Out => Self::In,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Change {
+    Recognize,
+    TakeBack,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Piece {
+    pub purpose: crate::Sym,
+    pub object: crate::Sym,
+    pub owner: crate::Sym,
+    pub measure: Measure,
+    pub direction: Option<Direction>,
+    pub ends: (crate::Sym, crate::Sym),
+    pub change: Change,
+    pub anchor: crate::Anchor,
+    pub location: crate::Location,
+}
+pub type Pieces = smallvec::SmallVec<[Piece; 4]>;
+impl Piece {
+    pub fn covers(self) -> Option<(Day, Day)> {
+        match self.measure.support {
+            Support::On(day) if day == self.measure.occurred => None,
+            Support::On(day) => Some((day, day)),
+            Support::Over { from, until } => Some((from, until)),
+        }
+    }
+    /// Income enters, spending leaves, and transfer purposes count volume.
+    pub fn sign(self, book: &crate::Book) -> i32 {
+        match self.direction {
+            None => 0,
+            Some(_) if book.is_a(self.purpose, "transfer") => {
+                if self.change == Change::TakeBack {
+                    -1
+                } else {
+                    1
+                }
+            }
+            Some(direction) => {
+                if (direction == Direction::Out) == book.is_a(self.purpose, "spending") {
+                    1
+                } else {
+                    -1
+                }
+            }
+        }
+    }
+}
+fn accrual(book: &crate::Book, owner: crate::Sym) -> bool {
+    book.property(owner, "books") == Some("accrual")
+}
+fn claim_direction(book: &crate::Book, claim: &crate::ledger::Claim) -> Direction {
+    if book.owned(claim.creditor) && book.owner(claim.creditor) == claim.owner {
+        Direction::In
+    } else {
+        Direction::Out
+    }
+}
+fn push(out: &mut Pieces, piece: Piece) -> Result<(), Code> {
+    if let Some(previous) = out.iter_mut().find(|previous| {
+        previous.purpose == piece.purpose
+            && previous.object == piece.object
+            && previous.owner == piece.owner
+            && previous.direction == piece.direction
+            && previous.change == piece.change
+            && previous.covers() == piece.covers()
+    }) {
+        previous.measure.quantity = previous
+            .measure
+            .quantity
+            .checked_add(piece.measure.quantity)
+            .ok_or(Code::Overflow)?;
+    } else {
+        out.push(piece);
+    }
+    Ok(())
+}
+/// One rule for purpose laws and reports. The caller reuses its stack buffer.
+pub fn project(
+    book: &crate::Book,
+    run: &crate::Run,
+    fact: Fact,
+    out: &mut Pieces,
+) -> Result<(), Code> {
+    use crate::ledger::PostingCause;
+    out.clear();
+    let made = |claim: &crate::ledger::Claim| Piece {
+        purpose: claim.purpose,
+        object: claim.object,
+        owner: claim.owner,
+        measure: claim.measure(),
+        direction: Some(claim_direction(book, claim)),
+        ends: (claim.debtor, claim.creditor),
+        change: Change::Recognize,
+        anchor: claim.anchor,
+        location: claim.location,
+    };
+    match fact {
+        Fact::Claim(id) => {
+            let claim = &run.claims[id.0];
+            if claim.purpose != crate::Sym(0) && accrual(book, claim.owner) {
+                out.push(made(claim));
+            }
+        }
+        Fact::WrittenOff(index) => {
+            let off = &run.written_off[index];
+            let claim = off.claim(run);
+            if claim.purpose != crate::Sym(0) && accrual(book, claim.owner) {
+                let mut piece = made(claim);
+                piece.measure = Measure::impulse(off.day, off.quantity);
+                piece.direction = piece.direction.map(Direction::reversed);
+                piece.change = Change::TakeBack;
+                piece.anchor = off.anchor;
+                piece.location = off.location;
+                out.push(piece);
+            }
+        }
+        Fact::Posted(id) => {
+            let post = &run.postings[id.0];
+            let owner = if post.owner != crate::Sym(0) {
+                post.owner
+            } else {
+                book.owner(if book.owned(post.from) {
+                    post.from
+                } else {
+                    post.to
+                })
+            };
+            let from = book.owned(post.from) && book.owner(post.from) == owner;
+            let to = book.owned(post.to) && book.owner(post.to) == owner;
+            let direction = match (from, to) {
+                (true, false) => Some(Direction::Out),
+                (false, true) => Some(Direction::In),
+                _ => None,
+            };
+            let change = if matches!(post.cause, PostingCause::Returned(_)) {
+                Change::TakeBack
+            } else {
+                Change::Recognize
+            };
+            let mut replaced = Money::ZERO;
+            let settlements = run.settlements_for(id);
+            let mut settled = false;
+            for settlement in settlements {
+                settled = true;
+                let claim = settlement.claim(run);
+                if claim.purpose == crate::Sym(0) {
+                    continue;
+                }
+                let amount = settlement.amount.abs();
+                let incoming = claim_direction(book, claim) == Direction::In;
+                // A payment to the owner's cash replaces its own purpose. A
+                // third-party cost keeps its own purpose alongside the claim.
+                if if incoming == (change == Change::Recognize) {
+                    to
+                } else {
+                    from
+                } {
+                    replaced = replaced.checked_add(amount).ok_or(Code::Overflow)?;
+                }
+                if !accrual(book, claim.owner) {
+                    let mut piece = made(claim);
+                    piece.measure = Measure::covered(
+                        post.day,
+                        Quantity::new(amount, claim.amount.unit),
+                        post.covers,
+                    );
+                    if settlement.amount < Money::ZERO {
+                        piece.direction = piece.direction.map(Direction::reversed);
+                    }
+                    piece.change = change;
+                    piece.anchor = post.anchor;
+                    piece.location = post.location;
+                    push(out, piece)?;
+                }
+            }
+            let residual = post
+                .quantity
+                .value
+                .checked_sub(replaced)
+                .ok_or(Code::Overflow)?;
+            if residual > Money::ZERO || !settled {
+                out.insert(
+                    0,
+                    Piece {
+                        purpose: post.purpose,
+                        object: post.object,
+                        owner,
+                        measure: Measure::covered(
+                            post.day,
+                            Quantity::new(residual, post.quantity.unit),
+                            post.covers,
+                        ),
+                        direction,
+                        ends: (post.from, post.to),
+                        change,
+                        anchor: post.anchor,
+                        location: post.location,
+                    },
+                );
+            }
+        }
+    }
+    Ok(())
+}
+impl crate::Run {
+    /// Settlement rows are appended before laws can derive the next posting.
+    pub fn settlements_for(
+        &self,
+        id: crate::ledger::PostId,
+    ) -> impl Iterator<Item = &crate::ledger::Settlement> {
+        let first = self.settlements.partition_point(|row| row.posting.0 < id.0);
+        let last = self
+            .settlements
+            .partition_point(|row| row.posting.0 <= id.0);
+        self.settlements.since(first).take(last - first)
+    }
+    pub fn purpose_pieces<'a>(
+        &'a self,
+        book: &'a crate::Book,
+    ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
+        let facts = (0..self.claims.len())
+            .map(|index| Fact::Claim(crate::ledger::ClaimId(index)))
+            .chain((0..self.postings.len()).map(|index| Fact::Posted(crate::ledger::PostId(index))))
+            .chain((0..self.written_off.len()).map(Fact::WrittenOff));
+        let mut out = Pieces::new();
+        let mut at = 0;
+        let mut facts = facts;
+        std::iter::from_fn(move || {
+            loop {
+                if let Some(piece) = out.get(at).copied() {
+                    at += 1;
+                    return Some(Ok(piece));
+                }
+                let fact = facts.next()?;
+                at = 0;
+                if let Err(code) = project(book, self, fact, &mut out) {
+                    out.clear();
+                    return Some(Err((code, fact.location(self))));
+                }
+            }
+        })
+    }
+}
