@@ -17,6 +17,35 @@ pub struct Import {
     pub records: Vec<Record<'static>>,
     pub inputs: Vec<InputMetadata>,
 }
+/// The existing writer's 96-bit digest prefix, without a rendered map key.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct BankId(u128);
+impl From<blake3::Hash> for BankId {
+    fn from(hash: blake3::Hash) -> Self {
+        let mut bytes = [0; 16];
+        bytes[4..].copy_from_slice(&hash.as_bytes()[..12]);
+        Self(u128::from_be_bytes(bytes))
+    }
+}
+impl std::fmt::Display for BankId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "^bank/{:024x}", self.0)
+    }
+}
+impl std::str::FromStr for BankId {
+    type Err = &'static str;
+    fn from_str(text: &str) -> std::result::Result<Self, Self::Err> {
+        let hex = text
+            .strip_prefix("^bank/")
+            .ok_or("not a generated bank ID")?;
+        if hex.len() != 24 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err("not a canonical 96-bit bank ID");
+        }
+        u128::from_str_radix(hex, 16)
+            .map(Self)
+            .map_err(|_| "invalid bank ID")
+    }
+}
 #[derive(Clone, Copy)]
 struct MoneyBasics {
     from: axiom_kernel::Sym,
@@ -172,13 +201,17 @@ impl Identity {
         Ok(Observation::Duplicate)
     }
 }
-fn identities(snapshot: &Snapshot) -> BTreeMap<String, Identity> {
+fn identities(snapshot: &Snapshot) -> BTreeMap<BankId, Identity> {
     let book = snapshot.book();
     let mut identities = BTreeMap::new();
     for event in &book.events {
-        for code in event.codes.iter() {
+        for code in event
+            .codes
+            .iter()
+            .filter_map(|code| book.text(*code).parse::<BankId>().ok())
+        {
             identities
-                .entry(book.text(*code).to_owned())
+                .entry(code)
                 .and_modify(|state| *state = Identity::Manual)
                 .or_insert_with(|| Identity::authored(event));
         }
@@ -196,7 +229,9 @@ fn identities(snapshot: &Snapshot) -> BTreeMap<String, Identity> {
         .collect();
     controls.sort_by_key(|event| event.day);
     for event in controls {
-        if let Some(identity) = identities.get_mut(book.text(event.from)) {
+        if let Ok(code) = book.text(event.from).parse::<BankId>()
+            && let Some(identity) = identities.get_mut(&code)
+        {
             identity.control(event);
         }
     }
@@ -306,7 +341,7 @@ pub fn preview_statements<'a>(
                 hash.update(&ordinal.to_le_bytes());
                 *ordinal += 1;
             }
-            let code = format!("^bank/{}", &hash.finalize().to_hex()[..24]);
+            let code = BankId::from(hash.finalize());
             if let Some(identity) = identities.get_mut(&code) {
                 match identity
                     .observe(record, place_id, unit_id)
@@ -427,6 +462,30 @@ fn recognize<'a>(book: &'a axiom_kernel::Book, text: &str, day: Day) -> Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bank_id_round_trips_the_existing_fixed_width_encoding() {
+        for text in [
+            "^bank/000000000000000000000000",
+            "^bank/000000000000000000000001",
+            "^bank/ffffffffffffffffffffffff",
+        ] {
+            assert_eq!(text.parse::<BankId>().unwrap().to_string(), text);
+        }
+        for text in [
+            "^bank/00000000000000000000000",
+            "^bank/0000000000000000000000000",
+            "^bank/FFFFFFFFFFFFFFFFFFFFFFFF",
+            "^BANK/000000000000000000000000",
+            "^ordinary",
+        ] {
+            assert!(text.parse::<BankId>().is_err());
+        }
+        let hash = blake3::hash(b"independent fixed-prefix oracle");
+        assert_eq!(
+            BankId::from(hash).to_string(),
+            format!("^bank/{}", &hash.to_hex()[..24])
+        );
+    }
     #[test]
     fn validation_keeps_colliding_authored_sources_and_their_declarations() {
         let sources = vec![
