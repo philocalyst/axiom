@@ -58,3 +58,7 @@ For current-workspace reproduction, source `/workspace/toolchains/activate`, use
 ## Main prerequisites
 
 Main first applies the two independently reviewable report/split corrections. The focused public regression passes: base cash preserves face basis while foreign currency retains historical basis and its 12.5 gain. Adaptive storage is integrated in the following checkpoint. The [compact portable proof](adaptive-cash-source.tar.gz), SHA-256 `28d52dd5dd9f6fd7bef6bec3e69bfbac0317ff45b62a66a85458e193d64da2b4`, preserves five clean source snapshots, the 77 inputs, original compressed evidence and relative reproduction scripts. Fresh extraction passed six focused Cargo tests and the complete 77-case/1,232-table comparison. The original three inflated archives remain outside main; nested proof archives and generated web assets are excluded from this bundle.
+
+## Main adaptive integration
+
+The third patch applies cleanly after the report/split checkpoint while preserving main's sparse program, source bindings and builtin dispatch. Main passes 434 workspace tests, 341 serial kernel tests, strict Clippy and formatting. Financial source slices remain shared by arrival and consumption; pure cash skips candidates/shares/parcel creation. The isolated allocation/timing figures above retain their frozen source attribution. The ordinary main release allocation probe and combined WASM/browser rebuild follow the sampled-program integration.

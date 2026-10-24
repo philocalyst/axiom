@@ -61,8 +61,59 @@ pub struct PositionKey {
 pub struct Position {
     pub key: PositionKey,
     pub balance: Money,
+    contents: Contents,
+}
+#[derive(Clone, Copy, Debug)]
+enum Contents {
+    Cash(Option<Cash>),
+    Lots(Links),
+}
+/// Face value has no provenance, but its quantity and basis may have different
+/// decimal scales. Retain that formatting metadata without another decimal.
+#[derive(Clone, Copy, Debug)]
+struct Cash {
+    quantity: Money,
+    basis_scale: u8,
+}
+impl Cash {
+    fn new(quantity: Money, basis: Money) -> Self {
+        debug_assert_eq!(quantity, basis);
+        Self {
+            quantity,
+            basis_scale: basis.scale() as u8,
+        }
+    }
+    fn basis(self) -> Money {
+        let mut basis = self.quantity;
+        basis.rescale(u32::from(self.basis_scale));
+        debug_assert_eq!(basis.scale(), u32::from(self.basis_scale));
+        basis
+    }
+}
+#[derive(Clone, Copy, Debug)]
+struct Links {
     head: u32,
     plain: u32,
+}
+impl Position {
+    fn head(&self) -> u32 {
+        match self.contents {
+            Contents::Cash(_) => NONE,
+            Contents::Lots(links) => links.head,
+        }
+    }
+    fn plain(&self) -> u32 {
+        match self.contents {
+            Contents::Cash(_) => NONE,
+            Contents::Lots(links) => links.plain,
+        }
+    }
+    fn links_mut(&mut self) -> &mut Links {
+        match &mut self.contents {
+            Contents::Lots(links) => links,
+            Contents::Cash(_) => unreachable!("parcel position must be promoted"),
+        }
+    }
 }
 /// Structure of arrays: relief reads quantity, basis and date without touching
 /// provenance or ties unless the selected policy needs them. Empty slots recycle.
@@ -79,6 +130,7 @@ pub struct Parcels {
     next: Vec<u32>,
     prev: Vec<u32>,
     free: Vec<u32>,
+    capacity: usize,
 }
 /// A storage-independent parcel view. Ordinary money has epoch/default provenance.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -92,24 +144,78 @@ pub struct Lot {
     pub origin: Anchor,
     pub tie: Sym,
 }
+impl Lot {
+    fn cash(position: u32, quantity: Money) -> Self {
+        Self {
+            position,
+            quantity,
+            basis: quantity,
+            acquired: Day::EPOCH,
+            held_since: Day::EPOCH,
+            wash_matched: false,
+            origin: Anchor::default(),
+            tie: Sym(0),
+        }
+    }
+    fn is_plain(&self) -> bool {
+        self.origin == Anchor::default()
+            && self.acquired == Day::EPOCH
+            && self.tie == Sym(0)
+            && self.basis == self.quantity
+            && !self.wash_matched
+    }
+}
 type ParcelSeed = Lot;
 pub type Quote = (Day, Money, Anchor);
 pub type Rates = BTreeMap<(Sym, Sym), Vec<Quote>>;
 impl Parcels {
-    fn with_capacity(n: usize) -> Self {
+    fn with_capacity(capacity: usize) -> Self {
         Self {
-            position: Vec::with_capacity(n),
-            quantity: Vec::with_capacity(n),
-            basis: Vec::with_capacity(n),
-            acquired: Vec::with_capacity(n),
-            held_since: Vec::with_capacity(n),
-            wash_matched: Vec::with_capacity(n),
-            origin: Vec::with_capacity(n),
-            tie: Vec::with_capacity(n),
-            next: Vec::with_capacity(n),
-            prev: Vec::with_capacity(n),
-            free: Vec::new(),
+            capacity,
+            ..Self::default()
         }
+    }
+    fn reserve(&mut self) {
+        if self.capacity == 0 {
+            return;
+        }
+        let capacity = std::mem::take(&mut self.capacity);
+        self.position.reserve_exact(capacity);
+        self.quantity.reserve_exact(capacity);
+        self.basis.reserve_exact(capacity);
+        self.acquired.reserve_exact(capacity);
+        self.held_since.reserve_exact(capacity);
+        self.wash_matched.reserve_exact(capacity);
+        self.origin.reserve_exact(capacity);
+        self.tie.reserve_exact(capacity);
+        self.next.reserve_exact(capacity);
+        self.prev.reserve_exact(capacity);
+    }
+    fn promote(
+        &mut self,
+        positions: &mut [Position],
+        p: usize,
+        undo: &mut Vec<Undo>,
+    ) -> Result<(), Fault> {
+        if let Contents::Cash(cash) = positions[p].contents {
+            undo.push(Undo::Position(p, positions[p].clone()));
+            positions[p].contents = Contents::Lots(Links {
+                head: NONE,
+                plain: NONE,
+            });
+            if let Some(cash) = cash {
+                self.insert(
+                    positions,
+                    Lot {
+                        basis: cash.basis(),
+                        ..Lot::cash(p as u32, cash.quantity)
+                    },
+                    true,
+                    undo,
+                )?;
+            }
+        }
+        Ok(())
     }
     fn push(
         &mut self,
@@ -117,6 +223,47 @@ impl Parcels {
         seed: ParcelSeed,
         undo: &mut Vec<Undo>,
     ) -> Result<(), Fault> {
+        if seed.quantity.is_zero() {
+            return Ok(());
+        }
+        let p = seed.position as usize;
+        let plain = seed.is_plain();
+        if plain && let Contents::Cash(cash) = positions[p].contents {
+            let quantity = cash
+                .map_or(Money::ZERO, |cash| cash.quantity)
+                .checked_add(seed.quantity)
+                .ok_or_else(Fault::overflow)?;
+            let basis = cash
+                .map_or(Money::ZERO, Cash::basis)
+                .checked_add(seed.basis)
+                .ok_or_else(Fault::overflow)?;
+            undo.push(Undo::Position(p, positions[p].clone()));
+            positions[p].contents = Contents::Cash(Some(Cash::new(quantity, basis)));
+            return Ok(());
+        }
+        self.promote(positions, p, undo)?;
+        let index = positions[p].plain();
+        if plain && index != NONE {
+            let i = index as usize;
+            undo.push(Undo::Parcel(i, self.state(i)));
+            self.quantity[i] = self.quantity[i]
+                .checked_add(seed.quantity)
+                .ok_or_else(Fault::overflow)?;
+            self.basis[i] = self.basis[i]
+                .checked_add(seed.basis)
+                .ok_or_else(Fault::overflow)?;
+            return Ok(());
+        }
+        self.insert(positions, seed, plain, undo)
+    }
+    fn insert(
+        &mut self,
+        positions: &mut [Position],
+        seed: ParcelSeed,
+        plain: bool,
+        undo: &mut Vec<Undo>,
+    ) -> Result<(), Fault> {
+        self.reserve();
         let ParcelSeed {
             position: p,
             quantity,
@@ -127,29 +274,8 @@ impl Parcels {
             origin,
             tie,
         } = seed;
-        let plain = origin == Anchor::default()
-            && day == Day::EPOCH
-            && tie == Sym(0)
-            && basis == quantity
-            && !wash_matched;
-        if quantity.is_zero() {
-            return Ok(());
-        }
         undo.push(Undo::Position(p as usize, positions[p as usize].clone()));
-        let position = &mut positions[p as usize];
-        if plain && position.plain != NONE {
-            let i = position.plain as usize;
-            undo.push(Undo::Parcel(i, self.state(i)));
-            let q = self.quantity[i]
-                .checked_add(quantity)
-                .ok_or_else(Fault::overflow)?;
-            let b = self.basis[i]
-                .checked_add(basis)
-                .ok_or_else(Fault::overflow)?;
-            self.quantity[i] = q;
-            self.basis[i] = b;
-            return Ok(());
-        }
+        let position = positions[p as usize].links_mut();
         let i = if let Some(i) = self.free.pop() {
             undo.push(Undo::RestoreFree(i));
             let at = i as usize;
@@ -210,7 +336,7 @@ impl Parcels {
                 self.state(self.next[i] as usize),
             ));
         }
-        let p = &mut positions[self.position[i] as usize];
+        let p = positions[self.position[i] as usize].links_mut();
         if self.prev[i] == NONE {
             p.head = self.next[i];
         } else {
@@ -693,10 +819,23 @@ pub struct Run {
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
+    pub fn plain_cash(&self, position: usize) -> Money {
+        match self.positions[position].contents {
+            Contents::Cash(cash) => cash.map_or(Money::ZERO, |cash| cash.quantity),
+            Contents::Lots(links) => {
+                if links.plain == NONE {
+                    Money::ZERO
+                } else {
+                    self.parcels.quantity[links.plain as usize]
+                }
+            }
+        }
+    }
+
     pub fn lots(&self) -> impl Iterator<Item = Lot> + '_ {
         self.parcels
             .live()
-            .filter(|&i| self.positions[self.parcels.position[i] as usize].plain != i as u32)
+            .filter(|&i| self.positions[self.parcels.position[i] as usize].plain() != i as u32)
             .map(|i| self.parcels.lot(i))
     }
 
@@ -830,11 +969,41 @@ struct Take {
     tie: Sym,
     plain: bool,
 }
+impl Take {
+    fn lot(&self, position: u32) -> Lot {
+        Lot {
+            position,
+            quantity: self.quantity,
+            basis: self.basis,
+            acquired: self.acquired,
+            held_since: self.held_since,
+            wash_matched: self.wash_matched,
+            origin: self.origin,
+            tie: self.tie,
+        }
+    }
+}
 #[derive(Default)]
 struct ReliefPlan {
+    cash: Money,
     takes: SmallVec<[Take; 4]>,
     quantity: Money,
     basis: Money,
+}
+impl ReliefPlan {
+    fn slices(&self, position: u32) -> impl Iterator<Item = (Lot, bool)> + '_ {
+        let cash = (!self.cash.is_zero()).then_some((
+            Lot {
+                basis: self.basis,
+                ..Lot::cash(position, self.cash)
+            },
+            true,
+        ));
+        self.takes
+            .iter()
+            .map(move |take| (take.lot(position), take.plain))
+            .chain(cash)
+    }
 }
 struct Movement {
     quantities: (Quantity, Quantity),
@@ -1430,8 +1599,7 @@ impl Fold<'_> {
         self.run.positions.push(Position {
             key,
             balance: Money::ZERO,
-            head: NONE,
-            plain: NONE,
+            contents: Contents::Cash(None),
         });
         self.run.index.insert(key, i);
         i
@@ -1559,11 +1727,7 @@ impl Fold<'_> {
             });
         };
         let position = &self.run.positions[index];
-        let plain = if position.plain == NONE {
-            Money::ZERO
-        } else {
-            self.run.parcels.quantity[position.plain as usize]
-        };
+        let plain = self.run.plain_cash(index);
         Ok(crate::flow::Inventory {
             account,
             balance: position.balance,
@@ -1709,7 +1873,7 @@ impl Fold<'_> {
             } else {
                 ReliefPlan::default()
             };
-            self.consume_lots(&plan.takes)?;
+            self.consume(position, &plan)?;
             let shortfall = (-value)
                 .checked_sub(plan.quantity)
                 .ok_or_else(Fault::overflow)?;
@@ -1722,9 +1886,7 @@ impl Fold<'_> {
             .balance
             .checked_add(value)
             .ok_or_else(Fault::overflow)?;
-        let plain = self.run.positions[position].plain;
-        let delivered = if plain != NONE && self.run.parcels.quantity[plain as usize] < Money::ZERO
-        {
+        let delivered = if self.run.plain_cash(position) < Money::ZERO {
             value.max(Money::ZERO)
         } else {
             value
@@ -1774,6 +1936,40 @@ impl Fold<'_> {
         e: &Event,
         spender: Sym,
     ) -> Result<ReliefPlan, Fault> {
+        if let Contents::Cash(cash) = self.run.positions[p].contents
+            && self.run.positions[p].key.unit == self.book.base
+        {
+            let selector = self.book.text(e.selector);
+            let selected = selector.is_empty()
+                || selector == "1970"
+                || selector.parse::<Day>().ok() == Some(Day::EPOCH)
+                || self.book.events.iter().any(|source| {
+                    source.anchor == Anchor::default()
+                        && source
+                            .codes
+                            .iter()
+                            .any(|code| self.book.text(*code) == selector)
+                });
+            let quantity = if selected {
+                amount.min(
+                    cash.map_or(Money::ZERO, |cash| cash.quantity)
+                        .max(Money::ZERO),
+                )
+            } else {
+                Money::ZERO
+            };
+            return Ok(ReliefPlan {
+                cash: quantity,
+                quantity,
+                basis: if quantity == cash.map_or(Money::ZERO, |cash| cash.quantity) {
+                    cash.map_or(Money::ZERO, Cash::basis)
+                        .round_dp(self.book.precision(self.book.base))
+                } else {
+                    quantity.normalize()
+                },
+                ..ReliefPlan::default()
+            });
+        }
         self.candidates.clear();
         let internal = self.book.owned(e.to) && self.book.owner(e.from) == self.book.owner(e.to);
         let mut permissions = SmallVec::<[(Sym, bool); 4]>::new();
@@ -1784,7 +1980,7 @@ impl Fold<'_> {
         } else {
             None
         };
-        let mut i = self.run.positions[p].head;
+        let mut i = self.run.positions[p].head();
         while i != NONE {
             let at = i as usize;
             let selected = selector.is_empty()
@@ -1948,7 +2144,7 @@ impl Fold<'_> {
                 wash_matched: lots.wash_matched[i],
                 origin: lots.origin[i],
                 tie: lots.tie[i],
-                plain: self.run.positions[p].plain == i as u32,
+                plain: self.run.positions[p].plain() == i as u32,
             });
             left = left.checked_sub(quantity).ok_or_else(Fault::overflow)?;
         }
@@ -1959,6 +2155,7 @@ impl Fold<'_> {
             ));
         }
         Ok(ReliefPlan {
+            cash: Money::ZERO,
             takes,
             quantity: amount,
             basis: relieved_basis,
@@ -1982,8 +2179,24 @@ impl Fold<'_> {
             &mut self.undo,
         )
     }
-    fn consume_lots(&mut self, takes: &[Take]) -> Result<(), Fault> {
-        for take in takes {
+    fn consume(&mut self, position: usize, plan: &ReliefPlan) -> Result<(), Fault> {
+        if !plan.cash.is_zero() {
+            let Contents::Cash(Some(cash)) = self.run.positions[position].contents else {
+                unreachable!("scalar relief requires cash")
+            };
+            let quantity = cash
+                .quantity
+                .checked_sub(plan.cash)
+                .ok_or_else(Fault::overflow)?;
+            let basis = cash
+                .basis()
+                .checked_sub(plan.basis)
+                .ok_or_else(Fault::overflow)?;
+            self.save_position(position);
+            self.run.positions[position].contents =
+                Contents::Cash((!quantity.is_zero()).then_some(Cash::new(quantity, basis)));
+        }
+        for take in &plan.takes {
             self.undo
                 .push(Undo::Parcel(take.index, self.run.parcels.state(take.index)));
             self.run.parcels.quantity[take.index] = self.run.parcels.quantity[take.index]
@@ -2153,16 +2366,13 @@ impl Fold<'_> {
             .transpose()?;
         let source_debt = self.book.is_debt(e.from);
         let destination_debt = self.book.is_debt(e.to);
-        let mut takes = SmallVec::<[Take; 4]>::new();
+        let mut plan = ReliefPlan::default();
         let mut shortfall = Money::ZERO;
         let basis =
             if !from_owned && (growth || self.property(e.to, "basis", e.day) == Some("zero")) {
                 Money::ZERO
             } else if let Some(p) = from {
-                let plain = self.run.positions[p].plain;
-                let available = if spender != Sym(0)
-                    || plain != NONE && self.run.parcels.quantity[plain as usize] < Money::ZERO
-                {
+                let available = if spender != Sym(0) || self.run.plain_cash(p) < Money::ZERO {
                     out.value
                 } else {
                     self.run.positions[p].balance.max(Money::ZERO)
@@ -2173,12 +2383,11 @@ impl Fold<'_> {
                         "cannot dispose of holdings that are not present",
                     ));
                 }
-                let plan = if source_debt {
+                plan = if source_debt {
                     ReliefPlan::default()
                 } else {
                     self.relief(p, available.min(out.value), e, spender)?
                 };
-                takes = plan.takes;
                 if source_debt {
                     self.value(out, e.day)?
                 } else {
@@ -2255,10 +2464,10 @@ impl Fold<'_> {
         };
         let mut movement = Movement::new(out, incoming, self.run.realizations.len());
         if realizes {
-            self.realize(e, out, proceeds, &takes, &mut movement)?;
+            self.realize(e, out, proceeds, &plan.takes, &mut movement)?;
         }
         if !stays {
-            for take in &takes {
+            for take in &plan.takes {
                 if take.tie == Sym(0) {
                     continue;
                 }
@@ -2276,7 +2485,9 @@ impl Fold<'_> {
                 }
             }
         }
-        self.consume_lots(&takes)?;
+        if let Some(p) = from {
+            self.consume(p, &plan)?;
+        }
         if let Some(position) = from
             && out.unit == self.book.base
             && !source_debt
@@ -2296,20 +2507,21 @@ impl Fold<'_> {
             self.save_position(p);
             self.run.positions[p].balance = new_to.unwrap();
             if !destination_debt && incoming.value > Money::ZERO {
-                let plain = self.run.positions[p].plain;
-                let mut deliver =
-                    if plain != NONE && self.run.parcels.quantity[plain as usize] < Money::ZERO {
-                        incoming.value
-                    } else {
-                        incoming.value.min(new_to.unwrap().max(Money::ZERO))
-                    };
+                let mut deliver = if self.run.plain_cash(p) < Money::ZERO {
+                    incoming.value
+                } else {
+                    incoming.value.min(new_to.unwrap().max(Money::ZERO))
+                };
                 let mut costs = Shares::new(
                     incoming_basis,
                     incoming.value,
                     self.book.precision(self.book.base),
                 )?;
-                if !realizes && out.unit == incoming.unit && !takes.is_empty() {
-                    for take in &takes {
+                if !realizes
+                    && out.unit == incoming.unit
+                    && (!plan.takes.is_empty() || !plan.cash.is_zero())
+                {
+                    for (take, plain_cash) in plan.slices(p as u32) {
                         if deliver.is_zero() {
                             break;
                         }
@@ -2336,12 +2548,12 @@ impl Fold<'_> {
                                 Day::EPOCH
                             } else {
                                 e.acquired
-                                    .unwrap_or(if take.plain { e.day } else { take.acquired })
+                                    .unwrap_or(if plain_cash { e.day } else { take.acquired })
                             },
                             held_since: if plain {
                                 Day::EPOCH
                             } else {
-                                e.acquired.unwrap_or(if take.plain {
+                                e.acquired.unwrap_or(if plain_cash {
                                     e.day
                                 } else {
                                     take.held_since
@@ -2351,7 +2563,7 @@ impl Fold<'_> {
                             origin: if plain {
                                 Anchor::default()
                             } else {
-                                if take.plain { e.anchor } else { take.origin }
+                                if plain_cash { e.anchor } else { take.origin }
                             },
                             tie,
                         };
@@ -2887,13 +3099,23 @@ impl Fold<'_> {
             self.undo.push(Undo::Parcel(i, self.run.parcels.state(i)));
             self.run.parcels.quantity[i] = q;
             let p = &self.run.positions[self.run.parcels.position[i] as usize];
-            if p.plain == i as u32 && p.key.unit == self.book.base {
+            if p.plain() == i as u32 && p.key.unit == self.book.base {
                 self.run.parcels.basis[i] = q;
             }
         }
         for (i, q) in balances {
             self.save_position(i);
             self.run.positions[i].balance = q;
+            if let Contents::Cash(Some(cash)) = self.run.positions[i].contents
+                && !cash.quantity.is_zero()
+            {
+                let quantity = cash
+                    .quantity
+                    .checked_mul(ratio)
+                    .ok_or_else(Fault::overflow)?;
+                self.run.positions[i].contents =
+                    Contents::Cash(Some(Cash::new(quantity, quantity)));
+            }
             self.record(i, e.day, HistoryOrigin::Source(e.anchor));
         }
         Ok(())
@@ -3115,7 +3337,7 @@ mod continuation_tests {
             assert_eq!(actual, expected);
         }
     }
-    fn observable(run: &Run) -> serde_json::Value {
+    pub(super) fn observable(run: &Run) -> serde_json::Value {
         let balances: Vec<_> = run
             .positions
             .iter()
@@ -3641,5 +3863,106 @@ mod tape_tests {
             Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap()),
             parent
         );
+    }
+}
+
+#[cfg(test)]
+mod fungibility_tests {
+    use super::*;
+    fn day(text: &str) -> Day {
+        text.parse().unwrap()
+    }
+    const PRESENT: &str = include_str!("../tests/fixtures/fungible-zero-present.ax");
+    const ABSENT: &str = include_str!("../tests/fixtures/fungible-zero-absent.ax");
+    const EXHAUSTED: &str = include_str!("../tests/fixtures/fungible-zero-exhausted.ax");
+    #[test]
+    fn ordinary_cash_leaves_all_parcel_columns_unallocated() {
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            "account checking : bank\naccount savings : bank\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 checking -> savings 25 USD\n",
+        )]);
+        let run = evaluate(&book, day("2026-01-31"));
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        assert!(
+            run.positions
+                .iter()
+                .all(|p| matches!(p.contents, Contents::Cash(Some(_))))
+        );
+        let p = &run.parcels;
+        assert_eq!(
+            [
+                p.position.capacity(),
+                p.quantity.capacity(),
+                p.basis.capacity(),
+                p.acquired.capacity(),
+                p.held_since.capacity(),
+                p.wash_matched.capacity(),
+                p.origin.capacity(),
+                p.tie.capacity(),
+                p.next.capacity(),
+                p.prev.capacity()
+            ],
+            [0; 10]
+        );
+    }
+    #[test]
+    fn historically_present_zero_preserves_rounding_position_on_promotion() {
+        for (source, expected) in [
+            (PRESENT, Money::ZERO),
+            (ABSENT, Money::new(1, 2)),
+            (EXHAUSTED, Money::new(1, 2)),
+        ] {
+            let book = crate::compile(vec![Source::new("book.ax", source)]);
+            let run = evaluate(&book, day("2026-01-31"));
+            assert!(!run.has_errors(), "{:?}", run.diagnostics);
+            let old = run
+                .lots()
+                .find(|lot| lot.acquired == day("2026-01-03"))
+                .unwrap();
+            assert_eq!(old.quantity, Money::new(1, 2));
+            assert_eq!(old.basis, expected);
+            assert_eq!(
+                run.lots().map(|lot| lot.basis).sum::<Money>(),
+                Money::new(2, 2)
+            );
+        }
+    }
+    #[test]
+    fn continuation_restores_promotion_and_zero_presence_for_each_branch() {
+        for source in [PRESENT, ABSENT, EXHAUSTED] {
+            let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+            let split = book.events.partition_point(|e| e.day <= day("2026-01-02"));
+            let mut future: Vec<_> = book.events.drain(split..).collect();
+            let mut branch =
+                Continuation::new(&book, day("2026-01-02"), day("2026-01-31"), &future);
+            for cents in [2, 5, 2] {
+                future[1].quantity.as_mut().unwrap().value = Money::new(cents, 2);
+                let expected = evaluate_events(&book, day("2026-01-31"), &future, true);
+                let actual = branch.with_events(&future, continuation_tests::observable);
+                assert_eq!(actual, continuation_tests::observable(&expected));
+            }
+        }
+    }
+    #[test]
+    fn scalar_selectors_preserve_epoch_identity_under_every_policy() {
+        for policy in ["fifo", "lifo", "hifo", "exact", "prorata"] {
+            for (selector, expected) in [
+                ("", 90),
+                ("1970", 90),
+                ("1970-01-01", 90),
+                ("2026", 90),
+                ("missing", 90),
+            ] {
+                let text = format!(
+                    "account cash : bank\n  select {policy}\nopening 2026-01-01\n  cash 100 USD\n2026-01-02 cash [{selector}] -> vendor 10 USD\n"
+                );
+                let book = crate::compile(vec![Source::new("book.ax", text)]);
+                let run = evaluate(&book, day("2026-01-31"));
+                assert!(!run.has_errors(), "{:?}", run.diagnostics);
+                assert_eq!(run.positions[0].balance, Money::from(expected));
+                assert_eq!(run.plain_cash(0), Money::from(expected));
+                assert!(run.parcels.quantity.is_empty());
+            }
+        }
     }
 }

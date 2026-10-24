@@ -48,8 +48,13 @@ impl Fold<'_> {
         amount: Money,
         event: &Event,
     ) -> Result<(), Fault> {
+        if self.run.plain_cash(position) > Money::ZERO && !amount.is_zero() {
+            self.run
+                .parcels
+                .promote(&mut self.run.positions, position, &mut self.undo)?;
+        }
         let lots = &self.run.parcels;
-        let mut index = self.run.positions[position].head;
+        let mut index = self.run.positions[position].head();
         let mut whole = Money::ZERO;
         while index != NONE {
             if lots.quantity[index as usize] > Money::ZERO {
@@ -63,7 +68,7 @@ impl Fold<'_> {
             return Ok(());
         }
         let mut shares = Shares::new(amount, whole, self.book.precision(self.book.base))?;
-        index = self.run.positions[position].head;
+        index = self.run.positions[position].head();
         while index != NONE {
             let at = index as usize;
             if self.run.parcels.quantity[at] <= Money::ZERO {
@@ -76,9 +81,9 @@ impl Fold<'_> {
                 .checked_add(share)
                 .ok_or_else(Fault::overflow)?;
             // A formerly plain cash parcel now carries a different cost.
-            if self.run.positions[position].plain == index {
+            if self.run.positions[position].plain() == index {
                 self.save_position(position);
-                self.run.positions[position].plain = NONE;
+                self.run.positions[position].links_mut().plain = NONE;
                 self.run.parcels.acquired[at] = event.day;
                 self.run.parcels.held_since[at] = event.day;
                 self.run.parcels.origin[at] = event.anchor;

@@ -1,0 +1,8 @@
+base USD
+account checking : bank
+account savings : bank
+entity vendor
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 checking -> savings 20.00 USD
+2026-01-03 savings -> vendor 20.00 USD

@@ -451,21 +451,22 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                 );
                 for name in ["cash", "savings"] {
                     let account = s.book().names.get(name).unwrap();
+                    let cash: Money = s
+                        .run()
+                        .positions
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p.key.account == account)
+                        .map(|(p, _)| s.run().plain_cash(p))
+                        .sum();
                     let (quantity, basis) = s
                         .run()
-                        .parcels
-                        .live()
-                        .filter(|&i| {
-                            s.run().positions[s.run().parcels.position[i] as usize]
-                                .key
-                                .account
-                                == account
+                        .lots()
+                        .filter(|lot| {
+                            s.run().positions[lot.position as usize].key.account == account
                         })
-                        .fold((Money::ZERO, Money::ZERO), |(q, b), i| {
-                            (
-                                q + s.run().parcels.quantity[i],
-                                b + s.run().parcels.basis[i],
-                            )
+                        .fold((cash, cash), |(q, b), lot| {
+                            (q + lot.quantity, b + lot.basis)
                         });
                     assert_eq!(quantity, s.run().balance(account, s.book().base, s.at()));
                     assert_eq!(basis, quantity);

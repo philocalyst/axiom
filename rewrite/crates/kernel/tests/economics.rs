@@ -20,6 +20,14 @@ fn balance(s: &Snapshot, account: &str, unit: &str) -> Money {
         s.at(),
     )
 }
+fn inventory(s: &Snapshot, position: usize, basis: bool) -> Money {
+    s.run().plain_cash(position)
+        + s.run()
+            .lots()
+            .filter(|lot| lot.position as usize == position)
+            .map(|lot| if basis { lot.basis } else { lot.quantity })
+            .sum::<Money>()
+}
 fn clean(s: &Snapshot) {
     assert!(!s.run().has_errors(), "{:#?}", s.run().diagnostics);
 }
@@ -105,12 +113,9 @@ fn overdraft_repayment_keeps_inventory_equal_to_positive_balance() {
     );
     clean(&s);
     assert_eq!(balance(&s, "checking", "USD"), money("70"));
-    let total = s
-        .run()
-        .parcels
-        .live()
-        .map(|i| s.run().parcels.quantity[i])
-        .sum::<Money>();
+    let total: Money = (0..s.run().positions.len())
+        .map(|p| inventory(&s, p, false))
+        .sum();
     assert_eq!(total, money("70"));
 }
 #[test]
@@ -622,15 +627,10 @@ proptest::proptest! {
         let s = snapshot(&source);
         clean(&s);
         proptest::prop_assert_eq!(balance(&s, "a", "USD") + balance(&s, "b", "USD"), money("100"));
-        for position in &s.run().positions {
-            let inventory: Money = s.run().parcels.live()
-                .filter(|&i| s.run().positions[s.run().parcels.position[i] as usize].key == position.key)
-                .map(|i| s.run().parcels.quantity[i]).sum();
-            proptest::prop_assert_eq!(inventory, position.balance);
-            let basis: Money = s.run().parcels.live()
-                .filter(|&i| s.run().positions[s.run().parcels.position[i] as usize].key == position.key)
-                .map(|i| s.run().parcels.basis[i]).sum();
-            proptest::prop_assert_eq!(basis, inventory);
+        for (p, position) in s.run().positions.iter().enumerate() {
+            let quantity = inventory(&s, p, false);
+            proptest::prop_assert_eq!(quantity, position.balance);
+            proptest::prop_assert_eq!(inventory(&s, p, true), quantity);
         }
     }
 }
@@ -650,10 +650,8 @@ fn signed_opening_fragments_preserve_inventory_and_debt_statements_are_positive(
     assert_eq!(balance(&s, "checking", "USD"), money("40"));
     assert_eq!(balance(&s, "visa", "USD"), -money("50"));
     assert_eq!(
-        s.run()
-            .parcels
-            .live()
-            .map(|i| s.run().parcels.quantity[i])
+        (0..s.run().positions.len())
+            .map(|p| inventory(&s, p, false))
             .sum::<Money>(),
         money("40")
     );

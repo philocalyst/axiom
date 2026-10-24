@@ -59,7 +59,7 @@ impl Fold<'_> {
             })
             .copied()
             .ok_or_else(|| Fault::new(Code::Insufficient, "asset has not been acquired"))?;
-        let parcel = self.run.positions[position].head;
+        let parcel = self.run.positions[position].head();
         if self.run.positions[position].balance != Money::ONE || parcel == NONE {
             return Err(Fault::new(Code::Insufficient, "asset is no longer held"));
         }
@@ -144,7 +144,7 @@ impl Fold<'_> {
         let (position, _) = self.asset_parcel(asset)?;
         let mut disposal = event.clone();
         disposal.from = asset;
-        let takes = self.relief(position, Money::ONE, &disposal, Sym(0))?.takes;
+        let plan = self.relief(position, Money::ONE, &disposal, Sym(0))?;
         let proceeds = self.value(
             event
                 .quantity
@@ -155,10 +155,10 @@ impl Fold<'_> {
             &disposal,
             Quantity::new(Money::ONE, asset),
             proceeds,
-            &takes,
+            &plan.takes,
             movement,
         )?;
-        self.consume_lots(&takes)?;
+        self.consume(position, &plan)?;
         self.save_position(position);
         self.run.positions[position].balance = Money::ZERO;
         self.record(position, event.day, HistoryOrigin::Posting(posting));

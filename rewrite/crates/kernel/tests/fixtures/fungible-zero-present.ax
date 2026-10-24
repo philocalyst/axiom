@@ -1,0 +1,12 @@
+base USD
+account cash : bank
+entity fund : envelope
+  via cash
+entity client
+entity vendor
+opening 2026-01-01
+  cash -10 USD
+2026-01-02 cash <- client 10 USD
+2026-01-03 cash <- client 0.01 USD basis 0 USD
+2026-01-04 cash <- client 0.02 USD
+2026-01-05 cash -> market 0.01 USD
