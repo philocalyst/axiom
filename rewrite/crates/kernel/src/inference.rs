@@ -293,7 +293,7 @@ fn solve_unit(
             }
             Action::Settle | Action::Returned | Action::Void => {
                 for (payment, column) in &mut payments.states {
-                    if !payment.event().codes.contains(&event.from) {
+                    if !payment.targeted_by(event) {
                         continue;
                     }
                     // Invalid controls remain fold diagnostics; they cannot poison unrelated holes.

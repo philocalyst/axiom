@@ -90,6 +90,7 @@ enum Phase {
 enum Identity {
     Observed { money: MoneyBasics, phase: Phase },
     Manual,
+    Ambiguous,
 }
 enum Observation {
     Duplicate,
@@ -115,6 +116,7 @@ impl Identity {
             return Self::Manual;
         };
         if event.action != Action::Transfer
+            || event.unknown
             || event.received.is_some()
             || quantity.value.is_sign_negative()
         {
@@ -138,27 +140,41 @@ impl Identity {
             phase,
         }
     }
-    fn control(&mut self, event: &axiom_kernel::Event) {
-        if let Self::Observed {
+    fn settled(self, event: &axiom_kernel::Event) -> Option<Self> {
+        if event.action == Action::Settle
+            && matches!(
+                self,
+                Self::Observed {
+                    phase: Phase::Posted {
+                        pending_since: None,
+                        ..
+                    },
+                    ..
+                }
+            )
+        {
+            return Some(self);
+        }
+
+        let Self::Observed {
             money,
             phase: Phase::Pending { day },
-        } = *self
-            && event.action == Action::Settle
+        } = self
+        else {
+            return None;
+        };
+        (event.action == Action::Settle
             && event.day >= day
             && event
                 .quantity
-                .is_none_or(|q| q.value == money.amount && q.unit == money.unit)
-        {
-            *self = Self::Observed {
-                money,
-                phase: Phase::Posted {
-                    day: event.day,
-                    pending_since: Some(day),
-                },
-            };
-        } else {
-            *self = Self::Manual;
-        }
+                .is_none_or(|q| q.value == money.amount && q.unit == money.unit))
+        .then_some(Self::Observed {
+            money,
+            phase: Phase::Posted {
+                day: event.day,
+                pending_since: Some(day),
+            },
+        })
     }
     fn observe(
         &mut self,
@@ -166,10 +182,14 @@ impl Identity {
         account: axiom_kernel::Sym,
         unit: axiom_kernel::Sym,
     ) -> Result<Observation> {
-        let Self::Observed { money, phase } = self else {
-            bail!(
+        let (money, phase) = match self {
+            Self::Observed { money, phase } => (money, phase),
+            Self::Manual => bail!(
                 "statement identity has a manual or unsupported lifecycle; reconcile it explicitly"
-            );
+            ),
+            Self::Ambiguous => bail!(
+                "statement identity has ambiguous authored code ownership; reconcile it explicitly"
+            ),
         };
         ensure!(
             money.signed_at(account) == Some(record.amount) && money.unit == unit,
@@ -201,22 +221,64 @@ impl Identity {
         Ok(Observation::Duplicate)
     }
 }
-fn identities(snapshot: &Snapshot) -> BTreeMap<BankId, Identity> {
-    let book = snapshot.book();
-    let mut identities = BTreeMap::new();
-    for event in &book.events {
-        for code in event
-            .codes
-            .iter()
-            .filter_map(|code| book.text(*code).parse::<BankId>().ok())
-        {
-            identities
-                .entry(code)
-                .and_modify(|state| *state = Identity::Manual)
-                .or_insert_with(|| Identity::authored(event));
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct Motion(std::num::NonZeroUsize);
+impl Motion {
+    fn at(index: usize) -> Self {
+        Self(std::num::NonZeroUsize::new(index + 1).unwrap())
+    }
+    fn index(self) -> usize {
+        self.0.get() - 1
+    }
+}
+#[derive(Clone, Copy)]
+enum Owner {
+    Motion(Motion),
+    Ambiguous,
+}
+#[derive(Default)]
+struct Identities {
+    motions: Vec<Identity>,
+    bank: BTreeMap<BankId, Owner>,
+}
+impl Identities {
+    fn bind(&mut self, id: BankId, motion: Motion) {
+        use std::collections::btree_map::Entry;
+        match self.bank.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(Owner::Motion(motion));
+            }
+            Entry::Occupied(mut entry) => {
+                // Repeated bank IDs are explicit conflicts, even if one source
+                // repeats the same spelling. Never silently choose an owner.
+                if let Owner::Motion(previous) = *entry.get() {
+                    self.motions[previous.index()] = Identity::Ambiguous;
+                }
+                self.motions[motion.index()] = Identity::Ambiguous;
+                entry.insert(Owner::Ambiguous);
+            }
         }
     }
-    // Controls can be in a different source file from the original observation.
+    fn insert(&mut self, id: BankId, identity: Identity, remaining: usize) {
+        self.motions.reserve(remaining);
+        let motion = Motion::at(self.motions.len());
+        self.motions.push(identity);
+        self.bind(id, motion);
+    }
+    fn get_mut(&mut self, id: &BankId) -> Result<Option<&mut Identity>> {
+        match self.bank.get(id).copied() {
+            None => Ok(None),
+            Some(Owner::Motion(motion)) => Ok(Some(&mut self.motions[motion.index()])),
+            Some(Owner::Ambiguous) => {
+                bail!(
+                    "statement identity `{id}` has duplicate or ambiguous authored bank-code ownership"
+                )
+            }
+        }
+    }
+}
+fn identities(snapshot: &Snapshot) -> Identities {
+    let book = snapshot.book();
     let mut controls: Vec<_> = book
         .events
         .iter()
@@ -228,11 +290,84 @@ fn identities(snapshot: &Snapshot) -> BTreeMap<BankId, Identity> {
         })
         .collect();
     controls.sort_by_key(|event| event.day);
-    for event in controls {
-        if let Ok(code) = book.text(event.from).parse::<BankId>()
-            && let Some(identity) = identities.get_mut(&code)
+    let mut controlled: Vec<_> = controls.iter().map(|event| event.from).collect();
+    controlled.sort_unstable();
+    controlled.dedup();
+    let mut identities = Identities::default();
+    // Only controlled spellings need edges. Their untracked movement sources
+    // need small state rows too: one invalid member invalidates the whole group.
+    let mut aliases = Vec::new();
+    for event in &book.events {
+        let mut motion = None;
+        for id in event
+            .codes
+            .iter()
+            .filter_map(|code| book.text(*code).parse::<BankId>().ok())
         {
-            identity.control(event);
+            let owner = *motion.get_or_insert_with(|| {
+                let owner = Motion::at(identities.motions.len());
+                identities.motions.push(Identity::authored(event));
+                owner
+            });
+            identities.bind(id, owner);
+        }
+        // Claim/assertion metadata can share a payment code without owning its
+        // cash lifecycle. Unsupported movement shapes still count as owners.
+        if motion.is_none()
+            && !matches!(
+                event.action,
+                Action::Transfer
+                    | Action::Exchange
+                    | Action::Compound(_)
+                    | Action::Keep
+                    | Action::Installment(_)
+            )
+        {
+            continue;
+        }
+        for code in event
+            .codes
+            .iter()
+            .filter(|code| controlled.binary_search(code).is_ok())
+        {
+            let owner = *motion.get_or_insert_with(|| {
+                let owner = Motion::at(identities.motions.len());
+                identities.motions.push(Identity::authored(event));
+                owner
+            });
+            aliases.push((*code, owner));
+        }
+    }
+    aliases.sort_unstable();
+    aliases.dedup();
+    for event in controls {
+        let start = aliases.partition_point(|(code, _)| *code < event.from);
+        let end = aliases.partition_point(|(code, _)| *code <= event.from);
+        let owners = &aliases[start..end];
+        // Lifecycle codes may multicast. Prove the complete full-settlement
+        // group before changing any row; authored posted members are skipped.
+        // At least one pending target is required; invalid groups stay manual.
+        let valid = owners
+            .iter()
+            .all(|(_, owner)| identities.motions[owner.index()].settled(event).is_some())
+            && owners.iter().any(|(_, owner)| {
+                matches!(
+                    identities.motions[owner.index()],
+                    Identity::Observed {
+                        phase: Phase::Pending { .. },
+                        ..
+                    }
+                )
+            });
+        for (_, owner) in owners {
+            let state = &mut identities.motions[owner.index()];
+            *state = if valid {
+                state.settled(event).unwrap()
+            } else if matches!(state, Identity::Ambiguous) {
+                Identity::Ambiguous
+            } else {
+                Identity::Manual
+            };
         }
     }
     identities
@@ -257,8 +392,9 @@ pub fn preview_statements<'a>(
     };
     let mut lines = Vec::new();
     for statement in statements {
-        let range = out.records.len()..out.records.len() + statement.records.len();
-        for record in statement.records {
+        let count = statement.records.len();
+        let range = out.records.len()..out.records.len() + count;
+        for (offset, record) in statement.records.into_iter().enumerate() {
             out.records.push(record.into_owned());
             let record = out.records.last().unwrap();
             let place = record
@@ -342,7 +478,7 @@ pub fn preview_statements<'a>(
                 *ordinal += 1;
             }
             let code = BankId::from(hash.finalize());
-            if let Some(identity) = identities.get_mut(&code) {
+            if let Some(identity) = identities.get_mut(&code)? {
                 match identity
                     .observe(record, place_id, unit_id)
                     .with_context(|| {
@@ -390,7 +526,11 @@ pub fn preview_statements<'a>(
                 }
             }
             lines.push((record.date, line));
-            identities.insert(code, Identity::new(record, place_id, unit_id));
+            identities.insert(
+                code,
+                Identity::new(record, place_id, unit_id),
+                count - offset,
+            );
             out.added += 1;
         }
         out.inputs.push(InputMetadata {

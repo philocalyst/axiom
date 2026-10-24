@@ -16,6 +16,8 @@ pub(crate) enum Error {
     Voided,
     #[error("settlement exceeds the deferred remainder")]
     Remainder,
+    #[error("this payment has already been fully settled")]
+    SettledAgain,
     #[error("only a settled amount can return")]
     Unsettled,
     #[error("this posted payment has already been returned")]
@@ -37,7 +39,7 @@ impl Error {
             Self::ExchangeReturn => Code::Unsupported,
             Self::Overflow => Code::Overflow,
             Self::Action | Self::PostedControl => Code::WrongKind,
-            Self::Repeated => Code::Duplicate,
+            Self::Repeated | Self::SettledAgain => Code::Duplicate,
             _ => Code::Assertion,
         }
     }
@@ -49,7 +51,13 @@ fn full_return(quantity: Option<Quantity>) -> Result<(), Error> {
         Ok(())
     }
 }
+fn eligible(mode: Mode, action: Action) -> bool {
+    mode == Mode::Pending || action == Action::Returned
+}
 impl Payment {
+    pub(crate) fn targeted_by(&self, control: &Event) -> bool {
+        eligible(self.event.mode, control.action) && self.event.codes.contains(&control.from)
+    }
     pub(crate) fn new(event: Event, precision: impl Fn(Sym) -> u32) -> Result<Self, Error> {
         let state = match event.mode {
             Mode::Pending => {
@@ -95,6 +103,12 @@ impl Payment {
                 self.state = PaymentState::Voided;
                 return Ok(None);
             }
+        }
+        if control.action != Action::Returned
+            && matches!(self.state, PaymentState::Deferred { remaining, settled }
+                if remaining.is_zero() && settled > Money::ZERO)
+        {
+            return Err(Error::SettledAgain);
         }
         let quantity = self.event.quantity.ok_or(Error::Amount)?;
         let mut posted = self.event.clone();
@@ -175,7 +189,8 @@ pub(crate) struct Controls {
     authored: usize,
     early: Vec<Event>,
     plans: bool,
-    early_additional: bool,
+    source_additional: bool,
+    posted_codes: Vec<Sym>,
 }
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Control {
@@ -219,9 +234,26 @@ impl Controls {
             authored,
             early: Vec::new(),
             plans,
-            early_additional: false,
+            source_additional: false,
+            posted_codes: Vec::new(),
         };
         if !controls.entries.is_empty() {
+            // Ineligible posted sources need only their relevant codes, not full
+            // Payment state. They still distinguish wrong-kind from unknown code.
+            controls.posted_codes = events
+                .iter()
+                .chain(additional)
+                .filter(|event| controls.posted_mismatch(event))
+                .flat_map(|event| event.codes.iter().copied())
+                .filter(|code| {
+                    controls
+                        .entries
+                        .iter()
+                        .any(|control| control.code == *code && control.action != Action::Returned)
+                })
+                .collect();
+            controls.posted_codes.sort_unstable();
+            controls.posted_codes.dedup();
             controls.early = events
                 .iter()
                 .chain(additional)
@@ -229,13 +261,32 @@ impl Controls {
                 .cloned()
                 .collect();
         }
-        controls.early_additional = additional.iter().any(|event| controls.voids(event));
+        controls.source_additional = additional
+            .iter()
+            .any(|event| controls.voids(event) || controls.posted_mismatch(event));
         controls
     }
     pub(crate) fn tracks(&self, event: &Event) -> bool {
-        self.entries
-            .iter()
-            .any(|control| event.codes.contains(&control.code))
+        self.entries.iter().any(|control| {
+            eligible(event.mode, control.action) && event.codes.contains(&control.code)
+        })
+    }
+    pub(super) fn names_posted(&self, code: Sym) -> bool {
+        self.posted_codes.binary_search(&code).is_ok()
+    }
+    fn posted_mismatch(&self, event: &Event) -> bool {
+        event.mode == Mode::Posted
+            && matches!(
+                event.action,
+                Action::Transfer
+                    | Action::Exchange
+                    | Action::Compound(_)
+                    | Action::Keep
+                    | Action::Installment(_)
+            )
+            && self.entries.iter().any(|control| {
+                control.action != Action::Returned && event.codes.contains(&control.code)
+            })
     }
     fn early_candidate(&self, event: &Event) -> bool {
         event.mode == Mode::Posted
@@ -259,9 +310,11 @@ impl Controls {
             })
     }
     pub(super) fn early(&self, control: &Event) -> impl Iterator<Item = &Event> {
-        self.early
-            .iter()
-            .filter(move |source| source.codes.contains(&control.from) && control.day <= source.day)
+        self.early.iter().filter(move |source| {
+            control.action == Action::Returned
+                && source.codes.contains(&control.from)
+                && control.day <= source.day
+        })
     }
     pub(super) fn settlement_cause(&self, event: &Event) -> Option<Anchor> {
         // General law causality is not payment ownership. Only an applied
@@ -273,8 +326,12 @@ impl Controls {
         })
     }
     pub(super) fn matches_additional(&self, events: &[Event]) -> bool {
-        // Early additional sources are not part of the immutable authored prefix.
-        if self.early_additional || events.iter().any(|event| self.voids(event)) {
+        // Source-sensitive classification is not part of the authored prefix.
+        if self.source_additional
+            || events
+                .iter()
+                .any(|event| self.voids(event) || self.posted_mismatch(event))
+        {
             return false;
         }
         self.entries[self.authored..]

@@ -2380,44 +2380,77 @@ impl Fold<'_> {
         }
         Ok(())
     }
+    fn post_payment(&mut self, posted: Option<Event>) -> Result<(), Fault> {
+        if let Some(posted) = posted {
+            self.post(&posted, Money::ZERO)?;
+            if posted.reversal {
+                self.reverse_settlements(posted.cause.unwrap(), posted.day, posted.anchor)?;
+            }
+        }
+        Ok(())
+    }
     fn lifecycle(&mut self, e: &Event) -> Result<(), Fault> {
+        let book = self.book;
+        let existing = self.run.payments.len();
+        let mut found = false;
+        let mut invalid = None;
         for source in self.controls.early(e) {
-            if !self
+            if self
                 .run
                 .payments
                 .iter()
                 .any(|payment| payment.event.anchor == source.anchor)
             {
-                self.run.payments.push(
-                    Payment::new(source.clone(), |unit| self.book.precision(unit))
-                        .map_err(|error| Fault::new(error.code(), error.to_string()))?,
-                );
+                continue;
+            }
+            found = true;
+            let mut payment = Payment::new(source.clone(), |unit| book.precision(unit))
+                .map_err(|error| Fault::new(error.code(), error.to_string()))?;
+            match payment.apply(e, |unit| book.precision(unit)) {
+                Ok(None) => self.run.payments.push(payment),
+                // early() proves a posted return dated on/before its source:
+                // Payment.apply can only void it, never emit a movement.
+                Ok(Some(_)) => unreachable!("an early return cannot move value"),
+                Err(error) => {
+                    invalid.get_or_insert(error);
+                }
             }
         }
-        let mut found = false;
-        for index in 0..self.run.payments.len() {
-            if !self.run.payments[index].event.codes.contains(&e.from) {
+        for index in 0..existing {
+            if !self.run.payments[index].targeted_by(e) {
                 continue;
             }
             found = true;
             self.undo
                 .push(Undo::Payment(index, self.run.payments[index].state()));
-            let book = self.book;
-            if let Some(posted) = self.run.payments[index]
-                .apply(e, |unit| book.precision(unit))
-                .map_err(|error| Fault::new(error.code(), error.to_string()))?
-            {
-                self.post(&posted, Money::ZERO)?;
-                if posted.reversal {
-                    self.reverse_settlements(posted.cause.unwrap(), e.day, e.anchor)?;
+            match self.run.payments[index].apply(e, |unit| book.precision(unit)) {
+                Ok(posted) => self.post_payment(posted)?,
+                Err(error) => {
+                    invalid.get_or_insert(error);
                 }
             }
         }
-        if !found {
-            return Err(Fault::new(
-                Code::UnknownName,
-                "this code does not name an earlier successful payment",
+        // A control can name several sources. Validation rejects only its
+        // ineligible source; an actual posting fault still escapes to group undo.
+        if let Some(error) = invalid {
+            self.run.diagnostics.push(Diagnostic::error(
+                error.code(),
+                e.location,
+                error.to_string(),
             ));
+        }
+        if !found {
+            return Err(if self.controls.names_posted(e.from) {
+                Fault::new(
+                    Code::WrongKind,
+                    "only a deferred payment can be settled or voided",
+                )
+            } else {
+                Fault::new(
+                    Code::UnknownName,
+                    "this code does not name an earlier successful payment",
+                )
+            });
         }
         Ok(())
     }
@@ -3074,6 +3107,40 @@ mod continuation_tests {
             prepared.with_events(std::slice::from_ref(&returned), observable),
             observable(&expected)
         );
+    }
+
+    #[test]
+    fn additional_posted_sources_rebuild_control_kind_classification() {
+        let mut book = crate::compile(vec![Source::new(
+            "book.ax",
+            "account checking : bank\nentity client\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 12 USD ^posted\n2026-01-06 ^posted settled\n",
+        )]);
+        let index = book
+            .events
+            .iter()
+            .position(|event| event.action == Action::Transfer)
+            .unwrap();
+        let source = book.events.remove(index);
+        let at = day("2026-01-31");
+        let supplied = std::slice::from_ref(&source);
+        let mut empty = Continuation::new(&book, day("2026-01-04"), at, &[]);
+        let mut prepared = Continuation::new(&book, day("2026-01-04"), at, supplied);
+        for extra in [supplied, &[], supplied, &[]] {
+            let expected = evaluate_events(&book, at, extra, true);
+            assert_eq!(empty.with_events(extra, observable), observable(&expected));
+            assert_eq!(
+                prepared.with_events(extra, observable),
+                observable(&expected)
+            );
+            assert_eq!(
+                expected.diagnostics[0].code,
+                if extra.is_empty() {
+                    Code::UnknownName
+                } else {
+                    Code::WrongKind
+                }
+            );
+        }
     }
 
     #[test]
