@@ -293,8 +293,12 @@ impl Fold<'_> {
                         {
                             machine.events[event].event = oriented;
                         }
+                        let (resolved, spender) = self.motion(&machine.events[event].event)?;
+                        if let std::borrow::Cow::Owned(resolved) = resolved {
+                            machine.events[event].event = resolved;
+                        }
                         if let Some(movement) =
-                            self.post_movement(&machine.events[event].event, Money::ZERO)?
+                            self.post_movement(&machine.events[event].event, Money::ZERO, spender)?
                         {
                             machine.tasks.push(RuleTask::Flush);
                             self.queue_rules(

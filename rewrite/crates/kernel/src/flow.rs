@@ -194,8 +194,18 @@ impl Event {
         }
     }
 }
+/// One pre-post inventory read: targets use net balance, `all` uses positive
+/// parcels, and endpoint identity keeps aliases in the same conservation row.
+#[derive(Clone, Copy, Debug)]
+pub struct Inventory {
+    pub account: Sym,
+    pub balance: Money,
+    pub available: Money,
+}
 #[derive(Clone, Copy, Debug, thiserror::Error)]
 pub enum Error {
+    #[error("an entity's via must name one physical account")]
+    Inventory(Code),
     #[error("the compound flow contains an invalid component")]
     Invalid,
     #[error("{0}")]
@@ -220,6 +230,7 @@ pub enum Error {
 impl Error {
     pub fn code(self) -> Code {
         match self {
+            Self::Inventory(code) => code,
             Self::UnitMismatch => Code::UnitMismatch,
             Self::Overflow => Code::Overflow,
             Self::MissingTotal | Self::AmbiguousUnit | Self::Inference(_) => Code::Inference,
@@ -234,7 +245,7 @@ impl Flow {
         &self,
         header: &Event,
         parts: &'a [Part],
-        balance: impl Fn(Sym, Sym) -> Money,
+        inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
         all_unit: impl Fn(Sym) -> Option<Sym>,
         signed_target: impl Fn(Sym, Money) -> Money,
         precision: impl Fn(Sym) -> u32,
@@ -249,7 +260,7 @@ impl Flow {
                     let unit = requested
                         .or_else(|| all_unit(header.from))
                         .ok_or(Error::AmbiguousUnit)?;
-                    Quantity::new(balance(header.from, unit).max(Money::ZERO), unit)
+                    Quantity::new(inventory(header.from, unit)?.available, unit)
                 }
                 Amount::Share {
                     ratio,
@@ -306,7 +317,7 @@ impl Flow {
                 Amount::Target(q) => Quantity::new(Money::ZERO, q.unit),
                 Amount::All(requested) => {
                     let unit = requested.unwrap_or(unit);
-                    Quantity::new(balance(part.from, unit).max(Money::ZERO), unit)
+                    Quantity::new(inventory(part.from, unit)?.available, unit)
                 }
                 Amount::Remainder => unreachable!(),
             };
@@ -459,7 +470,7 @@ impl Flow {
                 &mut bound,
                 quantity,
                 discount,
-                balance,
+                inventory,
                 signed_target,
                 precision(unit),
             )?;
@@ -473,7 +484,7 @@ fn bind_targets(
     bound: &mut [Bound<'_>],
     total: Option<Quantity>,
     discount: Money,
-    balance: impl Fn(Sym, Sym) -> Money,
+    inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
     signed_target: impl Fn(Sym, Money) -> Money,
     precision: u32,
 ) -> Result<(), Error> {
@@ -488,13 +499,22 @@ fn bind_targets(
         })
         .map(|(index, _)| index)
         .collect();
-    let equation = |expected: Money, coefficient: &dyn Fn(&Bound<'_>) -> i32| {
+    let endpoints: SmallVec<[(Sym, Sym); 8]> = bound
+        .iter()
+        .map(|value| {
+            Ok((
+                inventory(value.from, value.quantity.unit)?.account,
+                inventory(value.to, value.quantity.unit)?.account,
+            ))
+        })
+        .collect::<Result<_, Error>>()?;
+    let equation = |expected: Money, coefficient: &dyn Fn(usize, &Bound<'_>) -> i32| {
         let mut row = Equation {
             value: rational(expected),
             ..Equation::default()
         };
         for (index, value) in bound.iter().enumerate() {
-            let factor = coefficient(value);
+            let factor = coefficient(index, value);
             if factor == 0 {
                 continue;
             }
@@ -516,21 +536,22 @@ fn bind_targets(
                 } else {
                     value.to
                 };
+                let account = inventory(account, q.unit)?.account;
                 (account, signed_target(account, q.value))
             }
             _ => continue,
         };
         let expected = target
-            .checked_sub(balance(account, value.quantity.unit))
+            .checked_sub(inventory(account, value.quantity.unit)?.balance)
             .ok_or(Error::Overflow)?;
-        rows.push(equation(expected, &|value| {
-            i32::from(value.to == account) - i32::from(value.from == account)
+        rows.push(equation(expected, &|index, _| {
+            i32::from(endpoints[index].1 == account) - i32::from(endpoints[index].0 == account)
         }));
     }
     if let Some(total) = total {
         rows.push(equation(
             total.value.checked_sub(discount).ok_or(Error::Overflow)?,
-            &|value| {
+            &|_, value| {
                 i32::from(
                     value
                         .part

@@ -144,7 +144,7 @@ impl Fold<'_> {
         let (position, _) = self.asset_parcel(asset)?;
         let mut disposal = event.clone();
         disposal.from = asset;
-        let takes = self.relief(position, Money::ONE, &disposal)?;
+        let takes = self.relief(position, Money::ONE, &disposal, Sym(0))?.takes;
         let proceeds = self.value(
             event
                 .quantity

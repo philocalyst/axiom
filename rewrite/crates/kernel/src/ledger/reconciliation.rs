@@ -52,9 +52,11 @@ impl Fold<'_> {
         let mut index = self.run.positions[position].head;
         let mut whole = Money::ZERO;
         while index != NONE {
-            whole = whole
-                .checked_add(lots.quantity[index as usize])
-                .ok_or_else(Fault::overflow)?;
+            if lots.quantity[index as usize] > Money::ZERO {
+                whole = whole
+                    .checked_add(lots.quantity[index as usize])
+                    .ok_or_else(Fault::overflow)?;
+            }
             index = lots.next[index as usize];
         }
         if whole.is_zero() || amount.is_zero() {
@@ -64,6 +66,10 @@ impl Fold<'_> {
         index = self.run.positions[position].head;
         while index != NONE {
             let at = index as usize;
+            if self.run.parcels.quantity[at] <= Money::ZERO {
+                index = self.run.parcels.next[at];
+                continue;
+            }
             let share = shares.take(self.run.parcels.quantity[at])?;
             self.undo.push(Undo::Parcel(at, self.run.parcels.state(at)));
             self.run.parcels.basis[at] = self.run.parcels.basis[at]

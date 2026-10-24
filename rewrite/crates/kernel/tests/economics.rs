@@ -626,7 +626,11 @@ proptest::proptest! {
             let inventory: Money = s.run().parcels.live()
                 .filter(|&i| s.run().positions[s.run().parcels.position[i] as usize].key == position.key)
                 .map(|i| s.run().parcels.quantity[i]).sum();
-            proptest::prop_assert_eq!(inventory, position.balance.max(Money::ZERO));
+            proptest::prop_assert_eq!(inventory, position.balance);
+            let basis: Money = s.run().parcels.live()
+                .filter(|&i| s.run().positions[s.run().parcels.position[i] as usize].key == position.key)
+                .map(|i| s.run().parcels.basis[i]).sum();
+            proptest::prop_assert_eq!(basis, inventory);
         }
     }
 }

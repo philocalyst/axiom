@@ -394,7 +394,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     .payments
                     .iter()
                     .filter(|pending| {
-                        pending.event().from == p.key.account
+                        book.custody(pending.event().from).ok() == Some(p.key.account)
                             && !pending.voided()
                             && pending
                                 .event()

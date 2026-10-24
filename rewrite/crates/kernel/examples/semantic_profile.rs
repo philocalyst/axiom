@@ -116,7 +116,13 @@ fn main() {
                     .bind(
                         black_box(event),
                         &compiled.parts,
-                        |_, _| Money::from(1000),
+                        |account, _| {
+                            Ok(axiom_kernel::flow::Inventory {
+                                account,
+                                balance: Money::from(1000),
+                                available: Money::from(1000),
+                            })
+                        },
                         |_| Some(compiled.base),
                         |_, target| target,
                         |unit| compiled.precision(unit),

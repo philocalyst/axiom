@@ -3,7 +3,7 @@
   "scope": "Rewrite table check diagnostics",
   "reference": "archived source; see PARITY.md for reference commit",
   "projects": 17,
-  "clean_checks": 7,
+  "clean_checks": 8,
   "results": [
     {
       "project": "examples/02-household",
@@ -108,18 +108,18 @@
     },
     {
       "project": "examples/10-budgeter",
-      "exit_code": 1,
-      "errors": 2,
+      "exit_code": 0,
+      "errors": 0,
       "diagnostics": {
-        "Assertion": 4,
+        "Assertion": 2,
         "Missed": 3
       },
       "samples": [
         "accepted unexplained gap of -27.60 USD in checking",
-        "savings is 5300 USD; statement says 4200.00 (new difference -1100.00; total difference -1100.00)",
         "accepted unexplained gap of -14.00 USD in wallet",
-        "savings is 5850 USD; statement says 4263.75 (new difference -486.25; total difference -1586.25)",
-        "flights has 1 missed occurrences since 2026-03-10"
+        "flights has 1 missed occurrences since 2026-03-10",
+        "hotel-stay has 1 missed occurrences since 2026-06-14",
+        "spending-money has 1 missed occurrences since 2026-06-14"
       ]
     },
     {

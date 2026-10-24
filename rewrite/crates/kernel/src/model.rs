@@ -1143,6 +1143,61 @@ impl Book {
             .and_then(|name| self.names.get_in(Namespace::Value, name))
             .unwrap_or_else(|| self.names.get_in(Namespace::Value, "me").unwrap())
     }
+    /// An entity names the physical account declared by `via`; its parcels stay
+    /// in that account. Custody binds the declared fact, like the reference
+    /// endpoint linker; dated property amendments do not relocate past/future flows.
+    /// Names without a custody declaration remain counterparties.
+    pub(crate) fn custody(&self, name: Sym) -> Result<Sym, Code> {
+        if !self
+            .definitions
+            .get(&name)
+            .is_some_and(|d| d.sort == Sort::Entity)
+        {
+            return Ok(name);
+        }
+        let Some(text) = self.property(name, "via") else {
+            return Ok(name);
+        };
+        let account = self.resolve_name(text, None)?.ok_or(Code::UnknownName)?;
+        if !self
+            .definitions
+            .get(&account)
+            .is_some_and(|d| d.sort == Sort::Account)
+        {
+            return Err(Code::WrongKind);
+        }
+        Ok(account)
+    }
+    /// The executable view uses custody endpoints; the source anchor still names
+    /// the authored event. The optional spender selects its parcels at the source.
+    pub(crate) fn motion<'a>(
+        &self,
+        source: &'a Event,
+    ) -> Result<(std::borrow::Cow<'a, Event>, Sym), Code> {
+        let from = self.custody(source.from)?;
+        let to = self.custody(source.to)?;
+        let spender = if from != source.from {
+            source.from
+        } else {
+            Sym(0)
+        };
+        let mut event = std::borrow::Cow::Borrowed(source);
+        if from != source.from || to != source.to {
+            let event = event.to_mut();
+            event.from = from;
+            event.to = to;
+            event.owner = if self.owners.contains(&event.tie) {
+                event.tie
+            } else if self.owned(from) {
+                self.owner(from)
+            } else if self.owned(to) {
+                self.owner(to)
+            } else {
+                event.owner
+            };
+        }
+        Ok((event, spender))
+    }
     pub fn owned(&self, name: Sym) -> bool {
         self.definitions
             .get(&name)

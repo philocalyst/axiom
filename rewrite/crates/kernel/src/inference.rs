@@ -56,8 +56,7 @@ pub(crate) fn resolve_with_controls(
 fn incidence(
     book: &Book,
     positions: &mut BTreeMap<Sym, Equation>,
-    from: Sym,
-    to: Sym,
+    ends: (Sym, Sym),
     quantity: Quantity,
     unit: Sym,
     column: Option<usize>,
@@ -65,7 +64,8 @@ fn incidence(
     if quantity.unit != unit {
         return;
     }
-    for (account, sign) in [(from, -1), (to, 1)] {
+    for (account, sign) in [(ends.0, -1), (ends.1, 1)] {
+        let account = book.custody(account).unwrap_or(account);
         if !book.owned(account) {
             continue;
         }
@@ -90,7 +90,14 @@ impl Payments<'_> {
         book: &Book,
     ) -> Result<(), &'static str> {
         if event.mode == Mode::Pending || self.controls.tracks(event) {
-            let payment = Payment::new(event.clone(), |unit| book.precision(unit))
+            let event = if event.mode == Mode::Posted {
+                book.motion(event)
+                    .map_err(|_| "an entity's via must name one physical account")?
+                    .0
+            } else {
+                std::borrow::Cow::Borrowed(event)
+            };
+            let payment = Payment::new(event.into_owned(), |unit| book.precision(unit))
                 .map_err(|_| "an unresolved pending amount needs a causal settlement constraint")?;
             self.states.push((payment, column));
         }
@@ -103,6 +110,7 @@ fn project(
     positions: &mut BTreeMap<Sym, Equation>,
     unit: Sym,
     mut payments: Option<&mut Payments<'_>>,
+    before: crate::Anchor,
 ) -> Result<(), &'static str> {
     if event.mode != Mode::Posted {
         return Ok(());
@@ -153,21 +161,20 @@ fn project(
                 &header,
                 &book.parts,
                 |account, commodity| {
-                    if commodity != unit {
+                    let account = book
+                        .custody(account)
+                        .map_err(crate::flow::Error::Inventory)?;
+                    if commodity != unit
+                        || positions
+                            .get(&account)
+                            .is_some_and(|position| !position.terms.is_empty())
+                    {
                         valid.set(false);
-                        return Money::ZERO;
+                        return Err(crate::flow::Error::Inference(
+                            "source inventory depends on an unresolved amount",
+                        ));
                     }
-                    let Some(position) = positions.get(&account) else {
-                        return Money::ZERO;
-                    };
-                    if !position.terms.is_empty() {
-                        valid.set(false)
-                    }
-                    crate::linear::quantum(position.value.clone(), book.precision(unit))
-                        .unwrap_or_else(|| {
-                            valid.set(false);
-                            Money::ZERO
-                        })
+                    crate::ledger::inventory_before(book, before, account, commodity, event.day)
                 },
                 |_| {
                     valid.set(false);
@@ -178,13 +185,23 @@ fn project(
                 },
                 |commodity| book.precision(commodity),
             )
-            .map_err(|_| "a compound flow cannot be resolved independently of unknown balances")?;
+            .map_err(|error| match error {
+                crate::flow::Error::Inference(message) => message,
+                _ => "a compound flow cannot be resolved independently of unknown balances",
+            })?;
         if !valid.get() {
             return Err("a balance-dependent component reads an unresolved amount");
         }
         for value in bound {
             let event = value.event(&header);
-            project(book, &event, positions, unit, payments.as_deref_mut())?;
+            project(
+                book,
+                &event,
+                positions,
+                unit,
+                payments.as_deref_mut(),
+                before,
+            )?;
         }
         return Ok(());
     }
@@ -193,8 +210,8 @@ fn project(
         .map_err(|_| "exchange quantities are inconsistent in the balance constraints")?;
     // Each commodity has its own incidence column; an exchange never pretends
     // that dollars and securities are the same scalar.
-    incidence(book, positions, header.from, Sym(0), out, unit, None);
-    incidence(book, positions, Sym(0), header.to, received, unit, None);
+    incidence(book, positions, (header.from, Sym(0)), out, unit, None);
+    incidence(book, positions, (Sym(0), header.to), received, unit, None);
     if let Some(payments) = payments {
         payments.record(&header, None, book)?;
     }
@@ -247,8 +264,7 @@ fn solve_unit(
                     incidence(
                         book,
                         &mut positions,
-                        event.from,
-                        event.to,
+                        (event.from, event.to),
                         quantity,
                         unit,
                         columns.get(&index).copied(),
@@ -256,9 +272,14 @@ fn solve_unit(
                     if let Err(error) = payments.record(event, columns.get(&index).copied(), book) {
                         return variables.iter().map(|&index| (index, Err(error))).collect();
                     }
-                } else if let Err(error) =
-                    project(book, event, &mut positions, unit, Some(&mut payments))
-                {
+                } else if let Err(error) = project(
+                    book,
+                    event,
+                    &mut positions,
+                    unit,
+                    Some(&mut payments),
+                    event.anchor,
+                ) {
                     return variables.iter().map(|&index| (index, Err(error))).collect();
                 }
             }
@@ -286,8 +307,14 @@ fn solve_unit(
                 position.value = rational(expected);
             }
             Action::Exchange | Action::Compound(_) | Action::Keep => {
-                if let Err(error) = project(book, event, &mut positions, unit, Some(&mut payments))
-                {
+                if let Err(error) = project(
+                    book,
+                    event,
+                    &mut positions,
+                    unit,
+                    Some(&mut payments),
+                    event.anchor,
+                ) {
                     return variables.iter().map(|&index| (index, Err(error))).collect();
                 }
             }
@@ -307,14 +334,14 @@ fn solve_unit(
                             incidence(
                                 book,
                                 &mut positions,
-                                movement.from,
-                                movement.to,
+                                (movement.from, movement.to),
                                 quantity,
                                 unit,
                                 *column,
                             );
                         }
-                    } else if let Err(error) = project(book, &movement, &mut positions, unit, None)
+                    } else if let Err(error) =
+                        project(book, &movement, &mut positions, unit, None, event.anchor)
                     {
                         return variables.iter().map(|&index| (index, Err(error))).collect();
                     }

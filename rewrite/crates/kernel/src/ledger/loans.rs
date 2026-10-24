@@ -217,9 +217,13 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                 let bound = book.flows[id as usize].bind(
                     event,
                     &book.parts,
-                    |_, _| {
+                    |account, _| {
                         known.set(false);
-                        Money::ZERO
+                        Ok(crate::flow::Inventory {
+                            account,
+                            balance: Money::ZERO,
+                            available: Money::ZERO,
+                        })
                     },
                     |_| {
                         known.set(false);

@@ -5,15 +5,15 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 313 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 267 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 362 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 296 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
-| Release SIMD WASM, wasm-bindgen and Vite | Passed |
-| JavaScript and actual WASM tests | 9 passed; six complete pure/native/WASM statement previews equal |
-| Native/WASM comparison | 101 standard plus 22 addressed-family tables and forecasts; separately 94 numeric/loan/book cases with 470 tables, 94 forecasts and diagnostics equal |
-| Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
-| Unchanged example checks | Rewrite **7 of 17 clean**; actual reference **7 of 17 clean**, six shared; this is not output parity |
+| Release SIMD WASM, wasm-bindgen and Vite | Passed at the scalar checkpoint; combined envelope rebuild pending |
+| JavaScript and actual WASM tests | Scalar checkpoint: 9 passed; six complete pure/native/WASM statement previews equal |
+| Native/WASM comparison | Scalar checkpoint: 101 standard plus 22 addressed-family tables and forecasts; separately 94 numeric/loan/book cases with 470 tables, 94 forecasts and diagnostics equal |
+| Chromium | Scalar checkpoint: WASM worker, read-only modules, editing, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
+| Unchanged example checks | Rewrite **8 of 17 clean**; actual reference **7 of 17 clean**, all seven shared; this is not output parity |
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
 
@@ -62,7 +62,7 @@ Register notes increase each Posting from 136 to 140 bytes. The matched 10,000-t
 
 `source-size.json` measures production Rust at **22,305 physical / 21,788 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,367 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
-The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. Full compound/rate/Any typing and the budgeter's envelope source draws remain unfinished at this checkpoint.
+The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. Full compound/rate/Any typing remains unfinished at this checkpoint. The merged [envelope iteration](spikes/envelope-sources.md) matches all budgeter balance checkpoints and shares the fold for known-prefix inventory. Generic inference through an unknown earlier prefix remains unfinished.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 
