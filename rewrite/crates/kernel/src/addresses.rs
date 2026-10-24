@@ -257,6 +257,15 @@ pub struct Index {
     bindings: BTreeMap<Box<str>, Binding>,
 }
 impl Index {
+    pub(crate) fn spelled(&self, name: Sym) -> bool {
+        self.accounts
+            .binary_search_by_key(&name, |account| account.name)
+            .ok()
+            .is_some_and(|i| self.accounts[i].spelled)
+    }
+    pub(crate) fn has_qualifiers(&self, name: Sym, text: &str) -> bool {
+        self.spelled(name) || matches!(self.bindings.get(text), Some(Binding::Address(_)))
+    }
     pub(crate) fn compile<'a>(book: &Book, mentions: impl Iterator<Item = &'a str>) -> Self {
         let used = book
             .definitions

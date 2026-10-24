@@ -1,0 +1,806 @@
+//! Semantic source edits. Recompilation proves that every existing reference
+//! and declaration keeps its binding before an editor receives a workspace edit.
+use crate::{
+    Anchor, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot, Sort,
+    Span, Sym,
+};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenameTarget<'a> {
+    pub name: Sym,
+    pub location: Location,
+    pub placeholder: &'a str,
+}
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct RenameError(&'static str);
+type Result<T> = std::result::Result<T, RenameError>;
+
+fn declaration(book: &Book, name: Sym) -> Option<(u32, Span)> {
+    let definition = book.definitions.get(&name)?;
+    if definition.anchor == Anchor::default() {
+        return None;
+    }
+    let source = book.source(definition.location.file)?;
+    let doc = source.document();
+    let node = doc
+        .nodes
+        .partition_point(|node| node.span.start < definition.location.span.start);
+    if doc.nodes.get(node)?.span.start != definition.location.span.start {
+        return None;
+    }
+    Some((definition.location.file, doc.words(node).get(1)?.span))
+}
+fn annotation(book: &Book, name: Sym) -> Option<(u32, u32)> {
+    let (file, span) = declaration(book, name)?;
+    let source = book.source(file)?;
+    let doc = source.document();
+    let node = doc
+        .nodes
+        .partition_point(|node| node.span.start < book.definitions[&name].location.span.start);
+    (!doc.words(node).iter().any(|token| token.text == ":")).then_some((file, span.end))
+}
+fn key(book: &Book, name: Sym) -> (u32, &str, bool) {
+    (
+        name.namespace() as u32,
+        book.text(name),
+        book.definitions.contains_key(&name),
+    )
+}
+fn mapped<'a>(book: &'a Book, names: &'a BTreeMap<Sym, String>, name: Sym) -> (u32, &'a str, bool) {
+    let (space, text, defined) = key(book, name);
+    (
+        space,
+        names.get(&name).map_or(text, String::as_str),
+        defined,
+    )
+}
+struct Relocation {
+    cuts: Vec<((u32, u32, bool), i64)>,
+}
+impl Relocation {
+    fn new(edits: &[FileEdit]) -> Self {
+        let mut file = u32::MAX;
+        let mut shift = 0;
+        let cuts = edits
+            .iter()
+            .map(|edit| {
+                if edit.file != file {
+                    file = edit.file;
+                    shift = 0
+                }
+                shift += edit.edit.text.len() as i64
+                    - i64::from(edit.edit.span.end - edit.edit.span.start);
+                (
+                    (
+                        file,
+                        edit.edit.span.end,
+                        edit.edit.span.start == edit.edit.span.end,
+                    ),
+                    shift,
+                )
+            })
+            .collect();
+        Self { cuts }
+    }
+    fn at(&self, file: u32, at: u32, end: bool) -> u32 {
+        let limit = (file, at, !end);
+        let count = self.cuts.partition_point(|(key, _)| *key <= limit);
+        let shift = count
+            .checked_sub(1)
+            .and_then(|index| self.cuts.get(index))
+            .filter(|((f, _, _), _)| *f == file)
+            .map_or(0, |(_, shift)| *shift);
+        (i64::from(at) + shift) as u32
+    }
+}
+fn apply(book: &Book, edits: &[FileEdit]) -> Result<Vec<crate::Source>> {
+    book.sources
+        .iter()
+        .enumerate()
+        .map(|(file, source)| {
+            let edits: Vec<_> = edits
+                .iter()
+                .filter(|edit| edit.file as usize == file)
+                .map(|edit| edit.edit.clone())
+                .collect();
+            Ok(source.with_text(axiom_syntax::apply(source.text(), &edits).map_err(RenameError)?))
+        })
+        .collect()
+}
+// Entity and enumeration labels share Value::Name. A comparison against a
+// dynamic entity can therefore depend on a spelling collision. Do not pretend
+// that preserving static references proves that comparison invariant.
+fn word_collision(book: &Book, name: Sym) -> bool {
+    if book
+        .definitions
+        .get(&name)
+        .is_none_or(|d| d.sort != Sort::Entity)
+    {
+        return false;
+    }
+    let word = book.text(name);
+    book.rules.iter().any(|rule| {
+        rule.steps
+            .iter()
+            .flat_map(|step| step.kind.expressions())
+            .any(|id| {
+                book.expression(id).program().is_ok_and(|program| {
+                    program.name_hints().any(|(_, name, hint)| {
+                        if !crate::references::field_words(book, Some(rule.subject), name, word) {
+                            return false;
+                        }
+                        match hint {
+                            crate::expr::NameHint::Parameter(_) => false,
+                            crate::expr::NameHint::Compare {
+                                other,
+                                membership: false,
+                            } => {
+                                !crate::references::field_words(
+                                    book,
+                                    Some(rule.subject),
+                                    name,
+                                    other,
+                                ) && !crate::references::field_words(
+                                    book,
+                                    Some(rule.subject),
+                                    other,
+                                    word,
+                                )
+                            }
+                            _ => true,
+                        }
+                    })
+                })
+            })
+    })
+}
+impl Snapshot {
+    /// Shared eligibility check for prepareRename and rename. Local variables,
+    /// literal schema words and reserved `me` have no global rename operation.
+    pub fn prepare_rename(&self, at: Location) -> Result<RenameTarget<'_>> {
+        let book = self.book();
+        let reference = book
+            .reference_at(at.file, at.span.start)
+            .filter(|reference| reference.kind.is_symbol())
+            .ok_or(RenameError("no declared symbol at this position"))?;
+        let definition = book
+            .definitions
+            .get(&reference.name)
+            .ok_or(RenameError("unresolved names cannot be renamed"))?;
+        if definition.anchor == Anchor::default()
+            || definition.location.file as usize >= book.sources.len()
+        {
+            return Err(RenameError(
+                "built-in and shipped-system symbols cannot be renamed",
+            ));
+        }
+        if book.text(reference.name) == "me" && reference.name.namespace() == Namespace::Value {
+            return Err(RenameError(
+                "me supplies implicit ownership and cannot be renamed",
+            ));
+        }
+        if book.references.iter().any(|r| {
+            r.name == reference.name
+                && (r.kind == ReferenceKind::LateBound
+                    || r.kind.is_symbol() && r.location.file as usize >= book.sources.len())
+        }) {
+            return Err(RenameError(
+                "a use is caller-dependent or belongs to a shipped system",
+            ));
+        }
+        if word_collision(book, reference.name) {
+            return Err(RenameError(
+                "entity spelling participates in a dynamic enumeration comparison",
+            ));
+        }
+        let source = &book.sources[reference.location.file as usize];
+        Ok(RenameTarget {
+            name: reference.name,
+            location: reference.location,
+            placeholder: &source.text()[reference.location.span.range()],
+        })
+    }
+    /// Plan component edits, preserve omitted kinds explicitly, then reject
+    /// captures, ambiguous aliases and changes to unrelated canonical bindings.
+    pub fn rename(&self, at: Location, new_name: &str) -> Result<Vec<FileEdit>> {
+        let target = self.prepare_rename(at)?;
+        let book = self.book();
+        let old = book.text(target.name);
+        let (prefix, old_leaf) = old
+            .rsplit_once('/')
+            .map_or(("", old), |(prefix, leaf)| (prefix, leaf));
+        let leaf = if let Some((given, leaf)) = new_name.rsplit_once('/') {
+            if given != prefix {
+                return Err(RenameError(
+                    "rename must preserve the existing namespace prefix",
+                ));
+            }
+            leaf
+        } else {
+            new_name
+        };
+        if leaf.is_empty()
+            || !leaf
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_-".contains(c))
+        {
+            return Err(RenameError(
+                "name must contain only letters, digits, _ and -",
+            ));
+        }
+        if leaf == old_leaf {
+            return Ok(Vec::new());
+        }
+        let full = if prefix.is_empty() {
+            leaf.to_string()
+        } else {
+            format!("{prefix}/{leaf}")
+        };
+        if book
+            .names
+            .get_in(target.name.namespace(), &full)
+            .is_some_and(|name| name != target.name && book.definitions.contains_key(&name))
+        {
+            return Err(RenameError("name already has a declaration"));
+        }
+        let mut edits = Vec::new();
+        let mut annotations = BTreeMap::new();
+        for reference in &book.references {
+            if reference.name != target.name {
+                continue;
+            }
+            match reference.kind {
+                ReferenceKind::Declaration | ReferenceKind::Use | ReferenceKind::Qualifier => edits
+                    .push(FileEdit {
+                        file: reference.location.file,
+                        edit: Edit {
+                            span: reference.location.span,
+                            text: leaf.into(),
+                        },
+                    }),
+                ReferenceKind::ImplicitKind => {
+                    // The dependency belongs to an account declaration. Keep
+                    // its address and spell its renamed kind explicitly.
+                    let account = book
+                        .references
+                        .iter()
+                        .find(|r| {
+                            r.kind == ReferenceKind::Declaration && r.location == reference.location
+                        })
+                        .map(|r| r.name)
+                        .ok_or(RenameError("implicit kind has no declaration"))?;
+                    if let Some((file, end)) = annotation(book, account) {
+                        annotations.insert((file, end), full.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if matches!(
+            book.definitions[&target.name].sort,
+            Sort::Account | Sort::Asset
+        ) && let Some((file, end)) = annotation(book, target.name)
+        {
+            annotations.insert(
+                (file, end),
+                book.text(book.definitions[&target.name].kind).to_string(),
+            );
+        }
+        for ((file, end), kind) in annotations {
+            edits.push(FileEdit {
+                file,
+                edit: Edit {
+                    span: Span { start: end, end },
+                    text: format!(" : {kind}"),
+                },
+            })
+        }
+        edits.sort_by_key(|edit| (edit.file, edit.edit.span.start, edit.edit.span.end));
+        edits.dedup_by(|a, b| {
+            a.file == b.file && a.edit.span == b.edit.span && a.edit.text == b.edit.text
+        });
+        if edits
+            .iter()
+            .any(|edit| edit.file as usize >= book.sources.len())
+        {
+            return Err(RenameError("rename would edit a shipped system"));
+        }
+        let mut names = BTreeMap::new();
+        // An entity component can change several canonical account addresses.
+        // Derive those identities from the actual declaration edits, never by
+        // replacing substrings in canonical names.
+        for &name in book.definitions.keys() {
+            let Some((file, span)) = declaration(book, name) else {
+                continue;
+            };
+            let changes: Vec<_> = edits
+                .iter()
+                .filter(|e| {
+                    e.file == file
+                        && e.edit.span.start >= span.start
+                        && e.edit.span.end <= span.end
+                        && e.edit.span.start < e.edit.span.end
+                })
+                .map(|e| Edit {
+                    span: Span {
+                        start: e.edit.span.start - span.start,
+                        end: e.edit.span.end - span.start,
+                    },
+                    text: e.edit.text.clone(),
+                })
+                .collect();
+            if changes.is_empty() {
+                continue;
+            }
+            let new = axiom_syntax::apply(book.text(name), &changes).map_err(RenameError)?;
+            names.insert(name, new);
+        }
+        let next = Snapshot::new(apply(book, &edits)?, self.at());
+        validate(book, next.book(), &names, &edits)?;
+        Ok(edits)
+    }
+}
+fn quantity_equal(
+    book: &Book,
+    next: &Book,
+    names: &BTreeMap<Sym, String>,
+    old: Option<crate::Quantity>,
+    new: Option<crate::Quantity>,
+) -> bool {
+    match (old, new) {
+        (Some(old), Some(new)) => {
+            old.value == new.value && mapped(book, names, old.unit) == key(next, new.unit)
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+fn amount_equal(
+    book: &Book,
+    next: &Book,
+    names: &BTreeMap<Sym, String>,
+    old: Option<crate::flow::Amount>,
+    new: Option<crate::flow::Amount>,
+) -> bool {
+    use crate::flow::Amount;
+    match (old, new) {
+        (Some(Amount::Exact(old)), Some(Amount::Exact(new)))
+        | (Some(Amount::Target(old)), Some(Amount::Target(new))) => {
+            quantity_equal(book, next, names, Some(old), Some(new))
+        }
+        (Some(Amount::Share { ratio: old, of: a }), Some(Amount::Share { ratio: new, of: b })) => {
+            old == new && quantity_equal(book, next, names, a, b)
+        }
+        (Some(Amount::All(old)), Some(Amount::All(new))) => match (old, new) {
+            (Some(old), Some(new)) => mapped(book, names, old) == key(next, new),
+            (None, None) => true,
+            _ => false,
+        },
+        (None, None) | (Some(Amount::Remainder), Some(Amount::Remainder)) => true,
+        _ => false,
+    }
+}
+fn validate(
+    book: &Book,
+    next: &Book,
+    names: &BTreeMap<Sym, String>,
+    edits: &[FileEdit],
+) -> Result<()> {
+    let relocation = Relocation::new(edits);
+    let mut references: Vec<_> = next
+        .references
+        .iter()
+        .filter(|r| r.kind != ReferenceKind::ImplicitKind)
+        .collect();
+    references
+        .sort_unstable_by_key(|r| (r.location.file, r.location.span.start, r.location.span.end));
+    // Existing incomplete buffers are allowed; an edit must not add errors.
+    let mut errors: Vec<_> = book
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| {
+            (
+                d.code,
+                d.location.file,
+                relocation.at(d.location.file, d.location.span.start, false),
+            )
+        })
+        .collect();
+    for diagnostic in next
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+    {
+        let site = (
+            diagnostic.code,
+            diagnostic.location.file,
+            diagnostic.location.span.start,
+        );
+        let Some(index) = errors.iter().position(|old| *old == site) else {
+            return Err(RenameError(
+                "rename introduces a diagnostic or ambiguous name",
+            ));
+        };
+        errors.swap_remove(index);
+    }
+    let mut events: Vec<_> = next.events.iter().collect();
+    events.sort_unstable_by_key(|e| (e.location.file, e.location.span.start));
+    if events.len() != book.events.len() {
+        return Err(RenameError("rename changes financial event structure"));
+    }
+    for event in &book.events {
+        let site = (
+            event.location.file,
+            relocation.at(event.location.file, event.location.span.start, false),
+        );
+        let candidate = events
+            .binary_search_by_key(&site, |e| (e.location.file, e.location.span.start))
+            .ok()
+            .map(|index| events[index])
+            .ok_or(RenameError("rename loses a financial event"))?;
+        if event.action != candidate.action
+            || event.day != candidate.day
+            || event.mode != candidate.mode
+            || event.exchange != candidate.exchange
+            || event.due != candidate.due
+            || event.covers != candidate.covers
+            || event.acquired != candidate.acquired
+            || event.gap != candidate.gap
+            || event.waived != candidate.waived
+            || event.unknown != candidate.unknown
+            || event.reversal != candidate.reversal
+            || event.period_end != candidate.period_end
+            || [
+                event.from,
+                event.to,
+                event.purpose,
+                event.object,
+                event.owner,
+                event.tie,
+                event.selector,
+            ]
+            .into_iter()
+            .zip([
+                candidate.from,
+                candidate.to,
+                candidate.purpose,
+                candidate.object,
+                candidate.owner,
+                candidate.tie,
+                candidate.selector,
+            ])
+            .any(|(old, new)| mapped(book, names, old) != key(next, new))
+            || [event.quantity, event.received, event.price, event.basis]
+                .into_iter()
+                .zip([
+                    candidate.quantity,
+                    candidate.received,
+                    candidate.price,
+                    candidate.basis,
+                ])
+                .any(|(old, new)| match (old, new) {
+                    (Some(old), Some(new)) => {
+                        old.value != new.value
+                            || mapped(book, names, old.unit) != key(next, new.unit)
+                    }
+                    (None, None) => false,
+                    _ => true,
+                })
+        {
+            return Err(RenameError("rename changes a financial event's meaning"));
+        }
+    }
+    if book.promises.len() != next.promises.len() {
+        return Err(RenameError("rename changes contract structure"));
+    }
+    for (old, new) in book.promises.iter().zip(next.promises.iter()) {
+        if [
+            old.name,
+            old.party,
+            old.holding,
+            old.purpose,
+            old.amount.unit,
+        ]
+        .into_iter()
+        .zip([
+            new.name,
+            new.party,
+            new.holding,
+            new.purpose,
+            new.amount.unit,
+        ])
+        .any(|(old, new)| mapped(book, names, old) != key(next, new))
+            || old.amount.value != new.amount.value
+            || old.incoming != new.incoming
+            || old.cadence != new.cadence
+            || old.on != new.on
+            || old.start != new.start
+            || old.end != new.end
+            || old.grace != new.grace
+            || old.deadline != new.deadline
+            || old.rising != new.rising
+            || old.template != new.template
+            || old.loan.is_some() != new.loan.is_some()
+        {
+            return Err(RenameError("rename changes a contract binding or schedule"));
+        }
+    }
+    if book.budgets.len() != next.budgets.len()
+        || book.code_rules.len() != next.code_rules.len()
+        || book.residences.len() != next.residences.len()
+    {
+        return Err(RenameError("rename changes declarative bindings"));
+    }
+    for (old, new) in book.budgets.iter().zip(&next.budgets) {
+        if mapped(book, names, old.purpose) != key(next, new.purpose)
+            || old.limit.value != new.limit.value
+            || mapped(book, names, old.limit.unit) != key(next, new.limit.unit)
+            || old.yearly != new.yearly
+            || old.carries != new.carries
+        {
+            return Err(RenameError("rename changes a budget binding"));
+        }
+    }
+    for (old, new) in book.code_rules.iter().zip(&next.code_rules) {
+        if mapped(book, names, old.on) != key(next, new.on) || old.patterns != new.patterns {
+            return Err(RenameError("rename changes a code pattern or kind filter"));
+        }
+    }
+    for (old, new) in book.residences.iter().zip(&next.residences) {
+        if mapped(book, names, old.subject) != key(next, new.subject)
+            || book.text(old.system) != next.text(new.system)
+            || old.from != new.from
+            || old.until != new.until
+        {
+            return Err(RenameError("rename changes a residence binding"));
+        }
+    }
+    if book.parts.len() != next.parts.len()
+        || book.flows.len() != next.flows.len()
+        || book.rules.len() != next.rules.len()
+    {
+        return Err(RenameError(
+            "rename changes a financial program's structure",
+        ));
+    }
+    for (old, new) in book.parts.iter().zip(&next.parts) {
+        if [
+            old.from,
+            old.to,
+            old.purpose,
+            old.object,
+            old.tie,
+            old.selector,
+        ]
+        .into_iter()
+        .zip([
+            new.from,
+            new.to,
+            new.purpose,
+            new.object,
+            new.tie,
+            new.selector,
+        ])
+        .any(|(old, new)| mapped(book, names, old) != key(next, new))
+            || !amount_equal(book, next, names, Some(old.amount), Some(new.amount))
+            || !quantity_equal(book, next, names, old.basis, new.basis)
+            || old.role != new.role
+            || old.acquired != new.acquired
+            || old.due != new.due
+            || old.covers != new.covers
+            || old.waived != new.waived
+        {
+            return Err(RenameError("rename changes a compound flow"));
+        }
+    }
+    for (old, new) in book.flows.iter().zip(&next.flows) {
+        if old.parts != new.parts
+            || old.implicit_remainder != new.implicit_remainder
+            || old.valid != new.valid
+            || !amount_equal(book, next, names, old.total, new.total)
+        {
+            return Err(RenameError("rename changes flow allocation"));
+        }
+    }
+    for (old, new) in book.rules.iter().zip(&next.rules) {
+        let trigger = match (old.trigger, new.trigger) {
+            (crate::Trigger::By(old), crate::Trigger::By(new)) => book.text(old) == next.text(new),
+            (old, new) => old == new,
+        };
+        let inherited_name = book.source(old.location.file).is_some_and(|source| {
+            let doc = source.document();
+            let node = doc
+                .nodes
+                .partition_point(|node| node.span.start < old.location.span.start);
+            doc.nodes
+                .get(node)
+                .is_some_and(|_| doc.words(node).at(0).text == "also")
+        });
+        let name = if inherited_name {
+            mapped(book, names, old.name) == key(next, new.name)
+        } else {
+            book.text(old.name) == next.text(new.name)
+        };
+        if mapped(book, names, old.subject) != key(next, new.subject)
+            || !name
+            || book.text(old.scope) != next.text(new.scope)
+            || !trigger
+            || old.steps.len() != new.steps.len()
+        {
+            return Err(RenameError("rename changes a law's binding or trigger"));
+        }
+    }
+    for definition in book.definitions.values() {
+        let (_, text, _) = mapped(book, names, definition.name);
+        let new = next
+            .names
+            .get_in(definition.name.namespace(), text)
+            .and_then(|name| next.definitions.get(&name))
+            .ok_or(RenameError("rename loses a declaration"))?;
+        if names.contains_key(&definition.name) && word_collision(next, new.name) {
+            return Err(RenameError(
+                "new name captures a dynamic enumeration comparison",
+            ));
+        }
+        if new.sort != definition.sort
+            || key(next, new.kind) != mapped(book, names, definition.kind)
+            || key(next, next.owner(new.name)) != mapped(book, names, book.owner(definition.name))
+        {
+            return Err(RenameError("rename changes a declaration's type or owner"));
+        }
+        if definition.slots.len() != new.slots.len() {
+            return Err(RenameError("rename changes slot structure"));
+        }
+        for (old, new) in definition.slots.iter().zip(&new.slots) {
+            use crate::schema::Range;
+            let range = match (&old.range, &new.range) {
+                (Range::Kinds(old), Range::Kinds(new)) => {
+                    old.len() == new.len()
+                        && old
+                            .iter()
+                            .zip(new)
+                            .all(|(&old, &new)| mapped(book, names, old) == key(next, new))
+                }
+                (Range::Words(old), Range::Words(new)) => old
+                    .iter()
+                    .map(|&word| book.text(word))
+                    .eq(new.iter().map(|&word| next.text(word))),
+                (Range::Amount(old), Range::Amount(new)) => match (old, new) {
+                    (Some(old), Some(new)) => mapped(book, names, *old) == key(next, *new),
+                    (None, None) => true,
+                    _ => false,
+                },
+                (old, new) => std::mem::discriminant(old) == std::mem::discriminant(new),
+            };
+            if book.text(old.name) != next.text(new.name)
+                || old.min != new.min
+                || old.max != new.max
+                || !range
+            {
+                return Err(RenameError("rename changes a slot constraint"));
+            }
+        }
+        if definition.properties.len() != new.properties.len() {
+            return Err(RenameError("rename changes address role placement"));
+        }
+        for (&field, property) in &definition.properties {
+            let text = book.text(field);
+            let Some(new_property) = next
+                .names
+                .get_in(Namespace::Value, text)
+                .and_then(|key| new.properties.get(&key))
+            else {
+                continue;
+            };
+            if text == "owner"
+                && (matches!(definition.sort, Sort::Account | Sort::Gauge | Sort::Entity)
+                    || book.is_loan(definition.name))
+                || book.expression_text(property.value) == next.expression_text(new_property.value)
+                || !matches!(
+                    book.property_at(definition.name, text, crate::Day::MIN),
+                    Some(crate::PropertyRef::Expression(_))
+                )
+            {
+                continue;
+            }
+            let shadowed = |book: &Book, id: crate::ExprId| {
+                book.expression(id).program().is_ok_and(|program|program.names().any(|name| {
+                let head=name.split('.').next().unwrap_or(name);
+                book.rules.iter().flat_map(|rule|&rule.steps).any(|step|matches!(step.kind,crate::Instruction::Let{name,..} if book.text(name)==head))
+            }))
+            };
+            if shadowed(book, property.value) || shadowed(next, new_property.value) {
+                return Err(RenameError("rename changes a caller-dependent property"));
+            }
+        }
+        for &field in definition.properties.keys() {
+            let text = book.text(field);
+            let role = matches!(text, "owner" | "member" | "via" | "at")
+                || crate::schema::slot(book, definition.name, field)
+                    .is_some_and(|slot| matches!(slot.range, crate::schema::Range::Kinds(_)));
+            if !role {
+                continue;
+            }
+            let old = book.property(definition.name, text).unwrap_or("");
+            let new = next.property(new.name, text).unwrap_or("");
+            let expected: Vec<_> = old
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|word| !word.is_empty())
+                .map(|word| {
+                    book.resolve_name(word, None).ok().flatten().map_or_else(
+                        || word.to_string(),
+                        |name| mapped(book, names, name).1.to_string(),
+                    )
+                })
+                .collect();
+            let actual: Vec<_> = new
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|word| !word.is_empty())
+                .map(|word| {
+                    next.resolve_name(word, None)
+                        .ok()
+                        .flatten()
+                        .map_or(word, |name| next.text(name))
+                })
+                .collect();
+            if expected.iter().map(String::as_str).ne(actual) {
+                return Err(RenameError("rename changes a bound role"));
+            }
+        }
+        // Name-based membership shortcuts can otherwise change a relation even
+        // when the explicit parent kind survives.
+        for ancestor in book
+            .definitions
+            .values()
+            .filter(|d| matches!(d.sort, Sort::Kind | Sort::Purpose))
+        {
+            let (_, new_ancestor, _) = mapped(book, names, ancestor.name);
+            if book.is_a(definition.name, book.text(ancestor.name))
+                != next.is_a(new.name, new_ancestor)
+            {
+                return Err(RenameError("rename changes an unrelated kind membership"));
+            }
+        }
+    }
+    if book.definitions.len() != next.definitions.len() {
+        return Err(RenameError("rename collides with a declaration"));
+    }
+    for reference in &book.references {
+        if reference.kind == ReferenceKind::ImplicitKind {
+            continue;
+        }
+        let start = relocation.at(
+            reference.location.file,
+            reference.location.span.start,
+            false,
+        );
+        let end = relocation.at(reference.location.file, reference.location.span.end, true);
+        let new = references
+            .binary_search_by_key(&(reference.location.file, start, end), |r| {
+                (r.location.file, r.location.span.start, r.location.span.end)
+            })
+            .ok()
+            .map(|index| references[index]);
+        let Some(new) = new else {
+            return Err(RenameError("rename loses a source binding"));
+        };
+        if reference.kind != new.kind {
+            return Err(RenameError(
+                "rename captures a local, literal or unresolved name",
+            ));
+        }
+        if (reference.kind.is_symbol()
+            || matches!(
+                reference.kind,
+                ReferenceKind::LateBound | ReferenceKind::Unresolved
+            ))
+            && mapped(book, names, reference.name) != key(next, new.name)
+        {
+            return Err(RenameError("rename changes an unrelated source binding"));
+        }
+    }
+    Ok(())
+}

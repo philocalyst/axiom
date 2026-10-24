@@ -68,6 +68,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             terms: BTreeMap::new(),
         },
         expression_ids: HashMap::new(),
+        source_expressions: SmallVec::new(),
         linked_expressions: std::collections::BTreeSet::new(),
         duplicates: HashMap::with_capacity(nodes),
         terms: BTreeMap::new(),
@@ -147,6 +148,7 @@ struct Compiler<'a> {
     active: &'a [bool],
     book: Book,
     expression_ids: HashMap<String, ExprId>,
+    source_expressions: SmallVec<[(ExprId, Location); 64]>,
     linked_expressions: std::collections::BTreeSet<ExprId>,
     duplicates: HashMap<[u8; 16], u32>,
     terms: BTreeMap<(Sym, Sym), Vec<crate::temporal::Layer<Term>>>,
@@ -155,6 +157,26 @@ struct Compiler<'a> {
 impl Compiler<'_> {
     fn expression(&mut self, text: String) -> ExprId {
         intern_expression(&mut self.book, &mut self.expression_ids, text)
+    }
+
+    fn source_expression(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
+        let id = self.expression(joined(tokens));
+        self.expression_use(id, tokens, file);
+        id
+    }
+    fn expression_use(&mut self, id: ExprId, tokens: Tokens<'_, '_>, file: u32) {
+        if let (Some(first), Some(last)) = (tokens.get(0), tokens.iter().next_back()) {
+            self.source_expressions.push((
+                id,
+                Location {
+                    file,
+                    span: axiom_syntax::Span {
+                        start: first.span.start,
+                        end: last.span.end,
+                    },
+                },
+            ));
+        }
     }
 
     fn source(&self, file: u32) -> &Source {
@@ -620,7 +642,23 @@ impl Compiler<'_> {
                             match doc.words(child).at(0).text {
                                 "law" => self.rule(doc, file, child, subject),
                                 "also" => self.also(doc, file, child, subject),
-                                _ => {}
+                                _ => {
+                                    let words = doc.words(child);
+                                    if let Some(property) = self
+                                        .book
+                                        .names
+                                        .get_in(Namespace::Value, words.at(0).text)
+                                        .and_then(|key| {
+                                            self.book
+                                                .definitions
+                                                .get(&subject)?
+                                                .properties
+                                                .get(&key)
+                                        })
+                                    {
+                                        self.expression_use(property.value, words.slice(1..), file);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1202,7 +1240,7 @@ impl Compiler<'_> {
                     };
                     Term::Value(literal)
                 } else {
-                    Term::Expression(self.expression(joined(values)))
+                    Term::Expression(self.source_expression(values, event.location.file))
                 };
                 (self.sym(property.text), value)
             }
@@ -1962,13 +2000,7 @@ impl Compiler<'_> {
                 );
                 continue;
             }
-            let mut split = 1;
-            while split + 1 < w.len()
-                && decimal(w.at(split).text).is_err()
-                && !is_unit(w.at(split).text)
-            {
-                split += 1;
-            }
+            let split = parameter_value_start(w);
             let Ok(year) = w.at(0).text.parse::<i32>() else {
                 self.error(
                     Code::Syntax,
@@ -2089,7 +2121,7 @@ impl Compiler<'_> {
             };
             Term::Value(value)
         } else {
-            Term::Expression(self.expression(joined(tokens)))
+            Term::Expression(self.source_expression(tokens, location.file))
         };
         let value = if let (Some(dimension), Term::Value(value)) = (dimension, &value) {
             match value.in_dimension(dimension.map(|unit| (unit, self.book.precision(unit) as u8)))
@@ -2244,7 +2276,7 @@ impl Compiler<'_> {
             steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
-                    test: self.expression(joined(words.slice(1..end))),
+                    test: self.source_expression(words.slice(1..end), location.file),
                     message,
                     warning: words.at(0).text == "warn",
                     otherwise: start..start,
@@ -2284,7 +2316,7 @@ impl Compiler<'_> {
         let parsed = (|| {
             Some(match words.get(0)?.text {
                 "when" | "unless" => Instruction::When {
-                    test: self.expression(joined(words.slice(1..))),
+                    test: self.source_expression(words.slice(1..), location.file),
                     unless: words.at(0).text == "unless",
                 },
                 "let" if words.get(2)?.text == "=" => {
@@ -2298,13 +2330,13 @@ impl Compiler<'_> {
                     }
                     Instruction::Let {
                         name: self.sym(words.get(1)?.text),
-                        expression: self.expression(joined(words.slice(3..))),
+                        expression: self.source_expression(words.slice(3..), location.file),
                     }
                 }
                 "count" => {
                     let at = words.iter().position(|word| word.text == "as")?;
                     Instruction::Count {
-                        expression: self.expression(joined(words.slice(1..at))),
+                        expression: self.source_expression(words.slice(1..at), location.file),
                         name: self.sym(words.get(at + 1)?.text.trim_start_matches('#')),
                     }
                 }
@@ -2317,7 +2349,7 @@ impl Compiler<'_> {
                         .map(|word| self.sym(word.text))
                         .unwrap_or(Sym(0));
                     Instruction::Owe {
-                        expression: self.expression(joined(words.slice(1..at))),
+                        expression: self.source_expression(words.slice(1..at), location.file),
                         to: self.sym(words.get(at + 1)?.text),
                         purpose,
                         penalty: false,
@@ -2328,12 +2360,14 @@ impl Compiler<'_> {
                                 .skip(at + 1)
                                 .find(|(_, word)| word.text == "as")
                                 .map_or(words.len(), |(at, _)| at);
-                            self.expression(joined(words.slice(at + 1..end)))
+                            self.source_expression(words.slice(at + 1..end), location.file)
                         }),
                     }
                 }
                 "derive" => Instruction::Derive(self.derived(words.slice(1..), location)?),
-                "consume" => Instruction::Consume(self.expression(joined(words.slice(1..)))),
+                "consume" => {
+                    Instruction::Consume(self.source_expression(words.slice(1..), location.file))
+                }
                 "carry" => {
                     let to = words.iter().position(|word| word.text == "to")?;
                     let within = words.iter().position(|word| word.text == "within")?;
@@ -2341,8 +2375,8 @@ impl Compiler<'_> {
                         return None;
                     }
                     Instruction::Carry {
-                        expression: self.expression(joined(words.slice(1..to))),
-                        unit: self.expression(joined(words.slice(to + 1..within))),
+                        expression: self.source_expression(words.slice(1..to), location.file),
+                        unit: self.source_expression(words.slice(to + 1..within), location.file),
                         within: CalendarSpan::parse(words.get(within + 1)?.text)?,
                     }
                 }
@@ -2417,7 +2451,7 @@ impl Compiler<'_> {
         Some(DerivedFlow {
             from,
             to,
-            amount: self.expression(joined(words.slice(arrow + 2..end))),
+            amount: self.source_expression(words.slice(arrow + 2..end), location.file),
             purpose,
             object,
             location,
@@ -2808,108 +2842,14 @@ impl Compiler<'_> {
         for (event, owner) in self.book.events.iter_mut().zip(owners) {
             event.owner = owner;
         }
-        // Resolve references in their grammatical namespace. A kind and an
-        // account named `brokerage` produce distinct rename edits.
-        // Events still retain source order, libraries then project. References
-        // walk project then libraries, so rotate borrowed slices once.
-        let split = self
-            .book
-            .events
-            .partition_point(|event| event.location.file as usize >= self.sources.len());
-        let mut events = self.book.events[split..]
-            .iter()
-            .chain(&self.book.events[..split])
-            .peekable();
-        for (file, doc) in docs.iter().enumerate() {
-            if !self.active[file] {
-                continue;
-            }
-            let mut compound: Option<(usize, Day)> = None;
-            for node in 0..doc.nodes.len() {
-                if compound.is_some_and(|(end, _)| node >= end) {
-                    compound = None;
-                }
-                let site = (file as u32, doc.nodes[node].span.start);
-                while events
-                    .peek()
-                    .is_some_and(|event| (event.location.file, event.location.span.start) < site)
-                {
-                    events.next();
-                }
-                let event = events
-                    .peek()
-                    .copied()
-                    .filter(|event| (event.location.file, event.location.span.start) == site);
-                if let Some(event) =
-                    event.filter(|event| matches!(event.action, Action::Compound(_)))
-                {
-                    compound = Some((doc.nodes[node].subtree_end(), event.day));
-                }
-                let day = event
-                    .map(|event| event.day)
-                    .or(compound.map(|(_, day)| day));
-                let words = doc.words(node);
-                for (index, token) in words.iter().enumerate() {
-                    let declaration = index == 1
-                        && matches!(
-                            words.at(0).text,
-                            "account"
-                                | "entity"
-                                | "asset"
-                                | "commodity"
-                                | "kind"
-                                | "purpose"
-                                | "contract"
-                        );
-                    let space = if token.text.starts_with('#')
-                        || declaration && words.at(0).text == "purpose"
-                    {
-                        Namespace::Purpose
-                    } else if index > 0 && words.at(index - 1).text == ":"
-                        || declaration && words.at(0).text == "kind"
-                    {
-                        Namespace::Kind
-                    } else if declaration && words.at(0).text == "contract" {
-                        Namespace::Contract
-                    } else {
-                        Namespace::Value
-                    };
-                    let name = self
-                        .book
-                        .names
-                        .get_in(space, token.text.trim_start_matches('#'))
-                        .or_else(|| self.book.names.get(token.text));
-                    if let Some(mut name) = name {
-                        if !declaration
-                            && space == Namespace::Value
-                            && name.namespace() == Namespace::Value
-                        {
-                            name = self
-                                .book
-                                .bound_name(token.text, day)
-                                .ok()
-                                .flatten()
-                                .unwrap_or(name);
-                        }
-                        if index == 1
-                            && let Some(subject) = event
-                                .map(|event| event.from)
-                                .filter(|name| name.namespace() == Namespace::Contract)
-                        {
-                            name = subject;
-                        }
-                        self.book.references.push(Reference {
-                            name,
-                            declaration,
-                            location: Location {
-                                file: file as u32,
-                                span: token.span,
-                            },
-                        });
-                    }
-                }
-            }
-        }
+        crate::references::compile(
+            &mut self.book,
+            docs,
+            self.active,
+            self.sources.len(),
+            &self.terms,
+            &mut self.source_expressions,
+        );
     }
 }
 fn joined(tokens: Tokens<'_, '_>) -> String {
@@ -2967,4 +2907,15 @@ fn deadline(text: &str, from: Day) -> Option<Day> {
         }
     }
     None
+}
+
+pub(crate) fn parameter_value_start(words: Tokens<'_, '_>) -> usize {
+    let mut split = 1;
+    while split + 1 < words.len()
+        && decimal(words.at(split).text).is_err()
+        && !is_unit(words.at(split).text)
+    {
+        split += 1;
+    }
+    split
 }

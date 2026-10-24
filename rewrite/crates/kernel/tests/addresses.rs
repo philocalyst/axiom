@@ -56,7 +56,9 @@ fn address_words_supply_roles_and_omitted_leaf_kinds_without_changing_identity()
     assert!(
         book.references
             .iter()
-            .any(|r| r.location.span.start == alias && r.name == plan && !r.declaration)
+            .any(|r| r.location.span.start == alias + 3
+                && r.name == plan
+                && !r.kind.is_declaration())
     );
 }
 #[test]

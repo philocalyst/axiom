@@ -816,21 +816,18 @@ impl Server {
             at.context("completion needs position")?;
         }
         let token = at.and_then(|at| doc.token_at(at as u32));
-        let name = token.and_then(|token| {
-            book.references
-                .iter()
-                .find(|r| r.location.file as usize == file && r.location.span == token.span)
-                .map(|r| r.name)
-        });
+        let reference = at.and_then(|at| book.reference_at(file as u32, at as u32));
+        let name = reference
+            .filter(|reference| reference.kind.is_symbol())
+            .map(|reference| reference.name);
         let definition = name.and_then(|name| book.definitions.get(&name));
-        let renameable = definition.is_some_and(|definition| {
-            definition.anchor != Anchor::default()
-                && (definition.location.file as usize) < book.sources.len()
-        }) && book
-            .references
-            .iter()
-            .filter(|reference| Some(reference.name) == name)
-            .all(|reference| (reference.location.file as usize) < book.sources.len());
+        let rename_at = at.map(|at| Location {
+            file: file as u32,
+            span: Span {
+                start: at as u32,
+                end: at as u32,
+            },
+        });
         if file >= book.sources.len()
             && matches!(
                 r.method.as_str(),
@@ -858,7 +855,10 @@ impl Server {
                 let Some(token) = token else {
                     return Ok(Value::Null);
                 };
-                let mut text = format!("`{}`", token.text);
+                let mut text = format!(
+                    "`{}`",
+                    doc.text(reference.map_or(token.span, |reference| reference.location.span))
+                );
                 if let Some(d) = definition {
                     text.push_str(&format!("\n\n{:?} : `{}`", d.sort, book.text(d.kind)));
                     for (key, property) in &d.properties {
@@ -885,7 +885,7 @@ impl Server {
                 }
                 Ok(json!({
                     "contents": {"kind": "markdown", "value": text},
-                    "range": span_range(rope, token.span),
+                    "range": span_range(rope, reference.map_or(token.span, |reference| reference.location.span)),
                 }))
             }
             "textDocument/definition" => Ok(definition
@@ -898,57 +898,39 @@ impl Server {
                     .iter()
                     .filter(|r| {
                         Some(r.name) == name
-                            && (params.context.include_declaration || !r.declaration)
+                            && r.kind.is_symbol()
+                            && (params.context.include_declaration || !r.kind.is_declaration())
                     })
                     .map(|r| self.location(snapshot, r.location))
                     .collect();
                 Ok(json!(references))
             }
-            "textDocument/prepareRename" => Ok(token
-                .zip(definition)
-                .filter(|_| renameable)
-                .map_or(Value::Null, |(token, _)| {
+            "textDocument/prepareRename" => Ok(rename_at
+                .and_then(|at| snapshot.prepare_rename(at).ok())
+                .map_or(Value::Null, |target| {
                     json!({
-                        "range": span_range(rope, token.span),
-                        "placeholder": token.text.trim_start_matches('#'),
+                        "range": span_range(rope, target.location.span),
+                        "placeholder": target.placeholder,
                     })
                 })),
             "textDocument/rename" => {
-                let name = name.context("no symbol at this position")?;
-                anyhow::ensure!(
-                    renameable,
-                    "built-in, shipped-system and unresolved symbols cannot be renamed"
-                );
+                let at = rename_at.context("rename needs position")?;
                 let new = r
                     .params
                     .get("newName")
                     .and_then(Value::as_str)
                     .context("newName is required")?;
-                anyhow::ensure!(
-                    !new.is_empty()
-                        && new
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || "/_-".contains(c)),
-                    "name must contain only letters, digits, /, _ and -"
-                );
-                anyhow::ensure!(
-                    book.names
-                        .get_in(name.namespace(), new)
-                        .is_none_or(|s| s == name),
-                    "name already exists"
-                );
+                let edits = snapshot.rename(at, new)?;
                 let mut changes = BTreeMap::<String, Vec<Value>>::new();
-                for reference in book.references.iter().filter(|r| r.name == name) {
-                    let source = &book.sources[reference.location.file as usize];
+                for edit in edits {
+                    let source = &book.sources[edit.file as usize];
                     let rope = Rope::from_str(source.text());
-                    let original = &source.text()[reference.location.span.range()];
-                    let prefix = if original.starts_with('#') { "#" } else { "" };
                     changes
                         .entry(self.uri(source.path())?)
                         .or_default()
                         .push(json!({
-                            "range": span_range(&rope, reference.location.span),
-                            "newText": format!("{prefix}{new}"),
+                            "range": span_range(&rope, edit.edit.span),
+                            "newText": edit.edit.text,
                         }));
                 }
                 Ok(self.workspace_edit(changes))

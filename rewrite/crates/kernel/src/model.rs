@@ -789,10 +789,36 @@ pub struct CodeRule {
     pub on: Sym,
     pub location: Location,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum ReferenceKind {
+    Declaration,
+    Use,
+    Qualifier,
+    ImplicitKind,
+    Local,
+    Literal,
+    LateBound,
+    Unresolved,
+}
+impl ReferenceKind {
+    pub const fn is_declaration(self) -> bool {
+        matches!(self, Self::Declaration)
+    }
+    pub const fn is_symbol(self) -> bool {
+        matches!(
+            self,
+            Self::Declaration | Self::Use | Self::Qualifier | Self::ImplicitKind
+        )
+    }
+    pub const fn is_cursor(self) -> bool {
+        !matches!(self, Self::ImplicitKind)
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Reference {
     pub name: Sym,
-    pub declaration: bool,
+    pub kind: ReferenceKind,
     pub location: Location,
 }
 /// A changed term is elaborated once; ordinary numeric/date/name terms are Copy
@@ -861,6 +887,16 @@ pub struct Book {
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    pub fn reference_at(&self, file: u32, offset: u32) -> Option<&Reference> {
+        self.references
+            .iter()
+            .filter(|reference| {
+                reference.kind.is_cursor()
+                    && reference.location.file == file
+                    && reference.location.span.contains(offset)
+            })
+            .min_by_key(|reference| reference.location.span.end - reference.location.span.start)
+    }
     pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names.bound(&self.names, text, day)
     }

@@ -19,6 +19,8 @@ pub mod modules;
 mod placement;
 pub mod query;
 pub mod recognition;
+mod references;
+pub mod rename;
 pub mod scalar;
 pub mod schedule;
 pub mod schema;

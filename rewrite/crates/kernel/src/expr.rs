@@ -394,7 +394,85 @@ impl Expression {
         self.program().map_err(Clone::clone)?.evaluate(env)
     }
 }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NameHint<'a> {
+    Plain,
+    Unit,
+    Endpoint,
+    Compare { other: &'a str, membership: bool },
+    Parameter(&'a str),
+    Literal,
+}
 impl Program {
+    /// Structural name context for source binding; evaluation still uses the
+    /// same nodes and Environment. No second expression representation is built.
+    pub(crate) fn name_hints(&self) -> impl Iterator<Item = (Span, &str, NameHint<'_>)> {
+        self.nodes.iter().enumerate().filter_map(|(index, node)| {
+            let (Node::Name(span) | Node::Supplied(span) | Node::Number(_, span)) = node else {
+                return None;
+            };
+            if matches!(node, Node::Number(..)) {
+                return Some((*span, &self.source[span.range()], NameHint::Unit));
+            }
+            if matches!(node, Node::Supplied(..)) {
+                return Some((*span, &self.source[span.range()], NameHint::Endpoint));
+            }
+            let name = &self.source[span.range()];
+            let hint = self
+                .nodes
+                .iter()
+                .find_map(|parent| match parent {
+                    Node::Binary(op @ (Operator::Eq | Operator::Ne | Operator::Is), a, b)
+                        if *a as usize == index || *b as usize == index =>
+                    {
+                        let other = if *a as usize == index { *b } else { *a };
+                        match self.nodes[other as usize] {
+                            Node::Name(other) => Some(NameHint::Compare {
+                                other: &self.source[other.range()],
+                                membership: matches!(op, Operator::Is),
+                            }),
+                            _ => None,
+                        }
+                    }
+                    Node::Call {
+                        name,
+                        args,
+                        index: indexed,
+                    } => {
+                        let at = args.iter().position(|&child| child as usize == index)?;
+                        let function = &self.source[name.range()];
+                        if *indexed && at > 0 {
+                            Some(NameHint::Parameter(function))
+                        } else if function == "straight-line"
+                            && (at == 3 && matches!(&self.source[span.range()], "month" | "year")
+                                || at == 4
+                                    && matches!(&self.source[span.range()], "actual" | "mid-month"))
+                            || function == "tally" && at == 0
+                            || function == "total"
+                                && (at == 0
+                                    && matches!(&self.source[span.range()], "in" | "out" | "gain")
+                                    || at == 1
+                                        && matches!(
+                                            &self.source[span.range()],
+                                            "week" | "month" | "year" | "ever"
+                                        )
+                                    || at == 2
+                                        && matches!(
+                                            &self.source[span.range()],
+                                            "cash" | "accrual" | "accrual-rounded"
+                                        ))
+                        {
+                            Some(NameHint::Literal)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                })
+                .unwrap_or(NameHint::Plain);
+            Some((*span, name, hint))
+        })
+    }
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| match node {
             Node::Name(span) | Node::Supplied(span) => Some(&self.source[span.range()]),

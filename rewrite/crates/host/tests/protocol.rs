@@ -1052,3 +1052,42 @@ fn quick_fixes_negotiate_versioned_document_changes_and_legacy_changes() {
         );
     }
 }
+
+#[test]
+fn semantic_rename_selects_address_components_and_preserves_inferred_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axiom.ax");
+    let source = "use std\nentity me : person\nentity acme : org\nkind pension : asset\n  has employer org\naccount me/acme/pension\nopening 2026-01-01\n  me/pension 10 USD\n";
+    std::fs::write(&path, source).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(dir.path());
+    for (id, method, position) in [
+        (2, "textDocument/prepareRename", (5, 19)),
+        (3, "textDocument/prepareRename", (5, 12)),
+        (4, "textDocument/definition", (5, 12)),
+    ] {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":uri},"position":{"line":position.0,"character":position.1}}}));
+        let response = client.response(id);
+        match id {
+            2 => {
+                assert_eq!(response["result"]["placeholder"], "pension");
+                assert_eq!(response["result"]["range"]["start"]["character"], 16)
+            }
+            3 => assert_eq!(response["result"]["placeholder"], "acme"),
+            _ => assert_eq!(response["result"]["range"]["start"]["line"], 2),
+        }
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":{"line":5,"character":19},"newName":"retirement"}}));
+    let response = client.response(5);
+    let edits = response["result"]["changes"][&uri].as_array().unwrap();
+    assert_eq!(edits.len(), 3);
+    assert!(edits.iter().any(|e| e["newText"] == " : pension"));
+    assert!(
+        edits.iter().filter(|e| e["newText"] == "retirement").all(
+            |e| e["range"]["start"]["character"] == 16 || e["range"]["start"]["character"] == 5
+        )
+    );
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":6,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":uri},"position":{"line":1,"character":8}}}));
+    assert!(client.response(6)["result"].is_null());
+    client.finish();
+}
