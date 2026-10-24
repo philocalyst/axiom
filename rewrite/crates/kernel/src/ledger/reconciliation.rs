@@ -155,7 +155,7 @@ impl Fold<'_> {
             );
             adjustment.to = to;
             adjustment.quantity = Some(Quantity::new(moved.abs(), expected.unit));
-            adjustment.owner = self.book.owner(event.from);
+            adjustment.attribution.owner = self.book.owner(event.from);
             adjustment.cause = Some(event.anchor);
             adjustment.waived = event.waived;
             self.post(&adjustment, Money::ZERO)?;

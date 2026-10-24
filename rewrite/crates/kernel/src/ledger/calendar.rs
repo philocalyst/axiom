@@ -15,7 +15,7 @@ pub(super) fn occasion(book: &Book, binding: Binding, window: (Day, Day), day: D
     let mut event = Event::at(day, binding.subject, Action::Keep, rule.location, anchor);
     event.period_end = true;
     event.covers = Some(window);
-    event.owner = book.owner(binding.subject);
+    event.attribution.owner = book.owner(binding.subject);
     event
 }
 
@@ -115,7 +115,7 @@ impl Agenda {
                     .chain(additional)
                     .filter(|event| {
                         event.action == Action::Opening && event.to == binding.subject
-                            || event.object == binding.subject
+                            || event.attribution.object == binding.subject
                     })
                     .map(|event| event.day)
                     .chain(from)

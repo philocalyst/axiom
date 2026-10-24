@@ -1517,7 +1517,16 @@ fn register<'a, P: Projection>(
             .or_else(|| source.map(RegisterSource::location));
         let (from, to, purpose, note) = post
             .map(|p| (p.from, p.to, p.purpose, p.description))
-            .or_else(|| event.map(|e| (e.from, e.to, e.purpose, e.description)))
+            .or_else(|| {
+                event.map(|e| {
+                    (
+                        e.from,
+                        e.to,
+                        e.attribution.purpose,
+                        e.attribution.description,
+                    )
+                })
+            })
             .unwrap_or_default();
         let from = if event.is_some_and(|e| e.action == Action::Opening) {
             "opening".into()

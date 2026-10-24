@@ -359,6 +359,21 @@ pub(crate) struct ComputedAmount {
 }
 /// Codes are built by the compiler and shared by every occurrence. The usual
 /// zero/one case owns no allocation; cloning even a long list only shares it.
+/// Immutable economic attribution shared by source events and conserved parts.
+/// An unspecified owner follows the runtime header or the physical endpoints.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Attribution {
+    pub owner: Sym,
+    pub purpose: Sym,
+    pub object: Sym,
+    pub payee: Sym,
+    pub description: Sym,
+}
+impl Attribution {
+    pub fn with_owner(self, owner: Sym) -> Self {
+        Self { owner, ..self }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Event {
     pub day: Day,
@@ -370,13 +385,9 @@ pub struct Event {
     pub price: Option<Quantity>,
     pub basis: Option<Quantity>,
     pub acquired: Option<Day>,
-    pub purpose: Sym,
-    pub object: Sym,
-    pub owner: Sym,
+    pub attribution: Attribution,
     pub tie: Sym,
     pub codes: Codes,
-    pub description: Sym,
-    pub payee: Sym,
     pub mode: Mode,
     pub due: Option<Day>,
     pub covers: Option<(Day, Day)>,
@@ -403,13 +414,9 @@ impl Event {
             price: None,
             basis: None,
             acquired: None,
-            purpose: Sym(0),
-            object: Sym(0),
-            owner: Sym(0),
+            attribution: Attribution::default(),
             tie: Sym(0),
             codes: Codes::default(),
-            description: Sym(0),
-            payee: Sym(0),
             mode: Mode::Posted,
             due: None,
             covers: None,
@@ -1586,14 +1593,14 @@ impl Book {
             let event = event.to_mut();
             event.from = from;
             event.to = to;
-            event.owner = if self.owners.contains(&event.tie) {
+            event.attribution.owner = if self.owners.contains(&event.tie) {
                 event.tie
             } else if self.owned(from) {
                 self.owner(from)
             } else if self.owned(to) {
                 self.owner(to)
             } else {
-                event.owner
+                event.attribution.owner
             };
         }
         Ok((event, spender))

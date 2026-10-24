@@ -1160,12 +1160,12 @@ impl Server {
             "textDocument/inlayHint" => {
                 let params: lsp::InlayHintParams = serde_json::from_value(r.params.clone())?;
                 let hints: Vec<_> = book.events.iter()
-                    .filter(|e| e.location.file as usize == file && e.purpose != Sym(0))
+                    .filter(|e| e.location.file as usize == file && e.attribution.purpose != Sym(0))
                     .filter(|e| !source.text()[e.location.span.range()].contains('#'))
                     .filter_map(|e| {
                         let position = byte_to_position(rope, e.location.span.end.saturating_sub(1) as usize)?;
                         (position >= params.range.start && position <= params.range.end).then(|| json!({
-                            "position": position, "label": format!(" #{}", book.text(e.purpose)),
+                            "position": position, "label": format!(" #{}", book.text(e.attribution.purpose)),
                             "paddingLeft": true, "tooltip": "Purpose inferred from the party or its kind",
                         }))
                     }).collect();

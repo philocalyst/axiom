@@ -192,12 +192,22 @@ impl Index {
         for names in book
             .events
             .iter()
-            .map(|event| [event.from, event.to, event.purpose, event.object])
-            .chain(
-                book.parts
-                    .iter()
-                    .map(|part| [part.from, part.to, part.purpose, part.object]),
-            )
+            .map(|event| {
+                [
+                    event.from,
+                    event.to,
+                    event.attribution.purpose,
+                    event.attribution.object,
+                ]
+            })
+            .chain(book.parts.iter().map(|part| {
+                [
+                    part.from,
+                    part.to,
+                    part.attribution.purpose,
+                    part.attribution.object,
+                ]
+            }))
         {
             endpoints.extend(names);
         }

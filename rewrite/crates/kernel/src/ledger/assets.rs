@@ -39,15 +39,17 @@ impl Run {
 }
 impl Fold<'_> {
     pub(super) fn capital_asset(&self, event: &Event) -> Option<(Sym, bool)> {
-        if !self.book.is_asset(event.object) || !self.book.is_a(event.purpose, "capital") {
+        if !self.book.is_asset(event.attribution.object)
+            || !self.book.is_a(event.attribution.purpose, "capital")
+        {
             return None;
         }
         let asset_side = |account| self.book.owned(account) && !self.book.is_debt(account);
         let from = asset_side(event.from);
         let to = asset_side(event.to);
         let holding = if to { event.to } else { event.from };
-        (from != to && self.book.owner(holding) == self.book.owner(event.object))
-            .then_some((event.object, to))
+        (from != to && self.book.owner(holding) == self.book.owner(event.attribution.object))
+            .then_some((event.attribution.object, to))
     }
     pub(super) fn asset_parcel(&self, asset: Sym) -> Result<(usize, usize), Fault> {
         let position = self

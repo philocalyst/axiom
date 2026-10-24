@@ -611,10 +611,10 @@ fn validate(
             || [
                 event.from,
                 event.to,
-                event.purpose,
-                event.object,
-                event.owner,
-                event.payee,
+                event.attribution.purpose,
+                event.attribution.object,
+                event.attribution.owner,
+                event.attribution.payee,
                 event.tie,
                 event.selector,
             ]
@@ -622,10 +622,10 @@ fn validate(
             .zip([
                 candidate.from,
                 candidate.to,
-                candidate.purpose,
-                candidate.object,
-                candidate.owner,
-                candidate.payee,
+                candidate.attribution.purpose,
+                candidate.attribution.object,
+                candidate.attribution.owner,
+                candidate.attribution.payee,
                 candidate.tie,
                 candidate.selector,
             ])
@@ -809,9 +809,10 @@ fn validate(
         if [
             old.from,
             old.to,
-            old.purpose,
-            old.object,
-            old.payee,
+            old.attribution.owner,
+            old.attribution.purpose,
+            old.attribution.object,
+            old.attribution.payee,
             old.tie,
             old.selector,
         ]
@@ -819,9 +820,10 @@ fn validate(
         .zip([
             new.from,
             new.to,
-            new.purpose,
-            new.object,
-            new.payee,
+            new.attribution.owner,
+            new.attribution.purpose,
+            new.attribution.object,
+            new.attribution.payee,
             new.tie,
             new.selector,
         ])

@@ -2,8 +2,8 @@
 //! bound at execution for balances and contract occurrences. Parsing and hosts
 //! do not have separate split, fee, discount or paycheck arithmetic.
 use crate::{
-    Action, Anchor, Book, Code, Codes, Day, Event, ExchangeKind, ExprId, Location, Money, Quantity,
-    Sym,
+    Action, Anchor, Attribution, Book, Code, Codes, Day, Event, ExchangeKind, ExprId, Location,
+    Money, Quantity, Sym,
 };
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -36,12 +36,9 @@ pub struct Part {
     pub role: Role,
     pub basis: Option<Quantity>,
     pub acquired: Option<Day>,
-    pub purpose: Sym,
-    pub object: Sym,
+    pub attribution: Attribution,
     pub tie: Sym,
     pub codes: Codes,
-    pub description: Sym,
-    pub payee: Sym,
     pub due: Option<Day>,
     pub covers: Option<(Day, Day)>,
     pub selector: Sym,
@@ -60,12 +57,9 @@ impl Part {
             role,
             basis: event.basis,
             acquired: event.acquired,
-            purpose: event.purpose,
-            object: event.object,
+            attribution: event.attribution,
             tie: event.tie,
             codes: event.codes,
-            description: event.description,
-            payee: event.payee,
             due: event.due,
             covers: event.covers,
             selector: event.selector,
@@ -100,12 +94,13 @@ impl Bound<'_> {
         if let Some(part) = self.part {
             event.basis = part.basis;
             event.acquired = part.acquired;
-            event.purpose = part.purpose;
-            event.object = part.object;
+            event.attribution = part.attribution;
+            if event.attribution.owner == Sym(0) {
+                event.attribution.owner = header.attribution.owner;
+            }
             event.tie = part.tie;
-            event.description = part.description;
-            if part.payee != Sym(0) {
-                event.payee = part.payee;
+            if event.attribution.payee == Sym(0) {
+                event.attribution.payee = header.attribution.payee;
             }
             event.due = part.due;
             event.covers = part.covers;

@@ -1789,10 +1789,10 @@ impl<'book> Fold<'book> {
                     from: e.from,
                     to: e.to,
                     quantity: q,
-                    purpose: e.purpose,
-                    description: e.description,
-                    object: e.object,
-                    owner: e.owner,
+                    purpose: e.attribution.purpose,
+                    description: e.attribution.description,
+                    object: e.attribution.object,
+                    owner: e.attribution.owner,
                     anchor: e.anchor,
                     cause: e.cause.map_or(PostingCause::Source, PostingCause::Derived),
                     location: e.location,
@@ -1977,7 +1977,10 @@ impl<'book> Fold<'book> {
                     }
                     _ => false,
                 };
-                if Some(index) != exchange && attributed && book.is_a(part.purpose, "spending") {
+                if Some(index) != exchange
+                    && attributed
+                    && book.is_a(part.attribution.purpose, "spending")
+                {
                     exchange_cost = exchange_cost
                         .checked_add(self.value(value.quantity, header.day)?)
                         .ok_or_else(Fault::overflow)?;
@@ -2021,14 +2024,14 @@ impl<'book> Fold<'book> {
                 if !book.owned(physical.from) && !book.owned(physical.to) {
                     // A party-to-party leg passes through this transaction's owner.
                     // Cash at its holding changes only by the net leg.
-                    let owner = if header.owner != Sym(0) {
-                        header.owner
+                    let owner = if header.attribution.owner != Sym(0) {
+                        header.attribution.owner
                     } else {
                         book.owner(header.from)
                     };
                     let mut arrival = event.clone();
                     arrival.to = owner;
-                    arrival.purpose = header.purpose;
+                    arrival.attribution.purpose = header.attribution.purpose;
                     self.post_controlled(&arrival, Money::ZERO)?;
                     event.from = owner;
                 }
@@ -2914,10 +2917,10 @@ impl<'book> Fold<'book> {
             from: e.from,
             to: e.to,
             quantity: out,
-            purpose: e.purpose,
-            description: e.description,
-            object: e.object,
-            owner: e.owner,
+            purpose: e.attribution.purpose,
+            description: e.attribution.description,
+            object: e.attribution.object,
+            owner: e.attribution.owner,
             anchor: e.anchor,
             cause: if e.reversal {
                 PostingCause::Returned(e.cause.expect("a return names its payment"))
@@ -2970,7 +2973,7 @@ impl<'book> Fold<'book> {
                 claim: ClaimId(index),
                 quantity: Quantity::new(claim.remaining, claim.amount.unit),
                 anchor: event.anchor,
-                description: event.description,
+                description: event.attribution.description,
                 location: event.location,
             };
             self.undo.push(Undo::Claim(index, claim.remaining));
@@ -3014,23 +3017,23 @@ impl<'book> Fold<'book> {
                 anchor: e.anchor,
                 debtor: e.from,
                 creditor: e.to,
-                owner: if e.owner == Sym(0) {
+                owner: if e.attribution.owner == Sym(0) {
                     self.book
                         .owner(if self.book.owned(e.to) { e.to } else { e.from })
                 } else {
-                    e.owner
+                    e.attribution.owner
                 },
                 origin: if e.mode == Mode::Opening {
                     ClaimOrigin::Opening
                 } else {
                     ClaimOrigin::Source { covers: e.covers }
                 },
-                object: e.object,
+                object: e.attribution.object,
                 amount: q,
                 remaining: q.value,
                 due: e.due.unwrap_or(e.day),
                 made: e.day,
-                purpose: e.purpose,
+                purpose: e.attribution.purpose,
                 codes: e.codes.clone(),
                 location: e.location,
             },
@@ -3074,10 +3077,10 @@ impl<'book> Fold<'book> {
             return Ok(());
         }
         let party = if from_owned { e.to } else { e.from };
-        let owner = if e.owner == Sym(0) {
+        let owner = if e.attribution.owner == Sym(0) {
             self.book.owner(if from_owned { e.from } else { e.to })
         } else {
-            e.owner
+            e.attribution.owner
         };
         let mut candidates: SmallVec<[usize; 4]> = self
             .run
@@ -3308,11 +3311,11 @@ impl<'book> Fold<'book> {
         });
         let mut event = e.clone();
         event.action = Action::Transfer;
-        event.purpose = p.purpose;
-        event.object = p.object;
-        event.owner = self.book.owner(p.holding);
-        if event.payee == Sym(0) {
-            event.payee = p.party;
+        event.attribution.purpose = p.purpose;
+        event.attribution.object = p.object;
+        event.attribution.owner = self.book.owner(p.holding);
+        if event.attribution.payee == Sym(0) {
+            event.attribution.payee = p.party;
         }
         event.from = if p.incoming { p.party } else { p.holding };
         event.to = if p.incoming { p.holding } else { p.party };
@@ -3358,14 +3361,14 @@ impl<'book> Fold<'book> {
             let mut charge = event.clone();
             charge.to = p.party;
             charge.quantity = Some(Quantity::new(interest, p.amount.unit));
-            charge.purpose = self
+            charge.attribution.purpose = self
                 .book
                 .names
                 .get_in(Namespace::Purpose, "interest")
                 .unwrap_or(Sym(0));
             event.to = p.name;
             event.quantity = Some(Quantity::new(principal, p.amount.unit));
-            event.purpose = self
+            event.attribution.purpose = self
                 .book
                 .names
                 .get_in(Namespace::Purpose, "principal")
@@ -3374,8 +3377,8 @@ impl<'book> Fold<'book> {
             self.post(&event, Money::ZERO)?;
             self.run.loans.insert(p.name, state);
             event.to = p.party;
-            event.purpose = p.purpose;
-            event.object = p.object;
+            event.attribution.purpose = p.purpose;
+            event.attribution.object = p.object;
             event.quantity = Some(Quantity::new(
                 principal
                     .checked_add(interest)
@@ -3543,10 +3546,10 @@ impl<'book> Fold<'book> {
         );
         let mut event = Event::at(found, terms.party, Action::Claim, terms.location, anchor);
         event.to = self.book.owner(terms.holding);
-        event.owner = event.to;
+        event.attribution.owner = event.to;
         event.quantity = Some(amount);
-        event.purpose = terms.purpose;
-        event.object = terms.object;
+        event.attribution.purpose = terms.purpose;
+        event.attribution.object = terms.object;
         event.covers = Some((due, due));
         self.rules(
             &event,

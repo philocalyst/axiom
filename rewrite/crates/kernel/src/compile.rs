@@ -1646,16 +1646,16 @@ impl Compiler<'_> {
         for (i, token) in t.iter().enumerate() {
             let text = token.text;
             if let Some(purpose) = text.strip_prefix('#') {
-                e.purpose = self.purpose_sym(purpose);
+                e.attribution.purpose = self.purpose_sym(purpose);
             } else if text.starts_with('^') {
                 e.codes.push(self.sym(text));
             } else if token.kind == Kind::String {
                 if let Ok(decoded) = serde_json::from_str::<String>(text) {
-                    e.description = self.sym(&decoded);
+                    e.attribution.description = self.sym(&decoded);
                 }
             } else if text == "of" {
                 if let Some(t) = t.get(i + 1) {
-                    e.object = self.sym(t.text);
+                    e.attribution.object = self.sym(t.text);
                 }
             } else if text == "due" {
                 if let Some(t) = t.get(i + 1) {
@@ -1707,7 +1707,7 @@ impl Compiler<'_> {
                             | Action::Installment(_)
                             | Action::Measure
                     ) {
-                        e.payee = party;
+                        e.attribution.payee = party;
                     }
                 } else {
                     self.error(Code::Syntax, e.location, "via needs a counterparty");
@@ -2234,8 +2234,8 @@ impl Compiler<'_> {
             );
             header.to = if p.incoming { p.holding } else { p.party };
             header.quantity = Some(p.amount);
-            header.purpose = p.purpose;
-            header.object = p.object;
+            header.attribution.purpose = p.purpose;
+            header.attribution.object = p.object;
             let template = self.compound(doc, file, &header, &components, true, None);
             self.book.flows[template as usize].valid &= valid;
             p.template = Some(template);
@@ -3470,8 +3470,8 @@ impl Compiler<'_> {
             link(
                 &mut event.from,
                 &mut event.to,
-                &mut event.purpose,
-                &mut event.payee,
+                &mut event.attribution.purpose,
+                &mut event.attribution.payee,
                 counter,
                 event.location,
                 event.action,
@@ -3483,8 +3483,8 @@ impl Compiler<'_> {
                 link(
                     &mut part.from,
                     &mut part.to,
-                    &mut part.purpose,
-                    &mut part.payee,
+                    &mut part.attribution.purpose,
+                    &mut part.attribution.payee,
                     None,
                     part.location,
                     Action::Transfer,
@@ -3595,7 +3595,7 @@ impl Compiler<'_> {
             })
             .collect();
         for (event, owner) in self.book.events.iter_mut().zip(owners) {
-            event.owner = owner;
+            event.attribution.owner = owner;
         }
         crate::references::compile(
             &mut self.book,

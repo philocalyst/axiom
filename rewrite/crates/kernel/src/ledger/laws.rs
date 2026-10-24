@@ -34,10 +34,12 @@ impl Occasion {
         self.focus.map_or(event.covers, |focus| focus.covers)
     }
     fn purpose(self, event: &Event) -> Sym {
-        self.focus.map_or(event.purpose, |focus| focus.purpose)
+        self.focus
+            .map_or(event.attribution.purpose, |focus| focus.purpose)
     }
     fn object(self, event: &Event) -> Sym {
-        self.focus.map_or(event.object, |focus| focus.object)
+        self.focus
+            .map_or(event.attribution.object, |focus| focus.object)
     }
 }
 #[derive(Clone)]
@@ -532,12 +534,12 @@ impl Fold<'_> {
         let source = if book.owned(from) {
             book.owner(from)
         } else {
-            event.owner
+            event.attribution.owner
         };
         let target = if book.owned(event.to) {
             book.owner(event.to)
         } else {
-            event.owner
+            event.attribution.owner
         };
         let owners = match trigger {
             Trigger::In => [target, Sym(0)],
@@ -585,7 +587,9 @@ impl Fold<'_> {
         }
         if binding.subject == Sym(0) {
             binding.subject = self.book.governance.household(
-                input.focus.map_or(event.owner, |focus| focus.owner),
+                input
+                    .focus
+                    .map_or(event.attribution.owner, |focus| focus.owner),
                 event.day,
             );
         }
@@ -888,17 +892,17 @@ impl Fold<'_> {
                                     .quantity(unit, book.precision(unit) as u8)?
                                     .rounded(book.precision(unit)),
                             );
-                            derived.purpose = if flow.purpose == Sym(0) {
+                            derived.attribution.purpose = if flow.purpose == Sym(0) {
                                 frame.input.purpose(event)
                             } else {
                                 flow.purpose
                             };
-                            derived.object = if flow.object == Sym(0) {
+                            derived.attribution.object = if flow.object == Sym(0) {
                                 frame.input.object(event)
                             } else {
                                 flow.object
                             };
-                            derived.owner = context.owner();
+                            derived.attribution.owner = context.owner();
                             derived.cause = Some(frame.input.anchor);
                             Ok::<_, expr::Error>(Some(derived))
                         })()
@@ -1219,8 +1223,9 @@ impl<'a> Context<'a> {
             .map_or(self.event.covers, |frame| frame.input.covers(self.event))
     }
     fn purpose(&self) -> Sym {
-        self.frame
-            .map_or(self.event.purpose, |frame| frame.input.purpose(self.event))
+        self.frame.map_or(self.event.attribution.purpose, |frame| {
+            frame.input.purpose(self.event)
+        })
     }
     fn owner(&self) -> Sym {
         self.focus().map_or_else(
@@ -1756,18 +1761,18 @@ impl Environment for Context<'_> {
                     )));
                 }
                 Payee => {
-                    return Ok(if self.event.payee == Sym(0) {
+                    return Ok(if self.event.attribution.payee == Sym(0) {
                         Value::Empty
                     } else {
-                        self.receiver(self.event.payee)
+                        self.receiver(self.event.attribution.payee)
                     });
                 }
                 Flow => return Ok(Value::Flow),
                 Description => {
-                    return Ok(if self.event.description == Sym(0) {
+                    return Ok(if self.event.attribution.description == Sym(0) {
                         Value::Empty
                     } else {
-                        Value::Text(self.event.description)
+                        Value::Text(self.event.attribution.description)
                     });
                 }
                 Balance => {
@@ -2049,8 +2054,8 @@ fn binding_owner(book: &Book, event: &Event, subject: Sym) -> Sym {
         subject
     } else if subject != Sym(0) && book.owned(subject) {
         book.owner(subject)
-    } else if event.owner != Sym(0) {
-        event.owner
+    } else if event.attribution.owner != Sym(0) {
+        event.attribution.owner
     } else {
         book.owner(subject)
     }
