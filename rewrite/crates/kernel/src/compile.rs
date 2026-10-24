@@ -2855,7 +2855,7 @@ impl Compiler<'_> {
 fn joined(tokens: Tokens<'_, '_>) -> String {
     tokens.iter().map(|t| t.text).collect::<Vec<_>>().join(" ")
 }
-fn is_unit(text: &str) -> bool {
+pub(crate) fn is_unit(text: &str) -> bool {
     text.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
 }
 fn date_context(text: &str, year: Option<i32>, month: Option<u8>) -> Option<Day> {

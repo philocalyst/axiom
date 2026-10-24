@@ -3,7 +3,7 @@
 use super::project;
 mod services;
 use anyhow::{Context, Result};
-use axiom_kernel::{Anchor, Day, Location, Severity, Snapshot, Sort, Source, Sym};
+use axiom_kernel::{Anchor, Binding, Day, Location, Severity, Snapshot, Sort, Source, Sym};
 use axiom_syntax::Span;
 use lsp_server::{Connection, ErrorCode, Message, Notification, ReqQueue, Request, Response};
 use lsp_types as lsp;
@@ -59,7 +59,7 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
         "completionProvider":{"triggerCharacters":["#","^","/", "."]},
         "renameProvider":{"prepareProvider":true},"codeActionProvider":true,
         "documentFormattingProvider":true,"foldingRangeProvider":true,
-        "signatureHelpProvider":{"triggerCharacters":["(",","]},
+        "signatureHelpProvider":{"triggerCharacters":["(","[",","]},
         "documentHighlightProvider":true,"selectionRangeProvider":true,
         "inlayHintProvider":true,
         "experimental":{"axiomSource":{"method":"axiom/source","scheme":"axiom","readOnly":true}},
@@ -831,7 +831,12 @@ impl Server {
                 let params: lsp::SignatureHelpParams = serde_json::from_value(r.params.clone())?;
                 let at = position_to_byte(rope, params.text_document_position_params.position)
                     .context("invalid UTF-16 position")?;
-                return Ok(serde_json::to_value(services::signature(&doc, at))?);
+                return Ok(serde_json::to_value(services::signature(
+                    book,
+                    file as u32,
+                    &doc,
+                    at,
+                ))?);
             }
             "textDocument/selectionRange" => {
                 let params: lsp::SelectionRangeParams = serde_json::from_value(r.params.clone())?;
@@ -856,9 +861,11 @@ impl Server {
         }
         let token = at.and_then(|at| doc.token_at(at as u32));
         let reference = at.and_then(|at| book.reference_at(file as u32, at as u32));
-        let name = reference
-            .filter(|reference| reference.kind.is_symbol())
-            .map(|reference| reference.name);
+        let binding = reference.and_then(|reference| reference.binding());
+        let name = match binding {
+            Some(Binding::Global(name)) => Some(name),
+            _ => None,
+        };
         let definition = name.and_then(|name| book.definitions.get(&name));
         let rename_at = at.map(|at| Location {
             file: file as u32,
@@ -965,20 +972,18 @@ impl Server {
                             .collect::<Vec<_>>()
                     ));
                 }
-                Ok(definition
-                    .filter(|d| d.anchor != Anchor::default())
-                    .map_or(Value::Null, |d| self.location(snapshot, d.location)))
+                Ok(binding
+                    .and_then(|binding| book.binding_declaration(binding))
+                    .map_or(Value::Null, |at| self.location(snapshot, at)))
             }
             "textDocument/references" => {
                 let params: lsp::ReferenceParams = serde_json::from_value(r.params.clone())?;
-                let references: Vec<_> = book
-                    .references
-                    .iter()
+                let references: Vec<_> = binding
+                    .into_iter()
+                    .flat_map(|binding| book.references_to(binding))
                     .filter(|r| {
-                        r.kind.is_symbol()
-                            && r.kind.is_cursor()
-                            && Some(r.name) == name
-                            && (params.context.include_declaration || !r.kind.is_declaration())
+                        r.kind().is_cursor()
+                            && (params.context.include_declaration || !r.is_declaration())
                     })
                     .map(|r| self.location(snapshot, r.location))
                     .collect();
@@ -1016,16 +1021,13 @@ impl Server {
             }
             "textDocument/documentHighlight" => {
                 let _: lsp::DocumentHighlightParams = serde_json::from_value(r.params.clone())?;
-                let mut spans: Vec<_> = book
-                    .references
-                    .iter()
+                let mut spans: Vec<_> = binding
+                    .into_iter()
+                    .flat_map(|binding| book.references_to(binding))
                     .filter(|reference| {
-                        reference.kind.is_symbol()
-                            && reference.kind.is_cursor()
-                            && reference.location.file as usize == file
-                            && Some(reference.name) == name
+                        reference.kind().is_cursor() && reference.location.file as usize == file
                     })
-                    .map(|reference| (reference.location.span, reference.kind.is_declaration()))
+                    .map(|reference| (reference.location.span, reference.is_declaration()))
                     .collect();
                 spans.sort_unstable_by_key(|(span, declaration)| {
                     (span.start, span.end, !declaration)

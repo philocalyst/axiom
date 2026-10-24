@@ -404,6 +404,7 @@ pub(crate) enum NameHint<'a> {
     Compare { other: &'a str, membership: bool },
     Parameter(&'a str),
     Literal,
+    Lookup,
 }
 impl Program {
     /// Structural name context for source binding; evaluation still uses the
@@ -443,26 +444,19 @@ impl Program {
                     } => {
                         let at = args.iter().position(|&child| child as usize == index)?;
                         let function = &self.source[name.range()];
-                        if *indexed && at > 0 {
+                        if Builtin::lookup(function)
+                            .and_then(|builtin| {
+                                builtin.literal_argument(at, &self.source[span.range()])
+                            })
+                            .is_some()
+                        {
+                            Some(NameHint::Lookup)
+                        } else if *indexed && at > 0 {
                             Some(NameHint::Parameter(function))
                         } else if function == "straight-line"
                             && (at == 3 && matches!(&self.source[span.range()], "month" | "year")
                                 || at == 4
                                     && matches!(&self.source[span.range()], "actual" | "mid-month"))
-                            || function == "tally" && at == 0
-                            || function == "total"
-                                && (at == 0
-                                    && matches!(&self.source[span.range()], "in" | "out" | "gain")
-                                    || at == 1
-                                        && matches!(
-                                            &self.source[span.range()],
-                                            "week" | "month" | "year" | "ever"
-                                        )
-                                    || at == 2
-                                        && matches!(
-                                            &self.source[span.range()],
-                                            "cash" | "accrual" | "accrual-rounded"
-                                        ))
                         {
                             Some(NameHint::Literal)
                         } else {

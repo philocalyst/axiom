@@ -1,14 +1,14 @@
 //! Semantic source edits. Recompilation proves that every existing reference
 //! and declaration keeps its binding before an editor receives a workspace edit.
 use crate::{
-    Anchor, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot, Sort,
-    Span, Sym,
+    Anchor, Binding, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot,
+    Sort, Span, Sym,
 };
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenameTarget<'a> {
-    pub name: Sym,
+    pub binding: Binding,
     pub location: Location,
     pub placeholder: &'a str,
 }
@@ -157,57 +157,79 @@ fn word_collision(book: &Book, name: Sym) -> bool {
     })
 }
 impl Snapshot {
-    /// Shared eligibility check for prepareRename and rename. Local variables,
-    /// literal schema words and reserved `me` have no global rename operation.
+    /// Shared eligibility and source identity for prepareRename and rename.
     pub fn prepare_rename(&self, at: Location) -> Result<RenameTarget<'_>> {
         let book = self.book();
         let reference = book
             .reference_at(at.file, at.span.start)
-            .filter(|reference| reference.kind.is_symbol())
-            .ok_or(RenameError("no declared symbol at this position"))?;
-        let definition = book
-            .definitions
-            .get(&reference.name)
-            .ok_or(RenameError("unresolved names cannot be renamed"))?;
-        if definition.anchor == Anchor::default()
-            || definition.location.file as usize >= book.sources.len()
-        {
-            return Err(RenameError(
-                "built-in and shipped-system symbols cannot be renamed",
-            ));
+            .ok_or(RenameError("no declared binding at this position"))?;
+        let binding = reference
+            .binding()
+            .ok_or(RenameError("no declared binding at this position"))?;
+        let source = book
+            .source(reference.location.file)
+            .ok_or(RenameError("unknown source"))?;
+        let placeholder = &source.text()[reference.location.span.range()];
+        match binding {
+            Binding::Local(origin) => {
+                if origin.file as usize >= book.sources.len() {
+                    return Err(RenameError("shipped-system bindings cannot be renamed"));
+                }
+                if caller_dependent(book, placeholder) {
+                    return Err(RenameError(
+                        "local rename may affect a caller-dependent expression",
+                    ));
+                }
+            }
+            Binding::Global(name) => {
+                let definition = book
+                    .definitions
+                    .get(&name)
+                    .ok_or(RenameError("unresolved names cannot be renamed"))?;
+                if definition.anchor == Anchor::default()
+                    || definition.location.file as usize >= book.sources.len()
+                {
+                    return Err(RenameError(
+                        "built-in and shipped-system symbols cannot be renamed",
+                    ));
+                }
+                if book.text(name) == "me" && name.namespace() == Namespace::Value {
+                    return Err(RenameError(
+                        "me supplies implicit ownership and cannot be renamed",
+                    ));
+                }
+                if book.references.iter().any(|r| {
+                    r.symbol() == Some(name)
+                        && (r.kind() == ReferenceKind::LateBound
+                            || r.kind().is_symbol()
+                                && r.location.file as usize >= book.sources.len())
+                }) {
+                    return Err(RenameError(
+                        "a use is caller-dependent or belongs to a shipped system",
+                    ));
+                }
+                if word_collision(book, name) {
+                    return Err(RenameError(
+                        "entity spelling participates in a dynamic enumeration comparison",
+                    ));
+                }
+            }
         }
-        if book.text(reference.name) == "me" && reference.name.namespace() == Namespace::Value {
-            return Err(RenameError(
-                "me supplies implicit ownership and cannot be renamed",
-            ));
-        }
-        if book.references.iter().any(|r| {
-            r.name == reference.name
-                && (r.kind == ReferenceKind::LateBound
-                    || r.kind.is_symbol() && r.location.file as usize >= book.sources.len())
-        }) {
-            return Err(RenameError(
-                "a use is caller-dependent or belongs to a shipped system",
-            ));
-        }
-        if word_collision(book, reference.name) {
-            return Err(RenameError(
-                "entity spelling participates in a dynamic enumeration comparison",
-            ));
-        }
-        let source = &book.sources[reference.location.file as usize];
         Ok(RenameTarget {
-            name: reference.name,
+            binding,
             location: reference.location,
-            placeholder: &source.text()[reference.location.span.range()],
+            placeholder,
         })
     }
     /// Plan component edits, preserve omitted kinds explicitly, then reject
     /// captures, ambiguous aliases and changes to unrelated canonical bindings.
     pub fn rename(&self, at: Location, new_name: &str) -> Result<Vec<FileEdit>> {
         let target = self.prepare_rename(at)?;
+        let Binding::Global(name) = target.binding else {
+            return rename_local(self, target, new_name);
+        };
         let book = self.book();
-        let old = book.text(target.name);
+        let old = book.text(name);
         let (prefix, old_leaf) = old
             .rsplit_once('/')
             .map_or(("", old), |(prefix, leaf)| (prefix, leaf));
@@ -240,18 +262,18 @@ impl Snapshot {
         };
         if book
             .names
-            .get_in(target.name.namespace(), &full)
-            .is_some_and(|name| name != target.name && book.definitions.contains_key(&name))
+            .get_in(name.namespace(), &full)
+            .is_some_and(|candidate| candidate != name && book.definitions.contains_key(&candidate))
         {
             return Err(RenameError("name already has a declaration"));
         }
         let mut edits = Vec::new();
         let mut annotations = BTreeMap::new();
         for reference in &book.references {
-            if reference.name != target.name {
+            if reference.symbol() != Some(name) {
                 continue;
             }
-            match reference.kind {
+            match reference.kind() {
                 ReferenceKind::Declaration | ReferenceKind::Use | ReferenceKind::Qualifier => edits
                     .push(FileEdit {
                         file: reference.location.file,
@@ -267,9 +289,10 @@ impl Snapshot {
                         .references
                         .iter()
                         .find(|r| {
-                            r.kind == ReferenceKind::Declaration && r.location == reference.location
+                            r.kind() == ReferenceKind::Declaration
+                                && r.location == reference.location
                         })
-                        .map(|r| r.name)
+                        .and_then(|r| r.symbol())
                         .ok_or(RenameError("implicit kind has no declaration"))?;
                     if let Some((file, end)) = annotation(book, account) {
                         annotations.insert((file, end), full.clone());
@@ -278,14 +301,12 @@ impl Snapshot {
                 _ => {}
             }
         }
-        if matches!(
-            book.definitions[&target.name].sort,
-            Sort::Account | Sort::Asset
-        ) && let Some((file, end)) = annotation(book, target.name)
+        if matches!(book.definitions[&name].sort, Sort::Account | Sort::Asset)
+            && let Some((file, end)) = annotation(book, name)
         {
             annotations.insert(
                 (file, end),
-                book.text(book.definitions[&target.name].kind).to_string(),
+                book.text(book.definitions[&name].kind).to_string(),
             );
         }
         for ((file, end), kind) in annotations {
@@ -342,6 +363,54 @@ impl Snapshot {
         Ok(edits)
     }
 }
+fn caller_dependent(book: &Book, name: &str) -> bool {
+    book.references.iter().any(|r| {
+        r.kind() == ReferenceKind::LateBound
+            && book
+                .source(r.location.file)
+                .is_some_and(|source| &source.text()[r.location.span.range()] == name)
+    })
+}
+fn rename_local(
+    snapshot: &Snapshot,
+    target: RenameTarget<'_>,
+    name: &str,
+) -> Result<Vec<FileEdit>> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-".contains(c))
+        || crate::compile::is_unit(name)
+        || !crate::expr::Program::compile(name).is_ok_and(|program| program.names().eq([name]))
+    {
+        return Err(RenameError("name must be a usable local identifier"));
+    }
+    if name == target.placeholder {
+        return Ok(Vec::new());
+    }
+    let book = snapshot.book();
+    if caller_dependent(book, name) {
+        return Err(RenameError(
+            "local rename may affect a caller-dependent expression",
+        ));
+    }
+    let edits: Vec<_> = book
+        .references
+        .iter()
+        .filter(|r| r.binding() == Some(target.binding))
+        .map(|r| FileEdit {
+            file: r.location.file,
+            edit: Edit {
+                span: r.location.span,
+                text: name.into(),
+            },
+        })
+        .collect();
+    let next = Snapshot::new(apply(book, &edits)?, snapshot.at());
+    validate(book, next.book(), &BTreeMap::new(), &edits)?;
+    Ok(edits)
+}
+
 fn quantity_equal(
     book: &Book,
     next: &Book,
@@ -392,7 +461,7 @@ fn validate(
     let mut references: Vec<_> = next
         .references
         .iter()
-        .filter(|r| r.kind != ReferenceKind::ImplicitKind)
+        .filter(|r| r.kind() != ReferenceKind::ImplicitKind)
         .collect();
     references
         .sort_unstable_by_key(|r| (r.location.file, r.location.span.start, r.location.span.end));
@@ -769,7 +838,7 @@ fn validate(
         return Err(RenameError("rename collides with a declaration"));
     }
     for reference in &book.references {
-        if reference.kind == ReferenceKind::ImplicitKind {
+        if reference.kind() == ReferenceKind::ImplicitKind {
             continue;
         }
         let start = relocation.at(
@@ -787,17 +856,27 @@ fn validate(
         let Some(new) = new else {
             return Err(RenameError("rename loses a source binding"));
         };
-        if reference.kind != new.kind {
+        if reference.kind() != new.kind() || reference.is_declaration() != new.is_declaration() {
             return Err(RenameError(
                 "rename captures a local, literal or unresolved name",
             ));
         }
-        if (reference.kind.is_symbol()
+        if let Some(Binding::Local(origin)) = reference.binding() {
+            let expected = crate::LocalOrigin {
+                file: origin.file,
+                declaration: relocation.at(origin.file, origin.declaration, false),
+            };
+            if new.binding() != Some(Binding::Local(expected)) {
+                return Err(RenameError("rename captures another local binding"));
+            }
+        }
+        if (reference.kind().is_symbol()
             || matches!(
-                reference.kind,
+                reference.kind(),
                 ReferenceKind::LateBound | ReferenceKind::Unresolved
             ))
-            && mapped(book, names, reference.name) != key(next, new.name)
+            && reference.symbol().map(|name| mapped(book, names, name))
+                != new.symbol().map(|name| key(next, name))
         {
             return Err(RenameError("rename changes an unrelated source binding"));
         }

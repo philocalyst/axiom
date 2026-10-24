@@ -49,3 +49,34 @@ builtins! {
     StraightLine: "straight-line", "straight-line(cost, life, in_service, period, convention = actual)", ["cost", "life", "in_service", "period", "convention"], false,
         "Straight-line depreciation over the current window. Life is a whole-month span, period is month or year, and convention is actual or mid-month.";
 }
+
+/// The implemented builtin's literal argument namespace. These lookups precede
+/// local evaluation; convention words and ordinary argument values do not.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ArgumentLookup {
+    Unqualified,
+    Value,
+}
+impl ArgumentLookup {
+    pub(crate) fn get(self, names: &crate::Names, text: &str) -> Option<crate::Sym> {
+        match self {
+            Self::Unqualified => names.get(text),
+            Self::Value => names.get_in(crate::Namespace::Value, text),
+        }
+    }
+}
+impl Builtin {
+    pub(crate) fn literal_argument(self, index: usize, name: &str) -> Option<ArgumentLookup> {
+        match self {
+            Self::Tally if index == 0 => Some(ArgumentLookup::Unqualified),
+            Self::Total
+                if index == 0 && matches!(name, "in" | "out" | "gain")
+                    || index == 1 && matches!(name, "week" | "month" | "year" | "ever")
+                    || index == 2 && matches!(name, "cash" | "accrual" | "accrual-rounded") =>
+            {
+                Some(ArgumentLookup::Value)
+            }
+            _ => None,
+        }
+    }
+}

@@ -815,11 +815,78 @@ impl ReferenceKind {
         !matches!(self, Self::ImplicitKind)
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct LocalOrigin {
+    pub file: u32,
+    pub declaration: u32,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum Binding {
+    Global(Sym),
+    Local(LocalOrigin),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceTarget {
+    Declaration(Sym),
+    Use(Sym),
+    Qualifier(Sym),
+    ImplicitKind(Sym),
+    /// A law local belongs to the occurrence's file. The payload selects the
+    /// declaration name's byte start; an initializer still sees earlier lets.
+    LocalDeclaration(u32),
+    LocalUse(u32),
+    Literal,
+    LateBound(Sym),
+    Unresolved(Sym),
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Reference {
-    pub name: Sym,
-    pub kind: ReferenceKind,
+    pub target: ReferenceTarget,
     pub location: Location,
+}
+impl Reference {
+    pub fn symbol(&self) -> Option<Sym> {
+        use ReferenceTarget::*;
+        match self.target {
+            Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name)
+            | LateBound(name) | Unresolved(name) => Some(name),
+            _ => None,
+        }
+    }
+    pub fn kind(&self) -> ReferenceKind {
+        use ReferenceTarget::*;
+        match self.target {
+            Declaration(_) => ReferenceKind::Declaration,
+            Use(_) => ReferenceKind::Use,
+            Qualifier(_) => ReferenceKind::Qualifier,
+            ImplicitKind(_) => ReferenceKind::ImplicitKind,
+            LocalDeclaration(_) | LocalUse(_) => ReferenceKind::Local,
+            Literal => ReferenceKind::Literal,
+            LateBound(_) => ReferenceKind::LateBound,
+            Unresolved(_) => ReferenceKind::Unresolved,
+        }
+    }
+    pub fn is_declaration(&self) -> bool {
+        matches!(
+            self.target,
+            ReferenceTarget::Declaration(_) | ReferenceTarget::LocalDeclaration(_)
+        )
+    }
+    pub fn binding(&self) -> Option<Binding> {
+        use ReferenceTarget::*;
+        match self.target {
+            Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name) => {
+                Some(Binding::Global(name))
+            }
+            LocalDeclaration(declaration) | LocalUse(declaration) => {
+                Some(Binding::Local(LocalOrigin {
+                    file: self.location.file,
+                    declaration,
+                }))
+            }
+            _ => None,
+        }
+    }
 }
 /// A changed term is elaborated once; ordinary numeric/date/name terms are Copy
 /// values, while compound property expressions retain their compiled handle.
@@ -891,7 +958,7 @@ impl Book {
         self.references
             .iter()
             .filter(|reference| {
-                reference.kind.is_cursor()
+                reference.kind().is_cursor()
                     && reference.location.file == file
                     && reference.location.span.contains(offset)
             })
@@ -902,6 +969,44 @@ impl Book {
         self.events
             .iter()
             .filter(move |event| event.codes.contains(&code))
+    }
+    pub fn references_to(&self, binding: Binding) -> impl Iterator<Item = &Reference> {
+        self.references
+            .iter()
+            .filter(move |r| r.binding() == Some(binding))
+    }
+    pub fn binding_declaration(&self, binding: Binding) -> Option<Location> {
+        match binding {
+            Binding::Global(name) => self
+                .definitions
+                .get(&name)
+                .filter(|d| d.anchor != Anchor::default())
+                .map(|d| d.location),
+            Binding::Local(_) => self
+                .references_to(binding)
+                .find(|r| r.is_declaration())
+                .map(|r| r.location),
+        }
+    }
+    /// Resolve the same scoped table used by a law's indexed/call lookup.
+    /// Imported ambiguity is explicit; a caller must supply its actual scope.
+    pub fn parameter_in(&self, scope: Sym, name: &str) -> Result<&Parameter, crate::expr::Error> {
+        let plain = self
+            .names
+            .get(name)
+            .ok_or_else(|| crate::expr::Error::Unknown(name.into()))?;
+        let sym = match self.parameter_scope.get(&(scope, plain)) {
+            Some(Some(name)) => *name,
+            Some(None) => {
+                return Err(crate::expr::Error::Type(
+                    "parameter name is ambiguous between imported systems",
+                ));
+            }
+            None => plain,
+        };
+        self.parameters
+            .get(&sym)
+            .ok_or_else(|| crate::expr::Error::Unknown(name.into()))
     }
     pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names.bound(&self.names, text, day)

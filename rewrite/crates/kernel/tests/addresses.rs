@@ -57,8 +57,8 @@ fn address_words_supply_roles_and_omitted_leaf_kinds_without_changing_identity()
         book.references
             .iter()
             .any(|r| r.location.span.start == alias + 3
-                && r.name == plan
-                && !r.kind.is_declaration())
+                && r.symbol() == Some(plan)
+                && !r.is_declaration())
     );
 }
 #[test]
@@ -128,14 +128,16 @@ fn dated_addresses_disambiguate_open_siblings_and_reject_unknown_words() {
     assert!(
         book.references
             .iter()
-            .any(|reference| reference.location.span.start == at && reference.name == jordan)
+            .any(|reference| reference.location.span.start == at
+                && reference.symbol() == Some(jordan))
     );
 
     let part_at = source.rfind("-> 401k 1").unwrap() as u32 + 3;
     assert!(
         book.references
             .iter()
-            .any(|reference| reference.location.span.start == part_at && reference.name == jordan)
+            .any(|reference| reference.location.span.start == part_at
+                && reference.symbol() == Some(jordan))
     );
     assert_eq!(s.run().balance(jordan, book.base, s.at()), Money::from(2));
     assert_eq!(

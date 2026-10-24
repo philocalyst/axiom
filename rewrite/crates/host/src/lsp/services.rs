@@ -1,6 +1,10 @@
 //! Read-only editor structure over the source's cached lossless index.
 use super::{byte_to_position, line_break, span_range};
-use axiom_kernel::expr::Builtin;
+use axiom_kernel::{
+    Book,
+    dimension::{Dim, Period},
+    expr::Builtin,
+};
 use axiom_syntax::{Document, Kind, Span};
 use lsp_types as lsp;
 use ropey::Rope;
@@ -32,8 +36,14 @@ struct Call<'a> {
     name: Option<&'a str>,
     argument: usize,
 }
-pub(super) fn signature(doc: &Document<'_>, at: usize) -> Option<lsp::SignatureHelp> {
-    let words = doc.words(row_at(doc, at)?);
+pub(super) fn signature(
+    book: &Book,
+    file: u32,
+    doc: &Document<'_>,
+    at: usize,
+) -> Option<lsp::SignatureHelp> {
+    let node = row_at(doc, at)?;
+    let words = doc.words(node);
     let mut calls = Vec::<Call<'_>>::new();
     let mut previous = None::<axiom_syntax::Token<'_>>;
     for token in words
@@ -81,10 +91,14 @@ pub(super) fn signature(doc: &Document<'_>, at: usize) -> Option<lsp::SignatureH
         return None;
     }
     let call = calls.iter().rev().find(|call| call.name.is_some())?;
-    if call.delimiter != "(" {
-        return None;
-    }
-    let info = Builtin::lookup(call.name?)?.signature();
+    let name = call.name?;
+    let builtin = (call.delimiter == "(")
+        .then(|| Builtin::lookup(name))
+        .flatten();
+    let Some(builtin) = builtin else {
+        return parameter_signature(book, file, doc, node, call);
+    };
+    let info = builtin.signature();
     let active = if call.argument < info.parameters.len() {
         Some(call.argument as u32)
     } else if info.variadic {
@@ -111,6 +125,94 @@ pub(super) fn signature(doc: &Document<'_>, at: usize) -> Option<lsp::SignatureH
         active_parameter: active,
     })
 }
+fn parameter_signature(
+    book: &Book,
+    file: u32,
+    doc: &Document<'_>,
+    mut node: usize,
+    call: &Call<'_>,
+) -> Option<lsp::SignatureHelp> {
+    let scope = loop {
+        if let Some(rule) = book.rules.iter().find(|rule| {
+            rule.location.file == file && rule.location.span.start == doc.nodes[node].span.start
+        }) {
+            break rule.scope;
+        }
+        node = doc.nodes[node].parent_index()?;
+    };
+    let name = call.name?;
+    let parameter = book.parameter_in(scope, name).ok()?;
+    let unit = match parameter.dimension {
+        Some(Dim::Number) => "number".into(),
+        Some(Dim::Of(unit)) => book.text(unit).to_owned(),
+        Some(Dim::Per(unit, per)) => format!("{}/{}", book.text(unit), book.text(per)),
+        Some(Dim::Rate(unit, period)) => format!(
+            "{}/{}",
+            book.text(unit),
+            if period == Period::Month {
+                "month"
+            } else {
+                "year"
+            }
+        ),
+        Some(Dim::Any) => "amount".into(),
+        None => "table value".into(),
+    };
+    let arities: std::collections::BTreeSet<_> =
+        parameter.variants.keys().map(|keys| keys.len()).collect();
+    let mut signatures = Vec::with_capacity(arities.len());
+    for arity in arities {
+        let mut labels = vec!["year = year".to_owned()];
+        labels.extend((1..=arity).map(|key| format!("key{key}")));
+        let closing = if call.delimiter == "[" { "]" } else { ")" };
+        let label = format!(
+            "{name}{}{joined}{closing} -> {unit}",
+            call.delimiter,
+            joined = labels.join(", ")
+        );
+        let mut parameters = Vec::with_capacity(arity + 1);
+        for (index, label) in labels.into_iter().enumerate() {
+            let detail = if index == 0 {
+                "Exact year; with no arguments, uses the law's recognition year.".to_owned()
+            } else {
+                let values: std::collections::BTreeSet<_> = parameter
+                    .variants
+                    .keys()
+                    .filter(|keys| keys.len() == arity)
+                    .map(|keys| book.text(keys[index - 1]))
+                    .collect();
+                format!(
+                    "Named key. Known values: {}",
+                    values.into_iter().collect::<Vec<_>>().join(", ")
+                )
+            };
+            parameters.push(lsp::ParameterInformation {
+                label: lsp::ParameterLabel::Simple(label),
+                documentation: Some(lsp::Documentation::String(detail)),
+            });
+        }
+        signatures.push(lsp::SignatureInformation {
+            label,
+            documentation: Some(lsp::Documentation::String(format!(
+                "Dated parameter {}. Selects the latest row at or before the year; named keys match exactly.",
+                book.text(parameter.name)
+            ))),
+            parameters: Some(parameters),
+            active_parameter: (call.argument <= arity).then_some(call.argument as u32),
+        });
+    }
+    let active = signatures
+        .iter()
+        .position(|signature| signature.active_parameter.is_some())
+        .unwrap_or(0);
+    let argument = signatures.get(active)?.active_parameter;
+    Some(lsp::SignatureHelp {
+        signatures,
+        active_signature: Some(active as u32),
+        active_parameter: argument,
+    })
+}
+
 fn subtree(doc: &Document<'_>, node: usize) -> Span {
     let first = &doc.nodes[node];
     let last = &doc.nodes[first.subtree_end() - 1];

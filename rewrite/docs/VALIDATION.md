@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 439 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 346 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 449 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 353 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Sampling checkpoint passed; combined sparse rebuild pending |
@@ -125,3 +125,5 @@ The merged [sampled-program grouping](spikes/forecast-program-groups.md) folds e
 The independent [runtime audit](spikes/runtime-parity-audit.md) preserves 29 authored probes and 168 actual CLI calls. It identifies remaining implemented-reference gaps in loan terms, computed assertions/exchanges, weighted ownership, withdrawal costs and forecast policies. It also separates reference features that are only stored or proposed from those actually executed. Its pinned executable predates later main integrations; this is evidence of specific gaps, not a claim of complete current parity.
 
 The shared [same-day order](spikes/same-day-controls.md) establishes deferred sources before their controls and quotes/openings before either. Main passes 439 workspace and 346 serial tests; three exact native/reference balance controls close the importer-discovered settlement failure. The proof preserves the reference's rejected compound forms and its separate same-day claim behavior.
+
+The [LSP binding services](LSP-SERVICES.md) now use declaration origins for locals as well as global identities. Definition, references, highlights and validated rename share that representation; initializer/shadowing tests preserve the correct origin after edits. Builtin fixed arguments share evaluation metadata, and signature help resolves parameters in the law's actual scope. Combined main verification passes 449 workspace tests, 353 serial kernel tests, all 20 protocol cases, strict Clippy and formatting. The reference tape remains 20 bytes per occurrence; unusually wide local scopes can spill transient scratch.

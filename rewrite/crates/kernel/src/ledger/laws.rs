@@ -1232,29 +1232,10 @@ impl<'a> Context<'a> {
             .year()
     }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        let plain = self
-            .book
-            .names
-            .get(name)
-            .ok_or_else(|| expr::Error::Unknown(name.into()))?;
-        let sym = match self
-            .book
-            .parameter_scope
-            .get(&(self.book.rules[self.frame.binding.rule].scope, plain))
-        {
-            Some(Some(name)) => *name,
-            Some(None) => {
-                return Err(expr::Error::Type(
-                    "parameter name is ambiguous between imported systems",
-                ));
-            }
-            None => plain,
-        };
         let p = self
             .book
-            .parameters
-            .get(&sym)
-            .ok_or_else(|| expr::Error::Unknown(name.into()))?;
+            .parameter_in(self.book.rules[self.frame.binding.rule].scope, name)?;
+        let sym = p.name;
         let year = if let Some(value) = args.first() {
             i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?
         } else {
@@ -1419,22 +1400,12 @@ impl Environment for Context<'_> {
         Ok(self.amount(sum, self.quantity().unit))
     }
     fn literal_argument(&self, function: &str, index: usize, name: &str) -> Option<Value> {
-        if function == "tally" && index == 0 {
-            return self.book.names.get(name).map(Value::Name);
-        }
-        if function == "total"
-            && (index == 0 && matches!(name, "in" | "out" | "gain")
-                || index == 1 && matches!(name, "week" | "month" | "year" | "ever")
-                || index == 2 && matches!(name, "cash" | "accrual" | "accrual-rounded"))
-        {
-            return self
-                .book
-                .names
-                .get_in(Namespace::Value, name)
-                .map(Value::Name);
-        }
-        None
+        expr::Builtin::lookup(function)?
+            .literal_argument(index, name)?
+            .get(&self.book.names, name)
+            .map(Value::Name)
     }
+
     fn enter(&self) -> Result<(), expr::Error> {
         let depth = self.depth.get();
         if depth >= 128 {

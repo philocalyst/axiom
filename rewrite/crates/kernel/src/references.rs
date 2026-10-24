@@ -92,15 +92,20 @@ fn value_name(book: &Book, text: &str, day: Option<Day>, endpoint: bool) -> Opti
     book.bound_name(text, day).ok().flatten()
 }
 fn add(refs: &mut Vec<Reference>, name: Option<Sym>, kind: ReferenceKind, location: Location) {
-    refs.push(Reference {
-        name: name.unwrap_or(Sym(0)),
-        kind: if name.is_none() && kind == ReferenceKind::Use {
-            ReferenceKind::Unresolved
-        } else {
-            kind
-        },
-        location,
-    });
+    use ReferenceTarget::*;
+    let name = name.unwrap_or(Sym(0));
+    let target = match kind {
+        ReferenceKind::Declaration => Declaration(name),
+        ReferenceKind::Use if name == Sym(0) => Unresolved(name),
+        ReferenceKind::Use => Use(name),
+        ReferenceKind::Qualifier => Qualifier(name),
+        ReferenceKind::ImplicitKind => ImplicitKind(name),
+        ReferenceKind::Literal => Literal,
+        ReferenceKind::LateBound => LateBound(name),
+        ReferenceKind::Unresolved => Unresolved(name),
+        ReferenceKind::Local => unreachable!("local references require a declaration origin"),
+    };
+    refs.push(Reference { target, location });
 }
 fn qualifiers(book: &Book, refs: &mut Vec<Reference>, name: Sym, location: Location, text: &str) {
     if !book.address_names.has_qualifiers(name, text) {
@@ -225,23 +230,42 @@ pub(crate) fn compile(
         let mut compound: Option<(usize, Day)> = None;
         let mut law_end = 0;
         let mut bare_balance = false;
-        let mut locals: SmallVec<[Sym; 8]> = SmallVec::new();
+        let mut locals: SmallVec<[(Sym, u32); 8]> = SmallVec::new();
+        let mut rule = None::<&Rule>;
+        let mut step = 0;
         for node in 0..doc.nodes.len() {
             let words = doc.words(node);
             let first = words.at(0).text;
             if node >= law_end {
-                locals.clear()
+                locals.clear();
+                rule = None;
             }
             if first == "law" {
                 law_end = doc.nodes[node].subtree_end();
                 locals.clear();
-                bare_balance = book.rules.iter().any(|rule| {
+                rule = book.rules.iter().find(|rule| {
                     rule.location.file as usize == file
                         && rule.location.span.start == doc.nodes[node].span.start
-                        && rule.trigger == Trigger::Always
                 });
+                step = 0;
+                bare_balance = rule.is_some_and(|rule| rule.trigger == Trigger::Always);
             }
             let in_law = node < law_end && first != "law";
+            let steps = rule.map_or(&[][..], |rule| rule.steps.as_slice());
+            while steps
+                .get(step)
+                .is_some_and(|step| step.location.span.start < doc.nodes[node].span.start)
+            {
+                step += 1;
+            }
+            let local = steps
+                .get(step)
+                .filter(|step| step.location.span.start == doc.nodes[node].span.start)
+                .and_then(|step| match step.kind {
+                    Instruction::Let { name, .. } => Some(name),
+                    _ => None,
+                })
+                .zip(words.get(1).map(|token| token.span.start));
             let change = changes.get(&(file as u32, doc.nodes[node].span.start));
             let receiver = change
                 .map(|&(subject, _)| subject)
@@ -306,7 +330,8 @@ pub(crate) fn compile(
                         && index == 1
                         && parent.is_some_and(|parent| parent.at(0).text == "code")
                     || first == "has" && index >= 2 && words.at(2).text != "one";
-                let local_decl = in_law && first == "let" && index == 1;
+                let local_decl = in_law && first == "let" && index == 1 && local.is_some();
+                let mut local_origin = local.filter(|_| local_decl).map(|(_, start)| start);
                 let metadata_key = property && index == 0
                     || first == "has" && index == 1
                     || now.is_some_and(|now| index == now + 1);
@@ -435,18 +460,26 @@ pub(crate) fn compile(
                     && !purpose_label
                 {
                     let Some((_, _, hint)) = parsed else { continue };
-                    let local = book
+                    let bound = book
                         .names
                         .get_in(Namespace::Value, text)
-                        .filter(|name| locals.contains(name));
-                    if space == Namespace::Purpose
+                        .and_then(|name| locals.iter().rev().find(|(local, _)| *local == name));
+                    if matches!(hint, NameHint::Lookup) {
+                        kind = ReferenceKind::Literal;
+                    } else if space == Namespace::Purpose
                         || matches!(hint, NameHint::Endpoint | NameHint::Unit)
                     {
                     } else if matches!(text, "empty" | "true" | "false") {
                         kind = ReferenceKind::Literal
-                    } else if local.is_some() {
+                    } else if let Some(&(bound, start)) = bound {
                         kind = ReferenceKind::Local;
-                        name = local
+                        name = Some(bound);
+                        local_origin = Some(start);
+                    } else if (property || change.is_some() || parent.is_some_and(|parent| parent.at(0).text == "param"))
+                        && (reserved(text, true) || name.is_some_and(|name| local_names.contains(&name)))
+                        && !matches!(hint, NameHint::Unit | NameHint::Endpoint)
+                    {
+                        kind = ReferenceKind::LateBound;
                     } else if reserved(text,bare_balance)
                         || match hint {
                             NameHint::Literal => true,
@@ -507,7 +540,25 @@ pub(crate) fn compile(
                 if name.is_none() && !expression && kind != ReferenceKind::Literal {
                     continue;
                 }
-                add(&mut refs, name, kind, location);
+                if let Some(origin) = local_origin {
+                    refs.push(Reference {
+                        target: if local_decl {
+                            ReferenceTarget::LocalDeclaration(origin)
+                        } else {
+                            ReferenceTarget::LocalUse(origin)
+                        },
+                        location: if local_decl {
+                            Location {
+                                file: file as u32,
+                                span: token.span,
+                            }
+                        } else {
+                            location
+                        },
+                    });
+                } else {
+                    add(&mut refs, name, kind, location);
+                }
                 if let Some(name) = name.filter(|_| kind.is_symbol()) {
                     qualifiers(book, &mut refs, name, whole, text);
                     if decl && first == "account" && !words.iter().any(|t| t.text == ":") {
@@ -520,13 +571,8 @@ pub(crate) fn compile(
                     }
                 }
             }
-            if in_law
-                && first == "let"
-                && let Some(local) = words
-                    .get(1)
-                    .and_then(|w| book.names.get_in(Namespace::Value, w.text))
-            {
-                locals.push(local)
+            if let Some(local) = local.filter(|_| in_law && first == "let") {
+                locals.push(local);
             }
         }
     }
