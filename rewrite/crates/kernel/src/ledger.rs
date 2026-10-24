@@ -1119,11 +1119,19 @@ fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
 pub(crate) fn event_order(event: &Event) -> (Day, u8, u32, u32) {
     let phase = match event.action {
         Action::Split => 0,
-        Action::Settle | Action::Void | Action::Returned => 1,
-        Action::Installment(_) => 3,
-        Action::Waive if event.from.namespace() != Namespace::Contract => 4,
-        Action::Assert => 5,
-        _ => 2,
+        Action::Opening | Action::Price => 1,
+        // A deferred source declares a payment; its control moves the money.
+        // Both must precede ordinary flows, regardless of source line order.
+        Action::Transfer | Action::Exchange | Action::Compound(_)
+            if event.mode == Mode::Pending =>
+        {
+            2
+        }
+        Action::Settle | Action::Void | Action::Returned => 3,
+        Action::Installment(_) => 5,
+        Action::Waive if event.from.namespace() != Namespace::Contract => 6,
+        Action::Assert => 7,
+        _ => 4,
     };
     (
         event.day,

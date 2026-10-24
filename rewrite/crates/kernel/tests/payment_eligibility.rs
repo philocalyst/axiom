@@ -14,6 +14,71 @@ fn balance(snapshot: &Snapshot) -> Money {
     )
 }
 #[test]
+fn same_day_deferred_sources_precede_their_controls_in_either_source_order() {
+    for action in ["settled", "void"] {
+        for first in [true, false] {
+            let source = "2026-01-05 checking -> client (12 USD) ^payment\n";
+            let control = format!("2026-01-05 ^payment {action}\n");
+            let lines = if first {
+                format!("{source}{control}")
+            } else {
+                format!("{control}{source}")
+            };
+            let snapshot = book(&lines);
+            assert!(
+                !snapshot.run().has_errors(),
+                "{:?}",
+                snapshot.run().diagnostics
+            );
+            assert_eq!(
+                balance(&snapshot),
+                Money::from(if action == "settled" { 88 } else { 100 })
+            );
+            assert_eq!(snapshot.run().payments.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn same_day_settlement_uses_opening_inventory_and_still_precedes_ordinary_flows() {
+    let source = "commodity ABC : security\naccount broker : brokerage\n\
+2026-01-05 ^trade settled\n\
+2026-01-05 broker 2 ABC -> checking (10 USD) ^trade\n\
+opening 2026-01-05\n  broker 2 ABC basis 8 USD\n\
+2026-01-05 checking -> client 105 USD\n";
+    let snapshot = book(source);
+    assert!(
+        !snapshot.run().has_errors(),
+        "{:?}",
+        snapshot.run().diagnostics
+    );
+    assert_eq!(balance(&snapshot), Money::from(5));
+    let broker = snapshot.book().names.get("broker").unwrap();
+    let unit = snapshot.book().names.get("ABC").unwrap();
+    assert_eq!(
+        snapshot.run().balance(broker, unit, snapshot.at()),
+        Money::ZERO
+    );
+}
+
+#[test]
+fn same_day_pending_settlement_participates_in_shared_inference_order() {
+    let snapshot = book(
+        "2026-01-04 checking -> client ? USD\n\
+2026-01-05 ^payment settled\n\
+2026-01-05 checking -> client (12 USD) ^payment\n\
+2026-01-05 checking = 76 USD\n",
+    );
+    assert!(
+        !snapshot.run().has_errors(),
+        "{:?}",
+        snapshot.run().diagnostics
+    );
+    assert_eq!(balance(&snapshot), Money::from(76));
+    assert_eq!(snapshot.run().payments[0].settled(), Money::from(12));
+}
+
+#[test]
 fn a_settlement_skips_posted_members_without_retaining_their_payment_state() {
     for sources in [
         "2026-01-05 checking -> client 12 USD ^posted ^batch\n2026-01-05 checking -> client (12 USD) ^pending ^batch\n",

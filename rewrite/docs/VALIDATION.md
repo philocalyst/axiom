@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 436 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 343 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 439 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 346 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Sampling checkpoint passed; combined sparse rebuild pending |
@@ -123,3 +123,5 @@ The merged [adaptive cash storage](spikes/adaptive-cash.md) passes 434 workspace
 The merged [sampled-program grouping](spikes/forecast-program-groups.md) folds each distinct finite sampled program once, then presents its results to the existing summaries in original path order. Main passes 436 workspace and 343 serial tests, strict Clippy, formatting and a release build. The frozen final proof compares 122 complete native forecasts and 119 actual-WASM forecasts exactly. Mid-flight cancellation intentionally counts all paths represented by a completed group, rather than individual evaluated paths. No timing result from the earlier candidate is attributed to this final source.
 
 The independent [runtime audit](spikes/runtime-parity-audit.md) preserves 29 authored probes and 168 actual CLI calls. It identifies remaining implemented-reference gaps in loan terms, computed assertions/exchanges, weighted ownership, withdrawal costs and forecast policies. It also separates reference features that are only stored or proposed from those actually executed. Its pinned executable predates later main integrations; this is evidence of specific gaps, not a claim of complete current parity.
+
+The shared [same-day order](spikes/same-day-controls.md) establishes deferred sources before their controls and quotes/openings before either. Main passes 439 workspace and 346 serial tests; three exact native/reference balance controls close the importer-discovered settlement failure. The proof preserves the reference's rejected compound forms and its separate same-day claim behavior.
