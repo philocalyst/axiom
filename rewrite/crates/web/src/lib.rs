@@ -73,8 +73,16 @@ impl Ledger {
         serde_json::to_string(&self.session.apply(expected, &edits).map_err(error)?).map_err(error)
     }
     pub fn preview(&self, path: &str, text: &str) -> Result<String, JsValue> {
-        let snapshot = self.session.snapshot().preview(path, text);
-        serde_json::to_string(&serde_json::json!({"revision":snapshot.revision(),"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
+        let current = self.session.snapshot();
+        let draft = current.preview(path, text);
+        serde_json::to_string(&serde_json::json!({
+            "base_revision":current.revision(),
+            "revision":draft.revision(),
+            "diagnostics":draft.run().diagnostics,
+            "before":current.query(&Query::default()),
+            "balance":draft.query(&Query::default()),
+        }))
+        .map_err(error)
     }
     /// Format a draft without changing the session or evaluating its finances.
     pub fn format(&self, path: &str, text: &str) -> Result<String, JsValue> {

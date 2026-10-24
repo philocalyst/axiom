@@ -37,6 +37,17 @@ try {
     today,
   );
   assert.equal(await page.locator('#results tbody tr').count(), 2);
+  await page.locator('#consequences').waitFor({ state: 'visible' });
+  const currentBalances = await page.locator('#current-balance tbody').innerText();
+  const draftBalances = await page.locator('#draft-balance tbody').innerText();
+  assert.notEqual(currentBalances, draftBalances);
+  await page.locator('#source-file').selectOption(library);
+  assert.equal(await page.locator('#consequences').isHidden(), true);
+  await page.locator('#source-file').selectOption('0');
+  await page.locator('#source').fill(`${source}\n${today} checking -> market 1 USD\n`);
+  await page.locator('#consequences').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#current-balance tbody').innerText(), currentBalances);
+  assert.equal(await page.locator('#draft-balance tbody').innerText(), draftBalances);
   await page.getByRole('button', { name: 'Apply edit', exact: true }).click();
   await page.locator('#notice').filter({ hasText: 'Edit applied' }).waitFor();
   await page.getByRole('button', { name: 'Close editor', exact: true }).click();

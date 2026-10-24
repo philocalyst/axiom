@@ -41,7 +41,7 @@ scripts/build-web.sh
 npm --prefix web run dev
 ```
 
-Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with preview, draft formatting and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
+Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with current/draft financial preview, draft formatting and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
 
 Import statement opens CSV, OFX or CAMT files as observations. Review normalized rows and proposed source, choose an authored destination, then add entries as one revision-checked undo step. Identical bank identities deduplicate; changed monetary facts fail for reconciliation. Save/export or Git persistence remains explicit. Native import exposes the same proposal with `import statement.ofx --account checking`; `--write journal.ax` appends it. Broader matching against independently authored payments remains unfinished.
 

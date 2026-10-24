@@ -17,13 +17,13 @@
       "nonblank_noncomment": 975
     },
     "web": {
-      "physical": 129,
-      "nonblank_noncomment": 123
+      "physical": 137,
+      "nonblank_noncomment": 131
     }
   },
   "rust_production_total": {
-    "physical": 24154,
-    "nonblank_noncomment": 23541
+    "physical": 24162,
+    "nonblank_noncomment": 23549
   },
   "rust_tests": {
     "physical": 10109,
@@ -34,8 +34,8 @@
     "nonblank_noncomment": 775
   },
   "browser_sources": {
-    "physical": 1381,
-    "nonblank_noncomment": 1379
+    "physical": 1430,
+    "nonblank_noncomment": 1428
   },
   "bundled_system_sources": {
     "physical": 1437,

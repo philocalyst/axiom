@@ -387,6 +387,28 @@ textarea {
   align-items: end;
   flex-wrap: wrap;
 }
+#consequences:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 16px;
+}
+#consequences section {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+#consequences h3 {
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+#consequences section > div {
+  max-height: 28vh;
+  overflow: auto;
+}
+#consequences th,
+#consequences td {
+  padding: 8px;
+}
 .bank-options label {
   display: grid;
   gap: 5px;

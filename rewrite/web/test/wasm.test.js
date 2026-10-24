@@ -57,3 +57,26 @@ test('draft formatting shares syntax without changing revision or source', () =>
   assert.throws(() => ledger.format('missing.ax', text));
   ledger.free();
 });
+test('financial preview returns both snapshots without applying a draft', () => {
+  const ledger = new Ledger('2026-01-31');
+  const source = {
+    path: 'axiom.ax',
+    text: 'account checking : bank\naccount savings : bank\nopening 2026-01-01\n  checking 100 USD\n',
+  };
+  const revision = ledger.load(JSON.stringify([source]));
+  const before = JSON.parse(ledger.query('{}'));
+  const text = source.text + '2026-01-02 checking -> savings 25 USD\n';
+  const preview = JSON.parse(ledger.preview(source.path, text));
+  assert.equal(preview.base_revision, revision);
+  assert.notEqual(preview.revision, revision);
+  assert.deepEqual(preview.before, before);
+  assert.deepEqual(preview.diagnostics, []);
+  assert.deepEqual(
+    preview.balance.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value.value),
+    ['75', '25'],
+  );
+  assert.equal(ledger.revision(), revision);
+  assert.deepEqual(JSON.parse(ledger.query('{}')), before);
+  assert.deepEqual(JSON.parse(ledger.sources()), [source]);
+  ledger.free();
+});

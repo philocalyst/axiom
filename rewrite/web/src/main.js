@@ -129,17 +129,19 @@ async function refresh() {
   draw(timeline);
 }
 function renderTable(table) {
-  $('#results').innerHTML =
-    `<table><thead><tr>${table.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tableRows(
-      table,
+  $('#results').innerHTML = tableMarkup(table);
+}
+function tableMarkup(table) {
+  return `<table><thead><tr>${table.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tableRows(
+    table,
+  )
+    .map(
+      (row) =>
+        `<tr ${row.location ? `data-file="${row.location.file}" data-start="${row.location.span.start}"` : ''}>${row.cells.map((c) => `<td class="${c.type === 'amount' ? 'numeric' : ''}">${esc(cellText(c))}</td>`).join('')}</tr>`,
     )
-      .map(
-        (row) =>
-          `<tr ${row.location ? `data-file="${row.location.file}" data-start="${row.location.span.start}"` : ''}>${row.cells.map((c) => `<td class="${c.type === 'amount' ? 'numeric' : ''}">${esc(cellText(c))}</td>`).join('')}</tr>`,
-      )
-      .join(
-        '',
-      )}</tbody></table>${table.rows.length ? '' : '<p class="empty">Nothing here yet. Your files tell the story.</p>'}`;
+    .join(
+      '',
+    )}</tbody></table>${table.rows.length ? '' : '<p class="empty">Nothing here yet. Your files tell the story.</p>'}`;
 }
 function draw(table) {
   if (table.diagnostics.length) {
@@ -189,6 +191,7 @@ function selectDocument() {
   $('#apply').disabled = !source || source.readOnly;
   $('#format-source').disabled = !source || source.readOnly;
   $('#preview').textContent = source?.readOnly ? 'Shipped system module · read-only' : '';
+  $('#consequences').hidden = true;
 }
 async function save() {
   sources = JSON.parse(await call('sources'));
@@ -431,17 +434,31 @@ $('#edit-open').onclick = action(() => openEditor());
 $('#source-file').onchange = selectDocument;
 $('#source').oninput = () => {
   clearTimeout(editTimer);
+  $('#consequences').hidden = true;
   const source = documents[Number($('#source-file').value)];
   if (!source || source.readOnly) return;
   const text = $('#source').value;
+  $('#preview').textContent = 'Checking draft…';
   editTimer = setTimeout(
     action(async () => {
       const result = JSON.parse(await call('preview', source.path, text));
-      if (source !== documents[Number($('#source-file').value)] || text !== $('#source').value)
+      if (
+        source !== documents[Number($('#source-file').value)] ||
+        text !== $('#source').value ||
+        result.base_revision !== revision
+      )
         return;
       $('#preview').textContent =
         result.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n') ||
         'This draft has no diagnostics.';
+      $('#current-balance').innerHTML = tableMarkup(result.before);
+      $('#draft-balance').innerHTML = tableMarkup(result.balance);
+      $('#draft-balance-title').textContent = result.diagnostics.some(
+        (diagnostic) => diagnostic.severity === 'error',
+      )
+        ? 'Draft balances · contains errors'
+        : 'Draft balances';
+      $('#consequences').hidden = false;
     }),
     250,
   );
