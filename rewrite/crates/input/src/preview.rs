@@ -1,4 +1,6 @@
+mod inventory;
 use super::*;
+use inventory::{Bound, Inventory, Plan};
 
 #[derive(serde::Serialize)]
 pub struct InputMetadata {
@@ -86,6 +88,44 @@ enum Phase {
         pending_since: Option<Day>,
     },
 }
+impl Phase {
+    fn of(record: &Record<'_>) -> Self {
+        if record.pending {
+            Self::Pending { day: record.date }
+        } else {
+            Self::Posted {
+                day: record.date,
+                pending_since: None,
+            }
+        }
+    }
+    fn observe(&mut self, record: &Record<'_>) -> Result<Observation> {
+        match (*self, record.pending) {
+            (Phase::Pending { day }, true) => {
+                ensure!(record.date == day, "pending identity changed its date")
+            }
+            (Phase::Pending { day }, false) => {
+                ensure!(
+                    record.date >= day,
+                    "posted observation precedes its pending origin"
+                );
+                *self = Phase::Posted {
+                    day: record.date,
+                    pending_since: Some(day),
+                };
+                return Ok(Observation::Settle);
+            }
+            (Phase::Posted { day, .. }, false) => {
+                ensure!(record.date == day, "posted identity changed its date")
+            }
+            (Phase::Posted { day, pending_since }, true) => ensure!(
+                record.date < day || pending_since == Some(record.date),
+                "posted identity cannot become pending; only a consistent historical pending observation is accepted"
+            ),
+        }
+        Ok(Observation::Duplicate)
+    }
+}
 #[derive(Clone, Copy)]
 enum Identity {
     Observed { money: MoneyBasics, phase: Phase },
@@ -98,17 +138,31 @@ enum Observation {
 }
 impl Identity {
     fn new(record: &Record<'_>, account: axiom_kernel::Sym, unit: axiom_kernel::Sym) -> Self {
-        let phase = if record.pending {
-            Phase::Pending { day: record.date }
-        } else {
-            Phase::Posted {
-                day: record.date,
-                pending_since: None,
-            }
-        };
+        let phase = Phase::of(record);
         Self::Observed {
             money: MoneyBasics::observation(account, record.amount, unit),
             phase,
+        }
+    }
+    fn observe_native(
+        &mut self,
+        record: &Record<'_>,
+        account: axiom_kernel::Sym,
+        unit: axiom_kernel::Sym,
+    ) -> Result<Observation> {
+        let Self::Observed { money, phase } = self else {
+            bail!(
+                "native payment has an unsupported or ambiguous lifecycle; reconcile it explicitly"
+            )
+        };
+        ensure!(
+            money.signed_at(account) == Some(record.amount) && money.unit == unit,
+            "conflicting signed amount, unit or account for statement identity"
+        );
+        if matches!(phase, Phase::Pending { .. }) && !record.pending {
+            phase.observe(record)
+        } else {
+            Ok(Observation::Duplicate)
         }
     }
     fn authored(event: &axiom_kernel::Event) -> Self {
@@ -195,30 +249,7 @@ impl Identity {
             money.signed_at(account) == Some(record.amount) && money.unit == unit,
             "conflicting signed amount, unit or account for statement identity"
         );
-        match (*phase, record.pending) {
-            (Phase::Pending { day }, true) => {
-                ensure!(record.date == day, "pending identity changed its date")
-            }
-            (Phase::Pending { day }, false) => {
-                ensure!(
-                    record.date >= day,
-                    "posted observation precedes its pending origin"
-                );
-                *phase = Phase::Posted {
-                    day: record.date,
-                    pending_since: Some(day),
-                };
-                return Ok(Observation::Settle);
-            }
-            (Phase::Posted { day, .. }, false) => {
-                ensure!(record.date == day, "posted identity changed its date")
-            }
-            (Phase::Posted { day, pending_since }, true) => ensure!(
-                record.date < day || pending_since == Some(record.date),
-                "posted identity cannot become pending; only a consistent historical pending observation is accepted"
-            ),
-        }
-        Ok(Observation::Duplicate)
+        phase.observe(record)
     }
 }
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -236,45 +267,89 @@ enum Owner {
     Motion(Motion),
     Ambiguous,
 }
+struct BankAlias {
+    owner: Owner,
+    // A native receipt's bank day can differ from the authored motion's day.
+    dates: Option<Phase>,
+}
 #[derive(Default)]
 struct Identities {
     motions: Vec<Identity>,
-    bank: BTreeMap<BankId, Owner>,
+    bank: BTreeMap<BankId, BankAlias>,
+    authored: BTreeMap<axiom_kernel::Anchor, Motion>,
 }
 impl Identities {
     fn bind(&mut self, id: BankId, motion: Motion) {
         use std::collections::btree_map::Entry;
         match self.bank.entry(id) {
             Entry::Vacant(entry) => {
-                entry.insert(Owner::Motion(motion));
+                entry.insert(BankAlias {
+                    owner: Owner::Motion(motion),
+                    dates: None,
+                });
             }
             Entry::Occupied(mut entry) => {
                 // Repeated bank IDs are explicit conflicts, even if one source
                 // repeats the same spelling. Never silently choose an owner.
-                if let Owner::Motion(previous) = *entry.get() {
+                if let Owner::Motion(previous) = entry.get().owner {
                     self.motions[previous.index()] = Identity::Ambiguous;
                 }
                 self.motions[motion.index()] = Identity::Ambiguous;
-                entry.insert(Owner::Ambiguous);
+                entry.insert(BankAlias {
+                    owner: Owner::Ambiguous,
+                    dates: None,
+                });
             }
         }
     }
-    fn insert(&mut self, id: BankId, identity: Identity, remaining: usize) {
+    fn insert(&mut self, id: BankId, identity: Identity, remaining: usize) -> Motion {
         self.motions.reserve(remaining);
         let motion = Motion::at(self.motions.len());
         self.motions.push(identity);
         self.bind(id, motion);
+        motion
     }
-    fn get_mut(&mut self, id: &BankId) -> Result<Option<&mut Identity>> {
-        match self.bank.get(id).copied() {
+    fn get(&self, id: &BankId) -> Result<Option<Motion>> {
+        match self.bank.get(id).map(|alias| alias.owner) {
             None => Ok(None),
-            Some(Owner::Motion(motion)) => Ok(Some(&mut self.motions[motion.index()])),
-            Some(Owner::Ambiguous) => {
-                bail!(
-                    "statement identity `{id}` has duplicate or ambiguous authored bank-code ownership"
-                )
-            }
+            Some(Owner::Motion(motion)) => Ok(Some(motion)),
+            Some(Owner::Ambiguous) => bail!(
+                "statement identity `{id}` has duplicate or ambiguous authored bank-code ownership"
+            ),
         }
+    }
+    fn observe(
+        &mut self,
+        id: BankId,
+        record: &Record<'_>,
+        account: axiom_kernel::Sym,
+        unit: axiom_kernel::Sym,
+    ) -> Result<Observation> {
+        let motion = self.get(&id)?.unwrap();
+        if let Some(dates) = &mut self.bank.get_mut(&id).unwrap().dates {
+            dates.observe(record)?;
+            self.motions[motion.index()].observe_native(record, account, unit)
+        } else {
+            self.motions[motion.index()].observe(record, account, unit)
+        }
+    }
+    fn bind_native(&mut self, id: BankId, motion: Motion, record: &Record<'_>) {
+        self.bank.insert(
+            id,
+            BankAlias {
+                owner: Owner::Motion(motion),
+                dates: Some(Phase::of(record)),
+            },
+        );
+    }
+    fn authored(&mut self, anchor: axiom_kernel::Anchor, identity: Identity) -> Motion {
+        if let Some(&motion) = self.authored.get(&anchor) {
+            return motion;
+        }
+        let motion = Motion::at(self.motions.len());
+        self.motions.push(identity);
+        self.authored.insert(anchor, motion);
+        motion
     }
 }
 fn identities(snapshot: &Snapshot) -> Identities {
@@ -337,6 +412,9 @@ fn identities(snapshot: &Snapshot) -> Identities {
             });
             aliases.push((*code, owner));
         }
+        if let Some(owner) = motion {
+            identities.authored.insert(event.anchor, owner);
+        }
     }
     aliases.sort_unstable();
     aliases.dedup();
@@ -373,8 +451,8 @@ fn identities(snapshot: &Snapshot) -> Identities {
     identities
 }
 /// Preview is the only journal generator. All input syntax and declaration routes
-/// converge here, then the complete candidate is compiled before returning.
-/// This checks parsing/compilation, not successful execution or persistence.
+/// converge here. The existing snapshot's run supplies committed motion evidence;
+/// the complete proposal is compiled but is not executed or persisted.
 pub fn preview_statements<'a>(
     snapshot: &Snapshot,
     statements: impl IntoIterator<Item = Statement<'a>>,
@@ -390,162 +468,84 @@ pub fn preview_statements<'a>(
         records: Vec::new(),
         inputs: Vec::new(),
     };
-    let mut lines = Vec::new();
+    let mut rows = Vec::new();
     for statement in statements {
-        let count = statement.records.len();
-        let range = out.records.len()..out.records.len() + count;
-        for (offset, record) in statement.records.into_iter().enumerate() {
+        rows.reserve(statement.records.len());
+        let start = out.records.len();
+        for record in statement.records {
             out.records.push(record.into_owned());
-            let record = out.records.last().unwrap();
-            let place = record
-                .route
-                .as_deref()
-                .or(record.account.as_deref())
-                .or(account)
-                .context("statement needs an Axiom account; use --account or --source")?;
-            let place_id = book
-                .resolve_name(place, Some(record.date))
-                .map_err(|code| anyhow::anyhow!("statement account `{place}`: {code:?}"))?
-                .filter(|n| {
-                    book.definitions
-                        .get(n)
-                        .is_some_and(|d| d.sort == Sort::Account)
-                })
-                .context("statement account is not declared")?;
-            let place = book.text(place_id);
-            let unit = record
-                .unit
-                .as_deref()
-                .or(statement.unit.as_deref())
-                .or_else(|| book.property(place_id, "unit"))
-                .unwrap_or(book.text(book.base));
-            let unit_id = book
-                .names
-                .get(unit)
-                .filter(|n| book.commodities.contains_key(n))
-                .with_context(|| format!("unknown statement unit `{unit}`"))?;
-            let unit = book.text(unit_id);
-            ensure!(
-                [
-                    Some(record.amount),
-                    record.balance,
-                    record.gross,
-                    record.fee
-                ]
-                .into_iter()
-                .flatten()
-                .all(|amount| amount.normalize().scale() <= book.precision(unit_id)),
-                "amount {} exceeds {unit} precision",
-                record.amount
-            );
-            let party = record
-                .party
-                .as_deref()
-                .and_then(|name| recognize(book, name, record.date));
-            let via = record
-                .via
-                .as_deref()
-                .and_then(|name| recognize(book, name, record.date));
-            let counterparty = party.or(via).unwrap_or("?");
-            let mut memo = Cow::Borrowed(record.memo.as_ref());
-            if party.is_none()
-                && let Some(name) = record.party.as_deref()
-            {
-                if memo.is_empty() {
-                    memo = Cow::Borrowed(name);
-                } else if !memo.contains(name) {
-                    memo = Cow::Owned(format!("{name} {memo}"));
-                }
-            }
-            let mut hash = if let Some(id) = record.id.as_deref() {
-                identity_hash(["id", place, id, "", "", "", ""])
-            } else {
-                let day = record.date.to_string();
-                let value = record.amount.normalize().to_string();
-                identity_hash([
-                    "row",
-                    place,
-                    &day,
-                    record.party.as_deref().unwrap_or(""),
-                    &value,
-                    unit,
-                    &record.memo,
-                ])
-            };
-            if record.id.is_none() {
-                let ordinal = occurrences.entry(*hash.finalize().as_bytes()).or_default();
-                hash.update(&ordinal.to_le_bytes());
-                *ordinal += 1;
-            }
-            let code = BankId::from(hash.finalize());
-            if let Some(identity) = identities.get_mut(&code)? {
-                match identity
-                    .observe(record, place_id, unit_id)
-                    .with_context(|| {
-                        format!(
-                            "statement identity `{code}`, record {}: {} {} at {place}",
-                            record.row, record.amount, unit
-                        )
-                    })? {
-                    Observation::Duplicate => out.duplicates += 1,
-                    Observation::Settle => {
-                        lines.push((
-                            record.date,
-                            format!(
-                                "{} {code} settled {} {unit}",
-                                record.date,
-                                record.amount.abs()
-                            ),
-                        ));
-                        out.added += 1;
-                    }
-                }
-                continue;
-            }
-            let arrow = if record.amount.is_sign_negative() {
-                "->"
-            } else {
-                "<-"
-            };
-            let (open, close) = if record.pending { ("(", ")") } else { ("", "") };
-            let mut line = format!(
-                "{} {place} {arrow} {counterparty} {open}{} {unit}{close} {} {code}",
-                record.date,
-                record.amount.abs(),
-                serde_json::to_string(&memo)?
-            );
-            if let (Some(party), Some(via)) = (party, via)
-                && party != via
-            {
-                line.push_str(&format!(" via {via}"));
-            }
-            if let Some(code) = record.code.as_deref() {
-                let code = code.trim().trim_start_matches('^').to_ascii_lowercase();
-                if valid_identifier(&code) {
-                    line.push_str(&format!(" ^{code}"));
-                }
-            }
-            lines.push((record.date, line));
-            identities.insert(
-                code,
-                Identity::new(record, place_id, unit_id),
-                count - offset,
-            );
-            out.added += 1;
+            rows.push(Bound::new(
+                book,
+                out.records.last().unwrap(),
+                statement.unit.as_deref(),
+                account,
+                &mut occurrences,
+            )?);
         }
         out.inputs.push(InputMetadata {
             path: None,
-            records: range,
+            records: start..out.records.len(),
             format: statement.format,
             account: statement.account.map(Cow::into_owned),
             unit: statement.unit.map(Cow::into_owned),
         });
     }
-    lines.sort_by_key(|(date, _)| *date);
-    for (_, line) in lines {
-        out.text.push_str(&line);
-        out.text.push('\n');
+    let mut inventory = Inventory::new(snapshot, &rows, &out.records, &mut identities);
+    let matched = inventory.native(&rows, &out.records, &identities)?;
+    let mut plans = Vec::new();
+    for (index, (row, record)) in rows.iter().copied().zip(&out.records).enumerate() {
+        let (motion, observation) = if let Some(motion) = identities.get(&row.code)? {
+            (
+                motion,
+                identities
+                    .observe(row.code, record, row.account, row.unit)
+                    .with_context(|| row.describe(record, book))?,
+            )
+        } else if let Some(motion) = matched[index] {
+            let observation = identities.motions[motion.index()]
+                .observe_native(record, row.account, row.unit)
+                .with_context(|| row.describe(record, book))?;
+            identities.bind_native(row.code, motion, record);
+            (motion, observation)
+        } else if let Some(motion) = inventory.coalesce(row, record, &out.records)? {
+            let observation = identities.motions[motion.index()]
+                .observe(record, row.account, row.unit)
+                .with_context(|| row.describe(record, book))?;
+            identities.bind(row.code, motion);
+            (motion, observation)
+        } else {
+            let mut identity = Identity::new(record, row.account, row.unit);
+            if let Identity::Observed { money, .. } = &mut identity {
+                if record.amount.is_sign_negative() {
+                    money.to = row.other();
+                } else {
+                    money.from = row.other();
+                }
+            }
+            let motion = identities.insert(row.code, identity, rows.len() - index);
+            inventory.propose(book, row, record, motion, index);
+            plans.reserve(rows.len() - index);
+            plans.push(Plan::Motion { row: index, motion });
+            out.added += 1;
+            continue;
+        };
+        match observation {
+            Observation::Duplicate => out.duplicates += 1,
+            Observation::Settle => {
+                let target = if identities.bank[&row.code].dates.is_some() {
+                    inventory
+                        .target(motion)
+                        .with_context(|| row.describe(record, book))?
+                } else {
+                    inventory::Target::Bank(row.code)
+                };
+                plans.reserve(rows.len() - index);
+                plans.push(Plan::Settle { row: index, target });
+                out.added += 1;
+            }
+        }
     }
+    out.text = inventory.render(book, &rows, &out.records, plans)?;
     let candidate = validation_candidate(snapshot, &out.text);
     if let Some(problem) = candidate
         .book()

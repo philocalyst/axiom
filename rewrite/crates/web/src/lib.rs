@@ -103,7 +103,8 @@ impl Ledger {
     pub fn import_options(&self) -> Result<String, JsValue> {
         serde_json::to_string(&axiom_input::import_options(&self.session.snapshot())).map_err(error)
     }
-    /// Return a compile-checked bank-file proposal without executing or persisting it.
+    /// Reconcile against the existing snapshot's run and compile-check the proposal.
+    /// The proposal is not executed or persisted.
     pub fn import_preview(
         &self,
         text: &str,

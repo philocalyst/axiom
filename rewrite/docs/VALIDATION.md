@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 388 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 402 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 313 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -111,3 +111,5 @@ The browser preview now returns current and proposed typed balance tables with o
 The [sampling-width fix](spikes/forecast-sampling.md) takes the random remainder before converting to pointer width. Three observed amounts expose the pre-existing wasm32 truncation: with seed 19 and 32 paths the wrong mean was 90.90625 instead of 90.65625, despite identical quantiles. A shared authored fixture and independent terminal counts pin the exact mean in both maintained native and actual WASM tests. The isolated complete 70-forecast cross-host proof passes after correction; sparse storage remains a separate change.
 
 The merged [sparse inference view](spikes/sparse-inference.md) borrows unchanged events and Arc-shares only solved replacements. Its isolated one-hole/10,010-event continuation saves 2,562,296 retained bytes; 32 varying paths allocate 10,123,352→4,998,760 bytes with equal complete forecasts. Ordinary allocation/retention is unchanged. The source/proof bundle preserves 70 complete native before/after Runs/tables/forecasts and 1120 cross-host tables; the separately fixed sampling discrepancy remains visible in its baseline records. Main additionally moves owned diagnostic strings into Run.
+
+The merged [motion inventory](spikes/motion-inventory.md) passes 402 workspace tests, strict Clippy and formatting. Its read-only committed motion evidence closes native reconciliation and same-day two-feed coalescing, while proposal compilation remains separate from execution/persistence. The report explicitly distinguishes amount/date matching from counterparty agreement and preserves the additional cold-Run/memory cost. Combined rebuilt-WASM checks follow the remaining kernel integrations.
