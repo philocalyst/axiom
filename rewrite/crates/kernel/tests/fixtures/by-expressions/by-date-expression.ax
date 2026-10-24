@@ -1,0 +1,9 @@
+base USD
+entity vendor
+account checking
+  law auditlaw
+    by date(2026, 1, 10)
+    owe 1 USD to vendor as auditdeadline
+opening 2026-01-01
+  checking 100 USD
+2026-01-05 checking -> vendor 20 USD

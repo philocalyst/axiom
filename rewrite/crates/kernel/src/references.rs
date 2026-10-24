@@ -310,7 +310,9 @@ pub(crate) fn compile(
             });
             let expressions = &sites[begin..end];
             let names = hints(book, expressions);
-            let evaluation_site = if in_law {
+            let evaluation_site = if in_law && first == "by" {
+                EvaluationSite::Deadline
+            } else if in_law {
                 rule.map_or(EvaluationSite::CallerDependentTerm, |rule| {
                     EvaluationSite::Law(rule.trigger)
                 })

@@ -2861,19 +2861,48 @@ impl Compiler<'_> {
                     }
                 }
                 "by" => {
-                    if let Some(day) = words.get(1).and_then(|word| word.text.parse().ok()) {
-                        rule.trigger = Trigger::Date(day);
-                    } else if let Some(property) = words
-                        .get(1)
-                        .and_then(|word| word.text.strip_prefix("self."))
+                    if words.len() == 2
+                        && let Ok(day) = words.at(1).text.parse()
                     {
-                        rule.trigger = Trigger::By(self.sym(property));
+                        rule.trigger = Trigger::Date(day);
                     } else {
-                        self.error(
-                            Code::Syntax,
-                            location,
-                            "a deadline needs a date or a dated self property",
-                        );
+                        let expression = self.source_expression(words.slice(1..), file);
+                        if let Err(error) = self.book.expression(expression).program() {
+                            self.error(Code::Syntax, location, error.to_string());
+                            return;
+                        }
+                        let unavailable =
+                            self.book
+                                .expression(expression)
+                                .program()
+                                .ok()
+                                .and_then(|program| {
+                                    program.name_hints().find_map(|(_, text, hint)| {
+                                        (!matches!(
+                                            hint,
+                                            crate::expr::NameHint::Lookup
+                                                | crate::expr::NameHint::Unit
+                                                | crate::expr::NameHint::Endpoint
+                                                | crate::expr::NameHint::ParameterLookup
+                                        ))
+                                        .then(|| crate::expr::ContextName::lookup(text))
+                                        .flatten()
+                                        .filter(|name| {
+                                            name.availability(crate::expr::EvaluationSite::Deadline)
+                                                == crate::expr::Availability::Unavailable
+                                        })
+                                        .map(|_| text.to_owned())
+                                    })
+                                });
+                        if let Some(name) = unavailable {
+                            self.error(
+                                Code::Law,
+                                location,
+                                format!("`{name}` is not available in a deadline expression"),
+                            );
+                            return;
+                        }
+                        rule.trigger = Trigger::By(expression);
                     }
                 }
                 "always" => rule.trigger = Trigger::Always,
@@ -3181,6 +3210,9 @@ impl Compiler<'_> {
     fn link(&mut self, docs: &[Document<'_>]) {
         let mut expressions = Vec::new();
         for rule in &self.book.rules {
+            if let Trigger::By(expression) = rule.trigger {
+                expressions.push((expression, rule.location));
+            }
             for step in &rule.steps {
                 expressions.extend(step.kind.expressions().map(|text| (text, step.location)));
             }

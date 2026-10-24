@@ -760,7 +760,7 @@ pub enum Trigger {
     Year,
     Always,
     Date(Day),
-    By(Sym),
+    By(ExprId),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Closing {

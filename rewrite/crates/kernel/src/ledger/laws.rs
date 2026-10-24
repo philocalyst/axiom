@@ -42,6 +42,11 @@ impl Occasion {
             .map_or(event.attribution.object, |focus| focus.object)
     }
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ReadPhase {
+    Current,
+    Deadline,
+}
 #[derive(Clone)]
 struct RuleFrame {
     binding: Binding,
@@ -49,6 +54,7 @@ struct RuleFrame {
     occurrence: Option<Occurrence>,
     asset_part: Option<usize>,
     terminal: bool,
+    phase: ReadPhase,
 }
 impl RuleFrame {
     fn new(binding: Binding, input: Occasion, occurrence: Option<Occurrence>) -> Self {
@@ -58,6 +64,7 @@ impl RuleFrame {
             occurrence,
             asset_part: None,
             terminal: false,
+            phase: ReadPhase::Current,
         }
     }
 }
@@ -91,6 +98,42 @@ enum Evaluation {
     Probe,
 }
 impl Fold<'_> {
+    pub(super) fn deadline_day(
+        &self,
+        binding: Binding,
+        expression: ExprId,
+    ) -> Result<Day, expr::Error> {
+        let event = calendar::occasion(
+            self.book,
+            binding,
+            (binding.from, binding.from),
+            binding.from,
+        );
+        let input = Occasion {
+            focus: None,
+            event: 0,
+            anchor: event.anchor,
+            gain: Money::ZERO,
+            realized: None,
+            amount: Quantity::new(Money::ZERO, self.book.base),
+            depth: 0,
+        };
+        let mut frame = RuleFrame::new(binding, input, None);
+        frame.phase = ReadPhase::Deadline;
+        match self.book.expression(expression).evaluate(&Context::new(
+            self.book,
+            &self.run,
+            &event,
+            &frame,
+            &[],
+            None,
+        ))? {
+            Value::Date(day) => Ok(day),
+            _ => Err(expr::Error::Type(
+                "a deadline expression must produce a date",
+            )),
+        }
+    }
     pub(super) fn expression_quantity(
         &self,
         expression: ExprId,
@@ -1651,11 +1694,17 @@ impl Environment for Context<'_> {
             return Ok(*value);
         }
         if let Some(name) = expr::ContextName::lookup(text) {
-            let site = self
-                .rule()
-                .map_or(expr::EvaluationSite::OrdinarySource, |rule| {
-                    expr::EvaluationSite::Law(rule.trigger)
-                });
+            let site = if self
+                .frame
+                .is_some_and(|frame| frame.phase == ReadPhase::Deadline)
+            {
+                expr::EvaluationSite::Deadline
+            } else {
+                self.rule()
+                    .map_or(expr::EvaluationSite::OrdinarySource, |rule| {
+                        expr::EvaluationSite::Law(rule.trigger)
+                    })
+            };
             if name.availability(site) == expr::Availability::Unavailable {
                 return Err(expr::Error::Unavailable(text.into()));
             }

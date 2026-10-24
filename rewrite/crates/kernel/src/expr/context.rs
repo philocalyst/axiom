@@ -5,6 +5,7 @@ use crate::model::Trigger;
 pub(crate) enum EvaluationSite {
     Law(Trigger),
     OrdinarySource,
+    Deadline,
     CallerDependentTerm,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +65,8 @@ impl ContextName {
             return Availability::CallerDependent;
         }
         let available = match self {
-            Self::Subject | Self::Owner | Self::Date | Self::Year | Self::Month => true,
+            Self::Subject | Self::Owner => true,
+            Self::Date | Self::Year | Self::Month => !matches!(site, Deadline),
             Self::Amount
             | Self::From
             | Self::To

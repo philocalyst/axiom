@@ -850,7 +850,7 @@ fn validate(
     }
     for (old, new) in book.rules.iter().zip(&next.rules) {
         let trigger = match (old.trigger, new.trigger) {
-            (crate::Trigger::By(old), crate::Trigger::By(new)) => book.text(old) == next.text(new),
+            (crate::Trigger::By(_), crate::Trigger::By(_)) => true,
             (old, new) => old == new,
         };
         let inherited_name = book.source(old.location.file).is_some_and(|source| {

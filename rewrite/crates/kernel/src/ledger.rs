@@ -1343,10 +1343,6 @@ fn initialize<'b>(
         undo: Vec::with_capacity(32),
         controls: payment::Controls::new(&book.events, additional, plans),
     };
-    let (agenda, diagnostics) = calendar::Agenda::compile(book, additional, at);
-    f.agenda = agenda;
-    f.run.diagnostics.extend(diagnostics);
-    f.undo.clear();
     for event in &book.events {
         if event.action == Action::Price
             && event.day <= at
@@ -1362,6 +1358,13 @@ fn initialize<'b>(
     for rates in f.run.rates.values_mut() {
         rates.sort_by_key(|r| r.0);
     }
+    let (agenda, diagnostics) =
+        calendar::Agenda::compile(book, additional, at, |binding, expression| {
+            f.deadline_day(binding, expression)
+        });
+    f.agenda = agenda;
+    f.run.diagnostics.extend(diagnostics);
+    f.undo.clear();
     f
 }
 

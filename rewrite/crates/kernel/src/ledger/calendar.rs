@@ -61,7 +61,12 @@ pub(super) struct Agenda {
     pub observation_start: Option<Day>,
 }
 impl Agenda {
-    pub fn compile(book: &Book, additional: &[Event], at: Day) -> (Self, Vec<Diagnostic>) {
+    pub fn compile(
+        book: &Book,
+        additional: &[Event],
+        at: Day,
+        mut evaluate: impl FnMut(Binding, ExprId) -> Result<Day, crate::expr::Error>,
+    ) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()
             && !book.promises.iter().any(|promise| promise.loan.is_some())
             && !book
@@ -106,7 +111,6 @@ impl Agenda {
         let observation_start = book
             .observation_start()
             .or_else(|| due.iter().map(|deadline| deadline.day).min());
-        let mut diagnostics = Vec::new();
         for &binding in &book.governance.timed {
             let rule = &book.rules[binding.rule];
             let from = if book.is_asset(binding.subject) {
@@ -133,34 +137,14 @@ impl Agenda {
             };
             match rule.trigger {
                 Trigger::Date(day) => emit(day, (day, day)),
-                Trigger::By(property) => {
-                    for (first, last, value) in book.property_segments(
-                        binding.subject,
-                        book.text(property),
-                        Day::MIN,
-                        Day::MAX,
-                    ) {
-                        let day = match value {
-                            Some(PropertyRef::Value(crate::expr::Value::Date(day))) => Some(day),
-                            Some(PropertyRef::Expression(id)) => {
-                                book.expression_text(id).parse::<Day>().ok()
-                            }
-                            None => continue,
-                            _ => None,
-                        };
-                        if let Some(day) = day {
-                            if first <= day && day <= last {
-                                emit(day, (day, day));
-                            }
-                        } else {
-                            diagnostics.push(Diagnostic::error(
-                                Code::InvalidDate,
-                                rule.location,
-                                "the deadline property must be a date",
-                            ));
-                        }
+                Trigger::By(expression) => {
+                    // An unset or faulting deadline has no scheduled occasion.
+                    // Written syntax and unavailable variables are diagnosed at compile time.
+                    if let Ok(day) = evaluate(binding, expression) {
+                        emit(day, (day, day));
                     }
                 }
+
                 Trigger::Month => {
                     let Some(from) = from else { continue };
                     let mut first = Some(from.max(binding.from).month_start());
@@ -222,7 +206,7 @@ impl Agenda {
                 next: 0,
                 observation_start,
             },
-            diagnostics,
+            Vec::new(),
         )
     }
     pub fn peek(&self) -> Option<Deadline> {
