@@ -1,6 +1,7 @@
 //! Pure economic model, deterministic evaluation, and immutable editor snapshots.
 //! Hosts supply bytes and persist changes. No filesystem, clock, network or UI is
 //! reachable from this crate; the same book runs natively and in a browser.
+mod addresses;
 pub mod allocation;
 pub mod compile;
 pub mod depreciation;
@@ -14,6 +15,7 @@ pub mod ledger;
 mod linear;
 pub mod model;
 pub mod modules;
+mod placement;
 pub mod query;
 pub mod recognition;
 pub mod scalar;

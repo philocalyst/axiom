@@ -1,6 +1,6 @@
 # Verification checkpoint
 
-Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 and system Chromium. Lockfiles pin dependencies. This is an intermediate rewrite checkpoint; it does not establish complete financial or language parity.
+Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 and system Chromium. Lockfiles pin dependencies. The table records baseline `89089b2`; the newer address integration is recorded below. This is an intermediate rewrite checkpoint; it does not establish complete financial or language parity.
 
 | Check | Result |
 |---|---|
@@ -42,6 +42,8 @@ The [multi-root LSP iteration](spikes/lsp-multiroot.md) preserves independent sn
 `measure-reference.json` uses actual raw reference and rewrite effects, avoiding report truncation. It proves exact equality of 147 freelancer expense effects and identifies the 18 additional measurement-law effects totaling 585.20 USD. Both parsers retain all 20 measures in the full project, but the reference fold does not schedule them. A minimal clean fixture independently checks 3 MI × 0.70 USD/MI = 2.10 USD of counted value without holdings or a claim. This agrees with the reference's documented measure semantics but changes its actual tax results; the difference is disclosed as such. The archived Rust probe and Decimal-based verifier reproduce the audit.
 
 ## Allocations and size
+
+The merged [address iteration](spikes/address-roles.md) passes **263 workspace tests, 241 serial kernel tests, strict Clippy and formatting** in main. Its repeated unchanged-input check records **7 of 17 clean projects**, six shared with the reference. The isolated financial proof matches all 13 family holdings and all 508 checking-register rows; its actual regenerated WASM additionally matches 22 complete addressed-family tables. The matching primitive is checked against 5,000 independent exhaustive small graphs and has no fixed word/slot mask limit. It adds functionality and retained name bindings; it is not a line-count or universal timing reduction. Its source/proof archive includes parameterized reproduction copies and preserves original measurement outputs.
 
 The allocation artifact measures the shared source syntax, compact nodes and monotone progress checkpoint. This transfer fixture contains no contracts; it therefore does not measure expected schedules or progress state. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
 

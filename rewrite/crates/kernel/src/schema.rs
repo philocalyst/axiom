@@ -31,12 +31,50 @@ pub struct Slot {
     pub location: Location,
 }
 pub fn validate(book: &Book) -> Vec<Diagnostic> {
+    validate_missing(book, &[])
+}
+pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for definition in book
         .definitions
         .values()
         .filter(|d| d.anchor != Anchor::default())
     {
+        if matches!(definition.sort, Sort::Account | Sort::Asset) {
+            let allowed: Vec<_> = book
+                .property(definition.kind, "owner")
+                .into_iter()
+                .flat_map(|range| range.split([' ', ',', '|']))
+                .filter_map(|kind| book.names.get_in(Namespace::Kind, kind))
+                .collect();
+            if !allowed.is_empty()
+                && let Some(property) = book
+                    .names
+                    .get_in(Namespace::Value, "owner")
+                    .and_then(|owner| definition.properties.get(&owner))
+            {
+                for word in book
+                    .expression_text(property.value)
+                    .split(',')
+                    .filter_map(|word| word.split_whitespace().next())
+                {
+                    if let Some(owner) = book.names.get_in(Namespace::Value, word)
+                        && !allowed
+                            .iter()
+                            .any(|&kind| book.is_a(owner, book.text(kind)))
+                    {
+                        diagnostics.push(Diagnostic::error(
+                            Code::WrongKind,
+                            property.location,
+                            format!(
+                                "`{word}` cannot own an account of kind `{}`",
+                                book.text(definition.kind)
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
         let mut slots = BTreeMap::<Sym, &Slot>::new();
         let mut current = Some(definition.name);
         for _ in 0..=book.definitions.len() {
@@ -66,7 +104,11 @@ pub fn validate(book: &Book) -> Vec<Diagnostic> {
         }
         for slot in slots.values() {
             let value = book.property(definition.name, book.text(slot.name));
-            if value.is_none() && slot.min > 0 && definition.sort != Sort::Kind {
+            if value.is_none()
+                && slot.min > 0
+                && definition.sort != Sort::Kind
+                && !attempted.contains(&(definition.name, slot.name))
+            {
                 diagnostics.push(Diagnostic::error(
                     Code::MissingRole,
                     definition.location,

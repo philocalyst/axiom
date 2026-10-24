@@ -162,6 +162,12 @@ impl Expression {
     }
 }
 impl Program {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.nodes.iter().filter_map(|node| match node {
+            Node::Name(span) | Node::Supplied(span) => Some(&self.source[span.range()]),
+            _ => None,
+        })
+    }
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| {
             let Node::Call { name, args, .. } = node else {

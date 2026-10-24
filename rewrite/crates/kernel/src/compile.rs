@@ -6,6 +6,19 @@ use axiom_syntax::{Document, Kind, Tokens};
 use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, HashMap};
 
+pub(crate) fn intern_expression(
+    book: &mut Book,
+    ids: &mut HashMap<String, ExprId>,
+    text: String,
+) -> ExprId {
+    if let Some(&id) = ids.get(&text) {
+        return id;
+    }
+    let id = book.compile_expression(&text);
+    ids.insert(text, id);
+    id
+}
+
 pub fn compile(mut sources: Vec<Source>) -> Book {
     sources.sort_by(|a, b| a.path().cmp(b.path()));
     let mut docs = crate::map(&sources, Source::document);
@@ -23,6 +36,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         libraries: &libraries,
         active: &closure.active,
         book: Book {
+            address_names: Default::default(),
             sources: Vec::new(),
             libraries: Vec::new(),
             scopes: Vec::new(),
@@ -140,12 +154,7 @@ struct Compiler<'a> {
 }
 impl Compiler<'_> {
     fn expression(&mut self, text: String) -> ExprId {
-        if let Some(&id) = self.expression_ids.get(&text) {
-            return id;
-        }
-        let id = self.book.compile_expression(&text);
-        self.expression_ids.insert(text, id);
-        id
+        intern_expression(&mut self.book, &mut self.expression_ids, text)
     }
 
     fn source(&self, file: u32) -> &Source {
@@ -2345,6 +2354,23 @@ impl Compiler<'_> {
                 }
             }
         }
+        for (_, doc) in docs
+            .iter()
+            .enumerate()
+            .filter(|(file, _)| self.active[*file])
+        {
+            for node in doc.roots() {
+                let words = doc.words(node);
+                if words.at(0).text == "account"
+                    && !words.iter().any(|t| t.text == ":")
+                    && let Some(path) = words.get(1)
+                {
+                    crate::addresses::infer_kind(&mut self.book, path.text);
+                }
+            }
+        }
+        let attempted_roles =
+            crate::addresses::place_roles(&mut self.book, &mut self.expression_ids);
         let me = self.book.names.get_in(Namespace::Value, "me").unwrap();
         self.book.owners.insert(me);
         let mut declared_owners = Vec::new();
@@ -2395,36 +2421,37 @@ impl Compiler<'_> {
         }
         self.book
             .diagnostics
-            .extend(crate::schema::validate(&self.book));
+            .extend(crate::schema::validate_missing(
+                &self.book,
+                &attempted_roles,
+            ));
         // All names are known before resolution, so file traversal order cannot
         // turn a declaration below its use into a different economic endpoint.
         let declared: Vec<_> = self.book.definitions.keys().copied().collect();
-        let endpoints: Vec<_> = declared
+        let mentions = self
+            .book
+            .names
             .iter()
-            .copied()
-            .filter(|s| s.namespace() == Namespace::Value)
-            .collect();
-        let definitions = &self.book.definitions;
-        let resolve = |names: &Names, name: Sym| -> Result<Sym, Code> {
-            if name == Sym(0)
-                || definitions.contains_key(&name)
-                || names.text(name).starts_with('^')
-            {
+            .filter(|(name, _)| name.namespace() == Namespace::Value)
+            .map(|(_, text)| text)
+            .chain(
+                self.book
+                    .expressions
+                    .iter()
+                    .filter_map(|expression| expression.program().ok())
+                    .flat_map(|program| program.names())
+                    .map(|name| name.split_once('.').map_or(name, |(head, _)| head)),
+            );
+        self.book.address_names = crate::addresses::Index::compile(&self.book, mentions);
+        let index = &self.book.address_names;
+        let names = &self.book.names;
+        let resolve = |name: Sym, day: Option<Day>| -> Result<Sym, Code> {
+            if name.namespace() != Namespace::Value || name == Sym(0) {
                 return Ok(name);
             }
-            let suffix = names.text(name);
-            let mut candidates = endpoints.iter().copied().filter(|&s| {
-                names
-                    .text(s)
-                    .strip_suffix(suffix)
-                    .is_some_and(|head| head.ends_with('/'))
-            });
-            let first = candidates.next();
-            match (first, candidates.next()) {
-                (Some(a), None) => Ok(a),
-                (Some(_), Some(_)) => Err(Code::AmbiguousName),
-                _ => Ok(name),
-            }
+            index
+                .bound(names, names.text(name), day)
+                .map(|found| found.unwrap_or(name))
         };
         let mut problems = Vec::new();
         // Events and compact components expose only the fields name linking
@@ -2434,7 +2461,8 @@ impl Compiler<'_> {
                         purpose: &mut Sym,
                         counter: Option<&mut Sym>,
                         location: Location,
-                        action: Action| {
+                        action: Action,
+                        day: Option<Day>| {
             let loan_endpoints = matches!(
                 action,
                 Action::Opening | Action::Transfer | Action::Exchange | Action::Assert
@@ -2453,13 +2481,13 @@ impl Compiler<'_> {
                 {
                     *name = loan;
                 }
-                match resolve(&self.book.names, *name) {
+                match resolve(*name, day) {
                     Ok(s) => *name = s,
                     Err(code) => problems.push(Diagnostic::error(
                         code,
                         location,
                         format!(
-                            "`{}` names more than one account; use its full path",
+                            "`{}` is unknown or names more than one account; use its full address",
                             self.book.names.text(*name)
                         ),
                     )),
@@ -2514,19 +2542,86 @@ impl Compiler<'_> {
                 counter,
                 event.location,
                 event.action,
+                Some(event.day),
             );
         }
-        for part in &mut self.book.parts {
-            link(
-                &mut part.from,
-                &mut part.to,
-                &mut part.purpose,
+        let mut link_parts = |parts: &mut [crate::flow::Part], day| {
+            for part in parts {
+                link(
+                    &mut part.from,
+                    &mut part.to,
+                    &mut part.purpose,
+                    None,
+                    part.location,
+                    Action::Transfer,
+                    day,
+                );
+            }
+        };
+        for event in &self.book.events {
+            if let Action::Compound(flow) = event.action {
+                link_parts(
+                    &mut self.book.parts[self.book.flows[flow as usize].parts.clone()],
+                    Some(event.day),
+                );
+            }
+        }
+        for flow in self
+            .book
+            .promises
+            .iter()
+            .filter_map(|promise| promise.template)
+        {
+            link_parts(
+                &mut self.book.parts[self.book.flows[flow as usize].parts.clone()],
                 None,
-                part.location,
-                Action::Transfer,
             );
+        }
+        for (holding, party, location) in self.book.promises.endpoints_mut() {
+            for name in [holding, party] {
+                match resolve(*name, None) {
+                    Ok(canonical) => *name = canonical,
+                    Err(code) => problems.push(Diagnostic::error(
+                        code,
+                        location,
+                        format!(
+                            "`{}` is an unknown or ambiguous contract endpoint",
+                            names.text(*name)
+                        ),
+                    )),
+                }
+            }
         }
         self.book.diagnostics.extend(problems);
+        // Change terms were collected before endpoint linking. Re-key only
+        // abbreviated subjects, preserving source precedence when aliases merge.
+        let aliases: SmallVec<[_; 4]> = self
+            .terms
+            .iter()
+            .filter(|((subject, _), layers)| {
+                layers.iter().any(|layer| {
+                    resolve(*subject, Some(layer.from)).is_ok_and(|name| name != *subject)
+                })
+            })
+            .map(|(&key, _)| key)
+            .collect();
+        if !aliases.is_empty() {
+            for key in aliases {
+                for layer in self.terms.remove(&key).unwrap() {
+                    let subject = resolve(key.0, Some(layer.from)).unwrap_or(key.0);
+                    self.terms.entry((subject, key.1)).or_default().push(layer);
+                }
+            }
+            for layers in self.terms.values_mut() {
+                layers.sort_by_key(|layer| {
+                    (
+                        (layer.location.file as usize) < self.sources.len(),
+                        layer.location.file,
+                        layer.location.span.start,
+                    )
+                });
+            }
+        }
         for &name in &declared {
             let mut seen = Vec::new();
             let mut current = name;
@@ -2570,18 +2665,44 @@ impl Compiler<'_> {
         }
         // Resolve references in their grammatical namespace. A kind and an
         // account named `brokerage` produce distinct rename edits.
-        let contract_subjects: BTreeMap<_, _> = self
+        // Events still retain source order, libraries then project. References
+        // walk project then libraries, so rotate borrowed slices once.
+        let split = self
             .book
             .events
+            .partition_point(|event| event.location.file as usize >= self.sources.len());
+        let mut events = self.book.events[split..]
             .iter()
-            .filter(|e| e.from.namespace() == Namespace::Contract)
-            .map(|e| ((e.location.file, e.location.span.start), e.from))
-            .collect();
+            .chain(&self.book.events[..split])
+            .peekable();
         for (file, doc) in docs.iter().enumerate() {
             if !self.active[file] {
                 continue;
             }
+            let mut compound: Option<(usize, Day)> = None;
             for node in 0..doc.nodes.len() {
+                if compound.is_some_and(|(end, _)| node >= end) {
+                    compound = None;
+                }
+                let site = (file as u32, doc.nodes[node].span.start);
+                while events
+                    .peek()
+                    .is_some_and(|event| (event.location.file, event.location.span.start) < site)
+                {
+                    events.next();
+                }
+                let event = events
+                    .peek()
+                    .copied()
+                    .filter(|event| (event.location.file, event.location.span.start) == site);
+                if let Some(event) =
+                    event.filter(|event| matches!(event.action, Action::Compound(_)))
+                {
+                    compound = Some((doc.nodes[node].subtree_end(), event.day));
+                }
+                let day = event
+                    .map(|event| event.day)
+                    .or(compound.map(|(_, day)| day));
                 let words = doc.words(node);
                 for (index, token) in words.iter().enumerate() {
                     let declaration = index == 1
@@ -2614,9 +2735,21 @@ impl Compiler<'_> {
                         .get_in(space, token.text.trim_start_matches('#'))
                         .or_else(|| self.book.names.get(token.text));
                     if let Some(mut name) = name {
+                        if !declaration
+                            && space == Namespace::Value
+                            && name.namespace() == Namespace::Value
+                        {
+                            name = self
+                                .book
+                                .bound_name(token.text, day)
+                                .ok()
+                                .flatten()
+                                .unwrap_or(name);
+                        }
                         if index == 1
-                            && let Some(&subject) =
-                                contract_subjects.get(&(file as u32, doc.nodes[node].span.start))
+                            && let Some(subject) = event
+                                .map(|event| event.from)
+                                .filter(|name| name.namespace() == Namespace::Contract)
                         {
                             name = subject;
                         }

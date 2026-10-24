@@ -822,6 +822,7 @@ impl PropertyRef {
 }
 #[derive(Debug, Clone)]
 pub struct Book {
+    pub(crate) address_names: crate::addresses::Index,
     pub sources: Vec<Source>,
     pub libraries: Vec<&'static Source>,
     pub scopes: Vec<Sym>,
@@ -853,6 +854,14 @@ pub struct Book {
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
+        self.address_names.bound(&self.names, text, day)
+    }
+    /// Bind a new input such as a query target once, before evaluating its rows.
+    pub fn resolve_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
+        self.address_names
+            .resolve(&self.names, &self.definitions, text, day)
+    }
     pub fn loan_schedule(&self, contract: Sym) -> Option<crate::ledger::LoanSchedule<'_>> {
         let index = self.promises.index_of(contract)?;
         self.promises[index].loan.as_ref()?;
@@ -929,7 +938,27 @@ impl Book {
                 break;
             };
             if let Some(property) = definition.properties.get(&key) {
-                return (through, Some(PropertyRef::Expression(property.value)));
+                // Validated single entity roles are lexical facts. Rule locals
+                // cannot replace the entity named by a declaration's role line.
+                let entity = crate::schema::slot(self, current, key)
+                    .filter(|slot| {
+                        slot.max == Some(1)
+                            && matches!(&slot.range, crate::schema::Range::Kinds(kinds)
+                        if kinds.iter().all(|&kind| self.is_a(kind, "entity")))
+                    })
+                    .and_then(|_| {
+                        self.bound_name(self.expression_text(property.value), Some(day))
+                            .ok()
+                            .flatten()
+                    });
+                return (
+                    through,
+                    Some(
+                        entity.map_or(PropertyRef::Expression(property.value), |name| {
+                            PropertyRef::Value(crate::expr::Value::Name(name))
+                        }),
+                    ),
+                );
             }
             if definition.kind == current || definition.kind == Sym(0) {
                 break;

@@ -216,7 +216,23 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     let belongs = |account| {
         book.owned(account) && owner.is_none_or(|owner| book.contains(owner, account, at))
     };
-    let target = q.target.as_deref().and_then(|t| book.names.get(t));
+    let target = match q
+        .target
+        .as_deref()
+        .filter(|text| !text.contains(['*', '?']))
+        .map(|text| book.resolve_name(text, None))
+        .transpose()
+    {
+        Ok(target) => target.flatten(),
+        Err(code) => {
+            return failure(
+                snapshot,
+                code,
+                Location::default(),
+                "query name is unknown or ambiguous",
+            );
+        }
+    };
     let range = (q.from.unwrap_or(Day::MIN), q.until.unwrap_or(at));
     let matches = |name: Sym| {
         q.target

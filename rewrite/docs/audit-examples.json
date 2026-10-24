@@ -3,7 +3,7 @@
   "scope": "Rewrite table check diagnostics",
   "reference": "archived source; see PARITY.md for reference commit",
   "projects": 17,
-  "clean_checks": 6,
+  "clean_checks": 7,
   "results": [
     {
       "project": "examples/02-household",
@@ -257,21 +257,18 @@
     },
     {
       "project": "examples/explore-v5/06-family-addresses",
-      "exit_code": 1,
-      "errors": 17,
+      "exit_code": 0,
+      "errors": 0,
       "diagnostics": {
-        "Assertion": 14,
         "Law": 4,
-        "Missed": 8,
-        "MissingRole": 1,
-        "Unsupported": 2
+        "Missed": 8
       },
       "samples": [
-        "family/riley/529 needs `beneficiary` with range Kinds([Sym(1073741844)])",
-        "opening holdings need an account, asset or owner",
-        "opening holdings need an account, asset or owner",
-        "me/401k is 0 USD; statement says 148300.00 (new difference 148300.00; total difference 148300.00)",
-        "jordan/401k is 0 USD; statement says 96850.00 (new difference 96850.00; total difference 96850.00)"
+        "20.67 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "0.44 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "10.29 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "7.89 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "mortgage-payment has 12 missed occurrences since 2026-01-01"
       ]
     },
     {

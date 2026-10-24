@@ -1009,7 +1009,12 @@ impl<'a> Context<'a> {
                 {
                     self.property(self.subject(), text)?
                 }
-                _ => Value::Name(name),
+                _ => Value::Name(
+                    self.book
+                        .bound_name(text, Some(self.event.day))
+                        .map_err(|_| expr::Error::Unknown(text.into()))?
+                        .unwrap_or(name),
+                ),
             };
             match value {
                 Value::Name(name) => name,
@@ -1489,6 +1494,27 @@ impl Environment for Context<'_> {
                     .ok_or(expr::Error::Arithmetic)?;
                 return Ok(Value::Number(value, self.book.base));
             }
+            // A bare kind outranks an abbreviated account address. Locals and
+            // tallies have already won above; a full value declaration stays exact.
+            let name = if let Some(kind) =
+                self.book.names.get_in(Namespace::Kind, text).filter(|_| {
+                    !self.book.definitions.contains_key(&name)
+                        || name.namespace() == Namespace::Kind
+                }) {
+                kind
+            } else {
+                self.book
+                    .bound_name(text, Some(self.event.day))
+                    .map_err(|_| expr::Error::Unknown(text.into()))?
+                    .unwrap_or(name)
+            };
+            return Ok(Value::Name(name));
+        }
+        if let Some(name) = self
+            .book
+            .bound_name(text, Some(self.event.day))
+            .map_err(|_| expr::Error::Unknown(text.into()))?
+        {
             return Ok(Value::Name(name));
         }
         Err(expr::Error::Unknown(text.into()))
@@ -1666,7 +1692,10 @@ impl Environment for Context<'_> {
         self.parameter(name, args)
     }
     fn symbol(&self, text: &str) -> Option<Sym> {
-        self.book.names.get(text)
+        self.book
+            .bound_name(text, Some(self.event.day))
+            .ok()
+            .flatten()
     }
     fn is_a(&self, name: Sym, kind: Sym) -> bool {
         self.book.is_a(name, self.book.text(kind)) || self.book.contains(kind, name, self.event.day)
