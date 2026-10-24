@@ -360,3 +360,27 @@ fn structural_relations_that_still_evaluate_in_callers_are_guarded() {
     );
     assert!(s.rename(at(&s, "family : household"), "house").is_err());
 }
+
+#[test]
+fn owner_rename_preserves_ordered_financial_cent_boundaries() {
+    let s = snapshot(
+        "entity alex : person\nentity jordan : person\naccount shared\n  owner alex 60%, jordan 40%\nopening 2026-01-01\n  shared 0.01 USD\n",
+    );
+    assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
+    let old = at(&s, "jordan : person");
+    let n = changed(&s, old, "jules");
+    assert_eq!(
+        n.book().text(
+            n.book()
+                .ownership
+                .owners_of(n.book().names.get("shared").unwrap())[1]
+                .owner
+        ),
+        "jules"
+    );
+    let error = s.rename(old, "aaron").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "rename changes financial ownership allocation order"
+    );
+}

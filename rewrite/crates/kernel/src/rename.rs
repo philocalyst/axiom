@@ -899,6 +899,19 @@ fn validate(
         {
             return Err(RenameError("rename changes a declaration's type or owner"));
         }
+        // Rounding assigns cents at ordered owner boundaries. A name change
+        // must preserve that order as well as the shares and legal owner.
+        let old_owners = book.ownership.owners_of(definition.name);
+        let new_owners = next.ownership.owners_of(new.name);
+        if old_owners.len() != new_owners.len()
+            || old_owners.iter().zip(new_owners).any(|(old, new)| {
+                old.share != new.share || mapped(book, names, old.owner) != key(next, new.owner)
+            })
+        {
+            return Err(RenameError(
+                "rename changes financial ownership allocation order",
+            ));
+        }
         if definition.slots.len() != new.slots.len() {
             return Err(RenameError("rename changes slot structure"));
         }

@@ -15,3 +15,7 @@ The frozen identity projection adds source/code while avoiding scope calculation
 The separately pinned canonical controls preserve 43/44 accepted reference purpose-law results; the remaining returned-payment difference is the documented correction to duplicate positive receipts. A real pre-atomic WASM counterexample established that two covered one-cent settlements must allocate one cent in January and one in February. Shared legal-occasion coalescing restores the complete original Why table, including source links; 170 full forecasts remain equal across native/WASM in that isolated proof. The complete final browser/WASM build still follows the remaining integrations.
 
 Claim fallback-holder discovery without an account is a separately identified correction. A named creditor's obligation role must not silently create a cash-holding role; that port remains separate from this projection checkpoint.
+
+## Semantic rename and cent allocation
+
+Financial owner boundaries have an observable order: changing an owner's spelling can move an indivisible cent even when the declared weights remain60/40. Rename validation now compares the mapped ordered owner/share pairs using the compiled ownership index. Jordan→Jules preserves the allocation; Jordan→Aaron is rejected because it crosses Alex in the ordering. No financial replay, new sorted owner list or stored cache is introduced. All23 rename tests pass on the integrated tree afterdfd612a.
