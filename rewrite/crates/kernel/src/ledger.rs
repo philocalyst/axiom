@@ -549,7 +549,7 @@ impl Settlement {
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Kept {
-    pub contract: Sym,
+    pub stream: StreamId,
     pub due: Day,
     pub day: Day,
 }
@@ -799,7 +799,7 @@ pub struct LoanState {
 impl LoanState {
     fn initial(loan: &Loan, cadence: Cadence, precision: u32) -> Result<Self, Fault> {
         let rate = Loan::period_rate(loan.annual_rate, cadence).ok_or_else(Fault::overflow)?;
-        let payment = annuity(loan.principal, rate, loan.payments)
+        let payment = annuity(loan.principal.value, rate, loan.payments)
             .ok_or_else(Fault::overflow)?
             .round_dp(precision);
         Ok(Self {
@@ -878,6 +878,7 @@ pub struct Run {
     pub rates: Rates,
     pub tallies: BTreeMap<TallyKey, Money>,
     pub kept: Journal<Kept>,
+    pub omitted_inputs: Journal<InputOmission>,
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
@@ -993,6 +994,11 @@ impl Run {
 struct Fault {
     code: Code,
     message: String,
+}
+impl From<crate::flow::Error> for Fault {
+    fn from(error: crate::flow::Error) -> Self {
+        Self::new(error.code(), error.to_string())
+    }
 }
 impl From<Code> for Fault {
     fn from(code: Code) -> Self {
@@ -1118,7 +1124,7 @@ enum Undo {
     Loan(Sym, Option<LoanState>),
     Check(PositionKey, Option<reconciliation::LastCheck>),
     Carry(Anchor, Option<PendingCarry>),
-    Promise(usize, PromiseProgress),
+    Stream(usize, StreamProgress),
     AssetPart(usize, AssetPart),
     Limit(LimitKey, Option<LimitRead>),
 }
@@ -1140,13 +1146,14 @@ struct Checkpoint {
     changes: usize,
     diagnostics: usize,
     kept: usize,
+    omitted_inputs: usize,
     asset_parts: usize,
     consumptions: usize,
 }
 /// Adjudicated occurrences are immutable: a later accepted keep cannot select
 /// a due at or behind the frontier. Diagnostics retain only the missed prefix.
 #[derive(Clone, Copy, Default)]
-struct PromiseProgress {
+struct StreamProgress {
     through: Option<Day>,
     missed: usize,
     first: Option<Day>,
@@ -1156,6 +1163,52 @@ struct PaymentMatch {
     header: Anchor,
     party: Sym,
     remaining: Quantity,
+}
+#[derive(Clone, Copy)]
+struct OccurrenceReading<'a> {
+    stream: &'a crate::model::Stream,
+    due: Day,
+    source: Anchor,
+    values: &'a [InputValue],
+    factor: crate::expr::Scalar,
+    omitted: &'a std::cell::RefCell<SmallVec<[InputId; 4]>>,
+    template_end: Option<usize>,
+}
+impl OccurrenceReading<'_> {
+    fn at_part(self, index: Option<usize>) -> Self {
+        if index
+            .zip(self.template_end)
+            .is_some_and(|(index, end)| index >= end)
+        {
+            Self {
+                factor: crate::expr::Scalar::from_integer(1),
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+    fn scale(self, q: Quantity, book: &Book) -> Result<Quantity, crate::flow::Error> {
+        if self.factor == crate::expr::Scalar::from_integer(1) {
+            return Ok(q);
+        }
+        let value = self
+            .factor
+            .scale(q.value, book.precision(q.unit))
+            .ok_or(crate::flow::Error::Overflow)?;
+        Ok(Quantity::new(value, q.unit))
+    }
+    fn finish(self, run: &mut Run) {
+        let mut omitted = self.omitted.borrow_mut();
+        omitted.sort_unstable();
+        omitted.dedup();
+        for &input in omitted.iter() {
+            run.omitted_inputs.push(InputOmission {
+                occurrence: self.source,
+                input,
+            });
+        }
+    }
 }
 #[derive(Clone)]
 struct Fold<'b> {
@@ -1172,7 +1225,7 @@ struct Fold<'b> {
     checks: BTreeMap<PositionKey, reconciliation::LastCheck>,
     unsolved: BTreeMap<PositionKey, (Day, Location)>,
     /// Every occurrence up to this frontier has been adjudicated once.
-    progress: Vec<PromiseProgress>,
+    progress: Vec<StreamProgress>,
     undo: Vec<Undo>,
     controls: payment::Controls,
 }
@@ -1330,6 +1383,7 @@ fn initialize<'b>(
             rates: BTreeMap::new(),
             tallies: BTreeMap::new(),
             kept: Journal::default(),
+            omitted_inputs: Journal::default(),
             loans: BTreeMap::new(),
         },
         changes: Vec::with_capacity(history_capacity.saturating_mul(2)),
@@ -1339,13 +1393,12 @@ fn initialize<'b>(
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
-        progress: vec![PromiseProgress::default(); book.promises.len()],
+        progress: vec![StreamProgress::default(); book.promises.streams.len()],
         undo: Vec::with_capacity(32),
         controls: payment::Controls::new(&book.events, additional, plans),
     };
     for event in &book.events {
         if event.action == Action::Price
-            && event.day <= at
             && let Some(q) = event.quantity.filter(|q| q.value > Money::ZERO)
         {
             f.run.rates.entry((event.from, q.unit)).or_default().push((
@@ -1586,6 +1639,7 @@ impl<'book> Fold<'book> {
             changes: self.changes.len(),
             diagnostics: self.run.diagnostics.len(),
             kept: self.run.kept.len(),
+            omitted_inputs: self.run.omitted_inputs.len(),
             asset_parts: self.run.asset_parts.len(),
             consumptions: self.run.consumptions.len(),
         }
@@ -1624,7 +1678,7 @@ impl<'book> Fold<'book> {
                         self.run.loans.remove(&name);
                     }
                 }
-                Undo::Promise(index, value) => self.progress[index] = value,
+                Undo::Stream(index, value) => self.progress[index] = value,
                 Undo::AssetPart(index, value) => self.run.asset_parts[index] = value,
                 Undo::Tally(key, value) => {
                     if let Some(value) = value {
@@ -1664,6 +1718,7 @@ impl<'book> Fold<'book> {
         self.changes.truncate(mark.changes);
         self.run.diagnostics.truncate(mark.diagnostics);
         self.run.kept.truncate(mark.kept);
+        self.run.omitted_inputs.truncate(mark.omitted_inputs);
         self.run.asset_parts.truncate(mark.asset_parts);
         self.run.consumptions.truncate(mark.consumptions);
     }
@@ -1893,9 +1948,10 @@ impl<'book> Fold<'book> {
         &self,
         header: &Event,
         flow: &crate::flow::Flow,
-    ) -> Result<SmallVec<[crate::flow::Bound<'book>; 8]>, Fault> {
+        reading: Option<OccurrenceReading<'_>>,
+    ) -> Result<SmallVec<[crate::flow::Bound<'book>; 8]>, crate::flow::Error> {
         let book = self.book;
-        flow.bind(
+        flow.bind_reading(
             header,
             book,
             |account, unit| self.inventory(account, unit),
@@ -1917,7 +1973,8 @@ impl<'book> Fold<'book> {
                 unit
             },
             |expression, part| {
-                let draft = part.map(|part| {
+                let part_index = part.map(|(index, _)| index);
+                let draft = part.map(|(_, part)| {
                     crate::flow::Bound {
                         part: Some(part),
                         quantity: header
@@ -1929,16 +1986,31 @@ impl<'book> Fold<'book> {
                     }
                     .event(header)
                 });
-                self.expression_quantity(expression, draft.as_ref().unwrap_or(header))
-                    .map_err(|fault| crate::flow::Error::Expression {
-                        code: fault.code,
-                        message: fault.message,
-                    })
+                let event = draft.as_ref().unwrap_or(header);
+                if let Some(reading) = reading {
+                    self.occurrence_quantity(expression, event, reading.at_part(part_index))
+                } else {
+                    self.expression_quantity(expression, event)
+                        .map_err(|fault| crate::flow::Error::Expression {
+                            code: fault.code,
+                            message: fault.message,
+                        })
+                }
+            },
+            |quantity, index| {
+                reading.map_or(Ok(quantity), |r| r.at_part(index).scale(quantity, book))
             },
         )
-        .map_err(|error| Fault::new(error.code(), error.to_string()))
     }
     fn compound(&mut self, header: &Event, id: u32) -> Result<(), Fault> {
+        self.compound_reading(header, id, None)
+    }
+    fn compound_reading(
+        &mut self,
+        header: &Event,
+        id: u32,
+        reading: Option<OccurrenceReading<'_>>,
+    ) -> Result<(), Fault> {
         let book = self.book;
         let flow = &book.flows[id as usize];
         // The compiler already located an invalid component.
@@ -1958,10 +2030,20 @@ impl<'book> Fold<'book> {
                     parts: at..at + 1,
                     ..flow.clone()
                 };
-                bound.extend(self.bind_flow(header, &single)?);
+                bound.extend(self.bind_flow(header, &single, reading)?);
             }
         } else {
-            bound = self.bind_flow(header, flow)?;
+            bound = match self.bind_flow(header, flow, reading) {
+                Ok(b) => b,
+                Err(crate::flow::Error::Omitted(_)) => return Ok(()),
+                Err(e) => return Err(e.into()),
+            };
+        }
+        // A contract instantiates its header, then its explicit legs and items.
+        if reading.is_some()
+            && let Some(header) = bound.iter().position(|b| b.part.is_none())
+        {
+            bound[..=header].rotate_right(1);
         }
         // Cash conservation and economic costs are separate: a cost leg still
         // posts once, while its value also qualifies the paired exchange.
@@ -3292,55 +3374,139 @@ impl<'book> Fold<'book> {
             )
         })?;
         let p = &self.book.promises[index];
-        if !self.book.valid_promise(p) {
+        let (stream_id, due) = match loans::ContractAction::resolve(self.book, p, e)? {
+            loans::ContractAction::Start(start) => return self.begin_loan(index, start),
+            loans::ContractAction::Installment { stream, due } => (stream, due),
+        };
+        let stream = self.book.stream(stream_id);
+        if !self.book.valid_stream(stream) {
             return Ok(());
         }
-        let due = match loans::ContractAction::resolve(self.book, p, e)? {
-            loans::ContractAction::Start(start) => return self.begin_loan(index, start),
-            loans::ContractAction::Installment(due) => due,
-        };
-        let schedule = self.book.loan_schedule(p.name);
+        let written = self.book.promises.written(e.anchor);
+        if written
+            .and_then(|w| w.body)
+            .is_some_and(|id| !self.book.flows[id.index() as usize].valid)
+        {
+            return Ok(());
+        }
+        let schedule = (stream.kind == StreamKind::Regular)
+            .then(|| self.book.loan_schedule(p.name))
+            .flatten();
         if let Some(schedule) = schedule {
             schedule.check(self.book, due)?;
         }
         if schedule.is_some_and(|schedule| schedule.payment(due).is_none()) {
             return Ok(()); // An exhausted stream cannot post another installment.
         }
-        self.resolve_promise(index, due, e.day, true)?;
+        self.resolve_stream(stream_id.index(), due, e.day, true)?;
         self.run.kept.push(Kept {
-            contract: p.name,
+            stream: stream_id,
             due,
             day: e.day,
         });
         let mut event = e.clone();
         event.action = Action::Transfer;
-        event.attribution.purpose = p.purpose;
-        event.attribution.object = p.object;
-        event.attribution.owner = self.book.owner(p.holding);
+        if event.attribution.purpose == Sym(0) {
+            event.attribution.purpose = stream.header.attribution.purpose;
+            event.attribution.object = stream.header.attribution.object;
+        }
+        event.attribution.owner = self.book.owner(stream.header.holding);
         if event.attribution.payee == Sym(0) {
             event.attribution.payee = p.party;
         }
-        event.from = if p.incoming { p.party } else { p.holding };
-        event.to = if p.incoming { p.holding } else { p.party };
+        event.from = if stream.header.incoming {
+            p.party
+        } else {
+            stream.header.holding
+        };
+        event.to = if stream.header.incoming {
+            stream.header.holding
+        } else {
+            p.party
+        };
         if !self.book.active_at(p.name, e.day) {
             return Err(Fault::new(
                 Code::Assertion,
                 "contract occurrence is waived or the contract has ended",
             ));
         }
-        let amount = match e.quantity {
-            Some(quantity) => quantity,
-            None => self
+        if event.covers.is_none() {
+            event.covers = Some(
+                self.book
+                    .recognized(stream, due)
+                    .map_err(|code| Fault::new(code, "contract recognition period is invalid"))?,
+            );
+        }
+        let omitted = std::cell::RefCell::new(SmallVec::new());
+        let written = self.book.promises.written(e.anchor);
+        let reading = OccurrenceReading {
+            stream,
+            due,
+            source: e.anchor,
+            values: self.book.promises.values(written),
+            factor: self
                 .book
-                .promise_amount(p, due)
+                .stream_factor(stream, due)
+                .map_err(|code| Fault::new(code, "contract scaling is invalid"))?,
+            omitted: &omitted,
+            template_end: written
+                .filter(|w| w.body.is_some())
+                .map(|w| w.template_end as usize),
+        };
+        let default = match stream.header.payment {
+            crate::model::Payment::Computed(id) => {
+                match self.occurrence_quantity(id, &event, reading) {
+                    Ok(q) => q,
+                    Err(crate::flow::Error::Omitted(_)) => {
+                        reading.finish(&mut self.run);
+                        return Ok(());
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            _ => self
+                .book
+                .stream_amount(stream, due)
                 .map_err(|code| Fault::new(code, "contract amount exceeds decimal capacity"))?,
+        };
+        let amount = if let StreamKind::Standing(bought) = stream.kind {
+            let convert = |q: Quantity, to: Sym| {
+                self.run
+                    .convert(q, to, due)
+                    .map(|value| Quantity::new(value, to).rounded(self.book.precision(to)))
+                    .ok_or_else(|| {
+                        Fault::new(
+                            Code::MissingPrice,
+                            "standing buy needs a quote on its due day",
+                        )
+                    })
+            };
+            let spend = match e.quantity {
+                Some(q) if q.unit == bought => convert(q, default.unit)?,
+                Some(q) if q.unit == default.unit => q,
+                Some(_) => {
+                    return Err(Fault::new(
+                        Code::UnitMismatch,
+                        "standing buy override is neither spending nor bought commodity",
+                    ));
+                }
+                None => default,
+            };
+            event.action = Action::Exchange;
+            event.exchange = ExchangeKind::Direct;
+            event.received = Some(convert(spend, bought)?);
+            spend
+        } else {
+            e.quantity.unwrap_or(default)
         };
         event.quantity = Some(amount);
         if let Some(schedule) = schedule {
             self.undo
                 .push(Undo::Loan(p.name, self.run.loans.get(&p.name).copied()));
             let expected = *schedule.payment(due).unwrap();
-            if e.quantity.is_some_and(|q| q.unit != p.amount.unit) {
+            if e.quantity
+                .is_some_and(|q| q.unit != p.loan.as_ref().unwrap().principal.unit)
+            {
                 return Err(Fault::new(
                     Code::UnitMismatch,
                     "loan payment unit differs from its principal",
@@ -3363,14 +3529,20 @@ impl<'book> Fold<'book> {
                 .1;
             let mut charge = event.clone();
             charge.to = p.party;
-            charge.quantity = Some(Quantity::new(interest, p.amount.unit));
+            charge.quantity = Some(Quantity::new(
+                interest,
+                p.loan.as_ref().unwrap().principal.unit,
+            ));
             charge.attribution.purpose = self
                 .book
                 .names
                 .get_in(Namespace::Purpose, "interest")
                 .unwrap_or(Sym(0));
             event.to = p.name;
-            event.quantity = Some(Quantity::new(principal, p.amount.unit));
+            event.quantity = Some(Quantity::new(
+                principal,
+                p.loan.as_ref().unwrap().principal.unit,
+            ));
             event.attribution.purpose = self
                 .book
                 .names
@@ -3380,22 +3552,23 @@ impl<'book> Fold<'book> {
             self.post(&event, Money::ZERO)?;
             self.run.loans.insert(p.name, state);
             event.to = p.party;
-            event.attribution.purpose = p.purpose;
-            event.attribution.object = p.object;
+            event.attribution.purpose = stream.header.attribution.purpose;
+            event.attribution.object = stream.header.attribution.object;
             event.quantity = Some(Quantity::new(
                 principal
                     .checked_add(interest)
                     .ok_or_else(Fault::overflow)?,
-                p.amount.unit,
+                p.loan.as_ref().unwrap().principal.unit,
             ));
-            self.contract_rules(p, &event, supplied_from)?;
+            self.contract_rules(p, stream, &event, supplied_from)?;
             return Ok(());
         }
-        match p.template {
-            Some(id) => self.compound(&event, id),
+        match written.and_then(|w| w.body).or(stream.body) {
+            Some(id) => self.compound_reading(&event, id.index(), Some(reading)),
             None => self.post_controlled(&event, Money::ZERO),
         }?;
-        self.contract_rules(p, &event, supplied_from)?;
+        reading.finish(&mut self.run);
+        self.contract_rules(p, stream, &event, supplied_from)?;
         Ok(())
     }
     fn split(&mut self, e: &Event) -> Result<(), Fault> {
@@ -3464,7 +3637,7 @@ impl<'book> Fold<'book> {
         }
         Ok(())
     }
-    fn resolve_promise(
+    fn resolve_stream(
         &mut self,
         promise: usize,
         due: Day,
@@ -3476,7 +3649,8 @@ impl<'book> Fold<'book> {
             return Ok(());
         }
         let book = self.book;
-        let terms = &book.promises[promise];
+        let stream = &book.promises.streams[promise];
+        let terms = book.stream_contract(stream);
         let claim_from = previous
             .through
             .and_then(|day| day.add_days(1))
@@ -3495,7 +3669,7 @@ impl<'book> Fold<'book> {
             claim_from
         };
         let mut next = previous;
-        for owed in book.occurrence_days(terms, from, due) {
+        for owed in book.occurrence_days(stream, from, due) {
             if kept && owed == due {
                 continue;
             }
@@ -3503,20 +3677,24 @@ impl<'book> Fold<'book> {
                 next.missed += 1;
                 next.first.get_or_insert(owed);
             }
-            if owed >= claim_from && terms.incoming && terms.deadline.is_some() {
+            if owed >= claim_from
+                && stream.header.incoming
+                && book.stream_policy(stream).deadline.is_some()
+            {
                 self.claim_missed(promise, owed, found)?;
             }
         }
         next.through = Some(due);
-        self.undo.push(Undo::Promise(promise, previous));
+        self.undo.push(Undo::Stream(promise, previous));
         self.progress[promise] = next;
         Ok(())
     }
     fn claim_missed(&mut self, promise: usize, due: Day, found: Day) -> Result<(), Fault> {
-        let terms = &self.book.promises[promise];
+        let stream = &self.book.promises.streams[promise];
+        let terms = self.book.stream_contract(stream);
         let amount = self
             .book
-            .promise_amount(terms, due)
+            .stream_amount(stream, due)
             .map_err(|code| Fault::new(code, "missed contract amount exceeds decimal capacity"))?;
         if amount.value <= Money::ZERO {
             return Ok(());
@@ -3530,29 +3708,29 @@ impl<'book> Fold<'book> {
             Claim {
                 anchor,
                 debtor: terms.party,
-                creditor: self.book.owner(terms.holding),
-                owner: self.book.owner(terms.holding),
+                creditor: self.book.owner(stream.header.holding),
+                owner: self.book.owner(stream.header.holding),
                 origin: ClaimOrigin::Generated {
                     contract: terms.name,
                     recognized: due,
                 },
-                object: terms.object,
+                object: stream.header.attribution.object,
                 amount,
                 remaining: amount.value,
                 due,
                 made: found,
-                purpose: terms.purpose,
+                purpose: stream.header.attribution.purpose,
                 codes: Codes::One(terms.name),
                 location: terms.location,
             },
             HistoryOrigin::Source(anchor),
         );
         let mut event = Event::at(found, terms.party, Action::Claim, terms.location, anchor);
-        event.to = self.book.owner(terms.holding);
+        event.to = self.book.owner(stream.header.holding);
         event.attribution.owner = event.to;
         event.quantity = Some(amount);
-        event.attribution.purpose = terms.purpose;
-        event.attribution.object = terms.object;
+        event.attribution.purpose = stream.header.attribution.purpose;
+        event.attribution.object = stream.header.attribution.object;
         event.covers = Some((due, due));
         self.rules(
             &event,
@@ -3569,7 +3747,8 @@ impl<'book> Fold<'book> {
         let at = self.run.at;
         self.expire_carries(at);
         let start = self.agenda.observation_start.unwrap_or(at);
-        for (index, p) in self.book.promises.iter().enumerate() {
+        for (index, stream) in self.book.promises.streams.iter().enumerate() {
+            let p = self.book.stream_contract(stream);
             let progress = self.progress[index];
             let from = progress
                 .through
@@ -3578,8 +3757,12 @@ impl<'book> Fold<'book> {
                 .max(p.start);
             let mut missed = progress.missed;
             let mut since = progress.first;
-            for due in self.book.occurrence_days(p, from, at) {
-                if p.missed_on(due).is_some_and(|found| found <= at) {
+            for due in self.book.occurrence_days(stream, from, at) {
+                if self
+                    .book
+                    .missed_on(stream, due)
+                    .is_some_and(|found| found <= at)
+                {
                     missed += 1;
                     since.get_or_insert(due);
                 }

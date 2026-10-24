@@ -172,9 +172,16 @@ fn compiled_fields_compound_legs_and_forecasts_use_the_same_canonical_holding() 
     let plan = symbol(book, "me/acme/401k");
     assert_eq!(
         book.promises
-            .iter()
-            .find(|p| book.text(p.name) == "save")
+            .streams(
+                book.promises
+                    .iter()
+                    .find(|p| book.text(p.name) == "save")
+                    .unwrap()
+            )
+            .next()
             .unwrap()
+            .1
+            .header
             .holding,
         plan
     );

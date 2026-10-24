@@ -1,0 +1,12 @@
+base USD
+entity client
+account source:bank
+account target:bank
+  law meta
+    on in
+    let client = from
+    when from == client
+    count 1 USD as meta
+opening 2026-01-01
+  source 10 USD
+2026-02-03 source -> target 1 USD

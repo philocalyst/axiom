@@ -9,8 +9,12 @@ struct CountEntries {
     left: Cell<u32>,
 }
 impl Environment for CountEntries {
-    fn name(&self, name: &str) -> Result<Value, Error> {
-        Err(Error::Unknown(name.into()))
+    fn lookup(
+        &self,
+        _name: &str,
+        _role: axiom_kernel::expr::NameRole,
+    ) -> Result<Option<Value>, Error> {
+        Ok(None)
     }
     fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("unexpected call"))

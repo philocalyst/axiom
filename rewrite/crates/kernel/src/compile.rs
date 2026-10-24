@@ -1,10 +1,12 @@
+mod contracts;
 use crate::{
     model::*,
+    references::{Context as SourceContext, Origin, PartyRole, SourceKind, SourceUse},
     scalar::{Day, Money, Quantity, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Document, Kind, Tokens};
 use smallvec::{SmallVec, smallvec};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(crate) fn intern_expression(
     book: &mut Book,
@@ -72,12 +74,16 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             terms: BTreeMap::new(),
         },
         expression_ids: HashMap::new(),
-        source_expressions: SmallVec::new(),
+        source_uses: Vec::new(),
+        reference_context: Default::default(),
         linked_expressions: std::collections::BTreeSet::new(),
         duplicates: HashMap::with_capacity(nodes),
         terms: BTreeMap::new(),
         calendar_checks: Vec::new(),
         deposits: Vec::new(),
+        input_scope: None,
+        input_programs: BTreeMap::new(),
+        written_occurrences: Vec::new(),
     };
     c.book.scopes = closure
         .scopes
@@ -124,12 +130,27 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     for file in order() {
         c.items(&docs[file], file as u32);
     }
+    c.occurrence_inputs(&docs);
+    c.finish_input_programs();
     c.parameter_scopes();
     c.loan_indexes();
     c.link(&docs);
     c.check_deposits();
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
     crate::pattern::source::compile(&mut c.book, &docs, &closure.active);
+    c.book.references.sort_unstable_by_key(|r| {
+        (
+            r.location.file,
+            r.location.span.start,
+            r.location.span.end,
+            r.kind() as u8,
+            r.symbol(),
+        )
+    });
+    c.book
+        .references
+        .dedup_by(|a, b| a.target == b.target && a.location == b.location);
+    c.book.references.shrink_to_fit();
     c.book
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
@@ -160,12 +181,16 @@ struct Compiler<'a> {
     active: &'a [bool],
     book: Book,
     expression_ids: HashMap<String, ExprId>,
-    source_expressions: SmallVec<[(ExprId, Location); 64]>,
+    source_uses: Vec<SourceUse>,
+    reference_context: SourceContext,
     linked_expressions: std::collections::BTreeSet<ExprId>,
     duplicates: HashMap<[u8; 16], u32>,
     terms: BTreeMap<(Sym, Sym), Vec<crate::temporal::Layer<Term>>>,
     calendar_checks: Vec<(Sym, Anchor, Cadence, Location)>,
     deposits: Vec<Deposit>,
+    input_scope: Option<InputSchemaId>,
+    input_programs: BTreeMap<(InputSchemaId, ExprId), BoundProgram>,
+    written_occurrences: Vec<(u32, usize, usize)>,
 }
 struct Deposit {
     promise: usize,
@@ -212,7 +237,7 @@ impl Compiler<'_> {
     }
     fn expression_use(&mut self, id: ExprId, tokens: Tokens<'_, '_>, file: u32) {
         if let (Some(first), Some(last)) = (tokens.get(0), tokens.iter().next_back()) {
-            self.source_expressions.push((
+            self.input_expression(
                 id,
                 Location {
                     file,
@@ -221,14 +246,298 @@ impl Compiler<'_> {
                         end: last.span.end,
                     },
                 },
-            ));
+            );
+            self.source_use(
+                SourceKind::Expression(id),
+                Location {
+                    file,
+                    span: axiom_syntax::Span {
+                        start: first.span.start,
+                        end: last.span.end,
+                    },
+                },
+            );
         }
     }
 
+    fn bind_addresses(&mut self) {
+        self.book.address_names =
+            crate::addresses::Index::compile(&self.book, address_mentions(&self.book));
+    }
+    /// Only grammar positions that admit a party introduce entities. Parsed
+    /// expression words, locals and enum keys never become global constants.
+    fn implied_entities(&mut self, docs: &[Document<'_>]) -> bool {
+        let mut mentioned = Vec::new();
+        for (order, use_) in self.source_uses.iter().enumerate() {
+            let SourceKind::Endpoint(role) = use_.kind else {
+                continue;
+            };
+            if !matches!(use_.context.origin, Origin::Journal | Origin::Also(_)) {
+                continue;
+            }
+            let text = docs[use_.location.file as usize].text(use_.location.span);
+            if matches!(text, "self" | "issuer" | "") || text.starts_with('^') {
+                continue;
+            }
+            if self
+                .book
+                .names
+                .get_in(Namespace::Kind, text)
+                .is_some_and(|s| self.book.definitions.contains_key(&s))
+                || self
+                    .book
+                    .names
+                    .get_in(Namespace::Purpose, text)
+                    .is_some_and(|s| self.book.definitions.contains_key(&s))
+            {
+                continue;
+            }
+            let bound = match self.book.bound_name(text, use_.context.day) {
+                Ok(bound) => bound,
+                Err(_) => continue,
+            };
+            if bound.is_some_and(|s| self.book.definitions.contains_key(&s)) {
+                continue;
+            }
+            mentioned.push((text, order, role, use_));
+        }
+        if mentioned.is_empty() {
+            return false;
+        }
+        // Every component of a declared path can already denote that tree.
+        let known = path_spellings(
+            self.book
+                .definitions
+                .values()
+                .filter(|d| !matches!(d.sort, Sort::Contract | Sort::Pattern))
+                .map(|d| self.book.text(d.name)),
+        );
+        let contracts = path_spellings(
+            self.book
+                .definitions
+                .values()
+                .filter(|d| d.sort == Sort::Contract)
+                .map(|d| self.book.text(d.name)),
+        );
+        let slots: BTreeSet<_> = self
+            .book
+            .definitions
+            .values()
+            .filter(|d| d.sort == Sort::Kind)
+            .flat_map(|d| &d.slots)
+            .map(|s| self.book.text(s.name))
+            .collect();
+        mentioned.sort_unstable_by(|a, b| {
+            a.0.cmp(b.0).then_with(|| {
+                let order = |m: &(&str, usize, PartyRole, &SourceUse)| {
+                    if m.2 == PartyRole::DefaultParty {
+                        usize::MAX
+                    } else {
+                        m.1
+                    }
+                };
+                order(a).cmp(&order(b))
+            })
+        });
+        let mut candidates = BTreeMap::new();
+        for group in mentioned.chunk_by(|a, b| a.0 == b.0) {
+            let (text, _, _, first) = group[0];
+            if known.contains(text) {
+                continue;
+            }
+            let party = group.iter().any(|m| m.2 != PartyRole::End);
+            if !party && contracts.contains(text) {
+                continue;
+            }
+            if matches!(first.context.origin, Origin::Also(_))
+                && first.context.receiver.is_some_and(|s| {
+                    self.book
+                        .definitions
+                        .get(&s)
+                        .is_some_and(|d| d.sort == Sort::Kind)
+                })
+                && slots.contains(text)
+            {
+                continue;
+            }
+            if self
+                .book
+                .scopes
+                .iter()
+                .any(|&s| self.book.text(s).strip_prefix("@system/") == Some(text))
+            {
+                continue;
+            }
+            let name = self
+                .book
+                .names
+                .get_in(Namespace::Value, text)
+                .expect("endpoint grammar interns its name");
+            candidates.insert(text, (name, first.location));
+        }
+        // Strict suffixes resolve to the longer implied path. Visit components,
+        // rather than comparing every pair of mentioned names.
+        let shadowed: BTreeSet<_> = candidates
+            .keys()
+            .flat_map(|text| text.match_indices('/').map(move |(at, _)| &text[at + 1..]))
+            .filter(|suffix| candidates.contains_key(suffix))
+            .collect();
+        let candidates: Vec<_> = candidates
+            .iter()
+            .filter(|(text, _)| !shadowed.contains(*text))
+            .map(|(&text, &(name, location))| (text, name, location))
+            .collect();
+        let kind = self.book.names.get_in(Namespace::Kind, "entity").unwrap();
+        let mut added = false;
+        for (text, name, location) in candidates {
+            let mut hash = blake3::Hasher::new();
+            hash.update(self.source(location.file).path().as_bytes());
+            hash.update(&location.span.start.to_le_bytes());
+            hash.update(text.as_bytes());
+            let mut bytes = [0; 16];
+            bytes.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+            let prefixes = text
+                .match_indices('/')
+                .map(|(at, _)| &text[..at])
+                .chain(std::iter::once(text));
+            for prefix in prefixes {
+                let symbol = if prefix == text {
+                    name
+                } else {
+                    self.book.names.intern(prefix)
+                };
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    self.book.definitions.entry(symbol)
+                {
+                    entry.insert(Definition {
+                        name: symbol,
+                        kind,
+                        sort: Sort::Entity,
+                        location: if prefix == text {
+                            location
+                        } else {
+                            Location::default()
+                        },
+                        anchor: if prefix == text {
+                            Anchor(bytes)
+                        } else {
+                            Anchor::default()
+                        },
+                        properties: BTreeMap::new(),
+                        slots: Vec::new(),
+                    });
+                    added = true;
+                }
+            }
+        }
+        added
+    }
     fn source(&self, file: u32) -> &Source {
         self.sources
             .get(file as usize)
             .unwrap_or_else(|| self.libraries[file as usize - self.sources.len()])
+    }
+    fn source_use(&mut self, kind: SourceKind, location: Location) {
+        let mut context = self.reference_context.clone();
+        context.inputs = self.input_scope;
+        if matches!(context.origin, Origin::Law(_)) {
+            context.locals.end = self.book.references.len();
+        }
+        self.source_uses.push(SourceUse {
+            kind,
+            location,
+            context,
+        });
+    }
+    fn declaration_use(
+        &mut self,
+        name: Sym,
+        token: axiom_syntax::Token<'_>,
+        file: u32,
+        implicit: bool,
+    ) {
+        let leaf = token.text.rsplit('/').next().unwrap();
+        let full = Location {
+            file,
+            span: token.span,
+        };
+        let location = Location {
+            file,
+            span: axiom_syntax::Span {
+                start: token.span.end - leaf.len() as u32,
+                end: token.span.end,
+            },
+        };
+        crate::references::add(
+            &mut self.book.references,
+            Some(name),
+            ReferenceKind::Declaration,
+            location,
+        );
+        if token.text.contains('/') {
+            self.source_use(SourceKind::Qualifiers(name), full);
+        }
+        if implicit {
+            self.source_use(SourceKind::ImplicitKind(name), location);
+        }
+    }
+    fn reference(&mut self, space: Namespace, token: axiom_syntax::Token<'_>, file: u32) -> Sym {
+        let purpose = space == Namespace::Purpose && token.text.starts_with('#');
+        let text = if purpose {
+            &token.text[1..]
+        } else {
+            token.text
+        };
+        let name = self.in_space(space, text);
+        crate::references::add(
+            &mut self.book.references,
+            Some(name),
+            ReferenceKind::Use,
+            Location {
+                file,
+                span: axiom_syntax::Span {
+                    start: token.span.start + u32::from(purpose),
+                    end: token.span.end,
+                },
+            },
+        );
+        name
+    }
+    fn endpoint(&mut self, token: axiom_syntax::Token<'_>, file: u32) -> Sym {
+        if token.kind == Kind::Word {
+            self.source_use(
+                SourceKind::Endpoint(PartyRole::End),
+                Location {
+                    file,
+                    span: token.span,
+                },
+            );
+        }
+        self.sym(token.text)
+    }
+    fn party(&mut self, token: axiom_syntax::Token<'_>, file: u32) -> Sym {
+        self.source_use(
+            SourceKind::Endpoint(PartyRole::Party),
+            Location {
+                file,
+                span: token.span,
+            },
+        );
+        self.sym(token.text)
+    }
+    fn property_use(&mut self, id: ExprId, key: Sym, words: Tokens<'_, '_>, file: u32) {
+        if let (Some(first), Some(last)) = (words.get(0), words.iter().next_back()) {
+            self.source_use(
+                SourceKind::Property(id, key),
+                Location {
+                    file,
+                    span: axiom_syntax::Span {
+                        start: first.span.start,
+                        end: last.span.end,
+                    },
+                },
+            );
+        }
     }
     fn sym(&mut self, text: &str) -> Sym {
         self.book.names.intern(text)
@@ -316,6 +625,8 @@ impl Compiler<'_> {
         self.builtin("owner", "person", Sort::Kind);
         self.builtin("me", "owner", Sort::Entity);
         self.builtin("market", "entity", Sort::Entity);
+        self.builtin("opening", "entity", Sort::Entity);
+        self.builtin("?", "entity", Sort::Entity);
         for p in ["income", "spending", "capital", "transfer"] {
             self.builtin(p, "purpose", Sort::Purpose);
         }
@@ -505,6 +816,19 @@ impl Compiler<'_> {
         } else {
             self.in_space(parent_space, kind_text)
         };
+        self.declaration_use(
+            name,
+            name_token,
+            file,
+            sort == Sort::Account && !t.iter().any(|t| t.text == ":"),
+        );
+        if let Some(at) = t
+            .iter()
+            .position(|t| t.text == ":")
+            .and_then(|at| t.get(at + 1))
+        {
+            self.reference(parent_space, at, file);
+        }
         let anchor = self.anchor(file, t);
         if self
             .book
@@ -521,7 +845,9 @@ impl Compiler<'_> {
         }
         let mut properties = BTreeMap::new();
         let mut slots = Vec::new();
-        if let Some(purpose) = t.iter().find_map(|t| t.text.strip_prefix('#')) {
+        if let Some(token) = t.iter().find(|t| t.text.starts_with('#')) {
+            let purpose = token.text.trim_start_matches('#');
+            self.reference(Namespace::Purpose, token, file);
             let key = self.sym("purpose");
             properties.insert(
                 key,
@@ -690,6 +1016,7 @@ impl Compiler<'_> {
         }
         for node in doc.roots() {
             let t = doc.words(node);
+            self.reference_context = Default::default();
             let first = t.at(0).text;
             let location = Location {
                 file,
@@ -698,7 +1025,7 @@ impl Compiler<'_> {
             match first {
                 "base" => {
                     if let Some(token) = t.get(1) {
-                        self.book.base = self.sym(token.text);
+                        self.book.base = self.reference(Namespace::Value, token, file);
                     }
                 }
                 "relaxed" => self.book.relaxed = true,
@@ -738,7 +1065,16 @@ impl Compiler<'_> {
                                                 .get(&key)
                                         })
                                     {
-                                        self.expression_use(property.value, words.slice(1..), file);
+                                        let id = property.value;
+                                        let key = self
+                                            .book
+                                            .names
+                                            .get_in(Namespace::Value, words.at(0).text)
+                                            .unwrap();
+                                        self.reference_context.receiver = Some(subject);
+                                        self.reference_context.site =
+                                            crate::expr::EvaluationSite::CallerDependentTerm;
+                                        self.property_use(id, key, words.slice(1..), file);
                                     }
                                 }
                             }
@@ -850,7 +1186,8 @@ impl Compiler<'_> {
                 location,
                 self.anchor(file, words),
             );
-            event.to = self.sym(words.at(0).text);
+            self.reference_context.day = Some(day);
+            event.to = self.endpoint(words.at(0), file);
             if self.book.is_asset(event.to) && words.get(1).is_some_and(|word| word.text == "basis")
             {
                 event.quantity = Some(Quantity::new(Money::ONE, event.to));
@@ -878,7 +1215,11 @@ impl Compiler<'_> {
         if n.text == "?" {
             // `? 85 USD` names an unknown party; only `? USD` is an amount
             // hole. The unit token disambiguates the two grammar productions.
-            let u = self.sym(tokens.get(at + 1).filter(|t| is_unit(t.text))?.text);
+            let u = self.reference(
+                Namespace::Value,
+                tokens.get(at + 1).filter(|t| is_unit(t.text))?,
+                location.file,
+            );
             return Some((Quantity::new(Money::ZERO, u), at + 2));
         }
         let number = match decimal(n.text) {
@@ -901,7 +1242,7 @@ impl Compiler<'_> {
             );
             return None;
         }
-        let unit = self.sym(unit.text);
+        let unit = self.reference(Namespace::Value, unit, location.file);
         self.book.commodities.entry(unit).or_insert(Commodity {
             name: unit,
             precision: 8,
@@ -925,11 +1266,11 @@ impl Compiler<'_> {
             return Some((Amount::All(unit), 1 + usize::from(unit.is_some())));
         }
         if token.text.ends_with('%') {
-            let ratio = decimal(token.text).ok()?;
+            let ratio = token.text.parse::<crate::expr::Scalar>().ok()?;
             if tokens.get(1).is_none_or(|t| t.text != "of") {
                 return Some((Amount::Share { ratio, of: None }, 1));
             }
-            if tokens.get(2).is_some_and(|t| t.text == "amount") {
+            if tokens.get(2).is_some_and(|t| t.text == "amount") && !self.has_input("amount") {
                 return Some((Amount::Share { ratio, of: None }, 3));
             }
         }
@@ -945,7 +1286,8 @@ impl Compiler<'_> {
                 return Some((Amount::Exact(quantity), used));
             }
         }
-        let expression = decimal(token.text).is_ok()
+        let expression = self.has_input(token.text.strip_suffix(".unit").unwrap_or(token.text))
+            || decimal(token.text).is_ok()
             || matches!(
                 token.text,
                 "(" | "[" | "+" | "-" | "if" | "empty" | "amount" | "balance"
@@ -965,23 +1307,36 @@ impl Compiler<'_> {
                     return None;
                 }
             };
-        for (_, name, hint) in program.name_hints() {
-            if matches!(hint, crate::expr::NameHint::Unit) {
-                if name.contains('/') {
-                    self.error(
-                        Code::UnitMismatch,
-                        location,
-                        "a computed posting must resolve to one commodity",
-                    );
-                    return None;
+        let mut invalid_unit = false;
+        program.visit_name_uses(|use_| {
+            if !matches!(
+                use_.kind,
+                crate::expr::NameUseKind::Value {
+                    role: crate::expr::NameRole::Unit,
+                    ..
                 }
-                let unit = self.sym(name);
-                self.book.commodities.entry(unit).or_insert(Commodity {
-                    name: unit,
-                    precision: 8,
-                    measure: false,
-                });
+            ) || invalid_unit
+            {
+                return;
             }
+            if use_.text().contains('/') {
+                self.error(
+                    Code::UnitMismatch,
+                    location,
+                    "a computed posting must resolve to one commodity",
+                );
+                invalid_unit = true;
+                return;
+            }
+            let unit = self.sym(use_.text());
+            self.book.commodities.entry(unit).or_insert(Commodity {
+                name: unit,
+                precision: 8,
+                measure: false,
+            });
+        });
+        if invalid_unit {
+            return None;
         }
         let constant = program
             .evaluate(&crate::expr::Constant(&self.book))
@@ -989,7 +1344,17 @@ impl Compiler<'_> {
                 value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
             });
         let id = self.parsed_expression(program, tokens.slice(..used), location.file);
-        Some((constant.map_or(Amount::Expression(id), Amount::Exact), used))
+        let bound = self
+            .input_scope
+            .is_some_and(|schema| self.input_programs.contains_key(&(schema, id)));
+        Some((
+            if bound {
+                Amount::Expression(id)
+            } else {
+                constant.map_or(Amount::Expression(id), Amount::Exact)
+            },
+            used,
+        ))
     }
     fn amount_slot(
         &mut self,
@@ -1032,7 +1397,11 @@ impl Compiler<'_> {
             self.error(Code::Syntax, location, "a dated line needs a subject");
             return;
         }
-        let from = self.sym(t.at(subject).text);
+        self.reference_context.day = Some(day);
+        self.reference_context.site = crate::expr::EvaluationSite::OrdinarySource;
+        let subject_use = self.source_uses.len();
+        let from = self.endpoint(t.at(subject), file);
+        self.reference_context.receiver = Some(from);
         let anchor = self.anchor(file, t);
         let mut e = Event::at(day, from, Action::Keep, location, anchor);
         e.covers = covers;
@@ -1078,7 +1447,7 @@ impl Compiler<'_> {
                     total = self.amount_slot(&mut e, amount, slot).or(total);
                     at += used;
                 } else if let Some(token) = t.get(at) {
-                    e.to = self.sym(token.text);
+                    e.to = self.endpoint(token, file);
                     at += 1;
                     if t.get(at).is_some_and(|t| t.text == "(") {
                         e.mode = Mode::Pending;
@@ -1205,10 +1574,11 @@ impl Compiler<'_> {
                 }
             }
             "owes" => {
+                self.source_uses[subject_use].kind = SourceKind::Endpoint(PartyRole::Party);
                 e.action = Action::Claim;
                 at += 1;
                 if let Some(to) = t.get(at) {
-                    e.to = self.sym(to.text);
+                    e.to = self.party(to, file);
                     at += 1;
                 }
                 if let Some((q, n)) = self.amount(t.slice(at..), location) {
@@ -1271,6 +1641,15 @@ impl Compiler<'_> {
                 return;
             }
             "" => {}
+            _ if self
+                .book
+                .names
+                .get_in(Namespace::Contract, t.at(subject).text)
+                .is_some()
+                && (verb.starts_with('#')
+                    || verb.starts_with('^')
+                    || t.get(at).is_some_and(|t| t.kind == Kind::String)
+                    || matches!(verb, "via" | "due" | "for" | "of" | "basis" | "since")) => {}
             _ => {
                 if e.quantity.is_none() {
                     self.error(
@@ -1290,6 +1669,9 @@ impl Compiler<'_> {
             .get_in(Namespace::Contract, t.at(subject).text)
         {
             e.from = name;
+        }
+        if e.from.namespace() == Namespace::Contract {
+            self.source_uses[subject_use].kind = SourceKind::Bound(e.from);
         }
         if e.action == Action::Claim {
             if covers.is_some() {
@@ -1321,6 +1703,10 @@ impl Compiler<'_> {
                 let id = self.compound(doc, file, &e, &children, false, None);
                 e.action = Action::ClaimItems(id);
             }
+        }
+        if e.action == Action::Keep && doc.children(node).next().is_some() {
+            self.written_occurrences
+                .push((file, node, self.book.events.len()));
         }
         self.book.events.push(e);
     }
@@ -1441,6 +1827,9 @@ impl Compiler<'_> {
         }
     }
     fn term_change(&mut self, event: &Event, tokens: Tokens<'_, '_>) {
+        self.reference_context.receiver = Some(event.from);
+        self.reference_context.site = crate::expr::EvaluationSite::CallerDependentTerm;
+        self.reference_context.origin = Origin::Term;
         let until = tokens.iter().position(|t| t.text == "until");
         let default_end = if event.action == Action::Waive {
             event.day
@@ -1555,6 +1944,14 @@ impl Compiler<'_> {
                         crate::expr::Value::Bool(text == "true")
                     } else {
                         let name = self.sym(text);
+                        let key = self.sym(property.text);
+                        self.source_use(
+                            SourceKind::Term(name, key),
+                            Location {
+                                file: event.location.file,
+                                span: values.at(0).span,
+                            },
+                        );
                         if self.book.commodities.contains_key(&name) {
                             crate::expr::Value::unit_value(name, self.book.precision(name) as u8)
                         } else {
@@ -1591,12 +1988,14 @@ impl Compiler<'_> {
     fn finish_terms(&mut self) {
         let mut rejected = std::collections::BTreeSet::new();
         for (subject, anchor, cadence, location) in std::mem::take(&mut self.calendar_checks) {
-            if !self
-                .book
-                .promises
-                .iter()
-                .any(|p| p.name == subject && p.cadence == cadence)
-            {
+            if !self.book.promises.iter().any(|p| {
+                p.name == subject
+                    && self
+                        .book
+                        .promises
+                        .streams(p)
+                        .any(|(_, s)| s.cadence == cadence)
+            }) {
                 self.error(
                     Code::Unsupported,
                     location,
@@ -1645,17 +2044,18 @@ impl Compiler<'_> {
     fn tail(&mut self, e: &mut Event, t: Tokens<'_, '_>) {
         for (i, token) in t.iter().enumerate() {
             let text = token.text;
-            if let Some(purpose) = text.strip_prefix('#') {
-                e.attribution.purpose = self.purpose_sym(purpose);
+            if text.starts_with('#') {
+                e.attribution.purpose = self.reference(Namespace::Purpose, token, e.location.file);
             } else if text.starts_with('^') {
-                e.codes.push(self.sym(text));
+                e.codes
+                    .push(self.reference(Namespace::Value, token, e.location.file));
             } else if token.kind == Kind::String {
                 if let Ok(decoded) = axiom_syntax::decode_string(text) {
                     e.attribution.description = self.sym(&decoded);
                 }
             } else if text == "of" {
                 if let Some(t) = t.get(i + 1) {
-                    e.attribution.object = self.sym(t.text);
+                    e.attribution.object = self.endpoint(t, e.location.file);
                 }
             } else if text == "due" {
                 if let Some(t) = t.get(i + 1) {
@@ -1670,7 +2070,7 @@ impl Compiler<'_> {
                     if let Some(period) = period(t.text, e.day) {
                         e.covers = Some(period);
                     } else {
-                        e.tie = self.sym(t.text);
+                        e.tie = self.party(t, e.location.file);
                     }
                 }
             } else if text == "planned" {
@@ -1693,7 +2093,7 @@ impl Compiler<'_> {
                 }
             } else if text == "via" {
                 if let Some(counter) = t.get(i + 1) {
-                    let party = self.sym(counter.text);
+                    let party = self.endpoint(counter, e.location.file);
                     if e.action == Action::Assert {
                         e.gap = Gap::Via(party);
                     } else if matches!(
@@ -1771,6 +2171,8 @@ impl Compiler<'_> {
         let mut has_legs = false;
         for &child in children {
             let words = doc.words(child);
+            self.reference_context.day = Some(header.day);
+            self.reference_context.receiver = Some(header.from);
             let location = Location {
                 file,
                 span: doc.nodes[child].span,
@@ -1796,9 +2198,9 @@ impl Compiler<'_> {
                     continue;
                 };
                 if incoming {
-                    event.from = self.sym(end.text)
+                    event.from = self.endpoint(end, file)
                 } else {
-                    event.to = self.sym(end.text)
+                    event.to = self.endpoint(end, file)
                 }
                 if event.from == Sym(0) || event.to == Sym(0) {
                     self.error(
@@ -1818,9 +2220,9 @@ impl Compiler<'_> {
                 at = 1;
                 let incoming = header.from == Sym(0);
                 if incoming {
-                    event.from = self.sym(words.at(0).text)
+                    event.from = self.endpoint(words.at(0), file)
                 } else {
-                    event.to = self.sym(words.at(0).text)
+                    event.to = self.endpoint(words.at(0), file)
                 }
                 Role::Leg { incoming }
             } else {
@@ -1856,7 +2258,7 @@ impl Compiler<'_> {
                 let unit = words
                     .get(at + 1)
                     .filter(|t| is_unit(t.text))
-                    .map(|t| self.sym(t.text));
+                    .map(|t| self.reference(Namespace::Value, t, file));
                 (Amount::All(unit), 1 + usize::from(unit.is_some()))
             } else if words.get(at).is_some_and(|t| t.text == "=") {
                 let Some((quantity, used)) = self.amount(words.slice(at + 1..), location) else {
@@ -1914,6 +2316,7 @@ impl Compiler<'_> {
         self.book.events.push(event);
     }
     fn promise(&mut self, doc: &Document<'_>, file: u32, node: usize) {
+        use crate::flow::{Amount, Part, Role};
         let t = doc.words(node);
         let location = Location {
             file,
@@ -1926,86 +2329,193 @@ impl Compiler<'_> {
             .iter()
             .position(|t| t.text == "with")
             .and_then(|i| t.get(i + 1))
-            .map(|t| self.sym(t.text))
+            .map(|t| self.party(t, file))
             .unwrap_or_else(|| self.sym(t.at(1).text));
+        if !t.iter().any(|token| token.text == "with") {
+            self.source_use(
+                SourceKind::Endpoint(PartyRole::DefaultParty),
+                Location {
+                    file,
+                    span: t.at(1).span,
+                },
+            );
+        }
         let diagnostics = self.book.diagnostics.len();
-        let mut components = Vec::new();
-        let mut schedule = None;
-        let mut deposit = false;
-        let mut loan_term = None;
-        let mut p = Promise {
+        let stream_start =
+            u32::try_from(self.book.promises.streams.len()).expect("stream arena exhausted");
+        let mut contract = Contract {
             name,
             party,
-            holding: Sym(0),
-            amount: Quantity::new(Money::ZERO, self.book.base),
-            incoming: false,
-            cadence: Cadence::Months(1),
-            on: smallvec![Landing::Day(1)],
             start: Day::MIN,
             end: Day::MAX,
-            purpose: Sym(0),
-            object: Sym(0),
-            grace: None,
-            deadline: None,
             location,
             anchor: self
                 .book
                 .definitions
                 .get(&name)
                 .map_or(Anchor::default(), |d| d.anchor),
-            template: None,
+            streams: stream_start..stream_start,
+            inputs: None,
             loan: None,
-            rising: Money::ZERO,
         };
+        let mut policy = StreamPolicy::default();
+        let mut has_policy = false;
+        let mut schedules = SmallVec::<[usize; 2]>::new();
+        let mut components = Vec::new();
+        let mut loan_term = None;
+        let mut deposit = None;
+        let mut area = None;
+        let mut shares = Vec::new();
+        let mut share_nodes = Vec::new();
+        let mut attribution = Attribution::default();
         for child in doc.children(node) {
-            let words = doc.words(child);
+            let w = doc.words(child);
             let loc = Location {
                 file,
                 span: doc.nodes[child].span,
             };
-            let mut w = words;
-            if matches!(w.at(0).text, "->" | "<-") {
-                components.push(child);
-                continue;
-            }
-            match w.at(0).text {
+            match word(w, 0) {
                 "from" => {
                     if let Some(day) = w.get(1).and_then(|t| t.text.parse().ok()) {
-                        p.start = day;
+                        contract.start = day;
                     }
                     continue;
                 }
                 "until" => {
                     if let Some(day) = w.get(1).and_then(|t| t.text.parse().ok()) {
-                        p.end = day;
+                        contract.end = day;
                     }
                     continue;
                 }
-                "grace" => {
-                    if let Some(span) = w.get(1).and_then(|t| CalendarSpan::parse(t.text)) {
-                        p.grace = Some(span);
-                    }
-                    continue;
-                }
-                "due" => {
-                    p.deadline = w.get(1).and_then(|token| CalendarSpan::parse(token.text));
-                    if p.deadline.is_none() {
+                "grace" | "due" => {
+                    let span = w.get(1).and_then(|t| CalendarSpan::parse(t.text));
+                    if span.is_none() {
                         self.error(
                             Code::InvalidDate,
                             loc,
-                            "a promise deadline needs a calendar span",
+                            "a contract deadline or grace needs a calendar span",
                         );
                     }
-                    if w.len() > 2 {
-                        self.error(Code::Unsupported, loc, "deadline reparations need a promised effect program; the else clause is not implemented");
+                    if word(w, 0) == "grace" {
+                        policy.grace = span;
+                    } else {
+                        policy.deadline = span;
+                        if w.len() > 2 {
+                            self.error(Code::Unsupported,loc,"deadline reparations need a promised effect program; the else clause is not implemented");
+                        }
                     }
+                    has_policy = true;
+                    continue;
+                }
+                "for" | "covers" => {
+                    let period = match word(w, 2) {
+                        "month" => Some(crate::dimension::Period::Month),
+                        "year" => Some(crate::dimension::Period::Year),
+                        _ => None,
+                    };
+                    let recognition = match (word(w, 0), word(w, 1), period) {
+                        ("for", "last", Some(p)) => Some(Recognition::Last(p)),
+                        ("covers", "the", Some(p)) => Some(Recognition::Covers(p)),
+                        _ => None,
+                    };
+                    if let Some(r) = recognition {
+                        policy.recognition = if policy.recognition == Recognition::OnTheDay {
+                            r
+                        } else {
+                            Recognition::Conflict
+                        };
+                    } else {
+                        self.error(
+                            Code::InvalidDate,
+                            loc,
+                            "recognition needs `for last month/year` or `covers the month/year`",
+                        );
+                    }
+                    has_policy = true;
+                    continue;
+                }
+                "prorated" => {
+                    policy.prorated = true;
+                    has_policy = true;
                     continue;
                 }
                 "rising" => {
-                    p.rising = w
+                    if let Some(rate) = w
                         .get(1)
                         .and_then(|t| decimal(t.text).ok())
-                        .unwrap_or(Money::ZERO);
+                        .filter(|r| *r >= Money::ZERO)
+                    {
+                        policy.escalation = Escalation::Rising(rate);
+                    } else {
+                        self.error(
+                            Code::InvalidAmount,
+                            loc,
+                            "rising needs a nonnegative yearly rate",
+                        );
+                    }
+                    has_policy = true;
+                    continue;
+                }
+                "indexed" => {
+                    if word(w, 1) == "to" && word(w, 3) == "yearly" {
+                        policy.escalation = Escalation::Indexed(self.sym(word(w, 2)));
+                    } else {
+                        self.error(Code::Syntax, loc, "write `indexed to PARAM yearly`");
+                    }
+                    has_policy = true;
+                    continue;
+                }
+                "input" => {
+                    if word(w, 1) == "empty"
+                        || w.get(1).is_none_or(|t| {
+                            t.kind != Kind::Word || is_unit(t.text) || decimal(t.text).is_ok()
+                        })
+                    {
+                        self.error(Code::Syntax, loc, "an input needs a name");
+                        continue;
+                    }
+                    if let Some(token) = w.get(1) {
+                        let input = Input {
+                            name: self.sym(token.text),
+                            unit: w.get(2).map(|u| self.sym(u.text)),
+                            location: Location {
+                                file,
+                                span: token.span,
+                            },
+                        };
+                        let schema = match contract.inputs {
+                            Some(id) => id,
+                            None => {
+                                let at = contract_offset(self.book.promises.inputs.len());
+                                let id = self.book.promises.add_schema(at..at);
+                                contract.inputs = Some(id);
+                                id
+                            }
+                        };
+                        if self
+                            .book
+                            .promises
+                            .inputs(&contract)
+                            .any(|(_, i)| i.name == input.name)
+                        {
+                            self.error(Code::Duplicate, loc, "contract input is declared twice");
+                        } else {
+                            let id = InputId(contract_offset(self.book.promises.inputs.len()));
+                            self.book.references.push(Reference {
+                                target: ReferenceTarget::InputDeclaration(id),
+                                location: input.location,
+                            });
+                            self.book.promises.add_input(schema, input);
+                        }
+                    }
+                    continue;
+                }
+                "area" => {
+                    area = self.amount(w.slice(1..), loc).map(|(q, _)| q);
+                    continue;
+                }
+                "share" => {
+                    share_nodes.push(child);
                     continue;
                 }
                 "loan" => {
@@ -2020,43 +2530,41 @@ impl Compiler<'_> {
                         .position(|t| t.text == "at")
                         .and_then(|i| w.get(i + 1))
                         .and_then(|t| decimal(t.text).ok());
-                    let span = w
+                    let term = w
                         .iter()
                         .position(|t| t.text == "over")
                         .and_then(|i| w.get(i + 1))
                         .and_then(|t| CalendarSpan::parse(t.text));
-                    if let (Some((principal, _)), Some(day), Some(rate), Some(span)) =
-                        (principal, day, rate, span)
+                    if let (Some((principal, _)), Some(day), Some(rate), Some(term)) =
+                        (principal, day, rate, term)
                     {
                         if principal.value <= Money::ZERO
                             || rate < Money::ZERO
-                            || span.months < 0
-                            || span.days < 0
-                            || span.months == 0 && span.days == 0
+                            || term.months < 0
+                            || term.days < 0
+                            || term.months == 0 && term.days == 0
                         {
                             self.error(
                                 Code::InvalidAmount,
                                 loc,
                                 "loan principal and term must be positive, rate nonnegative",
                             );
-                            continue;
-                        }
-                        if p.loan.is_some() {
+                        } else if contract.loan.is_some() {
                             self.error(Code::Duplicate, loc, "a contract has only one loan");
-                            continue;
+                        } else {
+                            loan_term = Some(term);
+                            contract.start = day;
+                            let mut loan = Box::new(Loan {
+                                principal,
+                                annual_rate: rate,
+                                payments: 0,
+                                originated: day,
+                                recast: false,
+                                reset: None,
+                            });
+                            self.loan_options(doc, file, child, &mut loan);
+                            contract.loan = Some(loan);
                         }
-                        loan_term = Some(span);
-                        p.amount = Quantity::new(Money::ZERO, principal.unit);
-                        p.start = day;
-                        p.loan = Some(Box::new(Loan {
-                            principal: principal.value,
-                            annual_rate: rate,
-                            payments: 0,
-                            originated: day,
-                            recast: false,
-                            reset: None,
-                        }));
-                        self.loan_options(doc, file, child, p.loan.as_mut().unwrap());
                     } else {
                         self.error(
                             Code::Syntax,
@@ -2071,39 +2579,33 @@ impl Compiler<'_> {
                     continue;
                 }
                 "deposit" => {
-                    if deposit {
+                    if deposit.is_some() {
                         self.error(Code::Duplicate, loc, "a contract has only one deposit");
                     }
-                    deposit = true;
-                    let parsed = self.amount(w.slice(1..), loc).and_then(|(amount, used)| {
+                    if let Some((amount, used)) = self.amount(w.slice(1..), loc) {
                         let rest = w.slice(1 + used..);
-                        if amount.value <= Money::ZERO || doc.children(child).next().is_some() {
-                            return None;
-                        }
                         let holding = match rest.len() {
-                            0 => None,
-                            2 if rest.at(0).text == "into" => Some(self.sym(rest.at(1).text)),
-                            _ => return None,
+                            0 => Some(None),
+                            2 if word(rest, 0) == "into" => {
+                                Some(Some(self.endpoint(rest.at(1), file)))
+                            }
+                            _ => None,
                         };
-                        Some(Deposit {
-                            promise: self.book.promises.len(),
-                            amount,
-                            holding,
-                            location: loc,
-                        })
-                    });
-                    if let Some(parsed) = parsed {
-                        self.deposits.push(parsed);
-                    } else {
-                        self.error(
-                            Code::InvalidAmount,
-                            loc,
-                            "write `deposit POSITIVE AMOUNT UNIT [into ACCOUNT]`",
-                        );
+                        if amount.value > Money::ZERO
+                            && doc.children(child).next().is_none()
+                            && let Some(holding) = holding
+                        {
+                            deposit = Some((amount, holding, loc));
+                        } else {
+                            self.error(
+                                Code::InvalidAmount,
+                                loc,
+                                "write `deposit POSITIVE AMOUNT UNIT [into ACCOUNT]`",
+                            );
+                        }
                     }
                     continue;
                 }
-                "about" => w = w.slice(1..),
                 "law" => {
                     self.rule(doc, file, child, name);
                     continue;
@@ -2114,74 +2616,163 @@ impl Compiler<'_> {
                 }
                 _ => {}
             }
-            // A schedule owns the header; its items and declaration facts do not.
-            let first = w.at(0).text;
-            let schedule_line = (decimal(first).is_ok()
-                || matches!(
-                    first,
-                    "empty"
-                        | "daily"
-                        | "weekly"
-                        | "monthly"
-                        | "quarterly"
-                        | "yearly"
-                        | "every"
-                        | "twice"
-                        | "("
-                ))
-                && w.iter().any(|token| {
-                    matches!(
-                        token.text,
-                        "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "every"
-                    )
-                });
-            if !schedule_line && !first.starts_with('#') {
-                if matches!(first, "+" | "-" | "empty") || decimal(first).is_ok() {
-                    components.push(child);
+            if let Some(purpose) = word(w, 0).strip_prefix('#') {
+                attribution.purpose = self.purpose_sym(purpose);
+                if word(w, 1) == "of" {
+                    attribution.object = self.sym(word(w, 2));
                 }
                 continue;
             }
-            if schedule_line && schedule.replace(child).is_some() {
+            let w = if word(w, 0) == "about" {
+                w.slice(1..)
+            } else {
+                w
+            };
+            if w.iter().any(|t| {
+                matches!(
+                    t.text,
+                    "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "every"
+                )
+            }) && !matches!(word(w, 0), "->" | "<-" | "+" | "-")
+            {
+                schedules.push(child);
+            } else if matches!(word(w, 0), "->" | "<-" | "+" | "-" | "empty" | "(")
+                || decimal(word(w, 0)).is_ok()
+            {
+                components.push(child);
+            }
+        }
+        for child in share_nodes {
+            let w = doc.words(child);
+            let loc = Location {
+                file,
+                span: doc.nodes[child].span,
+            };
+            let for_at = w.iter().position(|t| t.text == "for");
+            let ratio = if w.get(2).is_some_and(|t| is_unit(t.text)) {
+                self.amount(w.slice(1..), loc).and_then(|(q, _)| {
+                    area.filter(|a| a.unit == q.unit && a.value > Money::ZERO)
+                        .and_then(|a| {
+                            crate::expr::Scalar::from_money(q.value)?
+                                .checked_div(crate::expr::Scalar::from_money(a.value)?)
+                        })
+                })
+            } else {
+                word(w, 1).parse::<crate::expr::Scalar>().ok()
+            };
+            if let (Some(ratio), Some(owner)) = (ratio, for_at.and_then(|i| w.get(i + 1))) {
+                if ratio.is_negative() || ratio > crate::expr::Scalar::from_integer(1) {
+                    self.error(
+                        Code::InvalidAmount,
+                        loc,
+                        "a share must be between zero and one",
+                    );
+                } else {
+                    shares.push((ratio, self.sym(owner.text), loc));
+                }
+            } else {
+                self.error(Code::InvalidAmount,loc,"a share needs a fraction, percent, or measured amount, followed by `for OWNER`");
+            }
+        }
+        let mut kinds = SmallVec::<[StreamKind; 2]>::new();
+        self.input_scope = contract.inputs;
+        for child in schedules {
+            let words = doc.words(child);
+            let mut w = if word(words, 0) == "about" {
+                words.slice(1..)
+            } else {
+                words
+            };
+            let loc = Location {
+                file,
+                span: doc.nodes[child].span,
+            };
+            let kind = if word(w, 0) == "buy" {
+                let unit = self.sym(word(w, 1));
+                if word(w, 2) != "for" {
+                    self.error(
+                        Code::Syntax,
+                        loc,
+                        "a standing buy needs `buy UNIT for AMOUNT` ",
+                    );
+                }
+                w = w.slice(3..);
+                StreamKind::Standing(unit)
+            } else {
+                StreamKind::Regular
+            };
+            if kinds
+                .iter()
+                .any(|old| std::mem::discriminant(old) == std::mem::discriminant(&kind))
+            {
                 self.error(
                     Code::Unsupported,
                     loc,
-                    "independent contract schedules need distinct occurrence streams",
+                    "a contract has one regular and one standing schedule",
                 );
                 continue;
             }
-            if let Some((amount, used)) = self.amount(w, loc) {
-                p.amount = amount;
+            kinds.push(kind);
+            let mut header = PaymentHeader {
+                payment: Payment::Literal(Quantity::new(Money::ZERO, self.book.base)),
+                holding: Sym(0),
+                incoming: false,
+                attribution,
+            };
+            let expression_start = self.source_uses.len();
+            if let Some((amount, used)) = self.flow_amount(w, loc) {
+                let program =
+                    self.source_uses
+                        .get(expression_start)
+                        .and_then(|use_| match use_.kind {
+                            SourceKind::Expression(id) => Some(id),
+                            _ => None,
+                        });
+                header.payment = match (amount, program) {
+                    (_, Some(id)) => Payment::Computed(id),
+                    (Amount::Exact(q), None) => {
+                        if q.value < Money::ZERO {
+                            self.error(
+                                Code::InvalidAmount,
+                                loc,
+                                "a schedule literal carries no sign; reverse from/into instead",
+                            );
+                        }
+                        Payment::Literal(q)
+                    }
+                    (Amount::Expression(id), None) => Payment::Computed(id),
+                    _ => {
+                        self.error(
+                            Code::InvalidAmount,
+                            loc,
+                            "a schedule header needs an amount expression",
+                        );
+                        Payment::Literal(Quantity::new(Money::ZERO, self.book.base))
+                    }
+                };
                 w = w.slice(used..);
+            } else if contract.loan.is_some() {
+                header.payment = Payment::Loan;
             }
-            if let Some(purpose) = words.iter().find_map(|t| t.text.strip_prefix('#')) {
-                p.purpose = self.purpose_sym(purpose);
-                if let Some(at) = words.iter().position(|word| word.text == "of")
-                    && let Some(object) = words.get(at + 1)
-                {
-                    p.object = self.sym(object.text);
-                }
-            }
+            let mut cadence = Cadence::Months(1);
+            let mut on: SmallVec<[Landing; 2]> = smallvec![Landing::Day(1)];
             for (i, token) in w.iter().enumerate() {
                 match token.text {
-                    "daily" => {
-                        p.cadence = Cadence::Days(1);
-                    }
-                    "weekly" => {
-                        p.cadence = Cadence::Days(7);
-                    }
+                    "daily" => cadence = Cadence::Days(1),
+                    "weekly" => cadence = Cadence::Days(7),
                     "monthly" => {
-                        p.cadence = if i > 0 && w.at(i - 1).text == "twice" {
-                            p.on = smallvec![Landing::Day(15), Landing::Day(0)];
+                        cadence = if i > 0 && word(w, i - 1) == "twice" {
+                            on = smallvec![Landing::Day(15), Landing::Day(0)];
                             Cadence::TwiceMonthly
                         } else {
                             Cadence::Months(1)
-                        }
+                        };
                     }
-                    "quarterly" => p.cadence = Cadence::Months(3),
-                    "yearly" => p.cadence = Cadence::Months(12),
+                    "quarterly" => cadence = Cadence::Months(3),
+                    "yearly" => cadence = Cadence::Months(12),
                     "every" => {
                         if let Some(span) = w.get(i + 1).and_then(|t| CalendarSpan::parse(t.text)) {
-                            p.cadence = if span.months > 0 {
+                            cadence = if span.months > 0 {
                                 Cadence::Months(span.months as u32)
                             } else {
                                 Cadence::Days(span.days.max(1) as u32)
@@ -2190,84 +2781,192 @@ impl Compiler<'_> {
                     }
                     "on" => {
                         let mut days = SmallVec::new();
-                        for token in w.slice(i + 1..).iter() {
-                            if token.text == "," {
+                        for t in w.slice(i + 1..).iter() {
+                            if t.text == "," {
                                 continue;
                             }
-                            if let Some(day) = Landing::parse(token.text) {
+                            if let Some(day) = Landing::parse(t.text) {
                                 days.push(day);
                             } else {
                                 break;
                             }
                         }
                         if !days.is_empty() {
-                            p.on = days;
+                            on = days;
                         }
                     }
                     "from" | "into" => {
                         if let Some(holding) = w.get(i + 1) {
-                            p.holding = self.sym(holding.text);
-                            p.incoming = token.text == "into";
+                            header.holding = self.endpoint(holding, file);
+                            header.incoming = token.text == "into";
                         }
                     }
                     _ => {}
                 }
             }
+            if let Some(purpose) = words.iter().find_map(|t| t.text.strip_prefix('#')) {
+                header.attribution.purpose = self.purpose_sym(purpose);
+                if let Some(i) = words.iter().position(|t| t.text == "of")
+                    && let Some(t) = words.get(i + 1)
+                {
+                    header.attribution.object = self.sym(t.text);
+                }
+            }
+            if header.holding == Sym(0) {
+                self.error(
+                    Code::UnknownName,
+                    loc,
+                    "a contract schedule needs `from ACCOUNT` or `into ACCOUNT`",
+                );
+            }
+            on.sort_unstable_by_key(|d| d.order());
+            on.dedup();
+            let valid = match on.as_slice() {
+                [Landing::Weekday(_)] => matches!(cadence,Cadence::Days(d)if d%7==0),
+                days if days.iter().all(|d| matches!(d, Landing::Annual { .. })) => {
+                    cadence == Cadence::Months(12)
+                }
+                days => days.iter().all(|d| matches!(d, Landing::Day(_))),
+            };
+            if !valid {
+                self.error(
+                    Code::Unsupported,
+                    loc,
+                    "calendar landing does not agree with its cadence",
+                );
+            }
+            if kind == StreamKind::Regular
+                && let Some(loan) = &mut contract.loan
+            {
+                match Loan::payment_count(loan_term.unwrap(), cadence) {
+                    Some(n) => loan.payments = n,
+                    None => self.error(
+                        Code::InvalidAmount,
+                        loc,
+                        "loan term and cadence need between one and 100000 payments",
+                    ),
+                }
+            }
+            let mut event = Event::at(
+                contract.start,
+                if header.incoming {
+                    party
+                } else {
+                    header.holding
+                },
+                Action::Transfer,
+                loc,
+                contract.anchor,
+            );
+            event.to = if header.incoming {
+                header.holding
+            } else {
+                party
+            };
+            event.quantity = if let Payment::Literal(q) = header.payment {
+                Some(q)
+            } else {
+                None
+            };
+            event.attribution = header.attribution;
+            let mut body = None;
+            if !components.is_empty() || !shares.is_empty() {
+                let id = self.compound(doc, file, &event, &components, true, None);
+                for &(ratio, owner, location) in &shares {
+                    let mut e = event.clone();
+                    e.attribution.owner = owner;
+                    e.location = location;
+                    self.book.parts.push(Part::new(
+                        e,
+                        Amount::Share { ratio, of: None },
+                        Role::Carve,
+                    ));
+                }
+                self.book.flows[id as usize].parts.end = self.book.parts.len();
+                body = Some(FlowId::new(id));
+            }
+            self.book.promises.push_stream(
+                Stream {
+                    contract: name,
+                    kind,
+                    cadence,
+                    on: 0..0,
+                    header,
+                    body,
+                    policy: None,
+                },
+                &on,
+                has_policy.then_some(policy),
+            );
         }
-        if p.holding == Sym(0) {
+        self.input_scope = None;
+        contract.streams.end = contract_offset(self.book.promises.streams.len());
+        if contract.loan.is_some() && !kinds.contains(&StreamKind::Regular) {
+            self.error(
+                Code::WrongKind,
+                location,
+                "a loan needs a regular repayment schedule",
+            );
+            contract.loan = None;
+        }
+        if contract.streams.is_empty() {
             self.error(
                 Code::UnknownName,
                 location,
-                "a contract needs a schedule `from ACCOUNT` or `into ACCOUNT`",
+                "a contract needs a regular or standing schedule",
             );
+        }
+        if let Some((amount, holding, location)) = deposit {
+            self.deposits.push(Deposit {
+                promise: self.book.promises.len(),
+                amount,
+                holding,
+                location,
+            });
         }
         let valid = !self.book.diagnostics[diagnostics..]
             .iter()
             .any(|d| d.severity == Severity::Error);
-        if !components.is_empty() || !valid {
-            let mut header = Event::at(
-                p.start,
-                if p.incoming { p.party } else { p.holding },
-                Action::Transfer,
-                p.location,
-                p.anchor,
-            );
-            header.to = if p.incoming { p.holding } else { p.party };
-            header.quantity = Some(p.amount);
-            header.attribution.purpose = p.purpose;
-            header.attribution.object = p.object;
-            let template = self.compound(doc, file, &header, &components, true, None);
-            self.book.flows[template as usize].valid &= valid;
-            p.template = Some(template);
-        }
-        p.on.sort_unstable_by_key(|day| day.order());
-        p.on.dedup();
-        let valid = match p.on.as_slice() {
-            [Landing::Weekday(_)] => matches!(p.cadence, Cadence::Days(days) if days % 7 == 0),
-            on if on.iter().all(|on| matches!(on, Landing::Annual { .. })) => {
-                matches!(p.cadence, Cadence::Months(12))
-            }
-            on => on.iter().all(|on| matches!(on, Landing::Day(_))),
-        };
         if !valid {
-            self.error(Code::Unsupported, p.location, "use month days with a monthly cadence, month-day dates with a yearly cadence, or one weekday with whole-week intervals");
-        }
-        if let Some(loan) = &mut p.loan {
-            match Loan::payment_count(loan_term.unwrap(), p.cadence) {
-                Some(payments) => loan.payments = payments,
-                None => self.error(
-                    Code::InvalidAmount,
-                    location,
-                    "loan term and cadence need between one and 100000 payments",
-                ),
+            for at in contract.streams.clone() {
+                let stream = &mut self.book.promises.streams[at as usize];
+                let id = match stream.body {
+                    Some(id) => id,
+                    None => {
+                        let id = contract_offset(self.book.flows.len());
+                        self.book.flows.push(crate::flow::Flow {
+                            parts: self.book.parts.len()..self.book.parts.len(),
+                            implicit_remainder: true,
+                            valid: false,
+                            total: None,
+                            has_targets: false,
+                            has_legs: false,
+                        });
+                        let id = FlowId::new(id);
+                        stream.body = Some(id);
+                        id
+                    }
+                };
+                self.book.flows[id.index() as usize].valid = false;
             }
         }
-        self.book.promises.push(p);
+        self.book.promises.push(contract);
     }
     fn check_deposits(&mut self) {
         for deposit in std::mem::take(&mut self.deposits) {
             let promise = &self.book.promises[deposit.promise];
-            let written = deposit.holding.unwrap_or(promise.holding);
+            // Reference deposit ownership follows the regular schedule, or the
+            // sole standing schedule when no regular payment exists.
+            let selected = self
+                .book
+                .promises
+                .regular(promise)
+                .or_else(|| self.book.promises.streams(promise).next());
+            let Some((stream_id, stream)) = selected else {
+                continue;
+            };
+            let source_holding = stream.header.holding;
+            let written = deposit.holding.unwrap_or(source_holding);
             let holding = self
                 .book
                 .resolve_name(self.book.text(written), None)
@@ -2288,7 +2987,7 @@ impl Compiler<'_> {
                         "a deposit is held in an account or owner's holding",
                     ))
                 }
-                Some(holding) if self.book.owner(holding) != self.book.owner(promise.holding) => {
+                Some(holding) if self.book.owner(holding) != self.book.owner(source_holding) => {
                     Some((
                         Code::WrongKind,
                         "the deposit holding belongs to another owner",
@@ -2310,7 +3009,7 @@ impl Compiler<'_> {
             };
             if let Some((code, message)) = problem {
                 self.error(code, deposit.location, message);
-                let template = match self.book.promises[deposit.promise].template {
+                let template = match self.book.stream(stream_id).body.map(|id| id.index()) {
                     Some(template) => template,
                     None => {
                         let template = self.book.flows.len() as u32;
@@ -2326,7 +3025,7 @@ impl Compiler<'_> {
                     }
                 };
                 self.book.flows[template as usize].valid = false;
-                *self.book.promises.template_mut(deposit.promise) = Some(template);
+                *self.book.promises.body_mut(stream_id) = Some(FlowId::new(template));
             }
         }
     }
@@ -2404,7 +3103,16 @@ impl Compiler<'_> {
             let mut reset = LoanReset {
                 every,
                 from,
-                index: self.sym(words.at(5).text),
+                index: {
+                    self.source_use(
+                        SourceKind::ParameterUse,
+                        Location {
+                            file: location.file,
+                            span: words.at(5).span,
+                        },
+                    );
+                    self.sym(words.at(5).text)
+                },
                 margin,
                 cap: None,
                 life: None,
@@ -2476,7 +3184,7 @@ impl Compiler<'_> {
             return;
         }
         let purpose =
-            subject.unwrap_or_else(|| self.purpose_sym(t.at(1).text.trim_start_matches('#')));
+            subject.unwrap_or_else(|| self.reference(Namespace::Purpose, t.at(1), location.file));
         if let Some((limit, _)) = self.amount(t.slice(at..), location) {
             self.book.budgets.push(Budget {
                 purpose,
@@ -2510,7 +3218,7 @@ impl Compiler<'_> {
                     .map(|t| self.sym(t.text))
                     .collect(),
             ),
-            unit if is_unit(unit) => match self.parameter_dimension(unit, location, false)? {
+            unit if is_unit(unit) => match self.parameter_dimension(t.at(2), location, false)? {
                 crate::dimension::Dim::Of(unit) => Range::Amount(Some(unit)),
                 dim => Range::Dimension(dim),
             },
@@ -2519,7 +3227,7 @@ impl Compiler<'_> {
                     .iter()
                     .take_while(|t| !matches!(t.text, "optional" | "some" | "many" | "by"))
                     .filter(|t| t.text != "|")
-                    .map(|t| self.in_space(Namespace::Kind, t.text))
+                    .map(|t| self.reference(Namespace::Kind, t, location.file))
                     .collect(),
             ),
         };
@@ -2542,30 +3250,46 @@ impl Compiler<'_> {
     }
     fn parameter_dimension(
         &mut self,
-        text: &str,
+        token: axiom_syntax::Token<'_>,
         location: Location,
         known: bool,
     ) -> Option<crate::dimension::Dim<Sym>> {
         use crate::dimension::Dim;
-        let mut unit = |text: &str| {
+        let text = token.text;
+        let mut unit = |text: &str, offset: usize| {
             if !is_unit(text) {
                 return None;
             }
-            if known {
+            let name = if known {
                 self.book
                     .names
                     .get(text)
                     .filter(|symbol| self.book.commodities.contains_key(symbol))
             } else {
                 Some(self.sym(text))
+            };
+            if let Some(name) = name {
+                crate::references::add(
+                    &mut self.book.references,
+                    Some(name),
+                    ReferenceKind::Use,
+                    Location {
+                        file: location.file,
+                        span: axiom_syntax::Span {
+                            start: token.span.start + offset as u32,
+                            end: token.span.start + offset as u32 + text.len() as u32,
+                        },
+                    },
+                );
             }
+            name
         };
         let dim = match text.split_once('/') {
-            Some((top, bottom)) if !bottom.contains('/') => unit(top)
-                .zip(unit(bottom))
+            Some((top, bottom)) if !bottom.contains('/') => unit(top, 0)
+                .zip(unit(bottom, top.len() + 1))
                 .map(|(top, bottom)| Dim::Per(top, bottom)),
             Some(_) => None,
-            None => unit(text).map(Dim::Of),
+            None => unit(text, 0).map(Dim::Of),
         };
         if dim.is_none() {
             self.error(
@@ -2584,7 +3308,7 @@ impl Compiler<'_> {
         };
         let Some(token) = t.get(1) else { return };
         let dimension = if let Some(unit) = t.get(2) {
-            let Some(dim) = self.parameter_dimension(unit.text, location, true) else {
+            let Some(dim) = self.parameter_dimension(unit, location, true) else {
                 return;
             };
             Some(dim)
@@ -2599,6 +3323,17 @@ impl Compiler<'_> {
             self.sym(&format!("{}::{}", self.book.text(scope), token.text))
         };
         self.book.parameter_scope.insert((scope, plain), Some(name));
+        self.source_use(
+            SourceKind::ParameterDeclaration(name),
+            Location {
+                file,
+                span: token.span,
+            },
+        );
+        self.reference_context = SourceContext {
+            site: crate::expr::EvaluationSite::CallerDependentTerm,
+            ..Default::default()
+        };
         let mut rows = Vec::new();
         let mut variants = BTreeMap::<Box<[Sym]>, Vec<(Day, u32)>>::new();
         for child in doc.children(node) {
@@ -2714,7 +3449,7 @@ impl Compiler<'_> {
             };
         }
         let value = if tokens.len() == 2 && tokens.at(1).text.contains('/') {
-            let found = self.parameter_dimension(tokens.at(1).text, location, true)?;
+            let found = self.parameter_dimension(tokens.at(1), location, true)?;
             if dimension != Some(found) {
                 self.error(
                     Code::InvalidAmount,
@@ -2801,6 +3536,18 @@ impl Compiler<'_> {
             file,
             span: doc.nodes[node].span,
         };
+        let old_context = std::mem::replace(
+            &mut self.reference_context,
+            SourceContext {
+                origin: Origin::Law(location),
+                receiver: Some(subject),
+                site: crate::expr::EvaluationSite::CallerDependentTerm,
+                locals: self.book.references.len()..self.book.references.len(),
+                ..Default::default()
+            },
+        );
+        let binding_start = self.source_uses.len();
+        let references_start = self.book.references.len();
         let mut rule = Rule {
             scope: self.book.scopes[file as usize],
             anchor: self.anchor(file, words),
@@ -2871,29 +3618,25 @@ impl Compiler<'_> {
                             self.error(Code::Syntax, location, error.to_string());
                             return;
                         }
-                        let unavailable =
-                            self.book
-                                .expression(expression)
-                                .program()
-                                .ok()
-                                .and_then(|program| {
-                                    program.name_hints().find_map(|(_, text, hint)| {
-                                        (!matches!(
-                                            hint,
-                                            crate::expr::NameHint::Lookup
-                                                | crate::expr::NameHint::Unit
-                                                | crate::expr::NameHint::Endpoint
-                                                | crate::expr::NameHint::ParameterLookup
-                                        ))
-                                        .then(|| crate::expr::ContextName::lookup(text))
-                                        .flatten()
-                                        .filter(|name| {
-                                            name.availability(crate::expr::EvaluationSite::Deadline)
-                                                == crate::expr::Availability::Unavailable
-                                        })
-                                        .map(|_| text.to_owned())
-                                    })
-                                });
+                        let mut unavailable = None;
+                        if let Ok(program) = self.book.expression(expression).program() {
+                            program.visit_name_uses(|usage| {
+                                if matches!(
+                                    usage.kind,
+                                    crate::expr::NameUseKind::Value {
+                                        role: crate::expr::NameRole::Expression,
+                                        ..
+                                    }
+                                ) && crate::expr::ContextName::lookup(usage.text()).is_some_and(
+                                    |name| {
+                                        name.availability(crate::expr::EvaluationSite::Deadline)
+                                            == crate::expr::Availability::Unavailable
+                                    },
+                                ) {
+                                    unavailable.get_or_insert_with(|| usage.text().to_owned());
+                                }
+                            });
+                        }
                         if let Some(name) = unavailable {
                             self.error(
                                 Code::Law,
@@ -2909,6 +3652,10 @@ impl Compiler<'_> {
                 _ => self.rule_step(doc, file, child, &mut rule.steps),
             }
         }
+        for use_ in &mut self.source_uses[binding_start..] {
+            use_.context.site = crate::expr::EvaluationSite::Law(rule.trigger);
+        }
+        self.reference_context = old_context;
         let derives = rule
             .steps
             .iter()
@@ -2922,6 +3669,8 @@ impl Compiler<'_> {
         if derives && (rule.trigger != Trigger::Post || judges) {
             self.error(Code::WrongKind, location,
                 "a deriving law needs on flow and may contain guards and bindings; put judgments in another law");
+            self.book.references.truncate(references_start);
+            self.source_uses.truncate(binding_start);
             return;
         }
         self.book.rules.push(rule);
@@ -3078,10 +3827,17 @@ impl Compiler<'_> {
                         );
                         return None;
                     }
-                    Instruction::Let {
-                        name: self.sym(words.get(1)?.text),
-                        expression: self.source_expression(words.slice(3..), location.file),
-                    }
+                    let name = self.sym(words.get(1)?.text);
+                    let expression = self.source_expression(words.slice(3..), location.file);
+                    let token = words.get(1)?;
+                    self.book.references.push(Reference {
+                        target: ReferenceTarget::LocalDeclaration(token.span.start),
+                        location: Location {
+                            file: location.file,
+                            span: token.span,
+                        },
+                    });
+                    Instruction::Let { name, expression }
                 }
                 "count" => {
                     let at = words.iter().position(|word| word.text == "as")?;
@@ -3096,11 +3852,14 @@ impl Compiler<'_> {
                         .iter()
                         .position(|word| word.text == "as")
                         .and_then(|at| words.get(at + 1))
-                        .map(|word| self.sym(word.text))
+                        .map(|word| {
+                            self.reference(Namespace::Purpose, word, location.file);
+                            self.sym(word.text)
+                        })
                         .unwrap_or(Sym(0));
                     Instruction::Owe {
                         expression: self.source_expression(words.slice(1..at), location.file),
-                        to: self.sym(words.get(at + 1)?.text),
+                        to: self.endpoint(words.get(at + 1)?, location.file),
                         purpose,
                         penalty: false,
                         due: words.iter().position(|word| word.text == "by").map(|at| {
@@ -3148,7 +3907,18 @@ impl Compiler<'_> {
             file,
             span: doc.nodes[node].span,
         };
-        let Some(flow) = self.derived(words.slice(1..), location) else {
+        let old_context = std::mem::replace(
+            &mut self.reference_context,
+            SourceContext {
+                origin: Origin::Also(location),
+                receiver: Some(subject),
+                site: crate::expr::EvaluationSite::Law(Trigger::Post),
+                ..Default::default()
+            },
+        );
+        let flow = self.derived(words.slice(1..), location);
+        self.reference_context = old_context;
+        let Some(flow) = flow else {
             return;
         };
         let anchor = self.anchor(file, words);
@@ -3178,8 +3948,8 @@ impl Compiler<'_> {
             );
             return None;
         };
-        let mut from = (arrow == 1).then(|| self.sym(words.at(0).text));
-        let mut to = Some(self.sym(words.at(arrow + 1).text));
+        let mut from = (arrow == 1).then(|| self.endpoint(words.at(0), location.file));
+        let mut to = Some(self.endpoint(words.at(arrow + 1), location.file));
         if words.at(arrow).text == "<-" {
             std::mem::swap(&mut from, &mut to);
         }
@@ -3190,13 +3960,13 @@ impl Compiler<'_> {
         let purpose = words
             .get(end)
             .and_then(|token| token.text.strip_prefix('#'))
-            .map(|text| self.purpose_sym(text))
+            .map(|_| self.reference(Namespace::Purpose, words.at(end), location.file))
             .unwrap_or(Sym(0));
         let object = words
             .slice(end..)
             .windows(2)
             .find(|pair| pair.at(0).text == "of")
-            .map(|pair| self.sym(pair.at(1).text))
+            .map(|pair| self.endpoint(pair.at(1), location.file))
             .unwrap_or(Sym(0));
         Some(DerivedFlow {
             from,
@@ -3303,6 +4073,14 @@ impl Compiler<'_> {
         }
         let attempted_roles =
             crate::addresses::place_roles(&mut self.book, &mut self.expression_ids);
+        // All names are known before resolution, so file traversal order cannot
+        // turn a declaration below its use into a different economic endpoint.
+        self.bind_addresses();
+        if self.implied_entities(docs) {
+            let index = std::mem::take(&mut self.book.address_names);
+            let mentions = address_mentions(&self.book);
+            self.book.address_names = index.rebind(&self.book, mentions);
+        }
         let me = self.book.names.get_in(Namespace::Value, "me").unwrap();
         self.book.owners.insert(me);
         let mut declared_owners = Vec::new();
@@ -3357,24 +4135,7 @@ impl Compiler<'_> {
                 &self.book,
                 &attempted_roles,
             ));
-        // All names are known before resolution, so file traversal order cannot
-        // turn a declaration below its use into a different economic endpoint.
         let declared: Vec<_> = self.book.definitions.keys().copied().collect();
-        let mentions = self
-            .book
-            .names
-            .iter()
-            .filter(|(name, _)| name.namespace() == Namespace::Value)
-            .map(|(_, text)| text)
-            .chain(
-                self.book
-                    .expressions
-                    .iter()
-                    .filter_map(|expression| expression.program().ok())
-                    .flat_map(|program| program.names())
-                    .map(|name| name.split_once('.').map_or(name, |(head, _)| head)),
-            );
-        self.book.address_names = crate::addresses::Index::compile(&self.book, mentions);
         let index = &self.book.address_names;
         let names = &self.book.names;
         let resolve = |name: Sym, day: Option<Day>| -> Result<Sym, Code> {
@@ -3510,8 +4271,9 @@ impl Compiler<'_> {
                 Some(event.day),
             );
         }
-        let mut link_parts = |parts: &mut [crate::flow::Part], day| {
+        let mut link_parts = |parts: &mut [crate::flow::Part], day, default_payee: Sym| {
             for part in parts {
+                let explicit_payee = part.attribution.payee != Sym(0);
                 link(
                     &mut part.from,
                     &mut part.to,
@@ -3522,6 +4284,9 @@ impl Compiler<'_> {
                     Action::Transfer,
                     day,
                 );
+                if !explicit_payee && default_payee != Sym(0) {
+                    part.attribution.payee = default_payee;
+                }
             }
         };
         for event in &self.book.events {
@@ -3529,22 +4294,45 @@ impl Compiler<'_> {
                 link_parts(
                     &mut self.book.parts[self.book.flows[flow as usize].parts.clone()],
                     Some(event.day),
+                    event.attribution.payee,
                 );
             }
         }
-        for flow in self
-            .book
-            .promises
-            .iter()
-            .filter_map(|promise| promise.template)
-        {
-            link_parts(
-                &mut self.book.parts[self.book.flows[flow as usize].parts.clone()],
-                None,
-            );
+        for contract in self.book.promises.iter() {
+            let party = resolve(contract.party, None).unwrap_or(contract.party);
+            for (_, stream) in self.book.promises.streams(contract) {
+                if let Some(body) = stream.body {
+                    link_parts(
+                        &mut self.book.parts[self.book.flows[body.index() as usize].parts.clone()],
+                        None,
+                        party,
+                    );
+                }
+            }
         }
-        for (holding, party, object, location) in self.book.promises.endpoints_mut() {
-            for name in [holding, party, object] {
+        for event in &self.book.events {
+            if event.action == Action::Keep
+                && let Some(body) = self
+                    .book
+                    .promises
+                    .written(event.anchor)
+                    .and_then(|w| w.body)
+            {
+                let party = self
+                    .book
+                    .promises
+                    .get(event.from)
+                    .map(|c| resolve(c.party, None).unwrap_or(c.party))
+                    .unwrap_or(Sym(0));
+                link_parts(
+                    &mut self.book.parts[self.book.flows[body.index() as usize].parts.clone()],
+                    Some(event.day),
+                    party,
+                );
+            }
+        }
+        for (holding, object, location) in self.book.promises.headers_mut() {
+            for name in [holding, object] {
                 match resolve(*name, None) {
                     Ok(canonical) => *name = canonical,
                     Err(code) => problems.push(Diagnostic::error(
@@ -3556,6 +4344,16 @@ impl Compiler<'_> {
                         ),
                     )),
                 }
+            }
+        }
+        for (party, location) in self.book.promises.parties_mut() {
+            match resolve(*party, None) {
+                Ok(canonical) => *party = canonical,
+                Err(code) => problems.push(Diagnostic::error(
+                    code,
+                    location,
+                    "unknown or ambiguous contract party",
+                )),
             }
         }
         self.book.diagnostics.extend(problems);
@@ -3629,16 +4427,46 @@ impl Compiler<'_> {
         for (event, owner) in self.book.events.iter_mut().zip(owners) {
             event.attribution.owner = owner;
         }
-        crate::references::compile(
+        crate::references::resolve(
             &mut self.book,
             docs,
-            self.active,
             self.sources.len(),
-            &self.terms,
-            &mut self.source_expressions,
+            std::mem::take(&mut self.source_uses),
         );
     }
 }
+fn address_mentions(book: &Book) -> impl Iterator<Item = &str> {
+    book.names
+        .iter()
+        .filter(|(name, _)| name.namespace() == Namespace::Value)
+        .map(|(_, text)| text)
+        .chain(
+            book.expressions
+                .iter()
+                .filter_map(|expression| expression.program().ok())
+                .flat_map(|program| program.names())
+                .map(|name| name.split_once('.').map_or(name, |(head, _)| head)),
+        )
+}
+
+fn path_spellings<'a>(paths: impl Iterator<Item = &'a str>) -> std::collections::BTreeSet<&'a str> {
+    let mut result = BTreeSet::new();
+    for path in paths {
+        for end in path
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .chain(std::iter::once(path.len()))
+        {
+            let prefix = &path[..end];
+            result.insert(prefix);
+            for (at, _) in prefix.match_indices('/') {
+                result.insert(&prefix[at + 1..]);
+            }
+        }
+    }
+    result
+}
+
 fn joined(tokens: Tokens<'_, '_>) -> String {
     let size =
         tokens.iter().map(|token| token.text.len()).sum::<usize>() + tokens.len().saturating_sub(1);
@@ -3715,4 +4543,8 @@ pub(crate) fn parameter_value_start(words: Tokens<'_, '_>) -> usize {
         split += 1;
     }
     split
+}
+
+fn word<'s>(tokens: Tokens<'_, 's>, index: usize) -> &'s str {
+    tokens.get(index).map_or("", |t| t.text)
 }

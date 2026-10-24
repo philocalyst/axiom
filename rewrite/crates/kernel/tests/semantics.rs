@@ -462,7 +462,11 @@ fn named_weekdays_and_annual_dates_anchor_the_calendar_instead_of_the_start_day(
         let promise = &snapshot.book().promises[0];
         let actual: Vec<_> = snapshot
             .book()
-            .scheduled_days(promise, day(from), day(until))
+            .scheduled_days(
+                snapshot.book().promises.regular(promise).unwrap().1,
+                day(from),
+                day(until),
+            )
             .map(|day| day.to_string())
             .collect();
         assert_eq!(actual, expected, "{schedule}");
@@ -585,8 +589,12 @@ fn inherited_temporal_terms_and_local_precedence_share_schedule_boundaries() {
         Temporal::compile(vec![layer("2026-02-01", "2026-02-28", false)]).unwrap(),
     );
     let schedule = |book: &Book| {
-        book.scheduled_days(&book.promises[0], day("2026-01-01"), day("2026-03-31"))
-            .collect::<Vec<_>>()
+        book.scheduled_days(
+            book.promises.regular(&book.promises[0]).unwrap().1,
+            day("2026-01-01"),
+            day("2026-03-31"),
+        )
+        .collect::<Vec<_>>()
     };
     assert_eq!(schedule(&book), [day("2026-01-01"), day("2026-03-01")]);
     book.terms.insert(

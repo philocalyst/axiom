@@ -270,8 +270,13 @@ fn dates_recur_from_the_original_calendar_day() {
     let s = snapshot(
         "account checking : bank\ncontract bill\n  10 USD monthly on 31 from checking\n  from 2026-01-31\n  until 2026-04-30\n",
     );
-    let days: Vec<_> = s.book().promises[0]
-        .due_days(day("2026-01-01"), day("2026-12-31"))
+    let days: Vec<_> = s
+        .book()
+        .scheduled_days(
+            s.book().promises.regular(&s.book().promises[0]).unwrap().1,
+            day("2026-01-01"),
+            day("2026-12-31"),
+        )
         .collect();
     assert_eq!(
         days,

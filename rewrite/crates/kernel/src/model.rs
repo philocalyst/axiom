@@ -2,14 +2,13 @@ pub use crate::expr::ExprId;
 use crate::scalar::{Day, Money, Quantity, Span as CalendarSpan};
 use axiom_syntax::Span;
 use serde::{Deserialize, Serialize};
-use smallvec::SmallVec;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 use string_interner::{DefaultStringInterner, Symbol, symbol::SymbolU32};
 mod contracts;
-pub use contracts::Contracts;
+pub use contracts::*;
 
 #[derive(
     Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize,
@@ -299,7 +298,7 @@ pub enum Action {
     Split,
     Keep,
     /// Generated occurrence intent; it can never become a loan advance.
-    Installment(Day),
+    Installment(StreamId),
     Change,
     End,
     Waive,
@@ -479,56 +478,20 @@ impl Landing {
         }
     }
 }
-#[derive(Clone, Debug)]
-pub struct Promise {
-    pub name: Sym,
-    pub party: Sym,
-    pub holding: Sym,
-    pub amount: Quantity,
-    pub incoming: bool,
-    pub cadence: Cadence,
-    pub on: SmallVec<[Landing; 2]>,
-    pub start: Day,
-    pub end: Day,
-    pub purpose: Sym,
-    pub object: Sym,
-    pub grace: Option<CalendarSpan>,
-    pub deadline: Option<CalendarSpan>,
-    pub location: Location,
-    pub anchor: Anchor,
-    pub template: Option<u32>,
-    pub loan: Option<Box<Loan>>,
-    pub rising: Money,
-}
-impl Promise {
-    /// Matching reach uses whole days, with a calendar month counted as 31.
-    /// A deadline is a separate promise about when payment becomes overdue.
-    pub fn reach(&self) -> i64 {
-        self.grace.map_or_else(
-            || match self.cadence {
-                Cadence::Days(days) => i64::from(days) / 2,
-                Cadence::Months(months) => i64::from(months) * 31 / 2,
-                Cadence::TwiceMonthly => 15,
-            },
-            |span| (i64::from(span.months) * 31 + i64::from(span.days)).max(0),
-        )
-    }
-    pub fn missed_on(&self, due: Day) -> Option<Day> {
-        let reach = due.add_days(self.reach())?;
-        let deadline = match self.deadline {
-            Some(span) => span.after(due)?,
-            None => reach,
-        };
-        reach.max(deadline).add_days(1)
-    }
-    /// Iterate from an arithmetic index into the schedule. Neither a long time
-    /// span nor a forecast allocates a vector of calendar occurrences.
-    pub fn due_days(&self, from: Day, until: Day) -> Occurrences<'_> {
-        Occurrences::new(self, from, until)
-    }
+/// The same calendar iterator serves written contracts and inferred habits.
+pub fn calendar_days(
+    cadence: Cadence,
+    on: &[Landing],
+    anchor: Day,
+    from: Day,
+    until: Day,
+) -> Occurrences<'_> {
+    Occurrences::new(cadence, on, anchor, from, until)
 }
 pub struct Occurrences<'a> {
-    promise: &'a Promise,
+    cadence: Cadence,
+    on: &'a [Landing],
+    anchor: Day,
     from: Day,
     until: Day,
     next: Option<Day>,
@@ -537,21 +500,17 @@ pub struct Occurrences<'a> {
     last: Option<Day>,
 }
 impl<'a> Occurrences<'a> {
-    fn new(promise: &'a Promise, from: Day, until: Day) -> Self {
-        let from = from.max(promise.start);
-        let until = until.min(promise.end);
-        let next = if let Cadence::Days(step) = promise.cadence {
+    fn new(cadence: Cadence, on: &'a [Landing], anchor: Day, from: Day, until: Day) -> Self {
+        let next = if let Cadence::Days(step) = cadence {
             if step == 0 {
                 None
             } else {
-                let anchor = if let [Landing::Weekday(weekday)] = promise.on.as_slice() {
+                let anchor = if let [Landing::Weekday(weekday)] = on {
                     // 1970-01-01 was Thursday, with Monday numbered zero.
-                    let start_weekday = (promise.start.0 as i64 + 3).rem_euclid(7);
-                    promise
-                        .start
-                        .add_days((i64::from(*weekday) - start_weekday).rem_euclid(7))
+                    let start_weekday = (anchor.0 as i64 + 3).rem_euclid(7);
+                    anchor.add_days((i64::from(*weekday) - start_weekday).rem_euclid(7))
                 } else {
-                    Some(promise.start)
+                    Some(anchor)
                 };
                 anchor.and_then(|anchor| {
                     let elapsed = (from.0 as i64 - anchor.0 as i64).max(0);
@@ -562,23 +521,21 @@ impl<'a> Occurrences<'a> {
         } else {
             None
         };
-        let step = match promise.cadence {
+        let step = match cadence {
             Cadence::Months(step) => step.max(1) as i32,
             _ => 1,
         };
-        let anchor_month = if promise
-            .on
-            .iter()
-            .any(|on| matches!(on, Landing::Annual { .. }))
-        {
+        let anchor_month = if on.iter().any(|on| matches!(on, Landing::Annual { .. })) {
             1
         } else {
-            promise.start.month()
+            anchor.month()
         };
-        let delta = (from.year() - promise.start.year()) * 12 + from.month() as i32
-            - i32::from(anchor_month);
+        let delta =
+            (from.year() - anchor.year()) * 12 + from.month() as i32 - i32::from(anchor_month);
         Self {
-            promise,
+            cadence,
+            on,
+            anchor,
             from,
             until,
             next,
@@ -594,34 +551,33 @@ impl Iterator for Occurrences<'_> {
         if self.from > self.until {
             return None;
         }
-        if let Cadence::Days(step) = self.promise.cadence {
+        if let Cadence::Days(step) = self.cadence {
             let day = self.next.filter(|d| *d <= self.until)?;
             self.next = day.add_days(step as i64);
             return Some(day);
         }
-        let step = match self.promise.cadence {
+        let step = match self.cadence {
             Cadence::Months(step) => step.max(1) as i32,
             _ => 1,
         };
-        if self.promise.on.is_empty() {
+        if self.on.is_empty() {
             return None;
         }
         loop {
             let anchor = if self
-                .promise
                 .on
                 .iter()
                 .any(|on| matches!(on, Landing::Annual { .. }))
             {
-                Day::ymd(self.promise.start.year(), 1, 1)?
+                Day::ymd(self.anchor.year(), 1, 1)?
             } else {
-                self.promise.start.month_start()
+                self.anchor.month_start()
             };
             let base = anchor.add_months(self.month)?;
             if base > self.until {
                 return None;
             }
-            let (month, raw) = match self.promise.on[self.slot] {
+            let (month, raw) = match self.on[self.slot] {
                 Landing::Day(day) => (base.month(), day),
                 Landing::Annual { month, day } => (month, day),
                 Landing::Weekday(_) => return None,
@@ -638,7 +594,7 @@ impl Iterator for Occurrences<'_> {
                 if raw == 0 { last } else { raw.min(last) },
             )?;
             self.slot += 1;
-            if self.slot == self.promise.on.len() {
+            if self.slot == self.on.len() {
                 self.slot = 0;
                 self.month = self.month.checked_add(step)?;
             }
@@ -651,7 +607,7 @@ impl Iterator for Occurrences<'_> {
 }
 #[derive(Clone, Debug)]
 pub struct Loan {
-    pub principal: Money,
+    pub principal: Quantity,
     pub annual_rate: Money,
     pub payments: u32,
     pub originated: Day,
@@ -889,43 +845,58 @@ impl Parameter {
 pub enum Declaration<'a> {
     Definition(&'a Definition),
     Parameter(&'a Parameter),
+    Input(InputId, &'a Input),
 }
 impl Declaration<'_> {
     pub fn binding(self) -> Binding {
         match self {
             Self::Definition(d) => Binding::Global(d.name),
             Self::Parameter(p) => Binding::Parameter(p.name),
+            Self::Input(id, _) => Binding::Input(id),
         }
     }
     pub fn name(self) -> Sym {
         match self {
             Self::Definition(d) => d.name,
             Self::Parameter(p) => p.name,
+            Self::Input(_, i) => i.name,
         }
     }
     pub fn location(self) -> Location {
         match self {
             Self::Definition(d) => d.location,
             Self::Parameter(p) => p.location,
+            Self::Input(_, i) => i.location,
         }
     }
     pub fn is_authored(self) -> bool {
         match self {
             Self::Definition(d) => d.anchor != Anchor::default(),
-            Self::Parameter(_) => true,
+            Self::Parameter(_) | Self::Input(..) => true,
         }
     }
     pub fn identifier(self, book: &Book) -> Option<Location> {
         let location = self.location();
+        if matches!(self, Self::Input(..)) {
+            return Some(location);
+        }
         let source = book.source(location.file)?;
         let doc = source.document();
         let node = doc
             .nodes
-            .partition_point(|node| node.span.start < location.span.start);
-        (doc.nodes.get(node)?.span.start == location.span.start).then_some(Location {
-            file: location.file,
-            span: doc.words(node).get(1)?.span,
-        })
+            .partition_point(|node| node.span.start <= location.span.start)
+            .checked_sub(1)?;
+        if doc.nodes[node].span == location.span {
+            Some(Location {
+                file: location.file,
+                span: doc.words(node).get(1)?.span,
+            })
+        } else {
+            let token = doc
+                .lexemes
+                .partition_point(|token| token.span.start < location.span.start);
+            (doc.tokens().get(token)?.span == location.span).then_some(location)
+        }
     }
 }
 #[derive(Clone, Debug)]
@@ -960,8 +931,10 @@ pub enum ReferenceKind {
     Use,
     Qualifier,
     ImplicitKind,
+    ImplicitParty,
     Local,
     Parameter,
+    Input,
     Literal,
     LateBound,
     Unresolved,
@@ -973,11 +946,15 @@ impl ReferenceKind {
     pub const fn is_symbol(self) -> bool {
         matches!(
             self,
-            Self::Declaration | Self::Use | Self::Qualifier | Self::ImplicitKind
+            Self::Declaration
+                | Self::Use
+                | Self::Qualifier
+                | Self::ImplicitKind
+                | Self::ImplicitParty
         )
     }
     pub const fn is_cursor(self) -> bool {
-        !matches!(self, Self::ImplicitKind)
+        !matches!(self, Self::ImplicitKind | Self::ImplicitParty)
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -990,9 +967,12 @@ pub enum Binding {
     Global(Sym),
     Local(LocalOrigin),
     Parameter(Sym),
+    Input(InputId),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReferenceTarget {
+    InputDeclaration(InputId),
+    InputUse(InputId),
     ParameterDeclaration(Sym),
     ParameterUse(Sym),
     ParameterLateBound,
@@ -1001,6 +981,7 @@ pub enum ReferenceTarget {
     Use(Sym),
     Qualifier(Sym),
     ImplicitKind(Sym),
+    ImplicitParty(Sym),
     /// A law local belongs to the occurrence's file. The payload selects the
     /// declaration name's byte start; an initializer still sees earlier lets.
     LocalDeclaration(u32),
@@ -1020,7 +1001,7 @@ impl Reference {
         use ReferenceTarget::*;
         match self.target {
             Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name)
-            | LateBound(name) | Unresolved(name) => Some(name),
+            | ImplicitParty(name) | LateBound(name) | Unresolved(name) => Some(name),
             _ => None,
         }
     }
@@ -1030,8 +1011,10 @@ impl Reference {
             Declaration(_) => ReferenceKind::Declaration,
             Use(_) => ReferenceKind::Use,
             ParameterDeclaration(_) | ParameterUse(_) => ReferenceKind::Parameter,
+            InputDeclaration(_) | InputUse(_) => ReferenceKind::Input,
             Qualifier(_) => ReferenceKind::Qualifier,
             ImplicitKind(_) => ReferenceKind::ImplicitKind,
+            ImplicitParty(_) => ReferenceKind::ImplicitParty,
             LocalDeclaration(_) | LocalUse(_) => ReferenceKind::Local,
             Literal => ReferenceKind::Literal,
             LateBound(_) | ParameterLateBound => ReferenceKind::LateBound,
@@ -1044,15 +1027,16 @@ impl Reference {
             ReferenceTarget::Declaration(_)
                 | ReferenceTarget::LocalDeclaration(_)
                 | ReferenceTarget::ParameterDeclaration(_)
+                | ReferenceTarget::InputDeclaration(_)
         )
     }
     pub fn binding(&self) -> Option<Binding> {
         use ReferenceTarget::*;
         match self.target {
             ParameterDeclaration(name) | ParameterUse(name) => Some(Binding::Parameter(name)),
-            Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name) => {
-                Some(Binding::Global(name))
-            }
+            InputDeclaration(id) | InputUse(id) => Some(Binding::Input(id)),
+            Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name)
+            | ImplicitParty(name) => Some(Binding::Global(name)),
             LocalDeclaration(declaration) | LocalUse(declaration) => {
                 Some(Binding::Local(LocalOrigin {
                     file: self.location.file,
@@ -1167,6 +1151,11 @@ impl Book {
             Binding::Global(name) => self.definitions.get(&name).map(Declaration::Definition),
             Binding::Parameter(name) => self.parameters.get(&name).map(Declaration::Parameter),
             Binding::Local(_) => None,
+            Binding::Input(id) => self
+                .promises
+                .inputs
+                .get(id.index())
+                .map(|i| Declaration::Input(id, i)),
         }
     }
     pub fn declarations(&self) -> impl Iterator<Item = Declaration<'_>> {
@@ -1174,6 +1163,13 @@ impl Book {
             .values()
             .map(Declaration::Definition)
             .chain(self.parameters.values().map(Declaration::Parameter))
+            .chain(
+                self.promises
+                    .inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| Declaration::Input(InputId(i as u32), v)),
+            )
             .filter(|declaration| declaration.is_authored())
     }
     pub fn binding_declaration(&self, binding: Binding) -> Option<Location> {
@@ -1206,6 +1202,22 @@ impl Book {
         self.parameters
             .get(&sym)
             .ok_or_else(|| crate::expr::Error::Unknown(name.into()))
+    }
+    /// A literal key belongs to the table selected in the caller's source scope.
+    pub(crate) fn parameter_word(&self, scope: Sym, callee: &str, word: &str) -> Option<Sym> {
+        let name = self.names.get(callee)?;
+        if !self.parameters.contains_key(&name)
+            && !self.parameter_scope.contains_key(&(scope, name))
+        {
+            return None;
+        }
+        let parameter = self.parameter_in(scope, callee).ok()?;
+        let word = self.names.get_in(Namespace::Value, word)?;
+        parameter
+            .variants
+            .keys()
+            .any(|keys| keys.contains(&word))
+            .then_some(word)
     }
     /// Resolve a written call through its canonical reference, or its surviving
     /// law/source occasion while an editor is completing the arguments.
@@ -1251,6 +1263,19 @@ impl Book {
     pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names.bound(&self.names, text, day)
     }
+    /// Resolve a constant in an expression after its lexical and contextual names.
+    /// Endpoint grammar keeps its separate value/address resolution boundary.
+    pub fn constant_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
+        if let Some(kind) = self.names.get_in(Namespace::Kind, text)
+            && self.definitions.contains_key(&kind)
+        {
+            return Ok(Some(kind));
+        }
+        Ok(self
+            .bound_name(text, day)?
+            .filter(|name| self.definitions.contains_key(name) || text.starts_with('^')))
+    }
+
     /// Bind a new input such as a query target once, before evaluating its rows.
     pub fn resolve_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names
@@ -1313,6 +1338,41 @@ impl Book {
     pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef> {
         self.property_run(name, self.names.get(key), day).1
     }
+    pub(crate) fn property_expression(
+        &self,
+        subject: Sym,
+        key: Sym,
+        id: ExprId,
+        day: Day,
+    ) -> PropertyRef {
+        if crate::schema::slot(self, subject, key)
+            .is_some_and(|s| matches!(s.range, crate::schema::Range::Bool))
+            && let Ok(program) = self.expression(id).program()
+            && let Some(word) = program.single_name()
+            && matches!(word, "true" | "false")
+        {
+            return PropertyRef::Value(crate::expr::Value::Bool(word == "true"));
+        }
+        let literal = crate::schema::slot(self, subject, key)
+            .filter(|slot| slot.max == Some(1))
+            .and_then(|slot| {
+                let word = self.expression(id).program().ok()?.single_name()?;
+                match &slot.range {
+                    crate::schema::Range::Words(words) => {
+                        words.iter().copied().find(|&name| self.text(name) == word)
+                    }
+                    crate::schema::Range::Kinds(kinds)
+                        if kinds.iter().all(|&kind| self.is_a(kind, "entity")) =>
+                    {
+                        self.bound_name(word, Some(day)).ok().flatten()
+                    }
+                    _ => None,
+                }
+            });
+        literal.map_or(PropertyRef::Expression(id), |name| {
+            PropertyRef::Value(crate::expr::Value::Name(name))
+        })
+    }
     fn property_run(&self, name: Sym, key: Option<Sym>, day: Day) -> (Day, Option<PropertyRef>) {
         let Some(key) = key else {
             return (Day::MAX, None);
@@ -1328,7 +1388,9 @@ impl Book {
                         through,
                         Some(match &layer.value {
                             Term::Value(value) => PropertyRef::Value(*value),
-                            Term::Expression(id) => PropertyRef::Expression(*id),
+                            Term::Expression(id) => {
+                                self.property_expression(current, key, *id, day)
+                            }
                         }),
                     );
                 }
@@ -1337,28 +1399,12 @@ impl Book {
                 break;
             };
             if let Some(property) = definition.properties.get(&key) {
-                // Validated single entity roles are lexical facts. Rule locals
-                // cannot replace the entity named by a declaration's role line.
-                let entity = crate::schema::slot(self, current, key)
-                    .filter(|slot| {
-                        slot.max == Some(1)
-                            && matches!(&slot.range, crate::schema::Range::Kinds(kinds)
-                        if kinds.iter().all(|&kind| self.is_a(kind, "entity")))
-                    })
-                    .and_then(|_| {
-                        self.bound_name(self.expression_text(property.value), Some(day))
-                            .ok()
-                            .flatten()
-                    });
                 return (
                     through,
-                    Some(
-                        entity.map_or(PropertyRef::Expression(property.value), |name| {
-                            PropertyRef::Value(crate::expr::Value::Name(name))
-                        }),
-                    ),
+                    Some(self.property_expression(current, key, property.value, day)),
                 );
             }
+
             if definition.kind == current || definition.kind == Sym(0) {
                 break;
             }
@@ -1390,63 +1436,6 @@ impl Book {
             .property_at(subject, "active", day)
             .is_some_and(|value| value.inactive(self))
     }
-    pub(crate) fn valid_promise(&self, promise: &Promise) -> bool {
-        promise
-            .template
-            .is_none_or(|id| self.flows[id as usize].valid)
-    }
-    pub fn scheduled_days<'a>(
-        &'a self,
-        promise: &'a Promise,
-        from: Day,
-        until: Day,
-    ) -> impl Iterator<Item = Day> + 'a {
-        let valid = self.valid_promise(promise);
-        self.property_segments(promise.name, "active", from, until)
-            .filter(move |(_, _, value)| valid && !value.is_some_and(|value| value.inactive(self)))
-            .flat_map(move |(from, until, _)| promise.due_days(from, until))
-    }
-    /// Financial occurrence support is finite for loans and shared by monitors
-    /// and forecasts; ordinary contracts retain their calendar iterator.
-    pub fn occurrence_days<'a>(
-        &'a self,
-        promise: &'a Promise,
-        from: Day,
-        until: Day,
-    ) -> impl Iterator<Item = Day> + 'a {
-        let valid = self.valid_promise(promise);
-        let schedule = self.loan_schedule(promise.name);
-        schedule
-            .into_iter()
-            .flat_map(move |schedule| {
-                schedule
-                    .entries_in(from..=until)
-                    .iter()
-                    .filter(|entry| matches!(entry.kind, crate::ledger::LoanEntryKind::Pay(_)))
-                    .map(|entry| entry.day)
-            })
-            .chain(
-                schedule
-                    .is_none()
-                    .then_some(())
-                    .into_iter()
-                    .flat_map(move |_| self.scheduled_days(promise, from, until)),
-            )
-            .filter(move |_| valid)
-    }
-    /// One line identifies one nearest owed day; ties choose the earlier day.
-    pub fn keeps(&self, promise: &Promise, day: Day) -> Option<Day> {
-        if day < promise.start || day > promise.end || !self.active_at(promise.name, day) {
-            return None;
-        }
-        let reach = promise.reach();
-        self.scheduled_days(
-            promise,
-            day.add_days(-reach).unwrap_or(Day::MIN),
-            day.add_days(reach).unwrap_or(Day::MAX),
-        )
-        .min_by_key(|due| ((i64::from(due.0) - i64::from(day.0)).abs(), *due))
-    }
     /// Temporal control facts do not establish the journal's observation window.
     pub fn observation_start(&self) -> Option<Day> {
         self.events
@@ -1465,40 +1454,6 @@ impl Book {
                 )
             })
             .map(|event| event.day)
-    }
-    pub fn promise_amount(&self, promise: &Promise, day: Day) -> Result<Quantity, Code> {
-        if let Some(schedule) = self.loan_schedule(promise.name) {
-            let entry = schedule.payment(day).ok_or(Code::InvalidDate)?;
-            return Ok(Quantity::new(
-                entry
-                    .interest
-                    .checked_add(entry.principal)
-                    .ok_or(Code::Overflow)?,
-                promise.amount.unit,
-            ));
-        }
-        let mut amount = match self.property_at(promise.name, "amount", day) {
-            Some(PropertyRef::Value(crate::expr::Value::Number(value, unit, _))) => {
-                Quantity::new(value, unit)
-            }
-            _ => promise.amount,
-        };
-        if promise.rising > Money::ZERO && promise.start != Day::MIN {
-            let years = (day.year()
-                - promise.start.year()
-                - i32::from(
-                    (day.month(), day.day()) < (promise.start.month(), promise.start.day()),
-                ))
-            .max(0);
-            let factor = Money::ONE
-                .checked_add(promise.rising)
-                .ok_or(Code::Overflow)?;
-            for _ in 0..years {
-                amount.value = amount.value.checked_mul(factor).ok_or(Code::Overflow)?;
-            }
-            amount = amount.rounded(self.precision(amount.unit));
-        }
-        Ok(amount)
     }
     pub fn is_a(&self, name: Sym, ancestor: &str) -> bool {
         if self.text(name) == ancestor {

@@ -1,8 +1,8 @@
 //! Semantic source edits. Recompilation proves that every existing reference
 //! and declaration keeps its binding before an editor receives a workspace edit.
 use crate::{
-    Binding, Book, CodeScope, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity,
-    Snapshot, Sort, Span, Sym,
+    Binding, Book, CodeScope, Edit, Escalation, FileEdit, Location, Namespace, Payment,
+    ReferenceKind, Severity, Snapshot, Sort, Span, StreamKind, Sym,
 };
 use std::collections::BTreeMap;
 
@@ -113,43 +113,44 @@ fn word_collision(book: &Book, name: Sym) -> bool {
     {
         return false;
     }
-    let word = book.text(name);
-    book.rules.iter().any(|rule| {
-        rule.steps
-            .iter()
-            .flat_map(|step| step.kind.expressions())
-            .any(|id| {
-                book.expression(id).program().is_ok_and(|program| {
-                    program.name_hints().any(|(_, name, hint)| {
-                        if !crate::references::field_words(book, Some(rule.subject), name, word) {
-                            return false;
-                        }
-                        match hint {
-                            crate::expr::NameHint::Parameter(_)
-                            | crate::expr::NameHint::ParameterLookup => false,
-                            crate::expr::NameHint::Compare {
-                                other,
-                                membership: false,
-                            } => {
-                                !crate::references::field_words(
-                                    book,
-                                    Some(rule.subject),
-                                    name,
-                                    other,
-                                ) && !crate::references::field_words(
-                                    book,
-                                    Some(rule.subject),
-                                    other,
-                                    word,
-                                )
-                            }
-                            _ => true,
-                        }
-                    })
-                })
-            })
+    let fields: std::collections::BTreeSet<_> = book
+        .definitions
+        .values()
+        .flat_map(|d| &d.slots)
+        .filter(|s| matches!(&s.range,crate::schema::Range::Words(words) if words.contains(&name)))
+        .map(|s| book.text(s.name))
+        .collect();
+    let parameters: std::collections::BTreeSet<_> = book
+        .parameters
+        .values()
+        .filter(|p| p.variants.keys().any(|keys| keys.contains(&name)))
+        .flat_map(|p| {
+            let full = book.text(p.name);
+            [full, full.rsplit("::").next().unwrap()]
+        })
+        .collect();
+    if fields.is_empty() && parameters.is_empty() {
+        return false;
+    }
+    book.expressions.iter().any(|expression| {
+        expression.program().is_ok_and(|program| {
+            let mut collision = false;
+            program.visit_name_uses(|use_| {
+                collision |= match use_.kind {
+                    crate::expr::NameUseKind::Value {
+                        key: Some(callee), ..
+                    } => parameters.contains(callee),
+                    crate::expr::NameUseKind::Value { .. } => {
+                        fields.contains(use_.text().rsplit('.').next().unwrap())
+                    }
+                    _ => false,
+                };
+            });
+            collision
+        })
     })
 }
+
 impl Snapshot {
     /// Shared eligibility and source identity for prepareRename and rename.
     pub fn prepare_rename(&self, at: Location) -> Result<RenameTarget<'_>> {
@@ -184,6 +185,11 @@ impl Snapshot {
                     ));
                 }
             }
+            Binding::Input(id) => {
+                if book.input(id).location.file as usize >= book.sources.len() {
+                    return Err(RenameError("shipped-system inputs cannot be renamed"));
+                }
+            }
             Binding::Local(origin) => {
                 if origin.file as usize >= book.sources.len() {
                     return Err(RenameError("shipped-system bindings cannot be renamed"));
@@ -195,6 +201,21 @@ impl Snapshot {
                 }
             }
             Binding::Global(name) => {
+                let default_party = book.references.iter().any(|r| {
+                    r.kind() == ReferenceKind::ImplicitParty
+                        && (r.symbol() == Some(name)
+                            || book.definitions.get(&name).is_some_and(|d| {
+                                d.sort == Sort::Contract
+                                    && d.location.file == r.location.file
+                                    && d.location.span.start <= r.location.span.start
+                                    && r.location.span.end <= d.location.span.end
+                            }))
+                });
+                if default_party {
+                    return Err(RenameError(
+                        "rename requires an explicit `with` party on this contract",
+                    ));
+                }
                 let declaration = book
                     .declaration(binding)
                     .ok_or(RenameError("unresolved names cannot be renamed"))?;
@@ -297,6 +318,9 @@ impl Snapshot {
                             text: leaf.into(),
                         },
                     }),
+                ReferenceKind::ImplicitParty => {
+                    unreachable!("default party rename is guarded before planning")
+                }
                 ReferenceKind::ImplicitKind => {
                     // The dependency belongs to an account declaration. Keep
                     // its address and spell its renamed kind explicitly.
@@ -536,7 +560,12 @@ fn validate(
     let mut references: Vec<_> = next
         .references
         .iter()
-        .filter(|r| r.kind() != ReferenceKind::ImplicitKind)
+        .filter(|r| {
+            !matches!(
+                r.kind(),
+                ReferenceKind::ImplicitKind | ReferenceKind::ImplicitParty
+            )
+        })
         .collect();
     references
         .sort_unstable_by_key(|r| (r.location.file, r.location.span.start, r.location.span.end));
@@ -654,35 +683,77 @@ fn validate(
         return Err(RenameError("rename changes contract structure"));
     }
     for (old, new) in book.promises.iter().zip(next.promises.iter()) {
-        if [
-            old.name,
-            old.party,
-            old.holding,
-            old.purpose,
-            old.amount.unit,
-        ]
-        .into_iter()
-        .zip([
-            new.name,
-            new.party,
-            new.holding,
-            new.purpose,
-            new.amount.unit,
-        ])
-        .any(|(old, new)| mapped(book, names, old) != key(next, new))
-            || old.amount.value != new.amount.value
-            || old.incoming != new.incoming
-            || old.cadence != new.cadence
-            || old.on != new.on
+        if [old.name, old.party]
+            .into_iter()
+            .zip([new.name, new.party])
+            .any(|(a, b)| mapped(book, names, a) != key(next, b))
             || old.start != new.start
             || old.end != new.end
-            || old.grace != new.grace
-            || old.deadline != new.deadline
-            || old.rising != new.rising
-            || old.template != new.template
+            || old.streams.len() != new.streams.len()
             || old.loan.is_some() != new.loan.is_some()
         {
-            return Err(RenameError("rename changes a contract binding or schedule"));
+            return Err(RenameError("rename changes a contract binding or lifetime"));
+        }
+        for ((_, a), (_, b)) in book.promises.streams(old).zip(next.promises.streams(new)) {
+            let payment = |p| match p {
+                Payment::Literal(q) => Some(crate::flow::Amount::Exact(q)),
+                Payment::Computed(id) => Some(crate::flow::Amount::Expression(id)),
+                Payment::Loan => None,
+            };
+            let kind = match (a.kind, b.kind) {
+                (StreamKind::Regular, StreamKind::Regular) => true,
+                (StreamKind::Standing(a), StreamKind::Standing(b)) => {
+                    mapped(book, names, a) == key(next, b)
+                }
+                _ => false,
+            };
+            let symbols = [
+                a.header.holding,
+                a.header.attribution.owner,
+                a.header.attribution.purpose,
+                a.header.attribution.object,
+                a.header.attribution.payee,
+            ]
+            .into_iter()
+            .zip([
+                b.header.holding,
+                b.header.attribution.owner,
+                b.header.attribution.purpose,
+                b.header.attribution.object,
+                b.header.attribution.payee,
+            ])
+            .all(|(a, b)| mapped(book, names, a) == key(next, b));
+            let pa = book.stream_policy(a);
+            let pb = next.stream_policy(b);
+            let escalation = match (pa.escalation, pb.escalation) {
+                (Escalation::None, Escalation::None) => true,
+                (Escalation::Rising(a), Escalation::Rising(b)) => a == b,
+                (Escalation::Indexed(a), Escalation::Indexed(b)) => {
+                    mapped(book, names, a) == key(next, b)
+                }
+                _ => false,
+            };
+            if !kind
+                || !symbols
+                || !amount_equal(
+                    book,
+                    next,
+                    names,
+                    payment(a.header.payment),
+                    payment(b.header.payment),
+                )
+                || a.header.incoming != b.header.incoming
+                || a.cadence != b.cadence
+                || book.promises.on(a) != next.promises.on(b)
+                || a.body.map(|id| id.index()) != b.body.map(|id| id.index())
+                || pa.grace != pb.grace
+                || pa.deadline != pb.deadline
+                || pa.recognition != pb.recognition
+                || pa.prorated != pb.prorated
+                || !escalation
+            {
+                return Err(RenameError("rename changes a contract stream or policy"));
+            }
         }
         if let (Some(old), Some(new)) = (&old.loan, &new.loan) {
             let same_reset = match (&old.reset, &new.reset) {
@@ -697,7 +768,7 @@ fn validate(
                 }
                 _ => false,
             };
-            if old.principal != new.principal
+            if !quantity_equal(book, next, names, Some(old.principal), Some(new.principal))
                 || old.annual_rate != new.annual_rate
                 || old.payments != new.payments
                 || old.originated != new.originated
@@ -1055,7 +1126,10 @@ fn validate(
         }
     }
     for reference in &book.references {
-        if reference.kind() == ReferenceKind::ImplicitKind {
+        if matches!(
+            reference.kind(),
+            ReferenceKind::ImplicitKind | ReferenceKind::ImplicitParty
+        ) {
             continue;
         }
         let start = relocation.at(
@@ -1085,6 +1159,20 @@ fn validate(
             if !matches!(new.binding(), Some(Binding::Parameter(name)) if next.text(name) == expected)
             {
                 return Err(RenameError("rename changes a parameter lookup's scope"));
+            }
+        }
+        if let Some(Binding::Input(id)) = reference.binding() {
+            let old = book.input(id).location;
+            let expected = Location {
+                file: old.file,
+                span: Span {
+                    start: relocation.at(old.file, old.span.start, false),
+                    end: relocation.at(old.file, old.span.end, true),
+                },
+            };
+            if !matches!(new.binding(),Some(Binding::Input(id))if next.input(id).location==expected)
+            {
+                return Err(RenameError("rename captures another contract input"));
             }
         }
         if let Some(Binding::Local(origin)) = reference.binding() {

@@ -306,10 +306,22 @@ impl Index {
                     }
                 })
                 .collect();
-        let mut index = Self {
+        Self {
             accounts,
             bindings: BTreeMap::new(),
-        };
+        }
+        .bind_names(book, mentions)
+    }
+    /// Rebuild aliases after entity discovery without reinterpreting the
+    /// already compiled account/address plan from newly implied prefixes.
+    pub(crate) fn rebind<'a>(self, book: &Book, mentions: impl Iterator<Item = &'a str>) -> Self {
+        Self {
+            accounts: self.accounts,
+            bindings: BTreeMap::new(),
+        }
+        .bind_names(book, mentions)
+    }
+    fn bind_names<'a>(mut self, book: &Book, mentions: impl Iterator<Item = &'a str>) -> Self {
         // Existing tree names keep rank: a full declaration wins over suffixes.
         let mut suffixes: BTreeMap<&str, SmallVec<[Sym; 2]>> = BTreeMap::new();
         for d in book
@@ -332,25 +344,24 @@ impl Index {
             }
             let binding = if candidates.len() == 1 {
                 Binding::One(candidates[0])
-            } else if !index.accounts.is_empty()
-                && index
+            } else if !self.accounts.is_empty()
+                && self
                     .accounts
                     .iter()
                     .any(|a| a.spelled && candidates.contains(&a.name))
             {
-                index
-                    .address(&book.names, &book.definitions, text)
+                self.address(&book.names, &book.definitions, text)
                     .unwrap_or(Binding::Several)
             } else {
                 Binding::Several
             };
-            index.bindings.insert(text.into(), binding);
+            self.bindings.insert(text.into(), binding);
         }
-        if index.accounts.is_empty() {
-            return index;
+        if self.accounts.is_empty() {
+            return self;
         }
         for text in mentions {
-            if index.bindings.contains_key(text)
+            if self.bindings.contains_key(text)
                 || book
                     .names
                     .get_in(Namespace::Value, text)
@@ -358,11 +369,11 @@ impl Index {
             {
                 continue;
             }
-            if let Some(binding) = index.address(&book.names, &book.definitions, text) {
-                index.bindings.insert(text.into(), binding);
+            if let Some(binding) = self.address(&book.names, &book.definitions, text) {
+                self.bindings.insert(text.into(), binding);
             }
         }
-        index
+        self
     }
     fn address(
         &self,

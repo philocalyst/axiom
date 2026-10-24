@@ -625,55 +625,59 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 &["Name", "Party", "Next amount", "Next due", "Starts", "Ends"],
             );
             for p in &book.promises {
-                if !matches(p.name) || !belongs(p.holding) {
-                    continue;
-                }
-                let next = at
-                    .add_days(1)
-                    .and_then(|from| book.occurrence_days(p, from, Day::MAX).next());
-                let scheduled = match next.map(|day| book.promise_amount(p, day)) {
-                    Some(Ok(quantity)) => amount(book, quantity),
-                    Some(Err(code)) => {
-                        table.diagnostics.push(report_error(code, p.location));
-                        Cell::Empty
+                for (_, stream) in book.promises.streams(p) {
+                    if !matches(p.name) || !belongs(stream.header.holding) {
+                        continue;
                     }
-                    None => Cell::Empty,
-                };
-                table.push(
-                    [
-                        text(book, p.name),
-                        text(book, p.party),
-                        scheduled,
-                        next.map_or(Cell::Empty, date),
-                        date(p.start),
-                        date(p.end),
-                    ],
-                    Some(p.anchor),
-                    Some(p.location),
-                );
+                    let next = at
+                        .add_days(1)
+                        .and_then(|from| book.occurrence_days(stream, from, Day::MAX).next());
+                    let scheduled = match next.map(|day| scheduled_amount(book, stream, day)) {
+                        Some(Ok(cell)) => cell,
+                        Some(Err(code)) => {
+                            table.diagnostics.push(report_error(code, p.location));
+                            Cell::Empty
+                        }
+                        None => Cell::Empty,
+                    };
+                    table.push(
+                        [
+                            text(book, p.name),
+                            text(book, p.party),
+                            scheduled,
+                            next.map_or(Cell::Empty, date),
+                            date(p.start),
+                            date(p.end),
+                        ],
+                        Some(p.anchor),
+                        Some(p.location),
+                    );
+                }
             }
             table
         }
         View::Agenda => {
             let mut table = Table::new(snapshot, "Agenda", &["Date", "Subject", "Amount", "State"]);
             for p in &book.promises {
-                for day in book.occurrence_days(
-                    p,
-                    range.0.max(at),
-                    range.1.max(at.add_months(1).unwrap_or(at)),
-                ) {
-                    let scheduled = match book.promise_amount(p, day) {
-                        Ok(quantity) => amount(book, quantity),
-                        Err(code) => {
-                            table.diagnostics.push(report_error(code, p.location));
-                            Cell::Empty
-                        }
-                    };
-                    table.push(
-                        [date(day), text(book, p.name), scheduled, "expected".into()],
-                        Some(p.anchor),
-                        Some(p.location),
-                    );
+                for (_, stream) in book.promises.streams(p) {
+                    for day in book.occurrence_days(
+                        stream,
+                        range.0.max(at),
+                        range.1.max(at.add_months(1).unwrap_or(at)),
+                    ) {
+                        let scheduled = match scheduled_amount(book, stream, day) {
+                            Ok(cell) => cell,
+                            Err(code) => {
+                                table.diagnostics.push(report_error(code, p.location));
+                                Cell::Empty
+                            }
+                        };
+                        table.push(
+                            [date(day), text(book, p.name), scheduled, "expected".into()],
+                            Some(p.anchor),
+                            Some(p.location),
+                        );
+                    }
                 }
             }
             for c in &run.claims {
@@ -1582,5 +1586,16 @@ impl<'a> RegisterSource<'a> {
             Self::Event(e) => Some(e),
             Self::Definition(_) => None,
         }
+    }
+}
+
+fn scheduled_amount<'a>(
+    book: &'a Book,
+    stream: &crate::model::Stream,
+    day: Day,
+) -> Result<Cell<'a>, Code> {
+    match stream.header.payment {
+        crate::model::Payment::Computed(_) => Ok("computed per occurrence".into()),
+        _ => book.stream_amount(stream, day).map(|q| amount(book, q)),
     }
 }

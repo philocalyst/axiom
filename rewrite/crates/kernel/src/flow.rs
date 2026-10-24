@@ -12,7 +12,10 @@ use std::ops::Range;
 pub enum Amount {
     Exact(Quantity),
     Expression(ExprId),
-    Share { ratio: Money, of: Option<Quantity> },
+    Share {
+        ratio: crate::expr::Scalar,
+        of: Option<Quantity>,
+    },
     Target(Quantity),
     All(Option<Sym>),
     Remainder,
@@ -102,8 +105,8 @@ impl Bound<'_> {
             if event.attribution.payee == Sym(0) {
                 event.attribution.payee = header.attribution.payee;
             }
-            event.due = part.due;
-            event.covers = part.covers;
+            event.due = part.due.or(header.due);
+            event.covers = part.covers.or(header.covers);
             event.selector = part.selector;
             event.location = part.location;
             event.anchor = part.anchor;
@@ -208,6 +211,8 @@ pub struct Inventory {
 pub enum Error {
     #[error("an entity's via must name one physical account")]
     Inventory(Code),
+    #[error("a required occurrence input is missing")]
+    Omitted(crate::InputId),
     #[error("the compound flow contains an invalid component")]
     Invalid,
     #[error("{0}")]
@@ -253,6 +258,24 @@ impl Flow {
         all_unit: impl Fn(Sym) -> Option<Sym>,
         evaluate: impl Fn(ExprId, Option<&Part>) -> Result<Quantity, Error>,
     ) -> Result<SmallVec<[Bound<'a>; 8]>, Error> {
+        self.bind_reading(
+            header,
+            book,
+            inventory,
+            all_unit,
+            |id, part| evaluate(id, part.map(|(_, p)| p)),
+            |q, _| Ok(q),
+        )
+    }
+    pub(crate) fn bind_reading<'a>(
+        &self,
+        header: &Event,
+        book: &'a Book,
+        inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
+        all_unit: impl Fn(Sym) -> Option<Sym>,
+        evaluate: impl Fn(ExprId, Option<(usize, &Part)>) -> Result<Quantity, Error>,
+        literal: impl Fn(Quantity, Option<usize>) -> Result<Quantity, Error>,
+    ) -> Result<SmallVec<[Bound<'a>; 8]>, Error> {
         if !self.valid {
             return Err(Error::Invalid);
         }
@@ -262,7 +285,7 @@ impl Flow {
         };
         let quantity = if let Some(total) = self.total {
             Some(match total {
-                Amount::Exact(quantity) => quantity,
+                Amount::Exact(quantity) => literal(quantity, None)?,
                 Amount::Expression(expression) => evaluate(expression, None)?,
                 Amount::All(requested) => {
                     let unit = requested
@@ -274,7 +297,9 @@ impl Flow {
                     ratio,
                     of: Some(quantity),
                 } => Quantity::new(
-                    quantity.value.checked_mul(ratio).ok_or(Error::Overflow)?,
+                    ratio
+                        .scale(quantity.value, precision(quantity.unit))
+                        .ok_or(Error::Overflow)?,
                     quantity.unit,
                 )
                 .rounded(precision(quantity.unit)),
@@ -285,36 +310,44 @@ impl Flow {
         };
         let has_total = quantity.is_some();
         let parts = &book.parts[self.parts.clone()];
-        // All computed legs observe the same pre-post inventory, exactly once.
-        let computed: SmallVec<[Quantity; 4]> = parts
+        // Resolve every operand against the same pre-post reading. A missing
+        // input omits only its dependent component; no zero amount is invented.
+        let resolved: SmallVec<[Option<Amount>; 8]> = parts
             .iter()
-            .filter_map(|part| {
-                if let Amount::Expression(expression) = part.amount {
-                    Some(evaluate(expression, Some(part)))
-                } else {
-                    None
-                }
+            .enumerate()
+            .map(|(offset, part)| {
+                let index = self.parts.start + offset;
+                let amount = match part.amount {
+                    Amount::Expression(id) => match evaluate(id, Some((index, part))) {
+                        Ok(q) => Amount::Exact(q),
+                        Err(Error::Omitted(_)) => return Ok(None),
+                        Err(e) => return Err(e),
+                    },
+                    Amount::Exact(q) => Amount::Exact(literal(q, Some(index))?),
+                    Amount::Share { ratio, of: Some(q) } => Amount::Share {
+                        ratio,
+                        of: Some(literal(q, Some(index))?),
+                    },
+                    amount => amount,
+                };
+                Ok(Some(amount))
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, Error>>()?;
         let amounts = || {
-            let mut values = computed.iter();
-            parts.iter().map(move |part| match part.amount {
-                Amount::Expression(_) => Amount::Exact(*values.next().unwrap()),
-                amount => amount,
-            })
+            parts
+                .iter()
+                .zip(&resolved)
+                .filter_map(|(part, amount)| amount.map(|amount| (part, amount)))
         };
         let unit = quantity
             .map(|q| q.unit)
             .or_else(|| {
-                parts
-                    .iter()
-                    .zip(amounts())
-                    .find_map(|(part, amount)| match amount {
-                        Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
-                        Amount::Share { of: Some(q), .. } => Some(q.unit),
-                        Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
-                        _ => None,
-                    })
+                amounts().find_map(|(part, amount)| match amount {
+                    Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
+                    Amount::Share { of: Some(q), .. } => Some(q.unit),
+                    Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
+                    _ => None,
+                })
             })
             .ok_or(Error::AmbiguousUnit)?;
         let dynamic = self.has_targets;
@@ -325,7 +358,7 @@ impl Flow {
         let mut carved = Money::ZERO;
         let mut discount = Money::ZERO;
         let has_legs = self.has_legs;
-        for (part, amount) in parts.iter().zip(amounts()) {
+        for (part, amount) in amounts() {
             if matches!(amount, Amount::Remainder) {
                 if remainder.replace(part).is_some() {
                     return Err(Error::MultipleRemainders);
@@ -337,7 +370,9 @@ impl Flow {
                 Amount::Share { ratio, of } => {
                     let base = of.or(quantity).ok_or(Error::MissingTotal)?;
                     Quantity::new(
-                        base.value.checked_mul(ratio).ok_or(Error::Overflow)?,
+                        ratio
+                            .scale(base.value, precision(base.unit))
+                            .ok_or(Error::Overflow)?,
                         base.unit,
                     )
                     .rounded(precision(base.unit))

@@ -3,16 +3,20 @@ use axiom_kernel::expr::{Environment, Error, Program, Scalar, Value};
 use axiom_kernel::*;
 struct Env;
 impl Environment for Env {
-    fn name(&self, name: &str) -> Result<Value, Error> {
-        Ok(match name {
+    fn lookup(
+        &self,
+        name: &str,
+        _role: axiom_kernel::expr::NameRole,
+    ) -> Result<Option<Value>, Error> {
+        Ok(Some(match name {
             "USD" => Value::unit_value(Sym(1), 2),
             "MI" => Value::unit_value(Sym(2), 0),
             "JPY" => Value::unit_value(Sym(3), 0),
             "price" => Value::per(Scalar::new(7, 10).unwrap(), (Sym(1), 2), (Sym(2), 0)),
             "monthly" => Value::rate(Scalar::new(1, 3).unwrap(), Sym(1), Period::Month, 2),
             "any" => Value::dynamic(Quantity::new(Money::from(10), Sym(1)), 2),
-            _ => return Err(Error::Unknown(name.into())),
-        })
+            _ => return Ok(None),
+        }))
     }
     fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("no calls"))
@@ -40,7 +44,9 @@ fn cancellation_retains_exact_prices_and_quantizes_the_result_unit_once() {
     assert_eq!(eval("30.80 USD / price").unwrap(), eval("44 MI").unwrap());
     assert_eq!(
         eval("30.80 USD / 44 MI").unwrap(),
-        Env.name("price").unwrap()
+        Env.lookup("price", axiom_kernel::expr::NameRole::Expression)
+            .unwrap()
+            .unwrap()
     );
     assert_eq!(
         eval("(1 USD / 3 MI) * 3 MI").unwrap(),
@@ -80,8 +86,20 @@ fn rate_and_any_follow_the_same_closed_algebra() {
     assert_eq!(eval("any == any").unwrap(), Value::Bool(true));
     assert!(eval("any / any").is_err());
     assert!(eval("any + 1 USD").is_err());
-    assert!(Env.name("price").unwrap().quantity(Sym(1), 2).is_err());
-    assert!(Env.name("monthly").unwrap().quantity(Sym(1), 2).is_err());
+    assert!(
+        Env.lookup("price", axiom_kernel::expr::NameRole::Expression)
+            .unwrap()
+            .unwrap()
+            .quantity(Sym(1), 2)
+            .is_err()
+    );
+    assert!(
+        Env.lookup("monthly", axiom_kernel::expr::NameRole::Expression)
+            .unwrap()
+            .unwrap()
+            .quantity(Sym(1), 2)
+            .is_err()
+    );
     assert_eq!(size_of::<Value>(), 32);
     assert_eq!(size_of::<Dim<Sym>>(), 12);
 }
@@ -164,8 +182,18 @@ fn source_quantum_empty_and_static_input_cases_match_reference() {
         assert!(snapshot.book().names.get("USD/MI").is_none());
         assert!(snapshot.book().names.get("USD/TOK").is_none());
     }
-    assert_eq!(eval("any + empty").unwrap(), Env.name("any").unwrap());
-    assert_eq!(eval("empty + any").unwrap(), Env.name("any").unwrap());
+    assert_eq!(
+        eval("any + empty").unwrap(),
+        Env.lookup("any", axiom_kernel::expr::NameRole::Expression)
+            .unwrap()
+            .unwrap()
+    );
+    assert_eq!(
+        eval("empty + any").unwrap(),
+        Env.lookup("any", axiom_kernel::expr::NameRole::Expression)
+            .unwrap()
+            .unwrap()
+    );
     assert!(eval("any + absent").is_err());
     assert!(eval("1 + empty").is_err());
     assert!(Value::Empty.quantity(Sym(1), 2).is_err());

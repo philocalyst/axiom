@@ -163,14 +163,51 @@ impl Fold<'_> {
                 Fault::new(code, error.to_string())
             })
     }
+    pub(super) fn occurrence_quantity(
+        &self,
+        expression: ExprId,
+        event: &Event,
+        reading: OccurrenceReading<'_>,
+    ) -> Result<Quantity, crate::flow::Error> {
+        let mut due = event.clone();
+        due.day = reading.due;
+        let context = Context {
+            book: self.book,
+            run: &self.run,
+            event: &due,
+            frame: None,
+            locals: &[],
+            asset_part: None,
+            depth: std::cell::Cell::new(0),
+        };
+        let contract = self.book.stream_contract(reading.stream);
+        let input = InputContext {
+            inner: context,
+            bindings: self.book.promises.bindings(contract, expression),
+            reading,
+        };
+        self.book
+            .expression(expression)
+            .evaluate(&input)
+            .and_then(|v| v.quantity(self.book.base, self.book.precision(self.book.base) as u8))
+            .map_err(|e| match e {
+                expr::Error::MissingInput(id) => crate::flow::Error::Omitted(id),
+                e => crate::flow::Error::Expression {
+                    code: Code::InvalidAmount,
+                    message: e.to_string(),
+                },
+            })
+            .and_then(|q| reading.scale(q, self.book))
+    }
     pub(super) fn contract_rules(
         &mut self,
-        promise: &Promise,
+        promise: &Contract,
+        stream: &crate::model::Stream,
         event: &Event,
         supplied_from: usize,
     ) -> Result<(), Fault> {
         let occurrence = Occurrence {
-            holding: promise.holding,
+            holding: stream.header.holding,
             supplied: supplied_from..self.run.postings.len(),
         };
         self.fire(
@@ -1314,27 +1351,64 @@ impl<'a> Context<'a> {
                 let kind = self.book.definitions[&subject].kind;
                 return match self.book.property_at(kind, name, self.event.day) {
                     Some(PropertyRef::Value(value)) => self.typed_property(subject, name, value),
-                    Some(PropertyRef::Expression(id)) => self
-                        .book
-                        .expression(id)
-                        .evaluate(self)
-                        .and_then(|value| self.typed_property(subject, name, value)),
+                    Some(PropertyRef::Expression(id)) => {
+                        self.expression_property(subject, name, id)
+                    }
                     None => Ok(Value::Empty),
                 };
             }
         }
         match self.book.property_at(subject, name, self.event.day) {
             Some(PropertyRef::Value(value)) => self.typed_property(subject, name, value),
-            Some(PropertyRef::Expression(id)) => self
-                .book
-                .expression(id)
-                .evaluate(self)
-                .and_then(|value| self.typed_property(subject, name, value)),
+            Some(PropertyRef::Expression(id)) => self.expression_property(subject, name, id),
             None => Err(expr::Error::Unknown(format!(
                 "{}.{name}",
                 self.book.text(subject)
             ))),
         }
+    }
+    fn expression_property(
+        &self,
+        subject: Sym,
+        name: &str,
+        id: ExprId,
+    ) -> Result<Value, expr::Error> {
+        let expression = self.book.expression(id);
+        let value = if let Some(word) = expression
+            .program()
+            .ok()
+            .and_then(|program| program.single_name())
+            && !word.contains('.')
+        {
+            self.enter()?;
+            let value = self
+                .lookup(word, expr::NameRole::Expression)
+                .and_then(|value| {
+                    value
+                        .or_else(|| {
+                            self.book
+                                .parameter_scope
+                                .iter()
+                                .filter_map(|(&(scope, _), &parameter)| {
+                                    (scope == self.scope()).then_some(parameter).flatten()
+                                })
+                                .find_map(|parameter| {
+                                    self.book.parameter_word(
+                                        self.scope(),
+                                        self.book.text(parameter),
+                                        word,
+                                    )
+                                })
+                                .map(Value::Name)
+                        })
+                        .ok_or_else(|| expr::Error::Unknown(word.into()))
+                });
+            self.leave();
+            value
+        } else {
+            expression.evaluate(self)
+        };
+        value.and_then(|value| self.typed_property(subject, name, value))
     }
     fn typed_property(&self, subject: Sym, name: &str, value: Value) -> Result<Value, expr::Error> {
         match self
@@ -1471,6 +1545,166 @@ impl<'a> Context<'a> {
         self.covers()
             .map_or(self.event.day, |window| window.0)
             .year()
+    }
+    fn contextual_name(&self, name: expr::ContextName, text: &str) -> Result<Value, expr::Error> {
+        let site = if self
+            .frame
+            .is_some_and(|frame| frame.phase == ReadPhase::Deadline)
+        {
+            expr::EvaluationSite::Deadline
+        } else {
+            self.rule()
+                .map_or(expr::EvaluationSite::OrdinarySource, |rule| {
+                    expr::EvaluationSite::Law(rule.trigger)
+                })
+        };
+        if name.availability(site) == expr::Availability::Unavailable {
+            return Err(expr::Error::Unavailable(text.into()));
+        }
+        use expr::ContextName::*;
+        match name {
+            Amount => {
+                if self.frame.is_none() && self.event.quantity.is_none() {
+                    return Err(expr::Error::Type(
+                        "an amount operand cannot read its own unresolved value",
+                    ));
+                }
+                let q = self.quantity();
+                if self.occurrence().is_some() {
+                    return Ok(self.amount(q.value, q.unit));
+                }
+                let subject = self.declared_subject();
+                let unit = self
+                    .book
+                    .promises
+                    .get(subject)
+                    .and_then(|contract| contract.loan.as_ref().map(|loan| loan.principal.unit))
+                    .or_else(|| {
+                        self.book
+                            .definitions
+                            .get(&subject)
+                            .filter(|definition| definition.sort == Sort::Account)
+                            .and_then(|_| self.book.property(subject, "holds"))
+                            .and_then(|text| self.book.names.get(text))
+                            .filter(|unit| self.book.commodities.contains_key(unit))
+                    });
+                if let Some(unit) = unit {
+                    if q.unit != unit {
+                        return Err(expr::Error::Type(
+                            "flow amount differs from its declared commodity",
+                        ));
+                    }
+                    return Ok(self.amount(q.value, unit));
+                }
+                Ok(Value::dynamic(q, self.book.precision(q.unit) as u8))
+            }
+            Gain => Ok(self.amount(
+                self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
+                self.book.base,
+            )),
+            Basis | Proceeds => {
+                if text == "basis"
+                    && self.realized().is_none()
+                    && self.book.is_asset(self.subject())
+                {
+                    return self.property(self.subject(), text);
+                }
+                Ok(self.realized().map_or(Value::Empty, |slice| {
+                    self.amount(
+                        if text == "basis" {
+                            slice.basis
+                        } else {
+                            slice.proceeds
+                        },
+                        self.book.base,
+                    )
+                }))
+            }
+            Held => self.realized().map_or(Ok(Value::Empty), |slice| {
+                self.event
+                    .day
+                    .since(slice.held_since)
+                    .map(Value::Duration)
+                    .ok_or(expr::Error::Arithmetic)
+            }),
+            Remaining => {
+                if self
+                    .book
+                    .definitions
+                    .get(&self.subject())
+                    .is_none_or(|definition| definition.sort != Sort::Entity)
+                {
+                    return Ok(Value::Empty);
+                }
+                let total = self
+                    .run
+                    .parcels
+                    .live()
+                    .filter(|&index| self.run.parcels.tie[index] == self.subject())
+                    .try_fold(Money::ZERO, |sum, index| {
+                        let position =
+                            &self.run.positions[self.run.parcels.position[index] as usize];
+                        sum.checked_add(self.run.convert(
+                            Quantity::new(self.run.parcels.quantity[index], position.key.unit),
+                            self.book.base,
+                            self.event.day,
+                        )?)
+                    })
+                    .ok_or(expr::Error::Arithmetic)?;
+                Ok(self.amount(total, self.book.base))
+            }
+            Year => Ok(Value::scalar(i64::from(self.year()))),
+            Month => Ok(Value::scalar(i64::from(
+                self.covers()
+                    .map_or(self.event.day, |window| window.0)
+                    .month(),
+            ))),
+            Payee => Ok(if self.event.attribution.payee == Sym(0) {
+                Value::Empty
+            } else {
+                self.receiver(self.event.attribution.payee)
+            }),
+            Flow => Ok(Value::Flow),
+            Description => Ok(if self.event.attribution.description == Sym(0) {
+                Value::Empty
+            } else {
+                Value::Text(self.event.attribution.description)
+            }),
+            Balance => self.field(self.receiver(self.subject()), "balance"),
+            From => Ok(Value::Subject(self.event.from)),
+            To => Ok(Value::Subject(self.event.to)),
+            Subject => Ok(
+                if self.frame.is_none()
+                    && matches!(
+                        self.event.action,
+                        Action::Transfer | Action::Exchange | Action::Compound(_)
+                    )
+                {
+                    Value::Flow
+                } else {
+                    self.receiver(self.subject())
+                },
+            ),
+            Owner => Ok(self.receiver(self.owner())),
+            Purpose => Ok(Value::Name(self.purpose())),
+            Date => Ok(Value::Date(self.event.day)),
+        }
+    }
+    fn constant(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
+        let name = if role == expr::NameRole::Unit {
+            self.book.names.get_in(Namespace::Value, text)
+        } else {
+            self.book
+                .constant_name(text, Some(self.event.day))
+                .map_err(|_| expr::Error::Unknown(text.into()))?
+        };
+        Ok(name.map(|name| {
+            if self.book.commodities.contains_key(&name) {
+                Value::unit_value(name, self.book.precision(name) as u8)
+            } else {
+                Value::Name(name)
+            }
+        }))
     }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         let p = self.book.parameter_in(self.scope(), name)?;
@@ -1659,11 +1893,29 @@ impl Environment for Context<'_> {
         }
         Ok(self.amount(sum, self.quantity().unit))
     }
-    fn literal_argument(&self, function: &str, index: usize, name: &str) -> Option<Value> {
-        expr::Builtin::lookup(function)?
-            .literal_argument(index, name)?
-            .get(&self.book.names, name)
-            .map(Value::Name)
+    fn literal_argument(
+        &self,
+        function: &str,
+        indexed: bool,
+        index: usize,
+        name: &str,
+    ) -> Option<Value> {
+        let builtin = (!indexed)
+            .then(|| expr::Builtin::lookup(function))
+            .flatten();
+        if let Some(value) = builtin
+            .and_then(|function| function.literal_argument(index, name))
+            .and_then(|lookup| lookup.get(&self.book.names, name))
+        {
+            return Some(Value::Name(value));
+        }
+        if index > 0 && (indexed || builtin.is_none()) {
+            return self
+                .book
+                .parameter_word(self.scope(), function, name)
+                .map(Value::Name);
+        }
+        None
     }
 
     fn enter(&self) -> Result<(), expr::Error> {
@@ -1677,188 +1929,42 @@ impl Environment for Context<'_> {
     fn leave(&self) {
         self.depth.set(self.depth.get().saturating_sub(1));
     }
-    fn name(&self, text: &str) -> Result<Value, expr::Error> {
+    fn lookup(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
         let purpose = text.starts_with('#');
         let text = text.trim_start_matches('#');
         if purpose {
-            return self
+            return Ok(self
                 .book
                 .names
                 .get_in(Namespace::Purpose, text)
-                .map(Value::Name)
-                .ok_or_else(|| expr::Error::Unknown(text.into()));
+                .map(Value::Name));
+        }
+        if role != expr::NameRole::Expression {
+            return self.constant(text, role);
         }
         if let Some(sym) = self.book.names.get(text)
             && let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| *s == sym)
         {
-            return Ok(*value);
+            return Ok(Some(*value));
         }
         if let Some(name) = expr::ContextName::lookup(text) {
-            let site = if self
-                .frame
-                .is_some_and(|frame| frame.phase == ReadPhase::Deadline)
-            {
-                expr::EvaluationSite::Deadline
-            } else {
-                self.rule()
-                    .map_or(expr::EvaluationSite::OrdinarySource, |rule| {
-                        expr::EvaluationSite::Law(rule.trigger)
-                    })
-            };
-            if name.availability(site) == expr::Availability::Unavailable {
-                return Err(expr::Error::Unavailable(text.into()));
-            }
-            use expr::ContextName::*;
-            match name {
-                Amount => {
-                    if self.frame.is_none() && self.event.quantity.is_none() {
-                        return Err(expr::Error::Type(
-                            "an amount operand cannot read its own unresolved value",
-                        ));
-                    }
-                    let q = self.quantity();
-                    let subject = self.declared_subject();
-                    let unit = self
-                        .book
-                        .promises
-                        .get(subject)
-                        .map(|promise| promise.amount.unit)
-                        .or_else(|| {
-                            self.book
-                                .definitions
-                                .get(&subject)
-                                .filter(|definition| definition.sort == Sort::Account)
-                                .and_then(|_| self.book.property(subject, "holds"))
-                                .and_then(|text| self.book.names.get(text))
-                                .filter(|unit| self.book.commodities.contains_key(unit))
-                        });
-                    if let Some(unit) = unit {
-                        if q.unit != unit {
-                            return Err(expr::Error::Type(
-                                "flow amount differs from its declared commodity",
-                            ));
-                        }
-                        return Ok(self.amount(q.value, unit));
-                    }
-                    return Ok(Value::dynamic(q, self.book.precision(q.unit) as u8));
-                }
-                Gain => {
-                    return Ok(self.amount(
-                        self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
-                        self.book.base,
-                    ));
-                }
-                Basis | Proceeds => {
-                    if text == "basis"
-                        && self.realized().is_none()
-                        && self.book.is_asset(self.subject())
-                    {
-                        return self.property(self.subject(), text);
-                    }
-                    return Ok(self.realized().map_or(Value::Empty, |slice| {
-                        self.amount(
-                            if text == "basis" {
-                                slice.basis
-                            } else {
-                                slice.proceeds
-                            },
-                            self.book.base,
-                        )
-                    }));
-                }
-                Held => {
-                    return self.realized().map_or(Ok(Value::Empty), |slice| {
-                        self.event
-                            .day
-                            .since(slice.held_since)
-                            .map(Value::Duration)
-                            .ok_or(expr::Error::Arithmetic)
-                    });
-                }
-                Remaining => {
-                    if self
-                        .book
-                        .definitions
-                        .get(&self.subject())
-                        .is_none_or(|definition| definition.sort != Sort::Entity)
-                    {
-                        return Ok(Value::Empty);
-                    }
-                    let total = self
-                        .run
-                        .parcels
-                        .live()
-                        .filter(|&index| self.run.parcels.tie[index] == self.subject())
-                        .try_fold(Money::ZERO, |sum, index| {
-                            let position =
-                                &self.run.positions[self.run.parcels.position[index] as usize];
-                            sum.checked_add(self.run.convert(
-                                Quantity::new(self.run.parcels.quantity[index], position.key.unit),
-                                self.book.base,
-                                self.event.day,
-                            )?)
-                        })
-                        .ok_or(expr::Error::Arithmetic)?;
-                    return Ok(self.amount(total, self.book.base));
-                }
-                Year => return Ok(Value::scalar(i64::from(self.year()))),
-                Month => {
-                    return Ok(Value::scalar(i64::from(
-                        self.covers()
-                            .map_or(self.event.day, |window| window.0)
-                            .month(),
-                    )));
-                }
-                Payee => {
-                    return Ok(if self.event.attribution.payee == Sym(0) {
-                        Value::Empty
-                    } else {
-                        self.receiver(self.event.attribution.payee)
-                    });
-                }
-                Flow => return Ok(Value::Flow),
-                Description => {
-                    return Ok(if self.event.attribution.description == Sym(0) {
-                        Value::Empty
-                    } else {
-                        Value::Text(self.event.attribution.description)
-                    });
-                }
-                Balance => {
-                    return self.field(self.receiver(self.subject()), "balance");
-                }
-                From => return Ok(Value::Subject(self.event.from)),
-                To => return Ok(Value::Subject(self.event.to)),
-                Subject => {
-                    return Ok(
-                        if self.frame.is_none()
-                            && matches!(
-                                self.event.action,
-                                Action::Transfer | Action::Exchange | Action::Compound(_)
-                            )
-                        {
-                            Value::Flow
-                        } else {
-                            self.receiver(self.subject())
-                        },
-                    );
-                }
-                Owner => return Ok(self.receiver(self.owner())),
-                Purpose => return Ok(Value::Name(self.purpose())),
-                Date => return Ok(Value::Date(self.event.day)),
-            }
+            return self.contextual_name(name, text).map(Some);
         }
         if let Some((head, fields)) = text.split_once('.') {
+            let Some(value) = self.lookup(head, expr::NameRole::Expression)? else {
+                return Ok(None);
+            };
             return fields
                 .split('.')
-                .try_fold(self.name(head)?, |value, field| self.field(value, field));
+                .try_fold(value, |value, field| self.field(value, field))
+                .map(Some);
         }
         if self
             .book
             .property_at(self.subject(), text, self.event.day)
             .is_some()
         {
-            return self.property(self.subject(), text);
+            return self.property(self.subject(), text).map(Some);
         }
         let known = self.book.names.get(text);
         if let Some(name) = known {
@@ -1870,36 +1976,19 @@ impl Environment for Context<'_> {
                 let value = counted
                     .try_fold(Money::ZERO, |sum, value| sum.checked_add(*value))
                     .ok_or(expr::Error::Arithmetic)?;
-                return Ok(self.amount(value, self.book.base));
+                return Ok(Some(self.amount(value, self.book.base)));
             }
         }
-        // Locals and tallies win above. A bare kind outranks an abbreviated
-        // account, while a full value declaration retains exact identity.
-        let name = match known {
-            Some(name) => {
-                if let Some(kind) = self.book.names.get_in(Namespace::Kind, text).filter(|_| {
-                    !self.book.definitions.contains_key(&name)
-                        || name.namespace() == Namespace::Kind
-                }) {
-                    kind
-                } else {
-                    self.book
-                        .bound_name(text, Some(self.event.day))
-                        .map_err(|_| expr::Error::Unknown(text.into()))?
-                        .unwrap_or(name)
-                }
-            }
-            None => self
-                .book
-                .bound_name(text, Some(self.event.day))
-                .map_err(|_| expr::Error::Unknown(text.into()))?
-                .ok_or_else(|| expr::Error::Unknown(text.into()))?,
-        };
-        Ok(if self.book.commodities.contains_key(&name) {
-            Value::unit_value(name, self.book.precision(name) as u8)
-        } else {
-            Value::Name(name)
-        })
+        if let Some(name) = known
+            && (self.book.parameters.contains_key(&name)
+                || self
+                    .book
+                    .parameter_scope
+                    .contains_key(&(self.scope(), name)))
+        {
+            return self.parameter(text, &[]).map(Some);
+        }
+        self.constant(text, role)
     }
 
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
@@ -2107,5 +2196,82 @@ fn binding_owner(book: &Book, event: &Event, subject: Sym) -> Sym {
         event.attribution.owner
     } else {
         book.owner(subject)
+    }
+}
+
+struct InputContext<'a, 'b> {
+    inner: Context<'a>,
+    bindings: &'a [InputBinding],
+    reading: OccurrenceReading<'b>,
+}
+impl Environment for InputContext<'_, '_> {
+    fn bound(&self, node: u32) -> Option<Result<Value, expr::Error>> {
+        let i = self.bindings.binary_search_by_key(&node, |b| b.node).ok()?;
+        let binding = self.bindings[i];
+        Some(
+            match self
+                .reading
+                .values
+                .binary_search_by_key(&binding.input, |v| v.input)
+            {
+                Ok(i) => {
+                    let q = self.reading.values[i].quantity;
+                    Ok(match binding.access {
+                        InputAccess::Amount => {
+                            Value::amount(q, self.inner.book.precision(q.unit) as u8)
+                        }
+                        InputAccess::Unit => {
+                            Value::Unit(q.unit, self.inner.book.precision(q.unit) as u8)
+                        }
+                    })
+                }
+                Err(_) => {
+                    let mut omitted = self.reading.omitted.borrow_mut();
+                    if !omitted.contains(&binding.input) {
+                        omitted.push(binding.input);
+                    }
+                    Err(expr::Error::MissingInput(binding.input))
+                }
+            },
+        )
+    }
+    fn lookup(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
+        self.inner.lookup(text, role)
+    }
+    fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        self.inner.call(name, args)
+    }
+    fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        self.inner.index(name, args)
+    }
+    fn symbol(&self, text: &str) -> Option<Sym> {
+        self.inner.symbol(text)
+    }
+    fn is_a(&self, name: Sym, kind: Sym) -> bool {
+        self.inner.is_a(name, kind)
+    }
+    fn matches(&self, value: Value, pattern: Value) -> Result<bool, expr::Error> {
+        self.inner.matches(value, pattern)
+    }
+    fn supplied(&self, account: Sym) -> Result<Value, expr::Error> {
+        self.inner.supplied(account)
+    }
+    fn program(&self, text: &str) -> Option<&expr::Program> {
+        self.inner.program(text)
+    }
+    fn literal_argument(
+        &self,
+        function: &str,
+        indexed: bool,
+        index: usize,
+        name: &str,
+    ) -> Option<Value> {
+        self.inner.literal_argument(function, indexed, index, name)
+    }
+    fn enter(&self) -> Result<(), expr::Error> {
+        self.inner.enter()
+    }
+    fn leave(&self) {
+        self.inner.leave()
     }
 }

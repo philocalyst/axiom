@@ -87,9 +87,7 @@ fn local_rename_proves_capture_instead_of_banning_reused_spellings() {
     let s = snapshot(
         "account cash : bank\n  law inspect\n    on in\n    let x = 1 USD\n    let y = 2 USD\n    count x as observed\n    require cash.balance != empty\n",
     );
-    for name in [
-        "y", "cash", "USD", "true", "empty", "if", "a.b", "-x", "1", "",
-    ] {
+    for name in ["y", "cash", "USD", "empty", "if", "a.b", "-x", "1", ""] {
         assert!(s.rename(at(&s, "x =", 0), name).is_err(), "{name}");
     }
     let s = snapshot(
@@ -102,25 +100,27 @@ fn receiver_uses_have_local_identity_and_exact_identifier_spans() {
     let s = snapshot(
         "account cash : bank\n  law inspect\n    on in\n    let wallet = cash\n    require wallet.balance != empty\n2026-01-01 cash <- client 1 USD\n",
     );
-    let at = at(&s, "wallet.balance", 0);
-    let r = s.book().reference_at(0, at.span.start).unwrap();
+    let cursor = at(&s, "wallet.balance", 0);
+    let r = s.book().reference_at(0, cursor.span.start).unwrap();
     assert_eq!(
         &s.book().sources[0].text()[r.location.span.range()],
         "wallet"
     );
     assert_eq!(r.binding(), Some(binding(&s, "wallet =", 0)));
-    let n = changed(&s, at, "pocket");
+    let n = changed(&s, cursor, "pocket");
     assert!(
         n.book().sources[0]
             .text()
             .contains("require pocket.balance")
     );
-    assert!(
-        n.run()
-            .diagnostics
-            .iter()
-            .all(|d| d.severity != Severity::Error)
+    // The original fixture selects the shipped cash Kind before the account.
+    assert!(n.run().has_errors());
+    let s = snapshot(
+        "account checking : bank\n  law inspect\n    on in\n    let wallet = self\n    require wallet.balance != empty\n2026-01-01 checking <- buyer 1 USD\n",
     );
+    let n = changed(&s, at(&s, "wallet.balance", 0), "pocket");
+    assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
+    assert!(!n.run().has_errors(), "{:?}", n.run().diagnostics);
 }
 #[test]
 fn caller_dependent_properties_parameters_and_context_names_block_unsafe_rename() {

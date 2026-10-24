@@ -1297,7 +1297,7 @@ fn span_range(rope: &Rope, span: Span) -> lsp::Range {
 fn declaration_kind(declaration: Declaration<'_>) -> u32 {
     match declaration {
         Declaration::Definition(d) => symbol_kind(d.sort),
-        Declaration::Parameter(_) => 14,
+        Declaration::Parameter(_) | Declaration::Input(..) => 14,
     }
 }
 fn symbol_kind(sort: Sort) -> u32 {

@@ -160,13 +160,8 @@ fn parameter_keys_and_function_names_are_not_entity_uses() {
     let s = snapshot(
         "entity family : household\nentity min : org\nparam allowance\n  2026 family 10 USD\nkind plan : asset\n  has coverage one of family | self-only\naccount family/cash : plan\n  coverage family\n  law inspect\n    on in\n    require self.coverage == family\n    require min(1, 2) == 1\n",
     );
-    let n = changed(&s, at(&s, "family : household"), "house");
-    assert!(n.book().sources[0].text().contains("2026 family 10 USD"));
-    assert!(
-        n.book().sources[0]
-            .text()
-            .contains("self.coverage == family")
-    );
+    // This written comparison selects Entity family, while coverage is a Word.
+    assert!(s.rename(at(&s, "family : household"), "house").is_err());
     let n = changed(&s, at(&s, "min : org"), "minimum");
     assert!(
         n.book().sources[0]
@@ -295,12 +290,12 @@ fn future_schedule_endpoints_are_preserved_even_without_any_historical_position(
     let n = changed(&s, at(&s, "checking : bank"), "wallet");
     assert!(n.book().sources[0].text().contains("from wallet #tax"));
     assert_eq!(s.book().promises.len(), n.book().promises.len());
-    assert!(
+    assert!(n.book().promises.iter().all(|promise| {
         n.book()
             .promises
-            .iter()
-            .all(|promise| n.book().text(promise.holding) == "wallet")
-    );
+            .streams(promise)
+            .all(|(_, stream)| n.book().text(stream.header.holding) == "wallet")
+    }));
 }
 #[test]
 fn bare_budget_purposes_and_opaque_code_patterns_use_their_own_namespaces() {

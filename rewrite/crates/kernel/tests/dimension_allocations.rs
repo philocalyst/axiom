@@ -3,11 +3,15 @@ use axiom_kernel::*;
 static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 struct Environment;
 impl expr::Environment for Environment {
-    fn name(&self, name: &str) -> Result<expr::Value, expr::Error> {
+    fn lookup(
+        &self,
+        name: &str,
+        _role: axiom_kernel::expr::NameRole,
+    ) -> Result<Option<expr::Value>, expr::Error> {
         match name {
-            "USD" => Ok(expr::Value::unit_value(Sym(1), 2)),
-            "MI" => Ok(expr::Value::unit_value(Sym(2), 0)),
-            _ => Err(expr::Error::Unknown(name.into())),
+            "USD" => Ok(Some(expr::Value::unit_value(Sym(1), 2))),
+            "MI" => Ok(Some(expr::Value::unit_value(Sym(2), 0))),
+            _ => Ok(None),
         }
     }
     fn call(&self, _: &str, _: &[expr::Value]) -> Result<expr::Value, expr::Error> {

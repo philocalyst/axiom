@@ -1,0 +1,20 @@
+base USD
+purpose auditfee : spending
+purpose auditservice : spending
+account checking
+account savings
+entity vendor
+entity studio : person
+account studio-bank
+  owner studio
+commodity VTI
+  precision 3
+opening 2026-01-01
+  checking 100000 USD
+2026-01-01 VTI = 10 USD
+contract auditplan with vendor
+  100 USD monthly on 1 from checking
+  buy VTI for 50 USD monthly on 15 from checking
+  from 2026-01-01
+2026-01-01 auditplan
+2026-01-15 auditplan 5 VTI

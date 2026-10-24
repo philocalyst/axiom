@@ -3,7 +3,7 @@
 //! an invented balancing entry; a free variable remains a diagnostic.
 use crate::ledger::{Controls, Payment};
 use crate::linear::{Equation, add_term, rational};
-use crate::{Action, Book, Code, Day, Diagnostic, Event, Gap, Mode, Money, Quantity, Sym};
+use crate::{Action, Book, Code, Day, Diagnostic, Event, Gap, Keeps, Mode, Money, Quantity, Sym};
 use num_bigint::BigInt;
 use num_rational::BigRational as Rational;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
@@ -229,24 +229,30 @@ fn project(
             if !book.active_at(promise.name, event.day) {
                 return Ok(());
             }
+            let (stream_id, due) = match book.keeps(promise, event.day) {
+                Keeps::Occurrence { stream, due } => (stream, due),
+                Keeps::Outside => return Err("contract occurrence outside schedule"),
+                Keeps::Ambiguous => return Err("ambiguous contract occurrence"),
+            };
+            let stream = book.stream(stream_id);
             header.action = Action::Transfer;
-            header.from = if promise.incoming {
+            header.from = if stream.header.incoming {
                 promise.party
             } else {
-                promise.holding
+                stream.header.holding
             };
-            header.to = if promise.incoming {
-                promise.holding
+            header.to = if stream.header.incoming {
+                stream.header.holding
             } else {
                 promise.party
             };
             header.quantity = Some(
                 event
                     .quantity
-                    .map_or_else(|| book.promise_amount(promise, event.day), Ok)
+                    .map_or_else(|| book.stream_amount(stream, due), Ok)
                     .map_err(|_| "contract amount overflow in inference")?,
             );
-            promise.template
+            stream.body.map(|id| id.index())
         }
         _ => None,
     };

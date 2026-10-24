@@ -69,10 +69,9 @@ impl Agenda {
     ) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()
             && !book.promises.iter().any(|promise| promise.loan.is_some())
-            && !book
-                .promises
-                .iter()
-                .any(|promise| promise.incoming && promise.deadline.is_some())
+            && !book.promises.streams.iter().any(|stream| {
+                stream.header.incoming && book.stream_policy(stream).deadline.is_some()
+            })
         {
             return (
                 Self {
@@ -179,20 +178,19 @@ impl Agenda {
             }
         }
         let start = observation_start.unwrap_or(at);
-        for (promise, terms) in book
-            .promises
-            .iter()
-            .enumerate()
-            .filter(|(_, terms)| terms.incoming)
-        {
-            if terms.deadline.is_none() {
+        for (index, stream) in book.promises.streams.iter().enumerate() {
+            if !stream.header.incoming || book.stream_policy(stream).deadline.is_none() {
                 continue;
             }
-            for owed in book.occurrence_days(terms, start.max(terms.start), at) {
-                if let Some(day) = terms.missed_on(owed).filter(|&day| day <= at) {
+            let contract = book.stream_contract(stream);
+            for owed in book.occurrence_days(stream, start.max(contract.start), at) {
+                if let Some(day) = book.missed_on(stream, owed).filter(|&day| day <= at) {
                     due.push(Deadline {
                         day,
-                        work: Work::Missed { promise, due: owed },
+                        work: Work::Missed {
+                            promise: index,
+                            due: owed,
+                        },
                     });
                 }
             }
@@ -238,11 +236,13 @@ impl Fold<'_> {
                 }
                 Work::Missed { promise, due } => {
                     let mark = self.checkpoint();
-                    if let Err(fault) = self.resolve_promise(promise, due, deadline.day, false) {
+                    if let Err(fault) = self.resolve_stream(promise, due, deadline.day, false) {
                         self.rollback(mark);
                         self.run.diagnostics.push(Diagnostic::error(
                             fault.code,
-                            self.book.promises[promise].location,
+                            self.book
+                                .stream_contract(&self.book.promises.streams[promise])
+                                .location,
                             fault.message,
                         ));
                     }

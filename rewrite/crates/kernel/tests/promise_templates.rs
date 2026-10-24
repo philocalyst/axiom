@@ -31,7 +31,17 @@ fn items_keep_the_header_and_use_the_shared_conservation_program() {
         clean(&s);
         assert_eq!(balance(&s, "checking"), Money::from(expected), "{item}");
         assert_eq!(
-            s.book().promises.iter().next().unwrap().amount.value,
+            s.book()
+                .stream_amount(
+                    s.book()
+                        .promises
+                        .regular(s.book().promises.iter().next().unwrap())
+                        .unwrap()
+                        .1,
+                    s.at()
+                )
+                .unwrap()
+                .value,
             Money::from(100)
         );
     }
@@ -77,7 +87,19 @@ fn deposits_validate_the_canonical_holding_without_posting_it() {
     assert_eq!(balance(&s, "checking"), Money::from(9900));
     assert_eq!(balance(&s, "assets/savings"), Money::ZERO);
     let promise = s.book().promises.iter().next().unwrap();
-    assert_eq!(s.book().text(promise.purpose), "auditbase");
+    assert_eq!(
+        s.book().text(
+            s.book()
+                .promises
+                .regular(promise)
+                .unwrap()
+                .1
+                .header
+                .attribution
+                .purpose
+        ),
+        "auditbase"
+    );
     assert!(s.book().property(promise.name, "deposit").is_some());
     let source = &s.book().sources[0];
     let start = source.text().find("savings\n").unwrap() as u32;

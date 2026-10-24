@@ -28,11 +28,13 @@ pub fn streams(book: &Book, run: &Run) -> Vec<Stream> {
     for p in &run.postings {
         if p.cause.parent().is_some()
             || book.promises.iter().any(|plan| {
-                plan.holding == p.from && plan.party == p.to
-                    || plan.holding == p.to && plan.party == p.from
-                    || plan.loan.is_some()
-                        && (plan.holding == p.from && plan.name == p.to
-                            || plan.holding == p.to && plan.name == p.from)
+                book.promises.streams(plan).any(|(_, stream)| {
+                    stream.header.holding == p.from && plan.party == p.to
+                        || stream.header.holding == p.to && plan.party == p.from
+                        || plan.loan.is_some()
+                            && (stream.header.holding == p.from && plan.name == p.to
+                                || stream.header.holding == p.to && plan.name == p.from)
+                })
             })
         {
             continue;
@@ -184,36 +186,43 @@ fn contract_program(book: &Book, after: Day, until: Day) -> Vec<Planned> {
         .filter(|e| e.action == Action::Keep)
         .filter_map(|event| {
             let promise = book.promises.get(event.from)?;
-            Some((event.from, book.keeps(promise, event.day)?))
+            match book.keeps(promise, event.day) {
+                Keeps::Occurrence { stream, due } => Some((stream, due)),
+                _ => None,
+            }
         })
         .collect();
     let mut program = Vec::new();
     for p in &book.promises {
-        for day in book.occurrence_days(p, after.add_days(1).unwrap_or(after), until) {
-            if kept.contains(&(p.name, day)) {
-                continue;
+        for (id, stream) in book.promises.streams(p) {
+            for day in book.occurrence_days(stream, after.add_days(1).unwrap_or(after), until) {
+                if kept.contains(&(id, day)) {
+                    continue;
+                }
+                let mut h = blake3::Hasher::new();
+                h.update(&p.anchor.0);
+                if matches!(stream.kind, StreamKind::Standing(_)) {
+                    h.update(b"standing");
+                }
+                h.update(&day.0.to_le_bytes());
+                let mut bytes = [0; 16];
+                bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
+                let mut e = Event::at(
+                    day,
+                    p.name,
+                    Action::Installment(id),
+                    p.location,
+                    Anchor(bytes),
+                );
+                e.mode = Mode::Planned;
+                e.cause = Some(p.anchor);
+                program.push(Planned {
+                    event: e,
+                    draw: None,
+                });
             }
-            let mut h = blake3::Hasher::new();
-            h.update(&p.anchor.0);
-            h.update(&day.0.to_le_bytes());
-            let mut bytes = [0; 16];
-            bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
-            let mut e = Event::at(
-                day,
-                p.name,
-                Action::Installment(day),
-                p.location,
-                Anchor(bytes),
-            );
-            e.mode = Mode::Planned;
-            e.cause = Some(p.anchor);
-            program.push(Planned {
-                event: e,
-                draw: None,
-            });
         }
     }
-
     program
 }
 pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Forecast {
@@ -505,7 +514,7 @@ mod loan_plan_tests {
             let dues: Vec<_> = events
                 .iter()
                 .map(|e| {
-                    assert_eq!(e.action, Action::Installment(e.day));
+                    assert!(matches!(e.action,Action::Installment(id)if book.stream(id).contract==e.from));
                     e.day
                 })
                 .collect();
@@ -597,7 +606,7 @@ mod loan_boundary_tests {
         assert!(
             program
                 .iter()
-                .all(|p| p.event.action == Action::Installment(p.event.day))
+                .all(|p|matches!(p.event.action,Action::Installment(id)if book.stream(id).contract==p.event.from))
         );
     }
 }

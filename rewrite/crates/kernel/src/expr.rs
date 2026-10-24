@@ -288,12 +288,24 @@ pub enum Error {
     ScalarCapacity,
     #[error("arithmetic overflow or division by zero")]
     Arithmetic,
+    #[error("contract input {0:?} was not supplied")]
+    MissingInput(crate::InputId),
     #[error("expression exceeds the nesting limit")]
     Depth,
 }
+/// The grammar role of a name controls whether lexical values may shadow it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NameRole {
+    Expression,
+    Pattern,
+    Unit,
+}
 pub trait Environment {
-    fn name(&self, text: &str) -> Result<Value, Error>;
+    fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
+    fn bound(&self, _node: u32) -> Option<Result<Value, Error>> {
+        None
+    }
     fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
         self.call(name, args)
     }
@@ -308,7 +320,13 @@ pub trait Environment {
     fn program(&self, _text: &str) -> Option<&Program> {
         None
     }
-    fn literal_argument(&self, _function: &str, _index: usize, _name: &str) -> Option<Value> {
+    fn literal_argument(
+        &self,
+        _function: &str,
+        _indexed: bool,
+        _index: usize,
+        _name: &str,
+    ) -> Option<Value> {
         None
     }
     fn enter(&self) -> Result<(), Error> {
@@ -320,12 +338,11 @@ pub trait Environment {
 /// functions. It uses exactly the same parsed program and numeric operators.
 pub struct Constant<'a>(pub &'a crate::model::Book);
 impl Environment for Constant<'_> {
-    fn name(&self, text: &str) -> Result<Value, Error> {
-        let unit = self
+    fn lookup(&self, text: &str, _role: NameRole) -> Result<Option<Value>, Error> {
+        Ok(self
             .symbol(text)
             .filter(|unit| self.0.commodities.contains_key(unit))
-            .ok_or(Error::Type("constant expressions cannot read named values"))?;
-        Ok(Value::Unit(unit, self.0.precision(unit) as u8))
+            .map(|unit| Value::Unit(unit, self.0.precision(unit) as u8)))
     }
     fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("constant expressions cannot call functions"))
@@ -366,7 +383,7 @@ enum Node {
     Zero,
     Number(Money, Span),
     Scalar(Scalar),
-    Bool(bool),
+    Bool(bool, Span),
     Text(TextLiteral),
     Date(Day),
     Duration(CalendarSpan),
@@ -510,84 +527,156 @@ impl Expression {
     }
 }
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum NameHint<'a> {
-    Plain,
-    Unit,
+pub(crate) enum NameUseKind<'a> {
+    Value {
+        role: NameRole,
+        key: Option<&'a str>,
+    },
     Endpoint,
-    Compare { other: &'a str, membership: bool },
-    Parameter(&'a str),
     Lookup,
     ParameterLookup,
 }
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NameUse<'a> {
+    pub node: u32,
+    pub kind: NameUseKind<'a>,
+    program: &'a Program,
+}
+impl<'a> NameUse<'a> {
+    pub fn span(self) -> Span {
+        match self.program.nodes[self.node as usize] {
+            Node::Name(span)
+            | Node::Supplied(span)
+            | Node::Number(_, span)
+            | Node::Bool(_, span) => span,
+            Node::Call { name, .. } => name,
+            _ => unreachable!("only authored names have source uses"),
+        }
+    }
+    pub fn text(self) -> &'a str {
+        &self.program.source[self.span().range()]
+    }
+}
 impl Program {
-    /// Structural name context for source binding; evaluation still uses the
-    /// same nodes and Environment. No second expression representation is built.
-    pub(crate) fn name_hints(&self) -> impl Iterator<Item = (Span, &str, NameHint<'_>)> {
-        self.nodes.iter().enumerate().filter_map(|(index, node)| {
-            if let Node::Call { name, index, .. } = node {
-                let text = &self.source[name.range()];
-                return (*index || Builtin::lookup(text).is_none()).then_some((
-                    *name,
-                    text,
-                    NameHint::ParameterLookup,
-                ));
-            }
-            let (Node::Name(span) | Node::Supplied(span) | Node::Number(_, span)) = node else {
-                return None;
-            };
-            if matches!(node, Node::Number(..)) {
-                return Some((*span, &self.source[span.range()], NameHint::Unit));
-            }
-            if matches!(node, Node::Supplied(..)) {
-                return Some((*span, &self.source[span.range()], NameHint::Endpoint));
-            }
-            let name = &self.source[span.range()];
-            let hint = self
-                .nodes
-                .iter()
-                .find_map(|parent| match parent {
-                    Node::Binary(op @ (Operator::Eq | Operator::Ne | Operator::Is), a, b)
-                        if *a as usize == index || *b as usize == index =>
-                    {
-                        let other = if *a as usize == index { *b } else { *a };
-                        match self.nodes[other as usize] {
-                            Node::Name(other) => Some(NameHint::Compare {
-                                other: &self.source[other.range()],
-                                membership: matches!(op, Operator::Is),
-                            }),
-                            _ => None,
-                        }
-                    }
-                    Node::Call {
-                        name,
-                        args,
-                        index: indexed,
-                    } => {
-                        let at = args.iter().position(|&child| child as usize == index)?;
-                        let function = &self.source[name.range()];
-                        if !*indexed
-                            && Builtin::lookup(function)
-                                .and_then(|builtin| {
-                                    builtin.literal_argument(at, &self.source[span.range()])
-                                })
-                                .is_some()
-                        {
-                            Some(NameHint::Lookup)
-                        } else if *indexed && at > 0 {
-                            Some(NameHint::Parameter(function))
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
+    /// Visit the parsed tree once. Inputs may capture Expression value uses;
+    /// Pattern constants, unit literals and fixed argument roles stay distinct.
+    pub(crate) fn visit_name_uses<'a>(&'a self, mut visit: impl FnMut(NameUse<'a>)) {
+        let plain = NameUseKind::Value {
+            role: NameRole::Expression,
+            key: None,
+        };
+        let pattern = NameUseKind::Value {
+            role: NameRole::Pattern,
+            key: None,
+        };
+        let mut pending: smallvec::SmallVec<[(u32, NameUseKind<'a>); 16]> =
+            smallvec::smallvec![(self.root, plain)];
+        while let Some((index, kind)) = pending.pop() {
+            let mut emit = |kind| {
+                visit(NameUse {
+                    node: index,
+                    kind,
+                    program: self,
                 })
-                .unwrap_or(NameHint::Plain);
-            Some((*span, name, hint))
-        })
+            };
+            match &self.nodes[index as usize] {
+                Node::Name(span) => {
+                    let text = &self.source[span.range()];
+                    let kind = if matches!(
+                        kind,
+                        NameUseKind::Value {
+                            role: NameRole::Pattern,
+                            ..
+                        }
+                    ) && text.contains('.')
+                        && !text.starts_with('^')
+                    {
+                        plain
+                    } else {
+                        kind
+                    };
+                    emit(kind);
+                }
+                Node::Bool(..) => emit(kind),
+                Node::Supplied(_) => emit(NameUseKind::Endpoint),
+                Node::Number(..) => emit(NameUseKind::Value {
+                    role: NameRole::Unit,
+                    key: None,
+                }),
+                Node::Unary(_, child) => pending.push((*child, plain)),
+                Node::Binary(op, a, b) => {
+                    pending.push((
+                        *b,
+                        if matches!(op, Operator::Is) {
+                            pattern
+                        } else {
+                            plain
+                        },
+                    ));
+                    pending.push((*a, plain));
+                }
+                Node::If { condition, yes, no } => {
+                    for child in [no, yes, condition] {
+                        pending.push((*child, plain));
+                    }
+                }
+                Node::IsAny { value, choices } => {
+                    pending.extend(choices.iter().rev().map(|&child| (child, pattern)));
+                    pending.push((*value, plain));
+                }
+                Node::Call {
+                    name,
+                    args,
+                    index: indexed,
+                } => {
+                    let function = &self.source[name.range()];
+                    let builtin = (!indexed).then(|| Builtin::lookup(function)).flatten();
+                    if *indexed || builtin.is_none() {
+                        emit(NameUseKind::ParameterLookup);
+                    }
+                    for (at, &child) in args.iter().enumerate().rev() {
+                        let kind = match self.word_span(child) {
+                            Some(span) => {
+                                if builtin
+                                    .and_then(|b| {
+                                        b.literal_argument(at, &self.source[span.range()])
+                                    })
+                                    .is_some()
+                                {
+                                    NameUseKind::Lookup
+                                } else if (*indexed || builtin.is_none()) && at > 0 {
+                                    NameUseKind::Value {
+                                        role: NameRole::Expression,
+                                        key: Some(function),
+                                    }
+                                } else {
+                                    plain
+                                }
+                            }
+                            _ => plain,
+                        };
+                        pending.push((child, kind));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn word_span(&self, node: u32) -> Option<Span> {
+        match self.nodes[node as usize] {
+            Node::Name(span) | Node::Bool(_, span) => Some(span),
+            _ => None,
+        }
+    }
+    pub(crate) fn single_name(&self) -> Option<&str> {
+        self.word_span(self.root)
+            .map(|span| &self.source[span.range()])
     }
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| match node {
-            Node::Name(span) | Node::Supplied(span) => Some(&self.source[span.range()]),
+            Node::Name(span) | Node::Supplied(span) | Node::Bool(_, span) => {
+                Some(&self.source[span.range()])
+            }
             _ => None,
         })
     }
@@ -642,9 +731,7 @@ impl Program {
             if &self.source[name.range()] != "tally" {
                 return None;
             }
-            let Node::Name(line) = self.nodes[*args.first()? as usize] else {
-                return None;
-            };
+            let line = self.word_span(*args.first()?)?;
             Some(&self.source[line.range()])
         })
     }
@@ -809,13 +896,19 @@ impl Program {
         match &self.nodes[index as usize] {
             Node::Zero => Ok(Value::Zero),
             Node::Scalar(value) => Ok(Value::Scalar(*value)),
-            Node::Number(n, unit) => match env.name(text(*unit))? {
+            Node::Number(n, unit) => match env
+                .lookup(text(*unit), NameRole::Unit)?
+                .ok_or_else(|| Error::Unknown(text(*unit).into()))?
+            {
                 Value::Unit(unit, precision) => {
                     Ok(Value::amount(Quantity::new(*n, unit), precision))
                 }
                 _ => Err(Error::Type("amount literal needs a commodity")),
             },
-            Node::Bool(b) => Ok(Value::Bool(*b)),
+            Node::Bool(b, _) => env.bound(index).unwrap_or_else(|| {
+                env.lookup(if *b { "true" } else { "false" }, NameRole::Expression)
+                    .map(|value| value.unwrap_or(Value::Bool(*b)))
+            }),
             Node::Text(TextLiteral::Bound(name)) => Ok(Value::Text(*name)),
             Node::Text(TextLiteral::Parsed(text)) => env
                 .symbol(text)
@@ -834,15 +927,30 @@ impl Program {
             Node::IsAny { value, choices } => {
                 let value = self.node(*value, env, depth + 1)?;
                 for &choice in choices {
-                    if binary(Operator::Is, value, self.node(choice, env, depth + 1)?, env)?
-                        .truth()?
-                    {
+                    let pattern = match self.nodes[choice as usize] {
+                        Node::Name(span)
+                            if !text(span).contains('.') || text(span).starts_with('^') =>
+                        {
+                            env.lookup(text(span), NameRole::Pattern)?
+                                .ok_or_else(|| Error::Unknown(text(span).into()))?
+                        }
+                        Node::Bool(value, _) => env
+                            .lookup(if value { "true" } else { "false" }, NameRole::Pattern)?
+                            .ok_or_else(|| {
+                                Error::Unknown(if value { "true" } else { "false" }.into())
+                            })?,
+                        _ => self.node(choice, env, depth + 1)?,
+                    };
+                    if binary(Operator::Is, value, pattern, env)?.truth()? {
                         return Ok(Value::Bool(true));
                     }
                 }
                 Ok(Value::Bool(false))
             }
-            Node::Name(s) => env.name(text(*s)),
+            Node::Name(s) => env.bound(index).unwrap_or_else(|| {
+                env.lookup(text(*s), NameRole::Expression)?
+                    .ok_or_else(|| Error::Unknown(text(*s).into()))
+            }),
             Node::Supplied(span) => {
                 let name = env
                     .symbol(text(*span))
@@ -872,12 +980,28 @@ impl Program {
                     .iter()
                     .enumerate()
                     .map(|(argument, &a)| {
-                        if !*index
-                            && let Node::Name(span) = self.nodes[a as usize]
-                            && let Some(value) =
-                                env.literal_argument(function, argument, text(span))
-                        {
-                            return Ok(value);
+                        if let Some(span) = self.word_span(a) {
+                            let name = text(span);
+                            if !*index
+                                && Builtin::lookup(function)
+                                    .and_then(|builtin| builtin.literal_argument(argument, name))
+                                    .is_some()
+                                && let Some(value) =
+                                    env.literal_argument(function, false, argument, name)
+                            {
+                                return Ok(value);
+                            }
+                            if let Some(value) = env.bound(a) {
+                                return value;
+                            }
+                            return env
+                                .lookup(name, NameRole::Expression)?
+                                .or_else(|| match self.nodes[a as usize] {
+                                    Node::Bool(value, _) => Some(Value::Bool(value)),
+                                    _ => None,
+                                })
+                                .or_else(|| env.literal_argument(function, *index, argument, name))
+                                .ok_or_else(|| Error::Unknown(name.into()));
                         }
                         self.node(a, env, depth + 1)
                     })
@@ -1064,8 +1188,8 @@ impl<'s> Pratt<'_, 's> {
                 let child = self.expression(if token.text == "-" { 11 } else { 5 })?;
                 return Ok(self.push(Node::Unary(op, child)));
             }
-            "true" => return Ok(self.push(Node::Bool(true))),
-            "false" => return Ok(self.push(Node::Bool(false))),
+            "true" => return Ok(self.push(Node::Bool(true, token.span))),
+            "false" => return Ok(self.push(Node::Bool(false, token.span))),
             "empty" => return Ok(self.push(Node::Zero)),
             _ => {}
         }
@@ -1449,18 +1573,26 @@ mod index_namespace_tests {
     fn index_neither_claims_builtin_literals_nor_registers_tally_reads() {
         for name in ["tally", "total"] {
             let program = Program::compile(&format!("{name}[year]")).unwrap();
-            assert!(
-                program
-                    .name_hints()
-                    .any(|(_, name, hint)| name == "year" && matches!(hint, NameHint::Plain))
-            );
+            let mut contextual = false;
+            program.visit_name_uses(|use_| {
+                contextual |= use_.text() == "year"
+                    && matches!(
+                        use_.kind,
+                        NameUseKind::Value {
+                            role: NameRole::Expression,
+                            key: None
+                        }
+                    );
+            });
+            assert!(contextual);
             assert_eq!(program.tally_reads().count(), 0);
         }
         let call = Program::compile("tally(year)").unwrap();
-        assert!(
-            call.name_hints()
-                .any(|(_, name, hint)| name == "year" && matches!(hint, NameHint::Lookup))
-        );
+        let mut literal = false;
+        call.visit_name_uses(|use_| {
+            literal |= use_.text() == "year" && matches!(use_.kind, NameUseKind::Lookup);
+        });
+        assert!(literal);
         assert_eq!(call.tally_reads().collect::<Vec<_>>(), ["year"]);
     }
 }
@@ -1472,19 +1604,22 @@ mod check_tests {
 
     struct Reads(RefCell<Vec<String>>);
     impl Environment for Reads {
-        fn name(&self, name: &str) -> Result<Value, Error> {
+        fn lookup(&self, name: &str, _role: NameRole) -> Result<Option<Value>, Error> {
             self.0.borrow_mut().push(name.into());
             match name {
-                "foreign" => return Ok(Value::Any(Money::ONE, Sym(2), 2)),
-                "limit" => return Ok(Value::Any(Money::ONE, Sym(1), 2)),
+                "foreign" => return Ok(Some(Value::Any(Money::ONE, Sym(2), 2))),
+                "limit" => return Ok(Some(Value::Any(Money::ONE, Sym(1), 2))),
                 _ => {}
             }
             let value = match name {
                 "counted" => 30,
                 "cap" => 20,
-                _ => return Err(Error::Unknown(name.into())),
+                _ => return Ok(None),
             };
-            Ok(Value::amount(Quantity::new(Money::from(value), Sym(1)), 2))
+            Ok(Some(Value::amount(
+                Quantity::new(Money::from(value), Sym(1)),
+                2,
+            )))
         }
         fn call(&self, name: &str, _: &[Value]) -> Result<Value, Error> {
             self.0.borrow_mut().push(name.into());
@@ -1514,7 +1649,7 @@ mod check_tests {
     #[test]
     fn check_keeps_boolean_laziness_and_left_to_right_errors() {
         let env = Reads(RefCell::new(Vec::new()));
-        let result = Expression::compile("false and missing <= cap")
+        let result = Expression::compile("1 == 2 and missing <= cap")
             .check(&env)
             .unwrap();
         assert!(!result.passes);

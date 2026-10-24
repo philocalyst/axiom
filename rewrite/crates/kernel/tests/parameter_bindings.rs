@@ -245,6 +245,30 @@ fn parameter_row_keys_are_compared_by_identity_across_intern_order_changes() {
         "param charge\n  2026 a 1 USD\n  2026 b 2 USD\naccount river : bank\n  law inspect\n    on in\n    count charge[year, a] as first\n    count charge[year, b] as second\n2026-01-02 river <- client 10 USD\n",
     );
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
-    let n = changed(&s, at(&s, 0, "charge[year"), "b");
+    assert!(s.rename(at(&s, 0, "charge[year"), "b").is_err());
+    // A table with no expression use can still change interning order safely.
+    let s = simple(
+        "param charge\n  2026 a 1 USD\n  2026 b 2 USD\naccount river : bank\n2026-01-02 river <- client 10 USD\n",
+    );
+    let n = changed(&s, at(&s, 0, "charge\n"), "b");
     assert_eq!(outputs(&s, false), outputs(&n, false));
+    let rows = |s: &Snapshot| {
+        s.book()
+            .parameters
+            .values()
+            .next()
+            .unwrap()
+            .variants
+            .iter()
+            .map(|(keys, rows)| {
+                (
+                    keys.iter()
+                        .map(|&k| s.book().text(k).to_owned())
+                        .collect::<Vec<_>>(),
+                    rows.clone(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(rows(&s), rows(&n));
 }

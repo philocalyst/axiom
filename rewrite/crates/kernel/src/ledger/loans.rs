@@ -10,12 +10,21 @@ pub(super) enum LoanStart<'a> {
 }
 pub(super) enum ContractAction<'a> {
     Start(LoanStart<'a>),
-    Installment(Day),
+    Installment { stream: StreamId, due: Day },
 }
 impl<'a> ContractAction<'a> {
-    pub fn resolve(book: &Book, promise: &Promise, event: &'a Event) -> Result<Self, Fault> {
-        if let Action::Installment(due) = event.action {
-            return Ok(Self::Installment(due));
+    pub fn resolve(book: &Book, promise: &Contract, event: &'a Event) -> Result<Self, Fault> {
+        if let Action::Installment(stream) = event.action {
+            if book.stream(stream).contract != promise.name {
+                return Err(Fault::new(
+                    Code::WrongKind,
+                    "occurrence stream belongs to another contract",
+                ));
+            }
+            return Ok(Self::Installment {
+                stream,
+                due: event.day,
+            });
         }
         if promise
             .loan
@@ -24,14 +33,17 @@ impl<'a> ContractAction<'a> {
         {
             return Ok(Self::Start(LoanStart::Advance(event)));
         }
-        book.keeps(promise, event.day)
-            .map(Self::Installment)
-            .ok_or_else(|| {
-                Fault::new(
-                    Code::InvalidDate,
-                    "contract occurrence is outside every schedule's grace window",
-                )
-            })
+        match book.keeps(promise, event.day) {
+            Keeps::Occurrence { stream, due } => Ok(Self::Installment { stream, due }),
+            Keeps::Outside => Err(Fault::new(
+                Code::InvalidDate,
+                "contract occurrence is outside every schedule's grace window",
+            )),
+            Keeps::Ambiguous => Err(Fault::new(
+                Code::AmbiguousName,
+                "contract occurrence is equally close to independent schedules",
+            )),
+        }
     }
 }
 
@@ -144,17 +156,26 @@ impl<'book> LoanSchedule<'book> {
     pub(super) fn before(
         &self,
         book: &Book,
-        promise: &Promise,
+        promise: &Contract,
         day: Day,
     ) -> Result<(Money, LoanState), Fault> {
+        let schedule_stream = book
+            .promises
+            .regular(promise)
+            .expect("loan regular stream")
+            .1;
         let count = self.entries.partition_point(|entry| entry.day < day);
         match count.checked_sub(1).map(|index| self.entries[index]) {
             Some(entry) => Ok((entry.remaining, entry.state)),
             None => {
                 let loan = promise.loan.as_ref().unwrap();
                 Ok((
-                    loan.principal,
-                    LoanState::initial(loan, promise.cadence, book.precision(promise.amount.unit))?,
+                    loan.principal.value,
+                    LoanState::initial(
+                        loan,
+                        schedule_stream.cadence,
+                        book.precision(promise.loan.as_ref().unwrap().principal.unit),
+                    )?,
                 ))
             }
         }
@@ -202,7 +223,7 @@ fn movement(book: &Book, event: &Event, inputs: &mut Vec<AuthoredInput>) {
         return;
     }
     if let Ok((_, arrived)) = event.quantities(|unit| book.precision(unit))
-        && arrived.unit == promise.amount.unit
+        && arrived.unit == promise.loan.as_ref().unwrap().principal.unit
         && arrived.value > Money::ZERO
     {
         inputs.push(AuthoredInput {
@@ -221,9 +242,10 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                     let promise = &book.promises[contract];
                     if let Some(loan) = &promise.loan
                         && event.day != loan.originated
-                        && let Some(quantity) =
-                            event.quantity.filter(|q| q.unit == promise.amount.unit)
-                        && let Some(day) = book.keeps(promise, event.day)
+                        && let Some(quantity) = event
+                            .quantity
+                            .filter(|q| q.unit == promise.loan.as_ref().unwrap().principal.unit)
+                        && let Keeps::Occurrence { due: day, .. } = book.keeps(promise, event.day)
                     {
                         inputs.push(AuthoredInput {
                             contract,
@@ -308,15 +330,20 @@ fn prepay(
 }
 fn schedule(
     book: &Book,
-    promise: &Promise,
+    promise: &Contract,
     authored: &[AuthoredInput],
     entries: &mut Vec<LoanEntry>,
 ) -> Result<(), Fault> {
     let loan = promise.loan.as_ref().unwrap();
-    let precision = book.precision(promise.amount.unit);
+    let schedule_stream = book
+        .promises
+        .regular(promise)
+        .expect("loan regular stream")
+        .1;
+    let precision = book.precision(promise.loan.as_ref().unwrap().principal.unit);
     let after = loan.originated.add_days(1).unwrap_or(Day::MAX);
     let last = loan.reset.as_ref().and_then(|_| {
-        book.scheduled_days(promise, after, promise.end)
+        book.scheduled_days(schedule_stream, after, promise.end)
             .take(loan.payments as usize)
             .last()
     });
@@ -328,7 +355,7 @@ fn schedule(
         .map(|day| (day, LoanInput::Reset))
         .peekable();
     let mut payments = book
-        .scheduled_days(promise, after, promise.end)
+        .scheduled_days(schedule_stream, after, promise.end)
         .take(loan.payments as usize)
         .enumerate()
         .map(|(ordinal, day)| (day, LoanInput::Pay(ordinal as u32)))
@@ -348,8 +375,8 @@ fn schedule(
         .map(|input| (input.day, input.input))
         .peekable();
     let mut written = None;
-    let mut state = LoanState::initial(loan, promise.cadence, precision)?;
-    let mut remaining = loan.principal;
+    let mut state = LoanState::initial(loan, schedule_stream.cadence, precision)?;
+    let mut remaining = loan.principal.value;
     let mut limit = loan.payments;
     while let Some((stream, (day, input))) = [
         resets.peek(),
@@ -402,7 +429,8 @@ fn schedule(
                     });
                     break;
                 };
-                state = state.reprice(remaining, rate, promise.cadence, precision, limit)?;
+                state =
+                    state.reprice(remaining, rate, schedule_stream.cadence, precision, limit)?;
                 (LoanEntryKind::Rate, Money::ZERO, Money::ZERO)
             }
             LoanInput::Written(amount) => {
@@ -412,7 +440,8 @@ fn schedule(
                 continue;
             }
             LoanInput::Rate(rate) => {
-                state = state.reprice(remaining, rate, promise.cadence, precision, limit)?;
+                state =
+                    state.reprice(remaining, rate, schedule_stream.cadence, precision, limit)?;
                 (LoanEntryKind::Rate, Money::ZERO, Money::ZERO)
             }
             LoanInput::Prepay(amount) => {
@@ -421,7 +450,7 @@ fn schedule(
                     &mut remaining,
                     &mut limit,
                     loan,
-                    promise.cadence,
+                    schedule_stream.cadence,
                     precision,
                     amount,
                 )?;
@@ -429,7 +458,7 @@ fn schedule(
             }
             LoanInput::Pay(ordinal) => {
                 let (next, interest, principal) =
-                    state.advance(remaining, promise.cadence, precision, limit)?;
+                    state.advance(remaining, schedule_stream.cadence, precision, limit)?;
                 state = next;
                 remaining = remaining
                     .checked_sub(principal)
@@ -461,7 +490,7 @@ fn schedule(
                     &mut remaining,
                     &mut limit,
                     loan,
-                    promise.cadence,
+                    schedule_stream.cadence,
                     precision,
                     extra,
                 )?;
@@ -514,7 +543,13 @@ pub(crate) fn compile(book: &Book) -> (LoanSchedules, Vec<Diagnostic>) {
 impl Fold<'_> {
     pub(super) fn begin_loan(&mut self, index: usize, start: LoanStart<'_>) -> Result<(), Fault> {
         let promise = &self.book.promises[index];
-        if !self.book.valid_promise(promise) {
+        let schedule_stream = self
+            .book
+            .promises
+            .regular(promise)
+            .expect("loan regular stream")
+            .1;
+        if !self.book.valid_stream(schedule_stream) {
             return Ok(());
         }
         let loan = promise.loan.as_ref().unwrap();
@@ -533,7 +568,10 @@ impl Fold<'_> {
                     promise.anchor,
                 );
                 event.to = promise.name;
-                event.quantity = Some(Quantity::new(balance, promise.amount.unit));
+                event.quantity = Some(Quantity::new(
+                    balance,
+                    promise.loan.as_ref().unwrap().principal.unit,
+                ));
                 (event, state)
             }
             LoanStart::Written(event) => {
@@ -571,19 +609,23 @@ impl Fold<'_> {
                 let mut event = event.clone();
                 event.action = Action::Transfer;
                 event.from = promise.name;
-                event.to = promise.holding;
-                event.attribution.owner = self.book.owner(promise.holding);
+                event.to = schedule_stream.header.holding;
+                event.attribution.owner = self.book.owner(schedule_stream.header.holding);
                 if event.attribution.payee == Sym(0) {
                     event.attribution.payee = promise.party;
                 }
-                event.attribution.purpose = promise.purpose;
-                event.quantity = Some(Quantity::new(loan.principal, promise.amount.unit));
+                event.attribution.purpose = schedule_stream.header.attribution.purpose;
+                event.quantity = Some(Quantity::new(
+                    loan.principal.value,
+                    promise.loan.as_ref().unwrap().principal.unit,
+                ));
                 (
                     event,
                     LoanState::initial(
                         loan,
-                        promise.cadence,
-                        self.book.precision(promise.amount.unit),
+                        schedule_stream.cadence,
+                        self.book
+                            .precision(promise.loan.as_ref().unwrap().principal.unit),
                     )?,
                 )
             }

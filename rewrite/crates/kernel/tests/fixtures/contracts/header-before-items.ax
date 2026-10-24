@@ -1,0 +1,24 @@
+base USD
+purpose auditfee : spending
+purpose auditservice : spending
+account checking
+  law first-motion
+    on out
+    when checking.balance > 99950 USD
+    warn 0 < 0 "first motion sees opening cash"
+account savings
+entity vendor
+entity studio : person
+account studio-bank
+  owner studio
+commodity VTI
+  precision 3
+opening 2026-01-01
+  checking 100000 USD
+2026-01-01 VTI = 10 USD
+contract auditplan with vendor
+  100 USD monthly on 1 from checking
+  + 10 USD #auditfee
+  from 2026-01-01
+2026-01-01 auditplan
+  + 5 USD #auditservice

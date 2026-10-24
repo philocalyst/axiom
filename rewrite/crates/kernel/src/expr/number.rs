@@ -22,6 +22,18 @@ impl Scalar {
     pub const fn denom(&self) -> &i64 {
         self.0.denom()
     }
+    pub fn scale(self, value: Money, precision: u32) -> Option<Money> {
+        scale(value, self, u8::try_from(precision).ok()?)
+    }
+    pub fn from_money(value: Money) -> Option<Self> {
+        from_money(value)
+    }
+    pub fn checked_mul(self, other: Self) -> Option<Self> {
+        mul(self, other)
+    }
+    pub fn checked_div(self, other: Self) -> Option<Self> {
+        div(self, other)
+    }
     pub fn is_zero(self) -> bool {
         *self.numer() == 0
     }
