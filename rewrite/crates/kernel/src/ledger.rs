@@ -80,16 +80,19 @@ pub struct Parcels {
     prev: Vec<u32>,
     free: Vec<u32>,
 }
-struct ParcelSeed {
-    position: u32,
-    quantity: Money,
-    basis: Money,
-    acquired: Day,
-    held_since: Day,
-    wash_matched: bool,
-    origin: Anchor,
-    tie: Sym,
+/// A storage-independent parcel view. Ordinary money has epoch/default provenance.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Lot {
+    pub position: u32,
+    pub quantity: Money,
+    pub basis: Money,
+    pub acquired: Day,
+    pub held_since: Day,
+    pub wash_matched: bool,
+    pub origin: Anchor,
+    pub tie: Sym,
 }
+type ParcelSeed = Lot;
 pub type Quote = (Day, Money, Anchor);
 pub type Rates = BTreeMap<(Sym, Sym), Vec<Quote>>;
 impl Parcels {
@@ -223,6 +226,18 @@ impl Parcels {
         self.basis[i] = Money::ZERO;
         self.free.push(i as u32);
         undo.push(Undo::RemoveFree);
+    }
+    fn lot(&self, i: usize) -> Lot {
+        Lot {
+            position: self.position[i],
+            quantity: self.quantity[i],
+            basis: self.basis[i],
+            acquired: self.acquired[i],
+            held_since: self.held_since[i],
+            wash_matched: self.wash_matched[i],
+            origin: self.origin[i],
+            tie: self.tie[i],
+        }
     }
     fn state(&self, i: usize) -> ParcelState {
         ParcelState {
@@ -678,6 +693,13 @@ pub struct Run {
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
+    pub fn lots(&self) -> impl Iterator<Item = Lot> + '_ {
+        self.parcels
+            .live()
+            .filter(|&i| self.positions[self.parcels.position[i] as usize].plain != i as u32)
+            .map(|i| self.parcels.lot(i))
+    }
+
     pub fn history_anchor(&self, origin: HistoryOrigin) -> Option<Anchor> {
         match origin {
             HistoryOrigin::Source(anchor) => Some(anchor),
@@ -2864,6 +2886,10 @@ impl Fold<'_> {
         for (i, q) in updates {
             self.undo.push(Undo::Parcel(i, self.run.parcels.state(i)));
             self.run.parcels.quantity[i] = q;
+            let p = &self.run.positions[self.run.parcels.position[i] as usize];
+            if p.plain == i as u32 && p.key.unit == self.book.base {
+                self.run.parcels.basis[i] = q;
+            }
         }
         for (i, q) in balances {
             self.save_position(i);

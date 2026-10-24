@@ -431,20 +431,36 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 "Parcels",
                 &["Account", "Quantity", "Basis", "Acquired", "Held for"],
             );
-            for i in run.parcels.live() {
-                let p = &run.positions[run.parcels.position[i] as usize];
+            // Report order is semantic, independent of recycled storage slots.
+            let mut lots: Vec<_> = run.lots().collect();
+            lots.sort_unstable_by_key(|lot| {
+                let p = &run.positions[lot.position as usize];
+                (
+                    book.text(p.key.account),
+                    book.text(p.key.unit),
+                    lot.acquired,
+                    lot.origin,
+                    lot.tie,
+                    lot.held_since,
+                    lot.wash_matched,
+                    lot.quantity,
+                    lot.basis,
+                )
+            });
+            for lot in lots {
+                let p = &run.positions[lot.position as usize];
                 if !matches(p.key.account) || !belongs(p.key.account) {
                     continue;
                 }
                 table.push(
                     [
                         text(book, p.key.account),
-                        amount(book, Quantity::new(run.parcels.quantity[i], p.key.unit)),
-                        amount(book, Quantity::new(run.parcels.basis[i], book.base)),
-                        date(run.parcels.acquired[i]),
-                        text(book, run.parcels.tie[i]),
+                        amount(book, Quantity::new(lot.quantity, p.key.unit)),
+                        amount(book, Quantity::new(lot.basis, book.base)),
+                        date(lot.acquired),
+                        text(book, lot.tie),
                     ],
-                    Some(run.parcels.origin[i]),
+                    Some(lot.origin),
                     None,
                 );
             }
