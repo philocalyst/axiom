@@ -69,6 +69,12 @@ impl Builtin {
     pub(crate) fn literal_argument(self, index: usize, name: &str) -> Option<ArgumentLookup> {
         match self {
             Self::Tally if index == 0 => Some(ArgumentLookup::Unqualified),
+            Self::StraightLine
+                if index == 3 && matches!(name, "month" | "year")
+                    || index == 4 && matches!(name, "actual" | "mid-month") =>
+            {
+                Some(ArgumentLookup::Value)
+            }
             Self::Total
                 if index == 0
                     && matches!(

@@ -29,6 +29,10 @@ pub(crate) enum ContextName {
     Date,
     Year,
     Balance,
+    Month,
+    Payee,
+    Flow,
+    Description,
 }
 impl ContextName {
     pub(crate) fn lookup(name: &str) -> Option<Self> {
@@ -47,6 +51,10 @@ impl ContextName {
             "date" | "day" | "today" => Self::Date,
             "year" => Self::Year,
             "balance" => Self::Balance,
+            "month" => Self::Month,
+            "payee" => Self::Payee,
+            "flow" => Self::Flow,
+            "description" => Self::Description,
             _ => return None,
         })
     }
@@ -56,8 +64,13 @@ impl ContextName {
             return Availability::CallerDependent;
         }
         let available = match self {
-            Self::Subject | Self::Owner | Self::Date | Self::Year => true,
-            Self::Amount | Self::From | Self::To | Self::Purpose => matches!(
+            Self::Subject | Self::Owner | Self::Date | Self::Year | Self::Month => true,
+            Self::Amount
+            | Self::From
+            | Self::To
+            | Self::Purpose
+            | Self::Flow
+            | Self::Description => matches!(
                 site,
                 OrdinarySource
                     | Law(Trigger::In
@@ -65,6 +78,10 @@ impl ContextName {
                         | Trigger::Gain
                         | Trigger::Spend
                         | Trigger::Post)
+            ),
+            Self::Payee => matches!(
+                site,
+                OrdinarySource | Law(Trigger::In | Trigger::Out | Trigger::Spend | Trigger::Post)
             ),
             Self::Gain | Self::Basis | Self::Proceeds | Self::Held => {
                 matches!(site, Law(Trigger::Gain))

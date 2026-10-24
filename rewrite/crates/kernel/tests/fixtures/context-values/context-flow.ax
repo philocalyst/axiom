@@ -1,0 +1,10 @@
+base USD
+entity vendor
+account checking
+  law context
+    on out
+    when flow is ^receipt
+    count 1 USD as ctx-flow
+opening 2026-01-01
+  checking 10 USD
+2026-02-03 checking -> vendor 1 USD ^receipt

@@ -1705,6 +1705,28 @@ impl Environment for Context<'_> {
                     return Ok(self.amount(total, self.book.base));
                 }
                 Year => return Ok(Value::scalar(i64::from(self.year()))),
+                Month => {
+                    return Ok(Value::scalar(i64::from(
+                        self.covers()
+                            .map_or(self.event.day, |window| window.0)
+                            .month(),
+                    )));
+                }
+                Payee => {
+                    return Ok(if self.event.payee == Sym(0) {
+                        Value::Empty
+                    } else {
+                        self.receiver(self.event.payee)
+                    });
+                }
+                Flow => return Ok(Value::Flow),
+                Description => {
+                    return Ok(if self.event.description == Sym(0) {
+                        Value::Empty
+                    } else {
+                        Value::Text(self.event.description)
+                    });
+                }
                 Balance => {
                     return self.field(self.receiver(self.subject()), "balance");
                 }
@@ -1954,6 +1976,14 @@ impl Environment for Context<'_> {
             .bound_name(text, Some(self.event.day))
             .ok()
             .flatten()
+    }
+    fn matches(&self, value: Value, pattern: Value) -> Result<bool, expr::Error> {
+        if let (Value::Flow, Value::Name(code)) = (value, pattern)
+            && self.book.text(code).starts_with('^')
+        {
+            return Ok(self.event.codes.contains(&code));
+        }
+        expr::matches(value, pattern, self)
     }
     fn is_a(&self, name: Sym, kind: Sym) -> bool {
         self.book.is_a(name, self.book.text(kind)) || self.book.contains(kind, name, self.event.day)

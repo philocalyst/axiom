@@ -1,0 +1,11 @@
+base USD
+entity vendor
+account reserve
+account checking
+  law context
+    on out
+    when payee is me
+    count 1 USD as ctx-payee
+opening 2026-01-01
+  checking 10 USD
+2026-02-03 checking -> reserve 1 USD

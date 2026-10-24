@@ -1240,9 +1240,14 @@ impl Book {
     /// Add a program to this book. Invalid syntax stays a deferred evaluation
     /// error; callers choose where to report compilation diagnostics.
     pub fn compile_expression(&mut self, text: &str) -> ExprId {
+        self.store_expression(crate::expr::Expression::compile(text))
+    }
+    pub(crate) fn store_expression(&mut self, mut expression: crate::expr::Expression) -> ExprId {
         let id = ExprId(u32::try_from(self.expressions.len()).expect("expression arena exhausted"));
-        self.expressions
-            .push(crate::expr::Expression::compile(text));
+        if let crate::expr::Expression::Program(program) = &mut expression {
+            program.bind_literals(&mut self.names);
+        }
+        self.expressions.push(expression);
         id
     }
     pub fn expression(&self, id: ExprId) -> &crate::expr::Expression {

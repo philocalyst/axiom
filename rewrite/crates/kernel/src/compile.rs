@@ -177,9 +177,36 @@ impl Compiler<'_> {
         intern_expression(&mut self.book, &mut self.expression_ids, text)
     }
 
+    fn written(&self, tokens: Tokens<'_, '_>, file: u32) -> &str {
+        tokens
+            .get(0)
+            .zip(tokens.iter().next_back())
+            .map_or("", |(first, last)| {
+                &self.source(file).text()[first.span.start as usize..last.span.end as usize]
+            })
+    }
     fn source_expression(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
-        let id = self.expression(joined(tokens));
+        let id = self.expression(self.written(tokens, file).to_owned());
         self.expression_use(id, tokens, file);
+        id
+    }
+    fn parsed_expression(
+        &mut self,
+        program: crate::expr::Program,
+        tokens: Tokens<'_, '_>,
+        file: u32,
+    ) -> ExprId {
+        let id = match self.expression_ids.entry(program.source().into()) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let id = self
+                    .book
+                    .store_expression(crate::expr::Expression::Program(program));
+                *entry.insert(id)
+            }
+        };
+        self.expression_use(id, tokens, file);
+        self.linked_expressions.insert(id);
         id
     }
     fn expression_use(&mut self, id: ExprId, tokens: Tokens<'_, '_>, file: u32) {
@@ -582,7 +609,7 @@ impl Compiler<'_> {
                 continue;
             }
             let key = self.sym(words.at(0).text);
-            let value = self.expression(joined(words.slice(1..)));
+            let value = self.expression(self.written(words.slice(1..), file).to_owned());
             properties.insert(
                 key,
                 Property {
@@ -919,13 +946,14 @@ impl Compiler<'_> {
         if !expression {
             return None;
         }
-        let (program, used) = match crate::expr::Program::prefix(joined(tokens)) {
-            Ok(value) => value,
-            Err(error) => {
-                self.error(Code::Syntax, location, error.to_string());
-                return None;
-            }
-        };
+        let (program, used) =
+            match crate::expr::Program::prefix(self.written(tokens, location.file).to_owned()) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.error(Code::Syntax, location, error.to_string());
+                    return None;
+                }
+            };
         for (_, name, hint) in program.name_hints() {
             if matches!(hint, crate::expr::NameHint::Unit) {
                 if name.contains('/') {
@@ -949,20 +977,7 @@ impl Compiler<'_> {
             .and_then(|value| {
                 value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
             });
-        let id = match self.expression_ids.entry(program.source().into()) {
-            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let id = ExprId(
-                    u32::try_from(self.book.expressions.len()).expect("expression arena exhausted"),
-                );
-                self.book
-                    .expressions
-                    .push(crate::expr::Expression::Program(program));
-                *entry.insert(id)
-            }
-        };
-        self.expression_use(id, tokens.slice(..used), location.file);
-        self.linked_expressions.insert(id);
+        let id = self.parsed_expression(program, tokens.slice(..used), location.file);
         Some((constant.map_or(Amount::Expression(id), Amount::Exact), used))
     }
     fn amount_slot(
@@ -2741,13 +2756,39 @@ impl Compiler<'_> {
     }
     fn rule_step(&mut self, words: Tokens<'_, '_>, location: Location, steps: &mut Vec<RuleStep>) {
         if matches!(words.at(0).text, "require" | "warn") {
-            let message_at = words.iter().position(|word| word.kind == Kind::String);
-            let otherwise = words.iter().position(|word| word.text == "else");
-            let end = message_at
-                .into_iter()
-                .chain(otherwise)
-                .min()
-                .unwrap_or(words.len());
+            let (program, used) = match crate::expr::Program::expression_prefix(
+                self.written(words.slice(1..), location.file).to_owned(),
+            ) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    self.error(Code::Syntax, location, error.to_string());
+                    return;
+                }
+            };
+            let end = used + 1;
+            let tail = words.slice(end..);
+            let after_message =
+                usize::from(tail.get(0).is_some_and(|word| word.kind == Kind::String));
+            if tail
+                .get(after_message)
+                .is_some_and(|word| word.text != "else")
+            {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "unexpected text after a law condition",
+                );
+                return;
+            }
+            let test = self.parsed_expression(program, words.slice(1..end), location.file);
+            let message_at = tail
+                .iter()
+                .position(|word| word.kind == Kind::String)
+                .map(|at| at + end);
+            let otherwise = tail
+                .iter()
+                .position(|word| word.text == "else")
+                .map(|at| at + end);
             let message = message_at
                 .and_then(|at| serde_json::from_str::<String>(words.at(at).text).ok())
                 .map(|text| self.sym(&text));
@@ -2756,7 +2797,7 @@ impl Compiler<'_> {
             steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
-                    test: self.source_expression(words.slice(1..end), location.file),
+                    test,
                     message,
                     warning: words.at(0).text == "warn",
                     otherwise: start..start,

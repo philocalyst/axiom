@@ -278,6 +278,7 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
         },
         Term::Value(Value::Date(_)) => matches!(range, Range::Date),
         Term::Value(Value::Bool(_)) => matches!(range, Range::Bool),
+        Term::Value(Value::Text(_)) => matches!(range, Range::Text),
         Term::Value(Value::Duration(_)) => matches!(range, Range::Span),
         Term::Value(
             Value::Flow

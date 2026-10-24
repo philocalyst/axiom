@@ -1,0 +1,13 @@
+base USD
+account checking
+  law history
+    each year
+    when flow is ^receipt
+    count 1 USD as ctx-flow
+account reserve
+account incoming
+opening 2026-01-01
+  checking 100 USD
+2026-02-01 incoming -> checking 100 USD
+2026-02-01 checking -> reserve 50 USD
+2026-02-02 checking -> reserve 100 USD

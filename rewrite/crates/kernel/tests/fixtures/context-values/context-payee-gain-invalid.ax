@@ -1,0 +1,10 @@
+base USD
+commodity VTI : security
+account broker : brokerage
+  law context
+    on gain
+    when payee is me
+    count 1 USD as ctx-payee
+opening 2026-01-01
+  broker 1 VTI basis 1 USD
+2026-02-03 broker 1 VTI -> me 2 USD

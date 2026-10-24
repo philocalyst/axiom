@@ -142,7 +142,6 @@ pub(crate) fn qualifiers(
 fn hints<'a>(
     book: &'a Book,
     sites: &[(ExprId, Location)],
-    words: Tokens<'_, '_>,
 ) -> SmallVec<[(Span, &'a str, NameHint<'a>); 8]> {
     let mut result = SmallVec::new();
     for &(id, location) in sites {
@@ -150,23 +149,10 @@ fn hints<'a>(
             continue;
         };
         for (span, name, hint) in program.name_hints() {
-            let mut offset = 0;
-            for token in words.iter().filter(|token| {
-                token.span.start >= location.span.start && token.span.end <= location.span.end
-            }) {
-                if (offset..offset + token.text.len()).contains(&(span.start as usize)) {
-                    let begin = token.span.start + span.start - offset as u32;
-                    result.push((
-                        Span {
-                            start: begin,
-                            end: begin + span.end - span.start,
-                        },
-                        name,
-                        hint,
-                    ));
-                    break;
-                }
-                offset += token.text.len() + 1;
+            let start = location.span.start + span.start;
+            let end = location.span.start + span.end;
+            if end <= location.span.end {
+                result.push((Span { start, end }, name, hint));
             }
         }
     }
@@ -323,7 +309,7 @@ pub(crate) fn compile(
                 (location.file, location.span.start) < (file as u32, doc.nodes[node].span.end)
             });
             let expressions = &sites[begin..end];
-            let names = hints(book, expressions, words);
+            let names = hints(book, expressions);
             let evaluation_site = if in_law {
                 rule.map_or(EvaluationSite::CallerDependentTerm, |rule| {
                     EvaluationSite::Law(rule.trigger)
@@ -560,7 +546,6 @@ pub(crate) fn compile(
                     {
                         kind = ReferenceKind::LateBound;
                     } else if match hint {
-                            NameHint::Literal => true,
                             NameHint::Compare {
                                 other,
                                 membership: false,

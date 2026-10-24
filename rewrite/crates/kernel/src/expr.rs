@@ -25,6 +25,7 @@ pub enum Value {
     Name(Sym),
     Subject(Sym),
     Flow,
+    Text(Sym),
     Date(Day),
     Duration(CalendarSpan),
     Age { born: Day, at: Day },
@@ -298,6 +299,9 @@ pub trait Environment {
     }
     fn symbol(&self, text: &str) -> Option<Sym>;
     fn is_a(&self, name: Sym, kind: Sym) -> bool;
+    fn matches(&self, value: Value, pattern: Value) -> Result<bool, Error> {
+        matches(value, pattern, self)
+    }
     fn supplied(&self, _account: Sym) -> Result<Value, Error> {
         Err(Error::Type("supplied amounts need a contract occurrence"))
     }
@@ -353,11 +357,17 @@ enum Operator {
     Not,
 }
 #[derive(Clone, Debug)]
+enum TextLiteral {
+    Parsed(Box<str>),
+    Bound(Sym),
+}
+#[derive(Clone, Debug)]
 enum Node {
     Zero,
     Number(Money, Span),
     Scalar(Scalar),
     Bool(bool),
+    Text(TextLiteral),
     Date(Day),
     Duration(CalendarSpan),
     If {
@@ -378,6 +388,12 @@ enum Node {
         args: smallvec::SmallVec<[u32; 4]>,
         index: bool,
     },
+}
+#[derive(Clone, Copy)]
+enum ParseMode {
+    Expression,
+    Prefix,
+    JournalAmount,
 }
 #[derive(Clone, Debug)]
 pub struct Program {
@@ -429,7 +445,6 @@ pub(crate) enum NameHint<'a> {
     Endpoint,
     Compare { other: &'a str, membership: bool },
     Parameter(&'a str),
-    Literal,
     Lookup,
     ParameterLookup,
 }
@@ -489,12 +504,6 @@ impl Program {
                             Some(NameHint::Lookup)
                         } else if *indexed && at > 0 {
                             Some(NameHint::Parameter(function))
-                        } else if function == "straight-line"
-                            && (at == 3 && matches!(&self.source[span.range()], "month" | "year")
-                                || at == 4
-                                    && matches!(&self.source[span.range()], "actual" | "mid-month"))
-                        {
-                            Some(NameHint::Literal)
                         } else {
                             None
                         }
@@ -510,6 +519,44 @@ impl Program {
             Node::Name(span) | Node::Supplied(span) => Some(&self.source[span.range()]),
             _ => None,
         })
+    }
+    pub(crate) fn bind_literals(&mut self, names: &mut crate::Names) {
+        for node in &mut self.nodes {
+            match node {
+                Node::Text(text @ TextLiteral::Parsed(_)) => {
+                    let TextLiteral::Parsed(value) = text else {
+                        unreachable!()
+                    };
+                    *text = TextLiteral::Bound(names.intern(value));
+                }
+                Node::Name(span) if self.source[span.range()].starts_with('^') => {
+                    names.intern(&self.source[span.range()]);
+                }
+                _ => {}
+            }
+        }
+        for node in &self.nodes {
+            let Node::Call {
+                name,
+                args,
+                index: false,
+            } = node
+            else {
+                continue;
+            };
+            let Some(builtin) = Builtin::lookup(&self.source[name.range()]) else {
+                continue;
+            };
+            for (at, &arg) in args.iter().enumerate() {
+                if let Node::Name(span) = self.nodes[arg as usize]
+                    && builtin
+                        .literal_argument(at, &self.source[span.range()])
+                        .is_some()
+                {
+                    names.intern(&self.source[span.range()]);
+                }
+            }
+        }
     }
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| {
@@ -531,17 +578,21 @@ impl Program {
         })
     }
     pub fn compile(text: &str) -> Result<Self, Error> {
-        Self::parse(text.into(), true).map(|(program, _)| program)
+        Self::parse(text.into(), ParseMode::Expression).map(|(program, _)| program)
     }
     /// Compile a journal amount without consuming its following clauses.
     /// The returned count refers to the caller's token window.
     pub(crate) fn prefix(text: String) -> Result<(Self, usize), Error> {
-        Self::parse(text, false)
+        Self::parse(text, ParseMode::JournalAmount)
+    }
+    pub(crate) fn expression_prefix(text: String) -> Result<(Self, usize), Error> {
+        Self::parse(text, ParseMode::Prefix)
     }
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
-    fn parse(mut text: String, complete: bool) -> Result<(Self, usize), Error> {
+    fn parse(mut text: String, mode: ParseMode) -> Result<(Self, usize), Error> {
+        let complete = matches!(mode, ParseMode::Expression);
         let doc = Document::parse(&text);
         if complete && !doc.issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
@@ -552,10 +603,10 @@ impl Program {
             nodes: Vec::new(),
             depth: 0,
         };
-        let root = if complete {
-            parser.expression(0)?
-        } else {
+        let root = if matches!(mode, ParseMode::JournalAmount) {
             parser.journal_amount()?
+        } else {
+            parser.expression(0)?
         };
         if complete && parser.at != parser.tokens.len() {
             return Err(Error::Syntax("unexpected token after expression"));
@@ -604,6 +655,11 @@ impl Program {
                 _ => Err(Error::Type("amount literal needs a commodity")),
             },
             Node::Bool(b) => Ok(Value::Bool(*b)),
+            Node::Text(TextLiteral::Bound(name)) => Ok(Value::Text(*name)),
+            Node::Text(TextLiteral::Parsed(text)) => env
+                .symbol(text)
+                .map(Value::Text)
+                .ok_or_else(|| Error::Unknown(text.to_string())),
             Node::Date(day) => Ok(Value::Date(*day)),
             Node::Duration(span) => Ok(Value::Duration(*span)),
             Node::If { condition, yes, no } => {
@@ -790,6 +846,25 @@ impl<'s> Pratt<'_, 's> {
         self.atom(token)
     }
     fn atom(&mut self, token: Token<'_>) -> Result<u32, Error> {
+        if token.text.starts_with('^') {
+            let mut span = token.span;
+            while let Some(next) = self.tokens.get(self.at)
+                && next.span.start == span.end
+                && next.text.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'_' | b'-' | b'/' | b'.' | b'*' | b'?')
+                })
+            {
+                span.end = next.span.end;
+                self.at += 1;
+            }
+            return Ok(self.push(Node::Name(span)));
+        }
+        if token.kind == axiom_syntax::Kind::String {
+            let text = serde_json::from_str::<String>(token.text)
+                .map_err(|_| Error::Syntax("invalid text literal"))?;
+            return Ok(self.push(Node::Text(TextLiteral::Parsed(text.into_boxed_str()))));
+        }
         match token.text {
             "[" => {
                 let name = self
@@ -965,13 +1040,7 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
         }));
     }
     if matches!(op, Is) {
-        return match (a, b) {
-            (
-                Value::Name(a) | Value::Subject(a) | Value::Unit(a, _),
-                Value::Name(b) | Value::Subject(b) | Value::Unit(b, _),
-            ) => Ok(Value::Bool(env.is_a(a, b))),
-            _ => Err(Error::Type("`is` compares a thing with a kind")),
-        };
+        return env.matches(a, b).map(Value::Bool);
     }
     if matches!(a, Value::Zero) || matches!(b, Value::Zero) {
         if matches!((a, b), (Value::Zero, Value::Zero)) {
@@ -1005,6 +1074,23 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
         return Ok(Value::Bool(if matches!(op, Eq) { equal } else { !equal }));
     }
     Err(Error::Type("expected a number"))
+}
+
+pub(crate) fn matches(
+    value: Value,
+    pattern: Value,
+    env: &(impl Environment + ?Sized),
+) -> Result<bool, Error> {
+    match (value, pattern) {
+        (Value::Empty, Value::Name(_) | Value::Subject(_) | Value::Unit(_, _)) => Ok(false),
+        (
+            Value::Name(a) | Value::Subject(a) | Value::Unit(a, _),
+            Value::Name(b) | Value::Subject(b) | Value::Unit(b, _),
+        ) => Ok(env.is_a(a, b)),
+        _ => Err(Error::Type(
+            "`is` compares a thing with a kind or a flow with a code",
+        )),
+    }
 }
 
 fn neutral(a: Value, b: Value) -> Result<(Value, Value), Error> {
