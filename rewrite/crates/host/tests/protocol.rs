@@ -373,6 +373,488 @@ fn memory_transport_can_embed_the_same_server() {
 }
 
 #[test]
+fn file_root_keeps_one_source_identity_through_open_edit_hover_and_close() {
+    use lsp_server::{Connection, Message, Notification, Request};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("actual.ax");
+    let disk = "account original : bank\n2026-01-01 original <- client 100 USD\n";
+    let overlay = "account checking : bank\n2026-01-01 checking <- client 200 USD\n";
+    let edited = "account checking : bank\n2026-01-01 checking <- client 300 USD\n";
+    std::fs::write(&root, disk).unwrap();
+    let uri = url::Url::from_file_path(&root).unwrap().to_string();
+    let (server, client) = Connection::memory();
+    let worker = thread::spawn(move || {
+        axiom::lsp::serve_connection(server, &root, "2026-01-31".parse().unwrap())
+    });
+    let send = |message: Message| client.sender.send(message).unwrap();
+    send(
+        Request::new(
+            1.into(),
+            "initialize".into(),
+            serde_json::json!({"rootUri":uri,"capabilities":{}}),
+        )
+        .into(),
+    );
+    recv_response(&client, 1);
+    send(Notification::new("initialized".into(), serde_json::json!({})).into());
+
+    send(Notification::new(
+        "textDocument/didOpen".into(),
+        serde_json::json!({"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":overlay}}),
+    ).into());
+    assert_eq!(
+        recv_diagnostic_version(&client, &uri, 1)["params"]["version"],
+        1
+    );
+    send(
+        Request::new(
+            2.into(),
+            "axiom/source".into(),
+            serde_json::json!({"uri":uri}),
+        )
+        .into(),
+    );
+    assert_eq!(recv_response(&client, 2)["text"], overlay);
+
+    send(Notification::new(
+        "textDocument/didChange".into(),
+        serde_json::json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":edited}]}),
+    ).into());
+    assert_eq!(
+        recv_diagnostic_version(&client, &uri, 2)["params"]["version"],
+        2
+    );
+    send(
+        Request::new(
+            3.into(),
+            "textDocument/hover".into(),
+            serde_json::json!({"textDocument":{"uri":uri},"position":{"line":1,"character":15}}),
+        )
+        .into(),
+    );
+    assert!(
+        recv_response(&client, 3)["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("300 USD")
+    );
+
+    send(
+        Notification::new(
+            "textDocument/didClose".into(),
+            serde_json::json!({"textDocument":{"uri":uri}}),
+        )
+        .into(),
+    );
+    send(
+        Request::new(
+            4.into(),
+            "axiom/source".into(),
+            serde_json::json!({"uri":uri}),
+        )
+        .into(),
+    );
+    assert_eq!(recv_response(&client, 4)["text"], disk);
+    send(Request::new(5.into(), "shutdown".into(), ()).into());
+    recv_response(&client, 5);
+    send(Notification::new("exit".into(), ()).into());
+    worker.join().unwrap().unwrap();
+
+    fn recv_response(client: &Connection, id: i32) -> serde_json::Value {
+        loop {
+            match client
+                .receiver
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            {
+                Message::Response(response) if response.id == id.into() => {
+                    return response.result.unwrap_or(serde_json::Value::Null);
+                }
+                Message::Response(response) if response.error.is_some() => {
+                    panic!("unexpected LSP error: {:?}", response.error);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn recv_diagnostic_version(client: &Connection, uri: &str, version: i32) -> serde_json::Value {
+        loop {
+            let Message::Notification(notification) = client
+                .receiver
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            else {
+                continue;
+            };
+            if notification.method == "textDocument/publishDiagnostics"
+                && notification.params["uri"] == uri
+                && notification.params["version"] == version
+            {
+                return serde_json::json!({"method":notification.method,"params":notification.params});
+            }
+        }
+    }
+}
+
+#[test]
+fn declined_file_watch_registration_logs_and_keeps_the_server_alive() {
+    use lsp_server::{Connection, Message, Notification, Request, Response};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_path_buf();
+    let root_uri = url::Url::from_directory_path(&root).unwrap().to_string();
+    let (server, client) = Connection::memory();
+    let worker = thread::spawn(move || {
+        axiom::lsp::serve_connection(server, &root, "2026-01-31".parse().unwrap())
+    });
+    client
+        .sender
+        .send(
+            Request::new(
+                1.into(),
+                "initialize".into(),
+                serde_json::json!({
+                    "rootUri":root_uri,
+                    "capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}
+                }),
+            )
+            .into(),
+        )
+        .unwrap();
+    let Message::Response(initialized) = client
+        .receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    else {
+        panic!("expected initialize response")
+    };
+    assert_eq!(initialized.id, 1.into());
+    client
+        .sender
+        .send(Notification::new("initialized".into(), serde_json::json!({})).into())
+        .unwrap();
+    let Message::Request(registration) = client
+        .receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    else {
+        panic!("expected file-watch registration")
+    };
+    client
+        .sender
+        .send(Response::new_err(registration.id, -32601, "registration rejected".into()).into())
+        .unwrap();
+    loop {
+        let Message::Notification(notification) = client
+            .receiver
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+        else {
+            continue;
+        };
+        if notification.method == "window/logMessage" {
+            assert!(
+                notification.params["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("declined")
+            );
+            break;
+        }
+    }
+    client
+        .sender
+        .send(Request::new(2.into(), "shutdown".into(), ()).into())
+        .unwrap();
+    let Message::Response(shutdown) = client
+        .receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    else {
+        panic!("expected shutdown response")
+    };
+    assert_eq!(shutdown.id, 2.into());
+    client
+        .sender
+        .send(Notification::new("exit".into(), ()).into())
+        .unwrap();
+    worker.join().unwrap().unwrap();
+}
+
+#[test]
+fn workspace_folders_keep_nested_books_isolated_and_clear_removed_root_diagnostics() {
+    use lsp_server::{Connection, Message, Notification, Request};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("parent");
+    let child = parent.join("child");
+    let other = directory.path().join("other");
+    std::fs::create_dir_all(&child).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let parent_file = parent.join("same.ax");
+    let child_file = child.join("same.ax");
+    let other_file = other.join("same.ax");
+    std::fs::write(&parent_file, "account shared : bank\n").unwrap();
+    std::fs::write(
+        &child_file,
+        "account shared : bank\naccount child_only : bank\n",
+    )
+    .unwrap();
+    std::fs::write(&other_file, "account shared : bank\n").unwrap();
+    let parent_uri = url::Url::from_directory_path(&parent).unwrap().to_string();
+    let child_uri = url::Url::from_directory_path(&child).unwrap().to_string();
+    let other_uri = url::Url::from_directory_path(&other).unwrap().to_string();
+    let child_file_uri = url::Url::from_file_path(&child_file).unwrap().to_string();
+    let other_file_uri = url::Url::from_file_path(&other_file).unwrap().to_string();
+    let (server, client) = Connection::memory();
+    let worker = thread::spawn(move || {
+        axiom::lsp::serve_connection(server, &parent, "2026-01-31".parse().unwrap())
+    });
+    let send = |message: Message| client.sender.send(message).unwrap();
+    send(Request::new(
+        1.into(),
+        "initialize".into(),
+        serde_json::json!({
+            "capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}},
+            "workspaceFolders":[{"uri":parent_uri,"name":"parent"},{"uri":other_uri,"name":"other"}]
+        }),
+    ).into());
+    let initialized = recv_response(&client, 1);
+    assert_eq!(
+        initialized["capabilities"]["workspace"]["workspaceFolders"]["supported"],
+        true
+    );
+    send(Notification::new("initialized".into(), serde_json::json!({})).into());
+    let Message::Request(registration) = client
+        .receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    else {
+        panic!("expected dynamic watched-file registration")
+    };
+    assert_eq!(registration.method, "client/registerCapability");
+    assert_eq!(
+        registration.params["registrations"][0]["method"],
+        "workspace/didChangeWatchedFiles"
+    );
+    assert_eq!(
+        registration.params["registrations"][0]["registerOptions"]["watchers"][0]["globPattern"],
+        "**/*.ax"
+    );
+    send(lsp_server::Response::new_ok(registration.id, serde_json::Value::Null).into());
+
+    // The parent initially sees child files, then the folder notification
+    // moves them into an independent nested project.
+    send(
+        Notification::new(
+            "workspace/didChangeWorkspaceFolders".into(),
+            serde_json::json!({"event":{"added":[{"uri":child_uri,"name":"child"}],"removed":[]}}),
+        )
+        .into(),
+    );
+    send(
+        Request::new(
+            2.into(),
+            "workspace/symbol".into(),
+            serde_json::json!({"query":"shared"}),
+        )
+        .into(),
+    );
+    let symbols = recv_response(&client, 2);
+    assert_eq!(
+        symbols.as_array().unwrap().len(),
+        3,
+        "same names remain isolated per root"
+    );
+    assert_eq!(
+        symbols[0]["location"]["uri"],
+        url::Url::from_file_path(&child_file).unwrap().as_str()
+    );
+
+    // Open-buffer edits are routed to the deepest root and preserve the exact
+    // client URI/version while the other two projects remain cached.
+    send(Notification::new(
+        "textDocument/didOpen".into(),
+        serde_json::json!({"textDocument":{"uri":child_file_uri,"languageId":"axiom","version":1,"text":"account shared : bank\naccount from_buffer : bank\n"}}),
+    ).into());
+    assert_eq!(
+        recv_diagnostic_version(&client, &child_file_uri, 1)["params"]["version"],
+        1
+    );
+    send(
+        Request::new(
+            3.into(),
+            "workspace/symbol".into(),
+            serde_json::json!({"query":"from_buffer"}),
+        )
+        .into(),
+    );
+    assert_eq!(recv_response(&client, 3).as_array().unwrap().len(), 1);
+    send(Notification::new(
+        "textDocument/didChange".into(),
+        serde_json::json!({"textDocument":{"uri":child_file_uri,"version":2},"contentChanges":[{"text":"account shared : bank\naccount edited_buffer : bank\n"}]}),
+    ).into());
+    assert_eq!(
+        recv_diagnostic_version(&client, &child_file_uri, 2)["params"]["version"],
+        2
+    );
+    std::fs::write(&child_file, "account changed_on_disk : bank\n").unwrap();
+    send(
+        Notification::new(
+            "workspace/didChangeWatchedFiles".into(),
+            serde_json::json!({"changes":[{"uri":child_file_uri,"type":2}]}),
+        )
+        .into(),
+    );
+    send(
+        Request::new(
+            8.into(),
+            "axiom/source".into(),
+            serde_json::json!({"uri":child_file_uri}),
+        )
+        .into(),
+    );
+    assert_eq!(
+        recv_response(&client, 8)["text"],
+        "account shared : bank\naccount edited_buffer : bank\n",
+        "an open buffer takes precedence over the watched disk contents"
+    );
+    send(
+        Request::new(
+            4.into(),
+            "workspace/symbol".into(),
+            serde_json::json!({"query":"edited_buffer"}),
+        )
+        .into(),
+    );
+    assert_eq!(recv_response(&client, 4).as_array().unwrap().len(), 1);
+    send(
+        Request::new(
+            5.into(),
+            "workspace/symbol".into(),
+            serde_json::json!({"query":"from_buffer"}),
+        )
+        .into(),
+    );
+    assert!(recv_response(&client, 5).as_array().unwrap().is_empty());
+
+    // A removed independent root loses its disk source and open buffer. The
+    // old published URI must receive an empty diagnostic set.
+    send(Notification::new(
+        "textDocument/didOpen".into(),
+        serde_json::json!({"textDocument":{"uri":other_file_uri,"languageId":"axiom","version":7,"text":"account broken : bank\n\"unterminated\n"}}),
+    ).into());
+    let nonempty = recv_diagnostics(&client, &other_file_uri, false);
+    assert!(
+        !nonempty["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::remove_dir_all(&other).unwrap();
+    send(
+        Notification::new(
+            "workspace/didChangeWorkspaceFolders".into(),
+            serde_json::json!({"event":{"added":[],"removed":[{"uri":other_uri,"name":"other"}]}}),
+        )
+        .into(),
+    );
+    let cleared = recv_diagnostics(&client, &other_file_uri, true);
+    assert!(
+        cleared["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Removing the nested root reassigns its still-open document to the
+    // parent, which now owns the file; the captured buffer remains visible.
+    std::fs::remove_dir_all(&child).unwrap();
+    send(
+        Notification::new(
+            "workspace/didChangeWorkspaceFolders".into(),
+            serde_json::json!({"event":{"added":[],"removed":[{"uri":child_uri,"name":"child"}]}}),
+        )
+        .into(),
+    );
+    send(
+        Request::new(
+            6.into(),
+            "workspace/symbol".into(),
+            serde_json::json!({"query":"edited_buffer"}),
+        )
+        .into(),
+    );
+    assert_eq!(recv_response(&client, 6).as_array().unwrap().len(), 1);
+
+    send(Request::new(7.into(), "shutdown".into(), ()).into());
+    recv_response(&client, 7);
+    send(Notification::new("exit".into(), ()).into());
+    worker.join().unwrap().unwrap();
+
+    fn recv_response(client: &Connection, id: i32) -> serde_json::Value {
+        loop {
+            match client
+                .receiver
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            {
+                Message::Response(response) if response.id == id.into() => {
+                    return response.result.unwrap_or(serde_json::Value::Null);
+                }
+                Message::Response(response) if response.error.is_some() => {
+                    panic!("unexpected LSP error: {:?}", response.error);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn recv_diagnostics(client: &Connection, uri: &str, empty: bool) -> serde_json::Value {
+        loop {
+            let Message::Notification(notification) = client
+                .receiver
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            else {
+                continue;
+            };
+            if notification.method == "textDocument/publishDiagnostics"
+                && notification.params["uri"] == uri
+                && notification.params["diagnostics"]
+                    .as_array()
+                    .is_some_and(|d| d.is_empty() == empty)
+            {
+                return serde_json::json!({"method":notification.method,"params":notification.params});
+            }
+        }
+    }
+
+    fn recv_diagnostic_version(client: &Connection, uri: &str, version: i32) -> serde_json::Value {
+        loop {
+            let Message::Notification(notification) = client
+                .receiver
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+            else {
+                continue;
+            };
+            if notification.method == "textDocument/publishDiagnostics"
+                && notification.params["uri"] == uri
+                && notification.params["version"] == version
+            {
+                return serde_json::json!({"method":notification.method,"params":notification.params});
+            }
+        }
+    }
+}
+
+#[test]
 fn semantic_tokens_fit_utf16_lines_in_crlf_documents_and_completion_checks_positions() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("axiom.ax");

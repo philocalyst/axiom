@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 245 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 227 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 250 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 228 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
@@ -17,7 +17,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
 
-Native integration uses a real local Git remote, quoted multiline CSV, compare-before-save, a child stdio LSP and an embedded memory transport. Nine protocol tests include responsive cancellation during a 20,000-account analysis, captured-version rename, current-generation diagnostics and external file reload with open-buffer precedence. Unicode tests cover astral characters, CRLF and invalid UTF-16 boundaries. Virtual module definitions have an actual read-only content route. External authenticated browser clone/fetch/push and every LSP capability have not been tested.
+Native integration uses a real local Git remote, quoted multiline CSV, compare-before-save, a child stdio LSP and an embedded memory transport. Protocol tests include independent and nested workspaces, root addition/removal, single-file root identity, negotiated and declined watcher registration, responsive cancellation during a 20,000-account analysis, captured-version rename, current-generation diagnostics and external file reload with open-buffer precedence. Unicode tests cover astral characters, CRLF and invalid UTF-16 boundaries. Virtual module definitions have an actual read-only content route. External authenticated browser clone/fetch/push and every LSP capability have not been tested.
 
 `asset-reference.json` records identical-fixture CLI results: a 1,200 USD acquisition plus a separately serviced 120 USD improvement, sold for 1,500 USD, has 1,110 USD basis and 390 USD gain after terminal mid-month consumption. Additional numerical ports cover the 330-month cent sequence and partial service fractions.
 
@@ -37,6 +37,10 @@ npm --prefix web run test:parity
 
 For browser smoke, start Vite, then run `npm --prefix web run test:browser`. `AXIOM_TEST_URL` selects its URL; `CHROMIUM_PATH` selects Chromium. The sandbox requires allowing local esbuild/listener/browser processes. No external publication is involved.
 
+The [multi-root LSP iteration](spikes/lsp-multiroot.md) preserves independent snapshots and namespaces, routes nested roots, moves buffers on folder changes, retains unchanged project caches and clears removed diagnostics. Memory-transport tests also prove accepted/declined dynamic watcher registration, open-buffer precedence and the single-file-root regression; the existing child stdio tests pass. It adds 423 production lines and 482 protocol-test lines. The portable source/proof package excludes build outputs.
+
+`measure-reference.json` uses actual raw reference and rewrite effects, avoiding report truncation. It proves exact equality of 147 freelancer expense effects and identifies the 18 additional measurement-law effects totaling 585.20 USD. Both parsers retain all 20 measures in the full project, but the reference fold does not schedule them. A minimal clean fixture independently checks 3 MI × 0.70 USD/MI = 2.10 USD of counted value without holdings or a claim. This agrees with the reference's documented measure semantics but changes its actual tax results; the difference is disclosed as such. The archived Rust probe and Decimal-based verifier reproduce the audit.
+
 ## Allocations and size
 
 The allocation artifact measures the shared source syntax, compact nodes and monotone progress checkpoint. This transfer fixture contains no contracts; it therefore does not measure expected schedules or progress state. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
@@ -50,7 +54,7 @@ The allocation artifact measures the shared source syntax, compact nodes and mon
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **18,373 physical / 17,963 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **18,796 physical / 18,366 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 

@@ -43,7 +43,7 @@ Open the Vite address printed by the command. The browser supports `.ax` files, 
 
 The timeline uses one continuous zoom control, spanning days, **weeks**, months and years. There are no separate calendar-view modes. Native forecasts parallelize independent paths; the browser runs its serial WASM kernel off the UI thread. Browser multithreaded WASM is not implemented.
 
-Imported shipped modules are inspectable and read-only. LSP definitions use `axiom:/systems/…`; clients can register a content provider that calls `axiom/source` with `{ "uri": "axiom:/systems/std.ax" }`, returning `{ "text", "languageId", "readOnly" }`. The server advertises this extension in its experimental capabilities. Plain LSP clients need that content provider to open virtual definitions; hover and ordinary project navigation use standard LSP methods.
+The LSP isolates multiple workspace folders, including nested projects, and preserves open buffers when folders change. It also supports a single `.ax` root and registers source-file watching when the client supports it. Imported shipped modules are inspectable and read-only. LSP definitions use `axiom:/systems/…`; clients can register a content provider that calls `axiom/source` with `{ "uri": "axiom:/systems/std.ax" }`, returning `{ "text", "languageId", "readOnly" }`. The server advertises this extension in its experimental capabilities. Plain LSP clients need that content provider to open virtual definitions; hover and ordinary project navigation use standard LSP methods.
 
 ## Embed
 

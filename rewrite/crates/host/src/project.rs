@@ -14,21 +14,26 @@ pub fn load(path: &Path) -> Result<Vec<Source>> {
 }
 /// Unlike the CLI loader, an editor workspace may temporarily contain no files.
 pub fn source_files(path: &Path) -> Result<Vec<Source>> {
+    source_files_excluding(path, &[])
+}
+/// Read a workspace's sources while pruning independently rooted child projects.
+pub fn source_files_excluding(path: &Path, excluded: &[PathBuf]) -> Result<Vec<Source>> {
     if path.is_file() {
         return Ok(vec![read(
             path,
             path.file_name().unwrap().to_string_lossy().into_owned(),
         )?]);
     }
+    let excluded = excluded.to_vec();
     let mut out = Vec::new();
     for entry in ignore::WalkBuilder::new(path)
         .hidden(false)
         .git_ignore(true)
-        .filter_entry(|e| {
+        .filter_entry(move |e| {
             !matches!(
                 e.file_name().to_str(),
                 Some(".git" | "target" | "node_modules")
-            )
+            ) && !excluded.iter().any(|root| e.path().starts_with(root))
         })
         .build()
     {

@@ -1,0 +1,9 @@
+use std
+base USD
+entity me : person
+purpose mileage : spending
+  law deductible-mileage
+    on flow
+    count value(amount, USD) as deductions
+2026-01-01 MI = 0.70 USD
+2026-01-02 me used 3 MI #mileage

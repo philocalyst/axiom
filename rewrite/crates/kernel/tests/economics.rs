@@ -24,6 +24,21 @@ fn clean(s: &Snapshot) {
     assert!(!s.run().has_errors(), "{:#?}", s.run().diagnostics);
 }
 #[test]
+fn a_measure_can_count_its_value_without_creating_cash_or_a_claim() {
+    let s = snapshot(include_str!("fixtures/measure-laws.ax"));
+    clean(&s);
+    assert!(s.run().positions.is_empty());
+    assert!(s.run().claims.is_empty());
+    let counted: Money = s
+        .run()
+        .tallies
+        .iter()
+        .filter(|(key, _)| key.year == 2026 && s.book().text(key.line) == "deductions")
+        .map(|(_, amount)| *amount)
+        .sum();
+    assert_eq!(counted, money("2.10"));
+}
+#[test]
 fn transfers_conserve_value_and_namespaces_do_not_alias() {
     let s = snapshot(
         "account brokerage : brokerage\naccount savings : bank\nentity rent\npurpose rent : spending\ncontract rent with rent\n  10 USD monthly from savings\n  from 2026-01-01\nopening 2026-01-01\n  brokerage 100 USD\n2026-01-02 brokerage -> savings 30 USD\n",

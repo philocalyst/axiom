@@ -1,0 +1,147 @@
+{
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "rewrite_kernel_checkpoint": "a864b28",
+  "scope": "Actual raw reference Plan.run and rewrite evaluate through 2026-12-31, unchanged freelancer input. Count amounts are USD. Logical tally totals aggregate scope rows for this single-owner project; report shape is not compared.",
+  "source_sha256": {
+    "accounts.ax": "b5537eb1dac122efe73e469c1a14b8592b7934ad33b76697f9b160e7459163e2",
+    "axiom.ax": "4d183e6730ab6f4ce62dd0afa15558b061b9dbf0bd0d698e64b7dc5139e26a57",
+    "journal/2025/01.ax": "9d5fc1eea335918345bf572a255622ea72115456a9442a0f0c770ebf6d5f0cff",
+    "journal/2025/02.ax": "0ed602d712d280f7fe55d9915996679cb414cd0e2e3c1a60b96e0208f63b3fbc",
+    "journal/2025/03.ax": "7b685f0a34cdcd4f3bd564d228e47b6a2a9d723e14cbcd86e0a9e2fe3280f2c5",
+    "journal/2025/04.ax": "d5d104391902fe8d90d72d10d6b290ebc8b4a6d59566fcbf4cf59b39e511b624",
+    "journal/2025/05.ax": "2019305a7c59383cd2e6e6e3758588d43f47fa844ee2f69603609bfef9e2d113",
+    "journal/2025/06.ax": "780806d929f60217ed093ba311fc59d32f2465e8c34ed9f4ec3bde84c66f9950",
+    "journal/2025/07.ax": "6f607679a0daaecfd5d8583a62a3a474fb50bc9f84e82d3e75841c6964de46a2",
+    "journal/2025/08.ax": "906f1035df234c3577f258c6625e27e68a800833676d745702542a200cecb982",
+    "journal/2025/09.ax": "133711403690068569881c961fb915aedcc7d0f67716ba25d0f9aefb198772af",
+    "journal/2025/10.ax": "de066d47eac5fce442aa73adf0a29fbf3edce07c18cb4569fb2c42dc5bcb6f35",
+    "journal/2025/11.ax": "abdb4cf616a6779bed17867615a1152806173a88b196c91d298b9af31b8ec3e3",
+    "journal/2025/12.ax": "caac412037c2370ff34ef3925c61ae2bb7a4b642e322d524e65970423a5c02f0",
+    "journal/2026/01.ax": "9452c0774c932be64c2f8eb5ba07f6f21de2f4e44893f55a7a4a705c12abe443",
+    "journal/2026/02.ax": "91854c616759e25034ccff0b71548ccc6f4c5c1376222447ba39b6f5561f675b",
+    "journal/2026/03.ax": "e1c5e1f9cbfb6cdaabe3311a56ff76dca78102e47699a293d1ce21d7bc7ebcbb",
+    "journal/2026/04.ax": "f3baa5abfb4ead9f6a615758a11a459ed05570b0d2cbe0d223a97392771977aa",
+    "plans.ax": "c7beece538dd3def0750cf5a32bca81ce47914d7c16ca36630a8db1e81076a81",
+    "prices/prices.ax": "111f5cca7ee98944519b7cd66c8efdee0a9a318ea9212c2dbd7ebe16be6a2c42",
+    "tax.ax": "bbb6f6d8e10c9dcd896c5f027e72eac876c7e310108377e61cf396e4f872f62e"
+  },
+  "common_2025_business_expense_effects_exact": 147,
+  "additional_2025_mileage_effects": 18,
+  "additional_mileage_USD": "585.20",
+  "measure_records": {
+    "reference": 20,
+    "rewrite": 20
+  },
+  "totals_2025": [
+    {
+      "line": "adjustments",
+      "reference_USD": "17318.1",
+      "rewrite_USD": "17276.76"
+    },
+    {
+      "line": "agi",
+      "reference_USD": "44886.21",
+      "rewrite_USD": "44342.35"
+    },
+    {
+      "line": "business-expenses",
+      "reference_USD": "12885.81",
+      "rewrite_USD": "13471.01"
+    },
+    {
+      "line": "deductions",
+      "reference_USD": "21577.24",
+      "rewrite_USD": "21468.47"
+    },
+    {
+      "line": "gross-receipts",
+      "reference_USD": "74800.0",
+      "rewrite_USD": "74800.0"
+    },
+    {
+      "line": "health-premiums",
+      "reference_USD": "4944",
+      "rewrite_USD": "4944"
+    },
+    {
+      "line": "income-tax",
+      "reference_USD": "2558.58",
+      "rewrite_USD": "2506.37"
+    },
+    {
+      "line": "interest",
+      "reference_USD": "290.12",
+      "rewrite_USD": "290.12"
+    },
+    {
+      "line": "investment-income",
+      "reference_USD": "290.12",
+      "rewrite_USD": "290.12"
+    },
+    {
+      "line": "net-profit",
+      "reference_USD": "61914.19",
+      "rewrite_USD": "61328.99"
+    },
+    {
+      "line": "other-taxes",
+      "reference_USD": "8748.19",
+      "rewrite_USD": "8665.51"
+    },
+    {
+      "line": "payments",
+      "reference_USD": "11100",
+      "rewrite_USD": "11100"
+    },
+    {
+      "line": "se-deduction",
+      "reference_USD": "4374.1",
+      "rewrite_USD": "4332.76"
+    },
+    {
+      "line": "se-tax",
+      "reference_USD": "8748.19",
+      "rewrite_USD": "8665.51"
+    },
+    {
+      "line": "sep-contributions",
+      "reference_USD": "8000",
+      "rewrite_USD": "8000"
+    },
+    {
+      "line": "taxable-income",
+      "reference_USD": "23308.97",
+      "rewrite_USD": "22873.88"
+    },
+    {
+      "line": "total-income",
+      "reference_USD": "62204.31",
+      "rewrite_USD": "61619.11"
+    },
+    {
+      "line": "total-tax",
+      "reference_USD": "11306.77",
+      "rewrite_USD": "11171.88"
+    }
+  ],
+  "minimal": {
+    "reference": [],
+    "reference_measure_records": 1,
+    "rewrite": [
+      {
+        "day": "2026-01-02",
+        "law": "deductible-mileage",
+        "name": "deductions",
+        "occurred": "2026-01-02",
+        "source": {
+          "path": "axiom.ax",
+          "start": 168
+        },
+        "value": "2.1",
+        "year": 2026
+      }
+    ],
+    "rewrite_measure_events": 1
+  },
+  "interpretation": "The reference lowers and reports measurement records but does not schedule their laws. The rewrite executes the behavior documented in reference LANGUAGE.md, section 5: measures fire on-flow laws without moving holdings. These results do not establish full tax parity."
+}

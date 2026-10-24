@@ -26,10 +26,20 @@ struct Buffer {
 #[derive(Clone)]
 struct Server {
     root: PathBuf,
+    root_is_file: bool,
+    excluded_roots: Vec<PathBuf>,
     sources: Vec<Source>,
     at: Day,
     versioned_edits: bool,
     buffers: BTreeMap<String, Buffer>,
+}
+/// A client workspace is a set of independent books. Overlapping folders are
+/// routed to the deepest root; each project keeps its own source namespace.
+#[derive(Clone)]
+struct Workspace {
+    projects: Vec<Arc<Server>>,
+    at: Day,
+    versioned_edits: bool,
 }
 pub fn serve(root: &Path, at: Day) -> Result<()> {
     let (connection, threads) = Connection::stdio();
@@ -50,7 +60,8 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
         "documentFormattingProvider":true,"foldingRangeProvider":true,
         "inlayHintProvider":true,"codeLensProvider":{"resolveProvider":false},
         "experimental":{"axiomSource":{"method":"axiom/source","scheme":"axiom","readOnly":true}},
-        "semanticTokensProvider":{"legend":{"tokenTypes":["keyword","type","variable","number","string","operator","enumMember"],"tokenModifiers":["declaration"]},"full":true}
+        "semanticTokensProvider":{"legend":{"tokenTypes":["keyword","type","variable","number","string","operator","enumMember"],"tokenModifiers":["declaration"]},"full":true},
+        "workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}}
     });
     let (initialize_id, params) = connection.initialize_start()?;
     let params: lsp::InitializeParams = serde_json::from_value(params)?;
@@ -61,22 +72,28 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
         .and_then(|workspace| workspace.workspace_edit.as_ref())
         .and_then(|edit| edit.document_changes)
         .unwrap_or(false);
+    let watch_registration = params
+        .capabilities
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.did_change_watched_files.as_ref())
+        .and_then(|watched| watched.dynamic_registration)
+        .unwrap_or(false);
     #[allow(deprecated)] // LSP 3.17 clients still send rootUri without workspaceFolders.
-    let root = params
-        .workspace_folders
-        .and_then(|f| f.first().cloned())
-        .map(|f| f.uri)
-        .or(params.root_uri)
-        .and_then(|uri| uri_path(uri.as_str()).ok())
-        .unwrap_or(root.to_path_buf());
-    let sources = project::source_files(&root)?;
-    let mut server = Arc::new(Server {
-        root,
-        sources,
-        at,
-        versioned_edits,
-        buffers: BTreeMap::new(),
-    });
+    let roots = if let Some(folders) = params.workspace_folders {
+        folders
+            .into_iter()
+            .map(|folder| uri_path(folder.uri.as_str()))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        vec![
+            params
+                .root_uri
+                .and_then(|uri| uri_path(uri.as_str()).ok())
+                .unwrap_or_else(|| root.to_path_buf()),
+        ]
+    };
+    let mut server = Arc::new(Workspace::load(roots, at, versioned_edits)?);
     connection.initialize_finish(initialize_id,json!({"capabilities":capabilities,"serverInfo":{"name":"axiom","version":env!("CARGO_PKG_VERSION")}}))?;
     let (work_tx, work_rx) = crossbeam_channel::unbounded::<Work>();
     let (done_tx, done_rx) = crossbeam_channel::unbounded::<Completed>();
@@ -84,12 +101,12 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
     let latest = Arc::clone(&revision);
     // Diagnostics need only the newest inputs. Queue one wake-up instead of
     // retaining a source snapshot for every keystroke behind a long analysis.
-    let diagnostic_inputs = Arc::new(Mutex::new(None::<(u64, Arc<Server>)>));
+    let diagnostic_inputs = Arc::new(Mutex::new(None::<(u64, Arc<Workspace>)>));
     let pending_diagnostics = Arc::clone(&diagnostic_inputs);
     // One analysis worker bounds CPU use. Its cache owns an immutable snapshot;
     // protocol state never waits for compilation or financial evaluation.
     std::thread::spawn(move || {
-        let mut cached = None::<(u64, Snapshot)>;
+        let mut cached = Vec::<(Arc<Server>, Snapshot)>::new();
         for work in work_rx {
             let (revision, view, request) = match work {
                 Work::Request {
@@ -113,19 +130,17 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
             {
                 continue;
             }
-            if cached
-                .as_ref()
-                .is_none_or(|(cached, _)| *cached != revision)
-            {
-                cached = Some((revision, Snapshot::new(view.sources.clone(), view.at)));
-            }
-            let snapshot = &cached.as_ref().unwrap().1;
+            cached.retain(|(project, _)| {
+                view.projects
+                    .iter()
+                    .any(|current| Arc::ptr_eq(project, current))
+            });
             let result = match request {
                 Some((request, canceled)) => {
                     if canceled.load(Ordering::Acquire) {
                         continue;
                     }
-                    Analysis::Response(match view.request(&request, snapshot) {
+                    Analysis::Response(match view.request(&request, &mut cached) {
                         Ok(value) => Response::new_ok(request.id, value),
                         Err(error) => Response::new_err(
                             request.id,
@@ -138,7 +153,7 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
                         ),
                     })
                 }
-                None => Analysis::Diagnostics(view.diagnostics(snapshot)),
+                None => Analysis::Diagnostics(view.diagnostics(&mut cached)),
             };
             if done_tx
                 .send(Completed::Analysis { revision, result })
@@ -148,7 +163,19 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
             }
         }
     });
-    let mut requests = ReqQueue::<Arc<AtomicBool>, ()>::default();
+    let mut requests = ReqQueue::<Arc<AtomicBool>, OutgoingRegistration>::default();
+    if watch_registration {
+        let request = requests.outgoing.register(
+            "client/registerCapability".into(),
+            json!({"registrations":[{
+                "id":"axiom-source-watchers",
+                "method":"workspace/didChangeWatchedFiles",
+                "registerOptions":{"watchers":[{"globPattern":"**/*.ax","kind":7}]}
+            }]}),
+            OutgoingRegistration::WatchedFiles,
+        );
+        connection.sender.send(request.into())?;
+    }
     let mut published = BTreeSet::new();
     let mut shutting_down = false;
     loop {
@@ -266,7 +293,21 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
                     )?,
                 }
             }
-            Ok(Message::Response(_)) => {}
+            Ok(Message::Response(response)) => {
+                if matches!(
+                    requests.outgoing.complete(response.id),
+                    Some(OutgoingRegistration::WatchedFiles)
+                ) && let Some(error) = response.error
+                {
+                    connection.sender.send(
+                        Notification::new(
+                            "window/logMessage".into(),
+                            json!({"type":2,"message":format!("client declined source file watching: {}", error.message)}),
+                        )
+                        .into(),
+                    )?;
+                }
+            }
         }
     }
     drop(work_tx);
@@ -277,7 +318,7 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
 enum Work {
     Request {
         revision: u64,
-        view: Arc<Server>,
+        view: Arc<Workspace>,
         request: (Request, Arc<AtomicBool>),
     },
     Diagnose,
@@ -291,17 +332,319 @@ enum Analysis {
     Response(Response),
     Diagnostics(Result<Vec<Notification>>),
 }
+#[derive(Clone, Copy)]
+enum OutgoingRegistration {
+    WatchedFiles,
+}
+impl Workspace {
+    fn load(roots: Vec<PathBuf>, at: Day, versioned_edits: bool) -> Result<Self> {
+        let roots = normalize_roots(roots);
+        let projects = roots
+            .iter()
+            .map(|root| {
+                let excluded = nested_roots(root, &roots);
+                Ok(Arc::new(Server::load(
+                    root.clone(),
+                    excluded,
+                    at,
+                    versioned_edits,
+                )?))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            projects,
+            at,
+            versioned_edits,
+        })
+    }
+
+    fn request(
+        &self,
+        request: &Request,
+        cached: &mut Vec<(Arc<Server>, Snapshot)>,
+    ) -> Result<Value> {
+        if request.method == "workspace/symbol" {
+            let mut symbols = Vec::new();
+            for project in &self.projects {
+                let snapshot = snapshot_for(project, cached);
+                let Value::Array(rows) = project.request(request, snapshot)? else {
+                    anyhow::bail!("project returned non-array workspace symbols");
+                };
+                symbols.extend(rows);
+            }
+            return Ok(Value::Array(symbols));
+        }
+        anyhow::ensure!(
+            request.method == "axiom/source" || supported_document_method(&request.method),
+            "method not supported: {}",
+            request.method
+        );
+        let uri = request
+            .params
+            .get("uri")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                request
+                    .params
+                    .pointer("/textDocument/uri")
+                    .and_then(Value::as_str)
+            })
+            .context("request needs a document uri")?;
+        let project = self
+            .project(uri)
+            .context("document is outside the workspace")?;
+        let snapshot = snapshot_for(project, cached);
+        project.request(request, snapshot)
+    }
+
+    fn diagnostics(&self, cached: &mut Vec<(Arc<Server>, Snapshot)>) -> Result<Vec<Notification>> {
+        let mut grouped = BTreeMap::<String, Notification>::new();
+        for project in &self.projects {
+            let snapshot = snapshot_for(project, cached);
+            for mut notification in project.diagnostics(snapshot)? {
+                let uri = notification.params["uri"]
+                    .as_str()
+                    .context("diagnostic has no uri")?
+                    .to_owned();
+                match grouped.entry(uri) {
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert(notification);
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut entry) => {
+                        let extra = notification.params["diagnostics"]
+                            .as_array_mut()
+                            .map(std::mem::take)
+                            .unwrap_or_default();
+                        let current = entry.get_mut().params["diagnostics"]
+                            .as_array_mut()
+                            .context("diagnostic set is not an array")?;
+                        for diagnostic in extra {
+                            if !current.contains(&diagnostic) {
+                                current.push(diagnostic);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(grouped.into_values().collect())
+    }
+
+    fn notification(&mut self, notification: &Notification) -> Result<bool> {
+        if notification.method == "workspace/didChangeWorkspaceFolders" {
+            let change: lsp::DidChangeWorkspaceFoldersParams =
+                serde_json::from_value(notification.params.clone())?;
+            let mut roots: Vec<_> = self.projects.iter().map(|p| p.root.clone()).collect();
+            for removed in change.event.removed {
+                let root = normalize_root(uri_path(removed.uri.as_str())?);
+                roots.retain(|candidate| candidate != &root);
+            }
+            for added in change.event.added {
+                roots.push(uri_path(added.uri.as_str())?);
+            }
+            self.set_roots(roots)?;
+            return Ok(true);
+        }
+        if notification.method == "workspace/didChangeWatchedFiles" {
+            let changes: lsp::DidChangeWatchedFilesParams =
+                serde_json::from_value(notification.params.clone())?;
+            let affected: BTreeSet<_> = changes
+                .changes
+                .iter()
+                .filter_map(|change| self.project_index(change.uri.as_str()))
+                .collect();
+            for index in affected.iter().copied() {
+                Arc::make_mut(&mut self.projects[index]).reload()?;
+            }
+            return Ok(!affected.is_empty());
+        }
+        let Some(uri) = notification
+            .params
+            .pointer("/textDocument/uri")
+            .and_then(Value::as_str)
+        else {
+            return Ok(false);
+        };
+        let Some(index) = self.project_index(uri) else {
+            return Ok(false);
+        };
+        Arc::make_mut(&mut self.projects[index]).notification(notification)
+    }
+
+    fn set_roots(&mut self, roots: Vec<PathBuf>) -> Result<()> {
+        let roots = normalize_roots(roots);
+        let buffers: Vec<_> = self
+            .projects
+            .iter()
+            .flat_map(|project| {
+                project
+                    .buffers
+                    .iter()
+                    .map(|(uri, buffer)| (uri.clone(), buffer.clone()))
+            })
+            .collect();
+        let mut projects = Vec::with_capacity(roots.len());
+        for root in &roots {
+            let excluded = nested_roots(root, &roots);
+            let existing = self
+                .projects
+                .iter()
+                .find(|project| project.root == *root && project.excluded_roots == excluded);
+            let project = if let Some(existing) = existing {
+                Arc::clone(existing)
+            } else {
+                Arc::new(Server::load(
+                    root.clone(),
+                    excluded,
+                    self.at,
+                    self.versioned_edits,
+                )?)
+            };
+            projects.push(project);
+        }
+        for (uri, mut buffer) in buffers {
+            let Some(index) = project_index(&projects, &uri) else {
+                continue;
+            };
+            if projects[index].buffers.contains_key(&uri) {
+                continue;
+            }
+            let project = Arc::make_mut(&mut projects[index]);
+            buffer.path = project.path(&uri)?;
+            project.replace_buffer(&buffer.path, buffer.rope.to_string());
+            project.buffers.insert(uri, buffer);
+        }
+        self.projects = projects;
+        Ok(())
+    }
+
+    fn project(&self, uri: &str) -> Option<&Arc<Server>> {
+        self.project_index(uri).map(|index| &self.projects[index])
+    }
+
+    fn project_index(&self, uri: &str) -> Option<usize> {
+        project_index(&self.projects, uri)
+    }
+}
+
+fn project_index(projects: &[Arc<Server>], uri: &str) -> Option<usize> {
+    if uri.starts_with("axiom:") {
+        return (!projects.is_empty()).then_some(0);
+    }
+    let path = canonical_document_path(uri).ok()?;
+    projects
+        .iter()
+        .position(|project| path.starts_with(&project.root))
+}
+
+fn supported_document_method(method: &str) -> bool {
+    matches!(
+        method,
+        "textDocument/completion"
+            | "textDocument/hover"
+            | "textDocument/definition"
+            | "textDocument/references"
+            | "textDocument/prepareRename"
+            | "textDocument/rename"
+            | "textDocument/documentSymbol"
+            | "textDocument/formatting"
+            | "textDocument/foldingRange"
+            | "textDocument/semanticTokens/full"
+            | "textDocument/codeAction"
+            | "textDocument/inlayHint"
+            | "textDocument/codeLens"
+    )
+}
+
+fn snapshot_for<'a>(
+    project: &Arc<Server>,
+    cache: &'a mut Vec<(Arc<Server>, Snapshot)>,
+) -> &'a Snapshot {
+    let index = cache
+        .iter()
+        .position(|(cached, _)| Arc::ptr_eq(cached, project))
+        .unwrap_or_else(|| {
+            cache.push((
+                Arc::clone(project),
+                Snapshot::new(project.sources.clone(), project.at),
+            ));
+            cache.len() - 1
+        });
+    &cache[index].1
+}
+
+fn normalize_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut roots = roots.into_iter().map(normalize_root).collect::<Vec<_>>();
+    roots.sort();
+    roots.dedup();
+    roots.sort_by(|left, right| {
+        right
+            .components()
+            .count()
+            .cmp(&left.components().count())
+            .then_with(|| left.cmp(right))
+    });
+    roots
+}
+
+fn normalize_root(root: PathBuf) -> PathBuf {
+    root.canonicalize().unwrap_or(root)
+}
+
+fn nested_roots(root: &Path, roots: &[PathBuf]) -> Vec<PathBuf> {
+    roots
+        .iter()
+        .filter(|candidate| *candidate != root && candidate.starts_with(root))
+        .cloned()
+        .collect()
+}
+
+fn canonical_document_path(uri: &str) -> Result<PathBuf> {
+    let path = uri_path(uri)?;
+    if let Ok(path) = path.canonicalize() {
+        return Ok(path);
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(parent) = parent.canonicalize()
+    {
+        return Ok(parent.join(name));
+    }
+    Ok(path)
+}
+
 impl Server {
+    fn load(
+        root: PathBuf,
+        excluded_roots: Vec<PathBuf>,
+        at: Day,
+        versioned_edits: bool,
+    ) -> Result<Self> {
+        let root_is_file = root.is_file();
+        let sources = sources_for(&root, &excluded_roots)?;
+        Ok(Self {
+            root,
+            root_is_file,
+            excluded_roots,
+            sources,
+            at,
+            versioned_edits,
+            buffers: BTreeMap::new(),
+        })
+    }
+
     fn path(&self, uri: &str) -> Result<String> {
         if let Some(module) = uri.strip_prefix("axiom:/systems/") {
             return Ok(format!("@systems/{module}"));
         }
-        let path = uri_path(uri)?;
-        Ok(path
-            .strip_prefix(&self.root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/"))
+        let path = canonical_document_path(uri)?;
+        let relative = if self.root_is_file && path == self.root {
+            self.root
+                .file_name()
+                .context("file workspace root has no name")?
+        } else {
+            path.strip_prefix(&self.root).unwrap_or(&path).as_os_str()
+        };
+        Ok(relative.to_string_lossy().replace('\\', "/"))
     }
     fn notification(&mut self, n: &Notification) -> Result<bool> {
         match n.method.as_str() {
@@ -380,7 +723,7 @@ impl Server {
         }
     }
     fn reload(&mut self) -> Result<()> {
-        let mut sources = project::source_files(&self.root)?;
+        let mut sources = sources_for(&self.root, &self.excluded_roots)?;
         for buffer in self.buffers.values() {
             let text = buffer.rope.to_string();
             match sources.binary_search_by(|source| source.path().cmp(&buffer.path)) {
@@ -442,22 +785,7 @@ impl Server {
             _ => {}
         }
         anyhow::ensure!(
-            matches!(
-                r.method.as_str(),
-                "textDocument/completion"
-                    | "textDocument/hover"
-                    | "textDocument/definition"
-                    | "textDocument/references"
-                    | "textDocument/prepareRename"
-                    | "textDocument/rename"
-                    | "textDocument/documentSymbol"
-                    | "textDocument/formatting"
-                    | "textDocument/foldingRange"
-                    | "textDocument/semanticTokens/full"
-                    | "textDocument/codeAction"
-                    | "textDocument/inlayHint"
-                    | "textDocument/codeLens"
-            ),
+            supported_document_method(&r.method),
             "method not supported: {}",
             r.method
         );
@@ -780,6 +1108,9 @@ impl Server {
         if let Some(module) = path.strip_prefix("@systems/") {
             return Ok(format!("axiom:/systems/{module}"));
         }
+        if let Some((uri, _)) = self.buffers.iter().find(|(_, buffer)| buffer.path == path) {
+            return Ok(uri.clone());
+        }
         let path = project::source_path(&self.root, path);
         Ok(
             url::Url::from_file_path(path.canonicalize().unwrap_or(path))
@@ -828,6 +1159,9 @@ impl Server {
         }
         Ok(notifications)
     }
+}
+fn sources_for(root: &Path, excluded_roots: &[PathBuf]) -> Result<Vec<Source>> {
+    project::source_files_excluding(root, excluded_roots)
 }
 fn uri_path(uri: &str) -> Result<PathBuf> {
     url::Url::parse(uri)?
@@ -967,6 +1301,8 @@ mod source_cache_tests {
         let at = "2026-01-31".parse().unwrap();
         let mut server = Arc::new(Server {
             root: root.clone(),
+            root_is_file: false,
+            excluded_roots: Vec::new(),
             sources: vec![
                 Source::new("a.ax", "account checking : bank\n  holds USD\n"),
                 Source::new("b.ax", "account savings : bank\n"),
@@ -1056,5 +1392,87 @@ mod source_cache_tests {
         );
         assert!(view.sources[0].text().contains("USD"));
         assert!(server.sources[0].text().contains("EUR"));
+    }
+
+    #[test]
+    fn adding_a_nested_folder_rebuilds_only_the_changed_root() {
+        let directory = tempfile::tempdir().unwrap();
+        let parent = directory.path().join("parent");
+        let child = parent.join("child");
+        let other = directory.path().join("other");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(parent.join("parent.ax"), "account parent : bank\n").unwrap();
+        std::fs::write(child.join("child.ax"), "account child : bank\n").unwrap();
+        std::fs::write(other.join("other.ax"), "account other : bank\n").unwrap();
+        let at = "2026-01-31".parse().unwrap();
+        let mut workspace =
+            Workspace::load(vec![parent.clone(), other.clone()], at, false).unwrap();
+        let untouched = workspace
+            .projects
+            .iter()
+            .find(|project| project.root == other)
+            .unwrap()
+            .clone();
+        let previous_parent = workspace
+            .projects
+            .iter()
+            .find(|project| project.root == parent)
+            .unwrap()
+            .clone();
+        workspace
+            .set_roots(vec![parent.clone(), child.clone(), other.clone()])
+            .unwrap();
+        let current_parent = workspace
+            .projects
+            .iter()
+            .find(|project| project.root == parent)
+            .unwrap();
+        let current_other = workspace
+            .projects
+            .iter()
+            .find(|project| project.root == other)
+            .unwrap();
+        let current_child = workspace
+            .projects
+            .iter()
+            .find(|project| project.root == child)
+            .unwrap();
+        assert!(!Arc::ptr_eq(&previous_parent, current_parent));
+        assert!(Arc::ptr_eq(&untouched, current_other));
+        assert!(
+            !current_parent
+                .sources
+                .iter()
+                .any(|source| source.path().contains("child"))
+        );
+        assert_eq!(current_child.sources.len(), 1);
+
+        let previous_other = Arc::clone(current_other);
+        let previous_child = Arc::clone(current_child);
+        std::fs::write(parent.join("new.ax"), "account added : bank\n").unwrap();
+        let watched = Notification::new(
+            "workspace/didChangeWatchedFiles".into(),
+            json!({"changes":[{"uri":url::Url::from_file_path(parent.join("new.ax")).unwrap().as_str(),"type":1}]}),
+        );
+        assert!(workspace.notification(&watched).unwrap());
+        assert!(Arc::ptr_eq(
+            &previous_other,
+            workspace.projects.iter().find(|p| p.root == other).unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            &previous_child,
+            workspace.projects.iter().find(|p| p.root == child).unwrap()
+        ));
+        assert!(
+            workspace
+                .projects
+                .iter()
+                .find(|p| p.root == parent)
+                .unwrap()
+                .sources
+                .iter()
+                .any(|s| s.path() == "new.ax")
+        );
     }
 }
