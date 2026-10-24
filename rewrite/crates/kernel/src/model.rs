@@ -345,10 +345,42 @@ impl std::ops::Deref for Codes {
     }
 }
 /// Only source amounts that read live state retain an expression operand.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum QuantitySlot {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum QuantitySlot {
     Main,
     Received,
+}
+/// A source hole stays distinguishable from an authored zero after resolution.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum HoleState {
+    #[default]
+    Absent,
+    Unresolved,
+    Resolved,
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Unknown([HoleState; 2]);
+impl Unknown {
+    pub fn is_empty(self) -> bool {
+        !self.0.contains(&HoleState::Unresolved)
+    }
+    pub fn contains(self, slot: QuantitySlot) -> bool {
+        self.0[slot as usize] == HoleState::Unresolved
+    }
+    pub fn authored(self, slot: QuantitySlot) -> bool {
+        self.0[slot as usize] != HoleState::Absent
+    }
+    pub(crate) fn insert(&mut self, slot: QuantitySlot) {
+        self.0[slot as usize] = HoleState::Unresolved;
+    }
+    pub(crate) fn remove(&mut self, slot: QuantitySlot) {
+        if self.contains(slot) {
+            self.0[slot as usize] = HoleState::Resolved;
+        }
+    }
+    pub(crate) fn reverse(&mut self) {
+        self.0.swap(0, 1);
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ComputedAmount {
@@ -396,7 +428,7 @@ pub struct Event {
     pub cause: Option<Anchor>,
     pub exchange: ExchangeKind,
     pub gap: Gap,
-    pub unknown: bool,
+    pub unknown: Unknown,
     pub reversal: bool,
     pub waived: bool,
     pub period_end: bool,
@@ -425,7 +457,7 @@ impl Event {
             cause: None,
             exchange: ExchangeKind::Sell,
             gap: Gap::Refused,
-            unknown: false,
+            unknown: Unknown::default(),
             reversal: false,
             waived: false,
             period_end: false,

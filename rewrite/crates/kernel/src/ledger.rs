@@ -1228,6 +1228,7 @@ struct Fold<'b> {
     progress: Vec<StreamProgress>,
     undo: Vec<Undo>,
     controls: payment::Controls,
+    solutions: Option<std::sync::Arc<[crate::inference::SolvedOperand]>>,
 }
 fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
     if let Some(quantity) = event
@@ -1276,16 +1277,16 @@ pub(crate) fn event_order(event: &Event) -> (Day, u8, u32, u32) {
 /// Merge two already ordered borrowed programs. No concatenation, index vector,
 /// or re-sort of historical facts for each stochastic path.
 fn merge_events<'a>(
-    left: impl Iterator<Item = &'a Event>,
+    left: impl Iterator<Item = std::borrow::Cow<'a, Event>>,
     right: &'a [Event],
-) -> impl Iterator<Item = &'a Event> {
+) -> impl Iterator<Item = std::borrow::Cow<'a, Event>> {
     debug_assert!(
         right
             .windows(2)
             .all(|pair| event_order(&pair[0]) <= event_order(&pair[1]))
     );
     let mut left = left.peekable();
-    let mut right = right.iter().peekable();
+    let mut right = right.iter().map(std::borrow::Cow::Borrowed).peekable();
     std::iter::from_fn(move || match (left.peek(), right.peek()) {
         (Some(a), Some(b)) if event_order(a) <= event_order(b) => left.next(),
         (Some(_), Some(_)) | (None, Some(_)) => right.next(),
@@ -1293,6 +1294,7 @@ fn merge_events<'a>(
         (None, None) => None,
     })
 }
+
 pub fn evaluate(book: &Book, at: Day) -> Run {
     evaluate_events(book, at, &[], false)
 }
@@ -1303,7 +1305,10 @@ pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans:
         fold.advance(merge_events(program.iter(), additional), at, plans, false);
     } else {
         fold.advance(
-            merge_events(book.events.iter(), additional),
+            merge_events(
+                book.events.iter().map(std::borrow::Cow::Borrowed),
+                additional,
+            ),
             at,
             plans,
             false,
@@ -1324,10 +1329,18 @@ pub(crate) fn inventory_before(
     day: Day,
 ) -> Result<crate::flow::Inventory, crate::flow::Error> {
     if book
-        .events
-        .iter()
-        .take_while(|event| event.anchor != before)
-        .any(|event| event.unknown && event.mode != Mode::Planned)
+        .authored_sources()
+        .take_while(|source| source.header.anchor != before)
+        .any(|source| {
+            source.mode() != Mode::Planned
+                && match source.part {
+                    Some((_, part)) => matches!(part.amount, crate::flow::Amount::Hole(_)),
+                    None => {
+                        matches!(source.header.action, Action::Transfer | Action::Exchange)
+                            && !source.header.unknown.is_empty()
+                    }
+                }
+        })
     {
         return Err(crate::flow::Error::Inference(
             "source inventory follows an unresolved amount",
@@ -1355,6 +1368,7 @@ fn initialize<'b>(
             .values()
             .any(|definition| definition.sort == Sort::Account && book.is_claim(definition.name)),
         payment_match: None,
+        solutions: None,
         book,
         // Book is immutably borrowed throughout this fold. Additional motions
         // cannot introduce declarations or change the reference's static via binding.
@@ -1397,6 +1411,7 @@ fn initialize<'b>(
         undo: Vec::with_capacity(32),
         controls: payment::Controls::new(&book.events, additional, plans),
     };
+    f.controls.compounds(book);
     for event in &book.events {
         if event.action == Action::Price
             && let Some(q) = event.quantity.filter(|q| q.value > Money::ZERO)
@@ -1436,6 +1451,7 @@ fn prepare<'b>(
         },
     );
     if let Some(program) = &resolved {
+        f.solutions = program.solutions.clone();
         f.remember_unknowns(program.iter());
     } else {
         f.remember_unknowns(book.events.iter());
@@ -1444,22 +1460,69 @@ fn prepare<'b>(
 }
 
 impl Fold<'_> {
-    fn remember_unknowns<'a>(&mut self, events: impl Iterator<Item = &'a Event>) {
-        for event in events {
-            if event.unknown
-                && !self.controls.voids(event)
-                && event.mode != Mode::Planned
-                && let Some(quantity) = event.quantity
-            {
-                for account in [event.from, event.to] {
-                    let account = self.book.custody(account).unwrap_or(account);
-                    self.unsolved
-                        .entry(PositionKey {
-                            account,
-                            unit: quantity.unit,
-                        })
-                        .or_insert((event.day, event.location));
+    fn remember_unknowns<E: std::borrow::Borrow<Event>>(
+        &mut self,
+        events: impl Iterator<Item = E>,
+    ) {
+        for source in events {
+            let event = source.borrow();
+            if self.controls.voids(event) || event.mode == Mode::Planned {
+                continue;
+            }
+            if matches!(event.action, Action::Transfer | Action::Exchange) {
+                for (slot, quantity) in [
+                    (crate::QuantitySlot::Main, event.quantity),
+                    (crate::QuantitySlot::Received, event.received),
+                ] {
+                    if event.unknown.contains(slot)
+                        && let Some(quantity) = quantity
+                    {
+                        let ends = if event.action == Action::Transfer {
+                            [event.from, event.to]
+                        } else if slot == crate::QuantitySlot::Main {
+                            [event.from, Sym(0)]
+                        } else {
+                            [Sym(0), event.to]
+                        };
+                        self.remember_hole(event, quantity.unit, ends);
+                    }
                 }
+            }
+            if let Action::Compound(id) = event.action {
+                for index in self.book.flows[id as usize].parts.clone() {
+                    let part = &self.book.parts[index];
+                    if let crate::flow::Amount::Hole(unit) = part.amount {
+                        let id = crate::PartId::new(index).expect("checked part index");
+                        if crate::inference::solution(
+                            self.solutions.as_deref().unwrap_or(&[]),
+                            crate::inference::Operand::Part(id),
+                        )
+                        .is_none()
+                        {
+                            let source = crate::flow::Bound {
+                                part: Some(part),
+                                quantity: Quantity::new(Money::ZERO, unit),
+                                received: None,
+                                from: part.from,
+                                to: part.to,
+                            }
+                            .event(event);
+                            if !self.controls.voids(&source) {
+                                self.remember_hole(&source, unit, [source.from, source.to]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn remember_hole(&mut self, event: &Event, unit: Sym, ends: [Sym; 2]) {
+        for account in ends {
+            let account = self.book.custody(account).unwrap_or(account);
+            if self.book.owned(account) {
+                self.unsolved
+                    .entry(PositionKey { account, unit })
+                    .or_insert((event.day, event.location));
             }
         }
     }
@@ -1538,7 +1601,12 @@ impl<'b> Continuation<'b> {
             );
         } else {
             self.fold.advance(
-                merge_events(self.fold.book.events[self.split..].iter(), additional),
+                merge_events(
+                    self.fold.book.events[self.split..]
+                        .iter()
+                        .map(std::borrow::Cow::Borrowed),
+                    additional,
+                ),
                 at,
                 true,
                 true,
@@ -1559,25 +1627,26 @@ impl<'b> Continuation<'b> {
 impl Fold<'_> {
     /// Nested marks let a failed compound roll back within a speculative path,
     /// and let the entire path rewind without discarding the historical prefix.
-    fn advance<'e>(
+    fn advance<E: std::borrow::Borrow<Event>>(
         &mut self,
-        events: impl Iterator<Item = &'e Event>,
+        events: impl Iterator<Item = E>,
         at: Day,
         plans: bool,
         retain_undo: bool,
     ) {
         self.advance_until(events, at, plans, retain_undo, None);
     }
-    fn advance_until<'e>(
+    fn advance_until<E: std::borrow::Borrow<Event>>(
         &mut self,
-        events: impl Iterator<Item = &'e Event>,
+        events: impl Iterator<Item = E>,
         at: Day,
         plans: bool,
         retain_undo: bool,
         before: Option<Anchor>,
     ) {
         let mut events = events.peekable();
-        while let Some(mut event) = events.next() {
+        while let Some(mut source) = events.next() {
+            let mut event: &Event = source.borrow();
             if event.day > at {
                 break;
             }
@@ -1599,13 +1668,14 @@ impl Fold<'_> {
                 {
                     failure = Some((event.location, fault));
                 }
-                if events
-                    .peek()
-                    .is_none_or(|next| (next.day, next.cause.unwrap_or(next.anchor)) != key)
-                {
+                if events.peek().is_none_or(|next| {
+                    let next: &Event = next.borrow();
+                    (next.day, next.cause.unwrap_or(next.anchor)) != key
+                }) {
                     break;
                 }
-                event = events.next().unwrap();
+                source = events.next().unwrap();
+                event = source.borrow();
             }
             if let Some((location, fault)) = failure {
                 self.rollback(mark);
@@ -1792,6 +1862,9 @@ impl<'book> Fold<'book> {
         ClaimId(index)
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
+        if !e.unknown.is_empty() && matches!(e.action, Action::Transfer | Action::Exchange) {
+            return Ok(());
+        }
         // Suppression is a committed transition, never a prediction from a code.
         if self.run.payments.iter().any(|payment| {
             payment.event.anchor == e.anchor
@@ -1951,7 +2024,7 @@ impl<'book> Fold<'book> {
         reading: Option<OccurrenceReading<'_>>,
     ) -> Result<SmallVec<[crate::flow::Bound<'book>; 8]>, crate::flow::Error> {
         let book = self.book;
-        flow.bind_reading(
+        flow.bind_operands(
             header,
             book,
             |account, unit| self.inventory(account, unit),
@@ -1997,10 +2070,19 @@ impl<'book> Fold<'book> {
                         })
                 }
             },
-            |quantity, index| {
-                reading.map_or(Ok(quantity), |r| r.at_part(index).scale(quantity, book))
+            crate::flow::Operands {
+                literal: |quantity, index| {
+                    reading.map_or(Ok(quantity), |r| r.at_part(index).scale(quantity, book))
+                },
+                hole: |id, _| {
+                    crate::inference::solution(
+                        self.solutions.as_deref().unwrap_or(&[]),
+                        crate::inference::Operand::Part(id),
+                    )
+                },
             },
         )
+        .map(|binding| binding.motions)
     }
     fn compound(&mut self, header: &Event, id: u32) -> Result<(), Fault> {
         self.compound_reading(header, id, None)
@@ -2549,7 +2631,7 @@ impl<'book> Fold<'book> {
         let source = oriented(e)?;
         let before = self.run.postings.len();
         self.post(&source, cost)?;
-        if !source.unknown
+        if source.unknown.is_empty()
             && (self.run.postings.len() > before
                 || source.quantity.is_some_and(|q| q.value.is_zero()))
         {
@@ -2682,6 +2764,19 @@ impl<'book> Fold<'book> {
             ));
         }
         if out.value.is_zero() && incoming.value.is_zero() {
+            if ![crate::QuantitySlot::Main, crate::QuantitySlot::Received]
+                .into_iter()
+                .any(|slot| e.unknown.authored(slot))
+            {
+                return Ok(None);
+            }
+            self.record_posting(e, out, Money::ZERO, Money::ZERO);
+            for account in [e.from, e.to] {
+                if self.book.owned(account) {
+                    let p = self.position(account, out.unit);
+                    self.record(p, e.day, HistoryOrigin::Posting(posting));
+                }
+            }
             return Ok(None);
         }
         if e.from == e.to && out.unit == incoming.unit {
@@ -2997,11 +3092,20 @@ impl<'book> Fold<'book> {
             self.match_pending_carries(e.to, incoming.unit, e.day)?;
         }
         debug_assert_eq!(posting, self.run.postings.len());
+        self.record_posting(e, out, basis, movement.gain);
+        if e.reversal {
+            self.reverse_settlements(e.cause.unwrap(), e.day, PostId(posting))?;
+        } else {
+            self.pay_claims(e, incoming, HistoryOrigin::Posting(posting))?;
+        }
+        Ok(Some(movement))
+    }
+    fn record_posting(&mut self, e: &Event, quantity: Quantity, basis: Money, gain: Money) {
         self.run.postings.push(Posting {
             day: e.day,
             from: e.from,
             to: e.to,
-            quantity: out,
+            quantity,
             purpose: e.attribution.purpose,
             description: e.attribution.description,
             object: e.attribution.object,
@@ -3015,16 +3119,10 @@ impl<'book> Fold<'book> {
                 e.cause.map_or(PostingCause::Source, PostingCause::Derived)
             },
             location: e.location,
-            gain: movement.gain,
+            gain,
             basis,
             covers: e.covers,
         });
-        if e.reversal {
-            self.reverse_settlements(e.cause.unwrap(), e.day, PostId(posting))?;
-        } else {
-            self.pay_claims(e, incoming, HistoryOrigin::Posting(posting))?;
-        }
-        Ok(Some(movement))
     }
     fn value(&self, q: Quantity, day: Day) -> Result<Money, Fault> {
         self.run
@@ -4269,12 +4367,10 @@ mod continuation_tests {
         let clone = branch.clone();
         let solved = branch.resolved.as_ref().unwrap();
         assert_eq!(solved.solved().len(), 2);
-        for (index, event) in solved.solved() {
-            assert!(std::ptr::eq(
-                event,
-                clone.resolved.as_ref().unwrap().get(index).unwrap()
-            ));
-        }
+        assert!(std::ptr::eq(
+            solved.solved().as_slice(),
+            clone.resolved.as_ref().unwrap().solved().as_slice()
+        ));
         for events in [&program[..], &program[..0], &program[..]] {
             let replay = evaluate_events(&book, day("2026-02-28"), events, true);
             assert_eq!(branch.with_events(events, observable), observable(&replay));

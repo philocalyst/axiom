@@ -533,6 +533,9 @@ fn amount_equal(
     use crate::flow::Amount;
     match (old, new) {
         (Some(Amount::Expression(_)), Some(Amount::Expression(_))) => true,
+        (Some(Amount::Hole(old)), Some(Amount::Hole(new))) => {
+            mapped(book, names, old) == key(next, new)
+        }
         (Some(Amount::Exact(old)), Some(Amount::Exact(new)))
         | (Some(Amount::Target(old)), Some(Amount::Target(new))) => {
             quantity_equal(book, next, names, Some(old), Some(new))
@@ -902,6 +905,7 @@ fn validate(
             || !amount_equal(book, next, names, Some(old.amount), Some(new.amount))
             || !quantity_equal(book, next, names, old.basis, new.basis)
             || old.role != new.role
+            || old.mode != new.mode
             || old.acquired != new.acquired
             || old.due != new.due
             || old.covers != new.covers

@@ -266,6 +266,37 @@ impl Controls {
             .any(|event| controls.voids(event) || controls.posted_mismatch(event));
         controls
     }
+    /// Only actual child declarations enter control classification. The borrowed
+    /// traversal is also the compiler/provenance view of authored source clauses.
+    pub(crate) fn compounds(&mut self, book: &Book) {
+        if self.entries.is_empty() {
+            return;
+        }
+        for source in book
+            .authored_sources()
+            .filter(|source| source.part.is_some())
+        {
+            let codes = source.codes();
+            if !source.is_payment() || source.mode() != Mode::Posted {
+                continue;
+            }
+            if self.entries.iter().any(|control| {
+                control.action == Action::Returned
+                    && control.day <= source.header.day
+                    && codes.contains(&control.code)
+            }) {
+                self.early.push(source.early_source().into_owned());
+            }
+            self.posted_codes
+                .extend(codes.iter().copied().filter(|code| {
+                    self.entries
+                        .iter()
+                        .any(|control| control.code == *code && control.action != Action::Returned)
+                }));
+        }
+        self.posted_codes.sort_unstable();
+        self.posted_codes.dedup();
+    }
     pub(crate) fn tracks(&self, event: &Event) -> bool {
         self.entries.iter().any(|control| {
             eligible(event.mode, control.action) && event.codes.contains(&control.code)

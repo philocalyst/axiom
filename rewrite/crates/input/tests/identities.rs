@@ -175,7 +175,7 @@ fn editing_a_known_zero_to_an_unresolved_receipt_cannot_become_a_duplicate_zero(
         .iter()
         .find(|event| event.codes.iter().any(|id| edited.book().text(*id) == code))
         .unwrap();
-    assert!(receipt.unknown);
+    assert!(!receipt.unknown.is_empty());
     assert!(receipt.quantity.unwrap().value.is_zero());
     let error = import_statement(&edited, input, "identified", Some("checking"))
         .err()

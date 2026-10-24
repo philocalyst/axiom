@@ -1,0 +1,15 @@
+base USD
+purpose auditfee : spending
+account checking
+account savings
+account reserve
+entity vendor
+entity client
+opening 2026-01-01
+  checking 10000 USD
+  checking 100 EUR
+2026-01-05 checking ->
+  -> vendor ? EUR
+  -> client 5 USD
+2026-01-05 checking = 10000 USD
+2026-01-05 checking = 88 EUR

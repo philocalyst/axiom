@@ -172,7 +172,7 @@ impl Identity {
             return Self::Manual;
         };
         if event.action != Action::Transfer
-            || event.unknown
+            || !event.unknown.is_empty()
             || event.received.is_some()
             || quantity.value.is_sign_negative()
         {

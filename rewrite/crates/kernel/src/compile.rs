@@ -1212,16 +1212,6 @@ impl Compiler<'_> {
         let sign = if first == "-" { -1 } else { 1 };
         let at = usize::from(first == "-" || first == "+");
         let n = tokens.get(at)?;
-        if n.text == "?" {
-            // `? 85 USD` names an unknown party; only `? USD` is an amount
-            // hole. The unit token disambiguates the two grammar productions.
-            let u = self.reference(
-                Namespace::Value,
-                tokens.get(at + 1).filter(|t| is_unit(t.text))?,
-                location.file,
-            );
-            return Some((Quantity::new(Money::ZERO, u), at + 2));
-        }
         let number = match decimal(n.text) {
             Ok(n) => n,
             Err(_) => return None,
@@ -1242,14 +1232,18 @@ impl Compiler<'_> {
             );
             return None;
         }
-        let unit = self.reference(Namespace::Value, unit, location.file);
+        let unit = self.unit(unit, location.file);
+        let value = if sign < 0 { -number } else { number };
+        Some((Quantity::new(value, unit), at + 2))
+    }
+    fn unit(&mut self, token: axiom_syntax::Token<'_>, file: u32) -> Sym {
+        let unit = self.reference(Namespace::Value, token, file);
         self.book.commodities.entry(unit).or_insert(Commodity {
             name: unit,
             precision: 8,
             measure: false,
         });
-        let value = if sign < 0 { -number } else { number };
-        Some((Quantity::new(value, unit), at + 2))
+        unit
     }
     fn flow_amount(
         &mut self,
@@ -1258,11 +1252,15 @@ impl Compiler<'_> {
     ) -> Option<(crate::flow::Amount, usize)> {
         use crate::flow::Amount;
         let token = tokens.get(0)?;
+        if token.text == "?" {
+            let unit = tokens.get(1).filter(|t| is_unit(t.text))?;
+            return Some((Amount::Hole(self.unit(unit, location.file)), 2));
+        }
         if token.text == "all" {
             let unit = tokens
                 .get(1)
                 .filter(|t| is_unit(t.text))
-                .map(|t| self.sym(t.text));
+                .map(|t| self.unit(t, location.file));
             return Some((Amount::All(unit), 1 + usize::from(unit.is_some())));
         }
         if token.text.ends_with('%') {
@@ -1363,6 +1361,14 @@ impl Compiler<'_> {
         slot: QuantitySlot,
     ) -> Option<crate::flow::Amount> {
         match amount {
+            crate::flow::Amount::Hole(unit) => {
+                event.unknown.insert(slot);
+                let quantity = Quantity::new(Money::ZERO, unit);
+                match slot {
+                    QuantitySlot::Main => event.quantity = Some(quantity),
+                    QuantitySlot::Received => event.received = Some(quantity),
+                }
+            }
             crate::flow::Amount::Exact(quantity) => match slot {
                 QuantitySlot::Main => event.quantity = Some(quantity),
                 QuantitySlot::Received => event.received = Some(quantity),
@@ -1483,6 +1489,7 @@ impl Compiler<'_> {
                     std::mem::swap(&mut e.from, &mut e.to);
                     if received_written {
                         std::mem::swap(&mut e.quantity, &mut e.received);
+                        e.unknown.reverse();
                         for operand in self
                             .book
                             .computed_amounts
@@ -1518,9 +1525,6 @@ impl Compiler<'_> {
                         e.to = e.from
                     }
                 }
-                e.unknown = t
-                    .windows(2)
-                    .any(|w| w.at(0).text == "?" && is_unit(w.at(1).text));
                 if received_written && e.price.is_none() {
                     e.action = Action::Exchange;
                     e.exchange = ExchangeKind::Direct;
@@ -1659,6 +1663,14 @@ impl Compiler<'_> {
                     );
                 }
             }
+        }
+        if !e.unknown.is_empty() {
+            self.error(
+                Code::InvalidAmount,
+                location,
+                "an observed amount hole belongs to an arrow payment, not this statement",
+            );
+            return;
         }
         if matches!(
             e.action,
@@ -2265,6 +2277,16 @@ impl Compiler<'_> {
                 event.basis = None;
                 event.acquired = None;
             }
+            let pending = matches!(role, Role::Leg { .. })
+                && words.get(at).is_some_and(|t| t.text == "(")
+                && words
+                    .get(at + 1)
+                    .is_some_and(|t| t.text == "?" || decimal(t.text).is_ok())
+                && words.get(at + 2).is_some_and(|t| is_unit(t.text))
+                && words.get(at + 3).is_some_and(|t| t.text == ")");
+            if pending {
+                at += 1;
+            }
             let (amount, used) = if words.get(at).is_some_and(|t| t.text == "...") {
                 (Amount::Remainder, 1)
             } else if words.get(at).is_some_and(|t| t.text == "all") {
@@ -2283,9 +2305,6 @@ impl Compiler<'_> {
                     continue;
                 };
                 (Amount::Target(quantity), used + 1)
-            } else if words.get(at).is_some_and(|t| t.text == "?") {
-                self.error(Code::Inference, location, "an unknown split leg needs a uniquely constraining balance; use a single explicit amount hole for now");
-                continue;
             } else {
                 let Some(amount) = self.flow_amount(words.slice(at..), location) else {
                     self.error(
@@ -2297,12 +2316,34 @@ impl Compiler<'_> {
                 };
                 amount
             };
-            if !self.compound_tail(&mut event, words.slice(at + used..)) {
+            if matches!(amount, Amount::Hole(_))
+                && (implicit_remainder || !matches!(role, Role::Leg { .. }))
+            {
+                self.error(Code::InvalidAmount, location, "an observed amount hole belongs to an authored split leg; contract and item amounts use expressions or supplied inputs");
+                continue;
+            }
+            let mut tail = at + used;
+            if pending {
+                if matches!(amount, Amount::Hole(_))
+                    || words.get(tail).is_none_or(|t| t.text != ")")
+                {
+                    self.error(
+                        Code::InvalidAmount,
+                        location,
+                        "a pending component needs a known amount and closing parenthesis",
+                    );
+                    continue;
+                }
+                tail += 1;
+            }
+            if !self.compound_tail(&mut event, words.slice(tail..)) {
                 continue;
             }
             has_targets |= matches!(amount, Amount::Target(_));
             has_legs |= matches!(role, Role::Leg { .. });
-            self.book.parts.push(Part::new(event, amount, role));
+            let mut part = Part::new(event, amount, role);
+            part.mode = pending.then_some(Mode::Pending);
+            self.book.parts.push(part);
         }
         let id = self.book.flows.len() as u32;
         self.book.flows.push(Flow {

@@ -1443,7 +1443,8 @@ fn register<'a, P: Projection>(
         };
         c.step.day >= range.0
             && c.step.day <= range.1
-            && c.step.value != c.before
+            && (c.step.value != c.before
+                || matches!(c.step.origin, HistoryOrigin::Posting(index) if run.postings[index].quantity.value.is_zero()))
             && positions[i].selected
             && projection.owns(run.positions[i].key.account)
     };

@@ -3,7 +3,7 @@
 //! do not have separate split, fee, discount or paycheck arithmetic.
 use crate::{
     Action, Anchor, Attribution, Book, Code, Codes, Day, Event, ExchangeKind, ExprId, Location,
-    Money, Quantity, Sym,
+    Mode, Money, PartId, Quantity, Sym, Unknown,
 };
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -11,6 +11,8 @@ use std::ops::Range;
 #[derive(Clone, Copy, Debug)]
 pub enum Amount {
     Exact(Quantity),
+    /// An observed amount, requiring external evidence rather than a budget guess.
+    Hole(Sym),
     Expression(ExprId),
     Share {
         ratio: crate::expr::Scalar,
@@ -48,6 +50,7 @@ pub struct Part {
     pub location: Location,
     pub anchor: Anchor,
     pub waived: bool,
+    pub mode: Option<Mode>,
 }
 impl Part {
     /// Tail parsing uses a full draft; the stored program retains only fields
@@ -69,6 +72,7 @@ impl Part {
             location: event.location,
             anchor: event.anchor,
             waived: event.waived,
+            mode: None,
         }
     }
 }
@@ -90,11 +94,23 @@ pub struct Bound<'a> {
     pub from: Sym,
     pub to: Sym,
 }
+/// A partial binding retains observed operands separately from numeric motions.
+/// The residual is affine in those holes, and is never posted until materialized.
+pub(crate) struct Binding<'a> {
+    pub motions: SmallVec<[Bound<'a>; 8]>,
+    pub holes: SmallVec<[(PartId, &'a Part); 4]>,
+    pub residual: Option<Bound<'a>>,
+}
+pub(crate) struct Operands<L, H> {
+    pub literal: L,
+    pub hole: H,
+}
 impl Bound<'_> {
     pub fn event(self, header: &Event) -> Event {
         let codes = self.part.map_or(&header.codes, |part| &part.codes).clone();
         let mut event = Event { codes, ..*header };
         if let Some(part) = self.part {
+            event.mode = part.mode.unwrap_or(header.mode);
             event.basis = part.basis;
             event.acquired = part.acquired;
             event.attribution = part.attribution;
@@ -131,6 +147,14 @@ impl Bound<'_> {
         event.from = self.from;
         event.to = self.to;
         event.quantity = Some(self.quantity);
+        event.unknown = Unknown::default();
+        if self
+            .part
+            .is_some_and(|part| matches!(part.amount, Amount::Hole(_)))
+        {
+            event.unknown.insert(crate::QuantitySlot::Main);
+            event.unknown.remove(crate::QuantitySlot::Main);
+        }
         event.cause = Some(header.anchor);
         let mut hash = blake3::Hasher::new();
         hash.update(&header.anchor.0);
@@ -276,6 +300,32 @@ impl Flow {
         evaluate: impl Fn(ExprId, Option<(usize, &Part)>) -> Result<Quantity, Error>,
         literal: impl Fn(Quantity, Option<usize>) -> Result<Quantity, Error>,
     ) -> Result<SmallVec<[Bound<'a>; 8]>, Error> {
+        Ok(self
+            .bind_operands(
+                header,
+                book,
+                inventory,
+                all_unit,
+                evaluate,
+                Operands {
+                    literal,
+                    hole: |_, _| None,
+                },
+            )?
+            .motions)
+    }
+    pub(crate) fn bind_operands<'a>(
+        &self,
+        header: &Event,
+        book: &'a Book,
+        inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
+        all_unit: impl Fn(Sym) -> Option<Sym>,
+        evaluate: impl Fn(ExprId, Option<(usize, &Part)>) -> Result<Quantity, Error>,
+        operands: Operands<
+            impl Fn(Quantity, Option<usize>) -> Result<Quantity, Error>,
+            impl Fn(PartId, Sym) -> Option<Quantity>,
+        >,
+    ) -> Result<Binding<'a>, Error> {
         if !self.valid {
             return Err(Error::Invalid);
         }
@@ -283,9 +333,10 @@ impl Flow {
         let signed_target = |account, value: Money| {
             if book.is_debt(account) { -value } else { value }
         };
+        let mut holes: SmallVec<[(PartId, &Part); 4]> = SmallVec::new();
         let quantity = if let Some(total) = self.total {
             Some(match total {
-                Amount::Exact(quantity) => literal(quantity, None)?,
+                Amount::Exact(quantity) => (operands.literal)(quantity, None)?,
                 Amount::Expression(expression) => evaluate(expression, None)?,
                 Amount::All(requested) => {
                     let unit = requested
@@ -306,7 +357,9 @@ impl Flow {
                 _ => return Err(Error::MissingTotal),
             })
         } else {
-            header.quantity
+            header
+                .quantity
+                .filter(|_| !header.unknown.contains(crate::QuantitySlot::Main))
         };
         let has_total = quantity.is_some();
         let parts = &book.parts[self.parts.clone()];
@@ -318,21 +371,32 @@ impl Flow {
             .map(|(offset, part)| {
                 let index = self.parts.start + offset;
                 let amount = match part.amount {
+                    Amount::Hole(unit) => {
+                        let id = PartId::new(index).map_err(|_| Error::Overflow)?;
+                        match (operands.hole)(id, unit) {
+                            Some(quantity) => Amount::Exact(quantity),
+                            None => {
+                                holes.push((id, part));
+                                return Ok(None);
+                            }
+                        }
+                    }
                     Amount::Expression(id) => match evaluate(id, Some((index, part))) {
                         Ok(q) => Amount::Exact(q),
                         Err(Error::Omitted(_)) => return Ok(None),
                         Err(e) => return Err(e),
                     },
-                    Amount::Exact(q) => Amount::Exact(literal(q, Some(index))?),
+                    Amount::Exact(q) => Amount::Exact((operands.literal)(q, Some(index))?),
                     Amount::Share { ratio, of: Some(q) } => Amount::Share {
                         ratio,
-                        of: Some(literal(q, Some(index))?),
+                        of: Some((operands.literal)(q, Some(index))?),
                     },
                     amount => amount,
                 };
                 Ok(Some(amount))
             })
             .collect::<Result<_, Error>>()?;
+        let incomplete = !holes.is_empty();
         let amounts = || {
             parts
                 .iter()
@@ -347,6 +411,15 @@ impl Flow {
                     Amount::Share { of: Some(q), .. } => Some(q.unit),
                     Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
                     _ => None,
+                })
+            })
+            .or_else(|| {
+                holes.first().and_then(|(_, part)| {
+                    if let Amount::Hole(unit) = part.amount {
+                        Some(unit)
+                    } else {
+                        None
+                    }
                 })
             })
             .ok_or(Error::AmbiguousUnit)?;
@@ -383,7 +456,7 @@ impl Flow {
                     let unit = requested.unwrap_or(unit);
                     Quantity::new(inventory(part.from, unit)?.available, unit)
                 }
-                Amount::Remainder => unreachable!(),
+                Amount::Remainder | Amount::Hole(_) => unreachable!(),
                 Amount::Expression(_) => {
                     unreachable!("computed operands were captured before binding")
                 }
@@ -403,6 +476,18 @@ impl Flow {
                 continue;
             }
             if quantity.unit != unit {
+                // Without an explicit aggregate, each commodity is conserved
+                // independently; a multi-unit split is not an implicit exchange.
+                if !has_total && matches!(part.role, Role::Leg { .. }) {
+                    bound.push(Bound {
+                        part: Some(part),
+                        quantity,
+                        received: None,
+                        from: part.from,
+                        to: part.to,
+                    });
+                    continue;
+                }
                 if matches!(part.role, Role::Leg { .. })
                     && matches!(amount, Amount::Exact(_))
                     && has_total
@@ -459,7 +544,7 @@ impl Flow {
             .and_then(|n| n.checked_sub(carved))
             .and_then(|n| n.checked_sub(discount))
             .ok_or(Error::Overflow)?;
-        if rest < Money::ZERO {
+        if !incomplete && rest < Money::ZERO {
             return Err(Error::Imbalance);
         }
         if let Some((part, own)) = exchange {
@@ -488,7 +573,7 @@ impl Flow {
             {
                 return Err(Error::MissingRemainder);
             }
-            if !dynamic && !rest.is_zero() {
+            if !incomplete && !dynamic && !rest.is_zero() {
                 return Err(Error::Imbalance);
             }
         }
@@ -505,6 +590,7 @@ impl Flow {
                 _ => {}
             }
         }
+        let mut residual = None;
         if (!rest.is_zero() || dynamic)
             && (!has_legs || remainder.is_some() || self.implicit_remainder)
             && quantity.is_some()
@@ -530,20 +616,33 @@ impl Flow {
             } else {
                 0
             };
-            bound.insert(at, value);
+            if incomplete {
+                residual = Some(value);
+            } else {
+                bound.insert(at, value);
+            }
         }
         if dynamic {
             bind_targets(
                 &mut bound,
-                quantity,
+                quantity.filter(|_| !incomplete),
                 discount,
                 inventory,
                 signed_target,
                 precision(unit),
             )?;
         }
-        bound.retain(|value| !value.quantity.value.is_zero());
-        Ok(bound)
+        bound.retain(|value| {
+            !value.quantity.value.is_zero()
+                || value
+                    .part
+                    .is_some_and(|part| matches!(part.amount, Amount::Hole(_)))
+        });
+        Ok(Binding {
+            motions: bound,
+            holes,
+            residual,
+        })
     }
 }
 

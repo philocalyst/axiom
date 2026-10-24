@@ -209,7 +209,7 @@ struct AuthoredInput {
 // Reuse the shared binder/quantity decoder once per source compound. Inputs
 // retain published event/part order within a contract, day and input rank.
 fn movement(book: &Book, event: &Event, inputs: &mut Vec<AuthoredInput>) {
-    if event.mode != Mode::Posted || event.unknown {
+    if event.mode != Mode::Posted || !event.unknown.is_empty() {
         return;
     }
     let Ok(event) = oriented(event) else {
@@ -256,7 +256,7 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                 }
             }
             Action::Transfer | Action::Exchange => movement(book, event, &mut inputs),
-            Action::Compound(id) if event.mode == Mode::Posted && !event.unknown => {
+            Action::Compound(id) if event.mode == Mode::Posted && event.unknown.is_empty() => {
                 let known = std::cell::Cell::new(true);
                 let bound = book.flows[id as usize].bind(
                     event,
@@ -594,7 +594,7 @@ impl Fold<'_> {
                         "loan origination was already recorded",
                     ));
                 }
-                if event.quantity.is_some() || event.price.is_some() || event.unknown {
+                if event.quantity.is_some() || event.price.is_some() || !event.unknown.is_empty() {
                     return Err(Fault::new(
                         Code::InvalidAmount,
                         "loan origination uses the contract principal without another amount or price",
@@ -692,10 +692,20 @@ mod tests {
         let (mut fold, _) = prepare(&book, day("2026-02-01"), &[], None, false);
         assert!(fold.run.loans.is_empty());
         assert!(fold.run.positions.is_empty());
-        fold.advance(std::iter::empty(), day("2026-01-14"), false, false);
+        fold.advance(
+            std::iter::empty::<&Event>(),
+            day("2026-01-14"),
+            false,
+            false,
+        );
         assert!(fold.run.loans.is_empty());
         assert!(fold.run.positions.is_empty());
-        fold.advance(std::iter::empty(), day("2026-02-01"), false, false);
+        fold.advance(
+            std::iter::empty::<&Event>(),
+            day("2026-02-01"),
+            false,
+            false,
+        );
         assert_eq!(fold.run.loans.len(), 1);
         assert_eq!(fold.run.positions.len(), 1);
         assert_eq!(fold.run.positions[0].balance, Money::from(-300));

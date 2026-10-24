@@ -19,6 +19,7 @@ pub mod modules;
 pub mod ownership;
 pub mod pattern;
 mod placement;
+pub mod provenance;
 pub mod query;
 pub mod recognition;
 mod references;
@@ -32,6 +33,7 @@ pub use axiom_syntax::{Edit, Span};
 pub use compile::compile;
 pub use ledger::{Run, evaluate};
 pub use model::*;
+pub use provenance::{EventId, PartId};
 pub use scalar::{Day, Money, Quantity};
 pub use session::{Session, Snapshot};
 
