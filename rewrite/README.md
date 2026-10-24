@@ -14,6 +14,8 @@ Statements retain their reconciliation windows. An ordinary discrepancy carries 
 
 Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings.
 
+Loan advances, debt openings and installments are separate causal transitions. Funding installs cash and debt before laws run; reconstructed openings join the dated agenda and cannot leak into earlier state. Runtime field access follows values through local aliases and owner/kind chains. Full loan lifecycle and static type-checking parity remain unfinished.
+
 Physical assets retain one parcel and flat attributable cost components. Improvements change basis without adding quantity. Depreciation shares the existing exact cumulative allocator, and a sale closes its terminal service period before one aggregate gain. `parts` exposes original cost, remaining basis and provenance through the CLI and browser. Full asset, tax and language compatibility remains unfinished.
 
 ## Run

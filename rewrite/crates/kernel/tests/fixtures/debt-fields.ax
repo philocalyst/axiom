@@ -1,0 +1,11 @@
+use std
+account checking : bank
+account card : credit-card
+  law credit
+    always
+    require value(balance, USD) == 80 USD
+    require value(self.balance, USD) == 80 USD
+opening 2026-01-01
+  checking 200 USD
+  card 100 USD
+2026-01-02 checking -> card 20 USD

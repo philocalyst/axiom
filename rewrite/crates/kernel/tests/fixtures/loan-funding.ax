@@ -1,0 +1,12 @@
+use std
+account checking : bank
+  law funding
+    on in
+    require value(from.balance, USD) == 300 USD "debt must precede funding laws"
+    require value(to.balance, USD) == 300 USD
+entity lender
+contract home-loan with lender
+  loan 300 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-02-01
+2026-01-01 home-loan

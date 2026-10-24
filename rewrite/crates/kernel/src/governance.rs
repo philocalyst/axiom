@@ -189,12 +189,17 @@ impl Index {
             })
             .map(|definition| definition.name)
             .collect();
-        for event in book
+        for names in book
             .events
             .iter()
-            .chain(book.parts.iter().map(|part| &part.event))
+            .map(|event| [event.from, event.to, event.purpose, event.object])
+            .chain(
+                book.parts
+                    .iter()
+                    .map(|part| [part.from, part.to, part.purpose, part.object]),
+            )
         {
-            endpoints.extend([event.from, event.to, event.purpose, event.object]);
+            endpoints.extend(names);
         }
         for rule in &book.rules {
             for consequence in &rule.steps {

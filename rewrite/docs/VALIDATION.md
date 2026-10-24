@@ -5,15 +5,15 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 187 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 170 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 202 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 185 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
 | JavaScript and actual WASM tests | 6 passed |
-| Native/WASM comparison | 54 complete query tables, 17 varying forecast paths and 4,096 identical paths equal |
+| Native/WASM comparison | 85 complete query tables, 17 varying forecast paths and 4,096 identical paths equal |
 | Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition and forecasting exercised |
-| Unchanged reference example checks | **5 of 17 clean**; this is not output parity |
+| Unchanged reference example checks | **6 of 17 clean**; this is not output parity |
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
 
@@ -50,11 +50,13 @@ The allocation artifact measures the expression-handle, posting-context and LSP 
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **16,564 physical / 16,231 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; the inline continuation test is conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **16,852 physical / 16,504 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 
 The [actual ra-jit developer experiment](spikes/ra-jit-developer.md) ran five real body edits with matching financial results and no warm Cargo fallbacks. Its 31.6 ms versus 180.8 ms median supports an optional warm probe loop; startup and the first edit were slower. Portable sources and original measurements are archived. It does not measure kernel-internal edits or production throughput.
+
+The compact-component experiment records 304 → 176 byte Parts and 524,288 fewer compile allocation bytes on 4,000 components, with unchanged fold allocations; see `spikes/compact-parts.md`. Three identical source fixtures check cleanly against the reference for field chains, debt projection and funding laws (`field-reference.json`). The current native kernel also matches raw landlord cash/debt at nine dates and all 22 installment components (`loan-reference.json`). It still has an extra post-payoff warning and retains five unrelated source assertions.
 
 ## Removing repeated forecast work
 

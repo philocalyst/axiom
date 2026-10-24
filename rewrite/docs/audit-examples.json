@@ -2,7 +2,7 @@
   "at": "2026-12-31",
   "reference": "archived source; see PARITY.md for reference commit",
   "projects": 17,
-  "clean_checks": 5,
+  "clean_checks": 6,
   "results": [
     {
       "project": "examples/02-household",
@@ -70,34 +70,28 @@
     {
       "project": "examples/07-landlord",
       "exit_code": 1,
-      "errors": 40,
+      "errors": 5,
       "diagnostics": {
-        "Assertion": 28,
-        "Inference": 11,
-        "InvalidDate": 1,
+        "Assertion": 5,
         "Missed": 3
       },
       "samples": [
-        "contract occurrence is outside every schedule's grace window",
-        "rental-bank is -272692.30 USD; statement says 6307.70 (new difference 279000.00; total difference 279000.00)",
-        "home-loan is 0 USD; statement says 279000 (new difference 279000; total difference 279000)",
-        "loan needs an origination or a scheduled opening",
-        "home-loan is 0 USD; statement says 278759.79 (new difference -240.21; total difference 278759.79)"
+        "deposit-bank is 0 USD; statement says 2400.00 (new difference 2400.00; total difference 2400.00)",
+        "deposits is -0 USD; statement says 2400.00 (new difference 2400.00; total difference 2400.00)",
+        "bills is -0 USD; statement says 14200 (new difference 14200; total difference 14200)",
+        "deposit-bank is -2400 USD; statement says 2500.00 (new difference 2500.00; total difference 4900.00)",
+        "deposits is -0 USD; statement says 2500.00 (new difference 2500.00; total difference 2500.00)"
       ]
     },
     {
       "project": "examples/08-expat",
-      "exit_code": 1,
-      "errors": 118,
+      "exit_code": 0,
+      "errors": 0,
       "diagnostics": {
-        "Law": 118
+        "Law": 1
       },
       "samples": [
-        "fbar-max: expected a number",
-        "fbar-max: expected a number",
-        "fbar-max: expected a number",
-        "fbar-max: expected a number",
-        "fbar-max: expected a number"
+        "foreign accounts passed 10,000 USD: file FinCEN 114 (FBAR) by April 15"
       ]
     },
     {
@@ -132,11 +126,11 @@
     {
       "project": "examples/11-sam",
       "exit_code": 1,
-      "errors": 44,
+      "errors": 20,
       "diagnostics": {
         "Assertion": 3,
         "Insufficient": 4,
-        "Law": 35,
+        "Law": 11,
         "Missed": 8,
         "UnitMismatch": 1,
         "Unsupported": 1
@@ -144,9 +138,9 @@
       "samples": [
         "write a unit after every amount, for example `12 USD`",
         "amending a named change's interval is not implemented",
-        "business-costs: unknown value `owner.kind`",
-        "business-costs: unknown value `owner.kind`",
-        "business-costs: unknown value `owner.kind`"
+        "cannot dispose of holdings that are not present",
+        "checking is 11499.05 USD; statement says 8828.85 (new difference -2670.20; total difference -2670.20)",
+        "fidelity-brokerage has 0 VTI, needs 1.620"
       ]
     },
     {
@@ -172,14 +166,15 @@
     {
       "project": "examples/explore-v5/02-family",
       "exit_code": 1,
-      "errors": 42,
+      "errors": 60,
       "diagnostics": {
-        "Assertion": 13,
+        "Assertion": 14,
         "Duplicate": 2,
+        "Inference": 17,
         "InvalidAmount": 3,
         "InvalidDate": 2,
         "Law": 1,
-        "Missed": 1,
+        "Missed": 3,
         "Syntax": 12,
         "UnknownName": 8,
         "Unsupported": 2
@@ -195,9 +190,9 @@
     {
       "project": "examples/explore-v5/03-triplex",
       "exit_code": 1,
-      "errors": 23,
+      "errors": 19,
       "diagnostics": {
-        "Assertion": 11,
+        "Assertion": 7,
         "Duplicate": 4,
         "InvalidDate": 3,
         "Missed": 5,

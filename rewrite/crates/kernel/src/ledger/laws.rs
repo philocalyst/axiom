@@ -1087,6 +1087,78 @@ impl<'a> Context<'a> {
             ))),
         }
     }
+    /// Fields project values, so a local alias has the same fields as its value.
+    /// User properties share the dated lookup used by ordinary rule expressions.
+    fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
+        match (value, field) {
+            (Value::Number(_, unit), "unit") if unit != Sym(0) => Ok(Value::Name(unit)),
+            (Value::Empty, "unit") => Ok(Value::Name(self.book.base)),
+            (Value::Date(day), "year") => Ok(Value::Number(Money::from(day.year()), Sym(0))),
+            (Value::Date(day), "month") => Ok(Value::Number(Money::from(day.month()), Sym(0))),
+            (Value::Name(target), field) => {
+                let sort = self.book.definitions.get(&target).map(|d| d.sort);
+                let place = matches!(sort, Some(Sort::Account | Sort::Gauge))
+                    || self.book.loan_names.contains(&target);
+                match field {
+                    "balance" if place || sort == Some(Sort::Entity) => {
+                        let value = self
+                            .run
+                            .value_holdings(
+                                self.book,
+                                self.event.day,
+                                self.run.holdings(self.book).filter(|holding| {
+                                    holding.within(self.book, target, self.event.day)
+                                }),
+                            )
+                            .map_err(|_| expr::Error::Arithmetic)?;
+                        let debt = place
+                            && (self.book.is_a(target, "debt")
+                                || self.book.loan_names.contains(&target));
+                        Ok(Value::Number(
+                            if debt { -value } else { value },
+                            self.book.base,
+                        ))
+                    }
+                    "owner" if place || sort == Some(Sort::Entity) => {
+                        Ok(Value::Name(if sort == Some(Sort::Entity) {
+                            target
+                        } else {
+                            self.book.owner(target)
+                        }))
+                    }
+                    "kind"
+                        if matches!(
+                            sort,
+                            Some(
+                                Sort::Account
+                                    | Sort::Gauge
+                                    | Sort::Entity
+                                    | Sort::Commodity
+                                    | Sort::Measure
+                            )
+                        ) =>
+                    {
+                        Ok(Value::Name(self.book.definitions[&target].kind))
+                    }
+                    "age" if sort == Some(Sort::Entity) => {
+                        let Value::Date(born) = self.property(target, "born")? else {
+                            return Err(expr::Error::Type("age needs a birth date"));
+                        };
+                        Ok(Value::Age {
+                            born,
+                            at: self.event.day,
+                        })
+                    }
+                    "parts" if sort == Some(Sort::Asset) => Ok(Value::Number(
+                        Money::from(self.run.parts(target).count()),
+                        Sym(0),
+                    )),
+                    _ => self.property(target, field),
+                }
+            }
+            _ => Err(expr::Error::Type("field is not available on this value")),
+        }
+    }
     const fn quantity(&self) -> Quantity {
         self.frame.input.amount
     }
@@ -1385,58 +1457,21 @@ impl Environment for Context<'_> {
                 return Ok(Value::Number(total, self.book.base));
             }
             "year" => return Ok(Value::Number(Money::from(self.year()), Sym(0))),
+            "balance" if self.book.rules[self.frame.binding.rule].trigger == Trigger::Always => {
+                return self.field(Value::Name(self.subject()), "balance");
+            }
             "from" => return Ok(Value::Name(self.event.from)),
             "to" => return Ok(Value::Name(self.event.to)),
             "self" => return Ok(Value::Name(self.subject())),
             "owner" => return Ok(Value::Name(self.owner())),
             "purpose" => return Ok(Value::Name(self.event.purpose)),
-            "amount.unit" => return Ok(Value::Name(self.quantity().unit)),
-            "day" | "today" => return Ok(Value::Date(self.event.day)),
+            "date" | "day" | "today" => return Ok(Value::Date(self.event.day)),
             _ => {}
         }
-        if let Some((head, property)) = text.rsplit_once('.') {
-            let target = match head {
-                "self" => self.subject(),
-                "owner" => self.owner(),
-                "from" => self.event.from,
-                "to" => self.event.to,
-                _ => self
-                    .book
-                    .names
-                    .get(head)
-                    .ok_or_else(|| expr::Error::Unknown(head.into()))?,
-            };
-            if property == "age" {
-                let Value::Date(born) = self.property(target, "born")? else {
-                    return Err(expr::Error::Type("age needs a birth date"));
-                };
-                return Ok(Value::Age {
-                    born,
-                    at: self.event.day,
-                });
-            }
-            if property == "balance" {
-                let sum = self
-                    .run
-                    .value_holdings(
-                        self.book,
-                        self.event.day,
-                        self.run
-                            .holdings(self.book)
-                            .filter(|holding| holding.within(self.book, target, self.event.day)),
-                    )
-                    .map_err(|_| expr::Error::Arithmetic)?;
-                return Ok(Value::Number(sum, self.book.base));
-            }
-            if self.book.is_asset(target) {
-                return self.property(target, property);
-            }
-            if let Some(value) = self.book.property_at(target, property, self.event.day) {
-                return match value {
-                    PropertyRef::Value(value) => Ok(value),
-                    PropertyRef::Expression(id) => self.book.expression(id).evaluate(self),
-                };
-            }
+        if let Some((head, fields)) = text.split_once('.') {
+            return fields
+                .split('.')
+                .try_fold(self.name(head)?, |value, field| self.field(value, field));
         }
         if self
             .book

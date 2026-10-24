@@ -1,0 +1,383 @@
+{
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "scope": "actual current kernel versus unchanged reference Plan.start/advance at each date; --verify asserted raw cash/debt at 9 checkpoints and all 22 interest/principal components; includes unrelated assertions and known post-payoff warning difference",
+  "source_sha256": {
+    "accounts.ax": "2bb200b31e679a96649d276c42bbd30dcfa2768abeed7e64b8c95f9499b4b554",
+    "assets.ax": "77011d1b274f509c7555fbd3c55ac943ef280a5264b280285dd4ed3fc8203bee",
+    "axiom.ax": "d9172aa0c6b69e4c27c5df5304e69291a51a6a6ae46596476c6a28e90ac1add7",
+    "contracts.ax": "25bf60e559dee4435178507c60e49d171106a749cf7e6bab5638ab761f65c875",
+    "journal/2024/12.ax": "ca9d99365677f7b1cbe0fdc2d7f11b52394fe421f72cb315004563ea247274e2",
+    "journal/2025/01.ax": "e880174e8656683f56666e668a15efa20b46cbd99cf5e7e5598a042895ced120",
+    "journal/2025/02.ax": "656f994b54650e3fbf7d2777e5a1fede5fbeb41b911beb8fc21fd6931fe9b1ef",
+    "journal/2025/03.ax": "173ae3d0468b247e2d743a2f3afb5e804e22c3540dee4955131b5d002cf8e396",
+    "journal/2025/04.ax": "cafe295cb99c40505a7dffde5798828af16032f855baeb5243d2275e453cfe94",
+    "journal/2025/05.ax": "670cff1f83e27ad8bacfe2cbdb8cf0f9a215dd275cbac00c33a92fd91e71db8f",
+    "journal/2025/06.ax": "61487e7bef39722ac48f9d31a2a6122507c5fa4bda30f765a0d41bc0d3c911e1",
+    "journal/2025/07.ax": "66e14fbaacc7f353dda1d5cfd2c63fb3b9ee8d5f754c2719eadb3d2a04de96bc",
+    "journal/2025/08.ax": "f9dcaf590f0e160f4eceef90da773c85972bda5a63fc1a44acc58a7fb0ac05f8",
+    "journal/2025/09.ax": "a0fbd8a35a93dce3fcdaf3157c326949a6c9301a15a4ba2f47d75ece30bff52e",
+    "journal/2025/10.ax": "03dcdd25dc52dcbaed39a32ab532c6d33cddb52354b03f97a76bfafffa084260",
+    "journal/2025/11.ax": "480eb31ed61b3c18931b2713ba8d43f99901217e253f5f0ee223d5156b1e8bd1",
+    "journal/2025/12.ax": "db76afcfc71256fd2e544dacd592b3c9775066ad56d9c9a0b4707442d8a21a1d",
+    "prices/home.ax": "753af4d9c57797d488f3e47f5be9638f82a5caca43ddce83b0a6a0c974d6c6ad",
+    "tax.ax": "b8e72452abc612c9a216c9e941a01f7c6929cada66cb4e043c680cc62f8b0257"
+  },
+  "checkpoints": [
+    {
+      "day": "2024-12-17",
+      "reference": {
+        "debt-cents": 0,
+        "errors": {},
+        "non-errors": [],
+        "rental-bank-cents": 0
+      },
+      "rewrite": {
+        "debt": "0",
+        "errors": {},
+        "rental-bank": "0",
+        "warnings": []
+      }
+    },
+    {
+      "day": "2024-12-18",
+      "reference": {
+        "debt-cents": -27900000,
+        "errors": {},
+        "non-errors": [],
+        "rental-bank-cents": 630770
+      },
+      "rewrite": {
+        "debt": "-279000",
+        "errors": {},
+        "rental-bank": "6307.70",
+        "warnings": []
+      }
+    },
+    {
+      "day": "2025-02-01",
+      "reference": {
+        "debt-cents": -27875979,
+        "errors": {},
+        "non-errors": [],
+        "rental-bank-cents": 293811
+      },
+      "rewrite": {
+        "debt": "-278759.79",
+        "errors": {},
+        "rental-bank": "2938.11",
+        "warnings": []
+      }
+    },
+    {
+      "day": "2025-03-01",
+      "reference": {
+        "debt-cents": -27851822,
+        "errors": {
+          "assertion": 2
+        },
+        "non-errors": [],
+        "rental-bank-cents": 592852
+      },
+      "rewrite": {
+        "debt": "-278518.22",
+        "errors": {
+          "Assertion": 2
+        },
+        "rental-bank": "5928.52",
+        "warnings": []
+      }
+    },
+    {
+      "day": "2025-06-01",
+      "reference": {
+        "debt-cents": -27778533,
+        "errors": {
+          "assertion": 2
+        },
+        "non-errors": [],
+        "rental-bank-cents": 190875
+      },
+      "rewrite": {
+        "debt": "-277785.33",
+        "errors": {
+          "Assertion": 2
+        },
+        "rental-bank": "1908.75",
+        "warnings": []
+      }
+    },
+    {
+      "day": "2025-12-01",
+      "reference": {
+        "debt-cents": -27628205,
+        "errors": {
+          "assertion": 5
+        },
+        "non-errors": [
+          "`manager-fee` was due on 2025-10-05 and no occurrence was written"
+        ],
+        "rental-bank-cents": 358261
+      },
+      "rewrite": {
+        "debt": "-276282.05",
+        "errors": {
+          "Assertion": 5
+        },
+        "rental-bank": "3582.61",
+        "warnings": [
+          "manager-fee has 1 missed occurrences since 2025-10-05"
+        ]
+      }
+    },
+    {
+      "day": "2025-12-29",
+      "reference": {
+        "debt-cents": 0,
+        "errors": {
+          "assertion": 5
+        },
+        "non-errors": [
+          "`manager-fee` was due on 2025-10-05 and no occurrence was written"
+        ],
+        "rental-bank-cents": 0
+      },
+      "rewrite": {
+        "debt": "0.00",
+        "errors": {
+          "Assertion": 5
+        },
+        "rental-bank": "0.00",
+        "warnings": [
+          "manager-fee has 1 missed occurrences since 2025-10-05"
+        ]
+      }
+    },
+    {
+      "day": "2025-12-31",
+      "reference": {
+        "debt-cents": 0,
+        "errors": {
+          "assertion": 5
+        },
+        "non-errors": [
+          "`manager-fee` was due on 2025-10-05 and no occurrence was written"
+        ],
+        "rental-bank-cents": 0
+      },
+      "rewrite": {
+        "debt": "0.00",
+        "errors": {
+          "Assertion": 5
+        },
+        "rental-bank": "0.00",
+        "warnings": [
+          "manager-fee has 1 missed occurrences since 2025-10-05"
+        ]
+      }
+    },
+    {
+      "day": "2026-12-31",
+      "reference": {
+        "debt-cents": 0,
+        "errors": {
+          "assertion": 5
+        },
+        "non-errors": [
+          "`paycheck` was due 11 times since 2026-01-28 and no occurrence was written (the last on 2026-11-28)",
+          "`manager-fee` was due on 2025-10-05 and no occurrence was written"
+        ],
+        "rental-bank-cents": 0
+      },
+      "rewrite": {
+        "debt": "0.00",
+        "errors": {
+          "Assertion": 5
+        },
+        "rental-bank": "0.00",
+        "warnings": [
+          "paycheck has 11 missed occurrences since 2026-01-28",
+          "home-loan has 12 missed occurrences since 2026-01-01",
+          "manager-fee has 1 missed occurrences since 2025-10-05"
+        ]
+      }
+    }
+  ],
+  "reference_payment_components": [
+    {
+      "day": "2025-02-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24021,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-02-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156938,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-03-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24157,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-03-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156802,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-04-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24293,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-04-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156666,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-05-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24429,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-05-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156530,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-06-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24567,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-06-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156392,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-07-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24705,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-07-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156254,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-08-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24844,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-08-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 156115,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-09-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 24983,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-09-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 155976,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-10-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 25124,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-10-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 155835,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-11-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 25265,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-11-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 155694,
+      "purpose": "interest"
+    },
+    {
+      "day": "2025-12-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Tab(Entity#18)",
+      "cents": 25407,
+      "purpose": "principal"
+    },
+    {
+      "day": "2025-12-01",
+      "from": "rental-bank",
+      "to": "lender",
+      "role": "Outside(Some(Entity#18))",
+      "cents": 155552,
+      "purpose": "interest"
+    }
+  ]
+}

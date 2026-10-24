@@ -26,6 +26,9 @@ pub(super) struct Deadline {
 }
 #[derive(Clone, Copy)]
 enum Work {
+    LoanOpening {
+        promise: usize,
+    },
     Law {
         window: (Day, Day),
         binding: Binding,
@@ -38,15 +41,16 @@ enum Work {
 impl Deadline {
     fn key(&self) -> (Day, u8, usize, u32, Day, Day) {
         match self.work {
+            Work::LoanOpening { promise } => (self.day, 0, promise, 0, self.day, self.day),
             Work::Law { window, binding } => (
                 self.day,
-                1,
+                2,
                 binding.rule,
                 binding.subject.0,
                 window.0,
                 window.1,
             ),
-            Work::Missed { promise, due } => (self.day, 0, promise, 0, due, due),
+            Work::Missed { promise, due } => (self.day, 1, promise, 0, due, due),
         }
     }
 }
@@ -54,16 +58,24 @@ impl Deadline {
 pub(super) struct Agenda {
     due: Option<Arc<[Deadline]>>,
     pub next: usize,
+    pub observation_start: Option<Day>,
 }
 impl Agenda {
     pub fn compile(book: &Book, additional: &[Event], at: Day) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()
+            && !book.promises.iter().any(|promise| promise.loan.is_some())
             && !book
                 .promises
                 .iter()
                 .any(|promise| promise.incoming && promise.deadline.is_some())
         {
-            return (Self::default(), Vec::new());
+            return (
+                Self {
+                    observation_start: book.observation_start(),
+                    ..Self::default()
+                },
+                Vec::new(),
+            );
         }
         let from = book
             .events
@@ -85,7 +97,15 @@ impl Agenda {
                     .filter(|&day| day != Day::MIN)
             }))
             .min();
-        let mut due = Vec::new();
+        let mut due: Vec<_> = loans::openings(book, additional, at)
+            .map(|(promise, day)| Deadline {
+                day,
+                work: Work::LoanOpening { promise },
+            })
+            .collect();
+        let observation_start = book
+            .observation_start()
+            .or_else(|| due.iter().map(|deadline| deadline.day).min());
         let mut diagnostics = Vec::new();
         for &binding in &book.governance.timed {
             let rule = &book.rules[binding.rule];
@@ -174,7 +194,7 @@ impl Agenda {
                 _ => {}
             }
         }
-        let start = book.observation_start().unwrap_or(at);
+        let start = observation_start.unwrap_or(at);
         for (promise, terms) in book
             .promises
             .iter()
@@ -196,7 +216,14 @@ impl Agenda {
         due.sort_unstable_by_key(Deadline::key);
         due.dedup_by_key(|deadline| deadline.key());
         let due = (!due.is_empty()).then(|| Arc::from(due));
-        (Self { due, next: 0 }, diagnostics)
+        (
+            Self {
+                due,
+                next: 0,
+                observation_start,
+            },
+            diagnostics,
+        )
     }
     pub fn peek(&self) -> Option<Deadline> {
         self.due.as_deref()?.get(self.next).copied()
@@ -206,12 +233,25 @@ impl Fold<'_> {
     pub(super) fn close_through(&mut self, day: Day, inclusive: bool) {
         while let Some(deadline) = self.agenda.peek().filter(|deadline| {
             deadline.day < day
-                || deadline.day == day
-                    && (inclusive || matches!(deadline.work, Work::Missed { .. }))
+                || deadline.day == day && (inclusive || !matches!(deadline.work, Work::Law { .. }))
         }) {
             self.agenda.next += 1;
             let (binding, window) = match deadline.work {
                 Work::Law { binding, window } => (binding, window),
+                Work::LoanOpening { promise } => {
+                    let mark = self.checkpoint();
+                    if let Err(fault) =
+                        self.begin_loan(promise, loans::LoanStart::Reconstructed(deadline.day))
+                    {
+                        self.rollback(mark);
+                        self.run.diagnostics.push(Diagnostic::error(
+                            fault.code,
+                            self.book.promises[promise].location,
+                            fault.message,
+                        ));
+                    }
+                    continue;
+                }
                 Work::Missed { promise, due } => {
                     let mark = self.checkpoint();
                     if let Err(fault) = self.resolve_promise(promise, due, deadline.day, false) {

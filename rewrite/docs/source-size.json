@@ -5,8 +5,8 @@
       "nonblank_noncomment": 1625
     },
     "kernel": {
-      "physical": 14514,
-      "nonblank_noncomment": 14231
+      "physical": 14802,
+      "nonblank_noncomment": 14504
     },
     "syntax": {
       "physical": 312,
@@ -18,16 +18,16 @@
     }
   },
   "rust_production_total": {
-    "physical": 16564,
-    "nonblank_noncomment": 16231
+    "physical": 16852,
+    "nonblank_noncomment": 16504
   },
   "rust_tests": {
-    "physical": 5188,
-    "nonblank_noncomment": 5041
+    "physical": 5467,
+    "nonblank_noncomment": 5310
   },
   "fixture_sources": {
-    "physical": 170,
-    "nonblank_noncomment": 131
+    "physical": 213,
+    "nonblank_noncomment": 174
   },
   "browser_sources": {
     "physical": 1165,
@@ -37,5 +37,5 @@
     "physical": 1437,
     "nonblank_noncomment": 657
   },
-  "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; the inline continuation test module is conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included."
+  "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; inline unit-test modules are conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included."
 }

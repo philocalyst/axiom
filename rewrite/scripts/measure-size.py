@@ -21,5 +21,5 @@ print(json.dumps({
     "fixture_sources": count(sorted((root / "crates/kernel/tests/fixtures").rglob("*.ax"))),
     "browser_sources": count(sorted((root / "web/src").rglob("*.*")) + [root / "web/index.html"]),
     "bundled_system_sources": count(sorted((root / "crates/kernel/systems").rglob("*.ax"))),
-    "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; the inline continuation test module is conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included.",
+    "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; inline unit-test modules are conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included.",
 }, indent=2))

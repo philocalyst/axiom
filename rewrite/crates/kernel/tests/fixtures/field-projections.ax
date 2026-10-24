@@ -1,0 +1,20 @@
+use std
+kind sole-proprietorship : entity
+entity firm : sole-proprietorship
+account checking : bank
+  owner firm
+law inspect
+  on in
+  let receiver = to
+  let party = receiver.owner
+  let moment = date
+  let gross = amount
+  let unit = gross.unit
+  require party.kind is sole-proprietorship
+  require receiver.owner.kind is sole-proprietorship
+  require owner.kind is sole-proprietorship
+  require moment.year == 2026
+  require moment.month == 2
+  require unit.kind is currency
+  count amount as observed
+2026-02-03 checking <- customer 100 USD

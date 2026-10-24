@@ -90,6 +90,9 @@ try {
     ['wash-sale', '2026-02-28'],
     ['claims', '2026-01-15'],
     ['asset-parts', '2025-03-31'],
+    ['field-projections', '2026-02-03'],
+    ['debt-fields', '2026-01-02'],
+    ['loan-funding', '2026-01-01'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
@@ -98,6 +101,7 @@ try {
     ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
     for (const view of [
       'balance',
+      'register',
       'lots',
       'parts',
       'gains',

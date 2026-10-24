@@ -40,6 +40,7 @@ mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
 mod holdings;
 mod laws;
+mod loans;
 pub use holdings::{Holding, HoldingKind};
 mod pending;
 mod realization;
@@ -866,7 +867,6 @@ fn prepare<'b>(book: &'b Book, at: Day, additional: &[Event]) -> (Fold<'b>, Opti
     let (agenda, diagnostics) = calendar::Agenda::compile(book, additional, at);
     f.agenda = agenda;
     f.run.diagnostics.extend(diagnostics);
-    f.open_loans(at, additional);
     f.undo.clear();
     for event in &book.events {
         if event.action == Action::Price
@@ -1174,7 +1174,17 @@ impl Fold<'_> {
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
         match e.action {
-            Action::Opening => self.opening(e),
+            Action::Opening => {
+                match self
+                    .book
+                    .promises
+                    .iter()
+                    .position(|p| p.name == e.to && p.loan.is_some())
+                {
+                    Some(index) => self.begin_loan(index, loans::LoanStart::Written(e)),
+                    None => self.opening(e),
+                }
+            }
             Action::Compound(id) => self.compound(e, id),
             Action::Transfer | Action::Exchange => {
                 if e.mode == Mode::Pending {
@@ -1286,10 +1296,7 @@ impl Fold<'_> {
                     }
                     _ => false,
                 };
-                if Some(index) != exchange
-                    && attributed
-                    && book.is_a(part.event.purpose, "spending")
-                {
+                if Some(index) != exchange && attributed && book.is_a(part.purpose, "spending") {
                     exchange_cost = exchange_cost
                         .checked_add(self.value(value.quantity, header.day)?)
                         .ok_or_else(Fault::overflow)?;
@@ -2205,64 +2212,6 @@ impl Fold<'_> {
         }
         Ok(())
     }
-    fn open_loans(&mut self, at: Day, additional: &[Event]) {
-        let first = self
-            .book
-            .observation_start()
-            .into_iter()
-            .chain(additional.first().map(|event| event.day))
-            .min();
-        for p in &self.book.promises {
-            let Some(loan) = &p.loan else { continue };
-            let opening = first.unwrap_or(loan.originated).max(loan.originated);
-            if opening > at
-                || self.book.events.iter().chain(additional).any(|e| {
-                    e.from == p.name && e.action == Action::Keep && e.day == loan.originated
-                })
-            {
-                continue;
-            }
-            let reconstructed = (|| {
-                let precision = self.book.precision(p.amount.unit);
-                let mut state = LoanState::initial(loan, precision)?;
-                let mut balance = loan.principal;
-                let from = loan.originated.add_days(1).unwrap_or(Day::MAX);
-                let until = opening.add_days(-1).unwrap_or(Day::MIN);
-                for due in self
-                    .book
-                    .scheduled_days(p, from, until)
-                    .take(loan.payments as usize)
-                {
-                    if balance <= Money::ZERO {
-                        break;
-                    }
-                    let (next, _, principal) = state.advance(
-                        loan,
-                        balance,
-                        loan.rate_at(self.book, p.name, due),
-                        precision,
-                        None,
-                    )?;
-                    balance = balance.checked_sub(principal).ok_or_else(Fault::overflow)?;
-                    state = next;
-                }
-                Ok::<_, Fault>((balance, state))
-            })();
-            match reconstructed {
-                Ok((balance, state)) => {
-                    let debt = self.position(p.name, p.amount.unit);
-                    self.run.positions[debt].balance = -balance;
-                    self.record(debt, opening, p.anchor);
-                    self.run.loans.insert(p.name, state);
-                }
-                Err(fault) => self.run.diagnostics.push(Diagnostic::error(
-                    fault.code,
-                    p.location,
-                    fault.message,
-                )),
-            }
-        }
-    }
     fn keep(&mut self, e: &Event) -> Result<(), Fault> {
         let supplied_from = self.run.postings.len();
         let index = self
@@ -2277,12 +2226,10 @@ impl Fold<'_> {
                 )
             })?;
         let p = &self.book.promises[index];
-        let due = self.book.keeps(p, e.day).ok_or_else(|| {
-            Fault::new(
-                Code::InvalidDate,
-                "contract occurrence is outside every schedule's grace window",
-            )
-        })?;
+        let due = match loans::ContractAction::resolve(self.book, p, e)? {
+            loans::ContractAction::Start(start) => return self.begin_loan(index, start),
+            loans::ContractAction::Installment(due) => due,
+        };
         self.resolve_promise(index, due, e.day, true)?;
         self.run.kept.push(Kept {
             contract: p.name,
@@ -2313,26 +2260,6 @@ impl Fold<'_> {
             self.undo
                 .push(Undo::Loan(p.name, self.run.loans.get(&p.name).copied()));
             let debt = self.position(p.name, p.amount.unit);
-            if e.day == loan.originated {
-                if self.run.loans.contains_key(&p.name) {
-                    return Err(Fault::new(
-                        Code::Duplicate,
-                        "loan origination was already recorded",
-                    ));
-                }
-                event.from = p.party;
-                event.to = p.holding;
-                event.quantity = Some(Quantity::new(loan.principal, p.amount.unit));
-                self.post(&event, Money::ZERO)?;
-                self.save_position(debt);
-                self.run.positions[debt].balance = -loan.principal;
-                self.record(debt, e.day, e.anchor);
-                self.run.loans.insert(
-                    p.name,
-                    LoanState::initial(loan, self.book.precision(p.amount.unit))?,
-                );
-                return Ok(());
-            }
             let state = *self.run.loans.get(&p.name).ok_or_else(|| {
                 Fault::new(
                     Code::Inference,
@@ -2499,7 +2426,7 @@ impl Fold<'_> {
     }
     fn monitor(&mut self, at: Day) {
         self.expire_carries(at);
-        let start = self.book.observation_start().unwrap_or(at);
+        let start = self.agenda.observation_start.unwrap_or(at);
         for (index, p) in self.book.promises.iter().enumerate() {
             let from = if p.start == Day::MIN {
                 start

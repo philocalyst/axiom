@@ -1,0 +1,58 @@
+{
+  "toolchain": "Rust 1.99.1",
+  "target": "x86_64-unknown-linux-gnu",
+  "fixture": "fixtures/compound-heavy.ax",
+  "source_flows": 1000,
+  "components": 4000,
+  "baseline": {
+    "compile": {
+      "allocations": 7127,
+      "bytes_allocated": 5269939,
+      "bytes_deallocated": 1822411,
+      "bytes_reallocated": 1441984,
+      "net_live_bytes": 3447528,
+      "reallocations": 75
+    },
+    "components": 4000,
+    "event_size": 256,
+    "flows": 1000,
+    "fold": {
+      "allocations": 19,
+      "bytes_allocated": 1187301,
+      "bytes_deallocated": 389296,
+      "bytes_reallocated": 696696,
+      "net_live_bytes": 798005,
+      "reallocations": 4
+    },
+    "part_size": 304,
+    "postings": 4000
+  },
+  "candidate": {
+    "compile": {
+      "allocations": 7127,
+      "bytes_allocated": 4745651,
+      "bytes_deallocated": 1822411,
+      "bytes_reallocated": 918208,
+      "net_live_bytes": 2923240,
+      "reallocations": 75
+    },
+    "components": 4000,
+    "event_size": 256,
+    "flows": 1000,
+    "fold": {
+      "allocations": 19,
+      "bytes_allocated": 1187301,
+      "bytes_deallocated": 389296,
+      "bytes_reallocated": 696696,
+      "net_live_bytes": 798005,
+      "reallocations": 4
+    },
+    "part_size": 176,
+    "postings": 4000
+  },
+  "delta": {
+    "part_bytes": -128,
+    "compile_allocated_bytes": -524288,
+    "fold_allocated_bytes": 0
+  }
+}

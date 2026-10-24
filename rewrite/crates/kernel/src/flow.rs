@@ -1,7 +1,9 @@
 //! A conserved compound flow, partially evaluated for authored constants and
 //! bound at execution for balances and contract occurrences. Parsing and hosts
 //! do not have separate split, fee, discount or paycheck arithmetic.
-use crate::{Action, Code, Event, ExchangeKind, Money, Quantity, Sym};
+use crate::{
+    Action, Anchor, Code, Codes, Day, Event, ExchangeKind, Location, Money, Quantity, Sym,
+};
 use smallvec::SmallVec;
 use std::ops::Range;
 
@@ -26,9 +28,48 @@ pub enum Role {
 }
 #[derive(Clone, Debug)]
 pub struct Part {
-    pub event: Event,
+    pub from: Sym,
+    pub to: Sym,
     pub amount: Amount,
     pub role: Role,
+    pub basis: Option<Quantity>,
+    pub acquired: Option<Day>,
+    pub purpose: Sym,
+    pub object: Sym,
+    pub tie: Sym,
+    pub codes: Codes,
+    pub description: Sym,
+    pub due: Option<Day>,
+    pub covers: Option<(Day, Day)>,
+    pub selector: Sym,
+    pub location: Location,
+    pub anchor: Anchor,
+    pub waived: bool,
+}
+impl Part {
+    /// Tail parsing uses a full draft; the stored program retains only fields
+    /// that can differ from an occurrence's runtime header.
+    pub(crate) fn new(event: Event, amount: Amount, role: Role) -> Self {
+        Self {
+            from: event.from,
+            to: event.to,
+            amount,
+            role,
+            basis: event.basis,
+            acquired: event.acquired,
+            purpose: event.purpose,
+            object: event.object,
+            tie: event.tie,
+            codes: event.codes,
+            description: event.description,
+            due: event.due,
+            covers: event.covers,
+            selector: event.selector,
+            location: event.location,
+            anchor: event.anchor,
+            waived: event.waived,
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Flow {
@@ -50,7 +91,22 @@ pub struct Bound<'a> {
 }
 impl Bound<'_> {
     pub fn event(self, header: &Event) -> Event {
-        let mut event = self.part.map_or(header, |part| &part.event).clone();
+        let codes = self.part.map_or(&header.codes, |part| &part.codes).clone();
+        let mut event = Event { codes, ..*header };
+        if let Some(part) = self.part {
+            event.basis = part.basis;
+            event.acquired = part.acquired;
+            event.purpose = part.purpose;
+            event.object = part.object;
+            event.tie = part.tie;
+            event.description = part.description;
+            event.due = part.due;
+            event.covers = part.covers;
+            event.selector = part.selector;
+            event.location = part.location;
+            event.anchor = part.anchor;
+            event.waived = part.waived;
+        }
         event.received = if self.part.is_some() {
             self.received
         } else {
@@ -67,11 +123,8 @@ impl Bound<'_> {
         } else {
             Action::Transfer
         };
-        event.day = header.day;
-        event.mode = header.mode;
         event.from = self.from;
         event.to = self.to;
-        event.owner = header.owner;
         event.quantity = Some(self.quantity);
         event.cause = Some(header.anchor);
         let mut hash = blake3::Hasher::new();
@@ -219,7 +272,7 @@ impl Flow {
                 parts.iter().find_map(|part| match part.amount {
                     Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
                     Amount::Share { of: Some(q), .. } => Some(q.unit),
-                    Amount::All(unit) => unit.or_else(|| all_unit(part.event.from)),
+                    Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
                     _ => None,
                 })
             })
@@ -239,7 +292,6 @@ impl Flow {
                 }
                 continue;
             }
-            let event = &part.event;
             let quantity = match part.amount {
                 Amount::Exact(q) => q,
                 Amount::Share { ratio, of } => {
@@ -254,7 +306,7 @@ impl Flow {
                 Amount::Target(q) => Quantity::new(Money::ZERO, q.unit),
                 Amount::All(requested) => {
                     let unit = requested.unwrap_or(unit);
-                    Quantity::new(balance(event.from, unit).max(Money::ZERO), unit)
+                    Quantity::new(balance(part.from, unit).max(Money::ZERO), unit)
                 }
                 Amount::Remainder => unreachable!(),
             };
@@ -267,8 +319,8 @@ impl Flow {
                     part: Some(part),
                     quantity,
                     received: None,
-                    from: event.from,
-                    to: event.to,
+                    from: part.from,
+                    to: part.to,
                 });
                 continue;
             }
@@ -293,8 +345,8 @@ impl Flow {
                         part: Some(part),
                         quantity,
                         received: None,
-                        from: event.from,
-                        to: event.to,
+                        from: part.from,
+                        to: part.to,
                     });
                     continue;
                 }
@@ -305,8 +357,8 @@ impl Flow {
                     part: Some(part),
                     quantity,
                     received: None,
-                    from: event.from,
-                    to: event.to,
+                    from: part.from,
+                    to: part.to,
                 });
             }
         }
@@ -342,14 +394,12 @@ impl Flow {
                 part: Some(part),
                 quantity: if incoming { own } else { rest },
                 received: Some(if incoming { rest } else { own }),
-                from: part.event.from,
-                to: part.event.to,
+                from: part.from,
+                to: part.to,
             };
             let at = bound
                 .iter()
-                .position(|b| {
-                    b.part.unwrap().event.location.span.start > part.event.location.span.start
-                })
+                .position(|b| b.part.unwrap().location.span.start > part.location.span.start)
                 .unwrap_or(bound.len());
             bound.insert(at, item);
         }
@@ -364,7 +414,7 @@ impl Flow {
                 return Err(Error::Imbalance);
             }
         }
-        let (from, to) = remainder.map_or((header.from, header.to), |p| (p.event.from, p.event.to));
+        let (from, to) = remainder.map_or((header.from, header.to), |p| (p.from, p.to));
         for item in &mut bound {
             match item.part.unwrap().role {
                 Role::Carve | Role::Add | Role::Deduct => {
@@ -392,9 +442,7 @@ impl Flow {
             let at = if let Some(part) = remainder {
                 bound
                     .iter()
-                    .position(|b| {
-                        b.part.unwrap().event.location.span.start > part.event.location.span.start
-                    })
+                    .position(|b| b.part.unwrap().location.span.start > part.location.span.start)
                     .unwrap_or(bound.len())
             } else if has_legs {
                 bound

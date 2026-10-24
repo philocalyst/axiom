@@ -1482,11 +1482,7 @@ impl Compiler<'_> {
             }
             has_targets |= matches!(amount, Amount::Target(_));
             has_legs |= matches!(role, Role::Leg { .. });
-            self.book.parts.push(Part {
-                event,
-                amount,
-                role,
-            });
+            self.book.parts.push(Part::new(event, amount, role));
         }
         let id = self.book.flows.len() as u32;
         self.book.flows.push(Flow {
@@ -2430,35 +2426,38 @@ impl Compiler<'_> {
             }
         };
         let mut problems = Vec::new();
-        for e in self
-            .book
-            .events
-            .iter_mut()
-            .chain(self.book.parts.iter_mut().map(|p| &mut p.event))
-        {
-            if matches!(e.action, Action::Transfer | Action::Exchange)
+        // Events and compact components expose only the fields name linking
+        // changes. Components are always compiled from transfer/exchange drafts.
+        let mut link = |from: &mut Sym,
+                        to: &mut Sym,
+                        purpose: &mut Sym,
+                        counter: Option<&mut Sym>,
+                        location: Location,
+                        action: Action| {
+            let debt_end = match action {
+                Action::Opening | Action::Transfer | Action::Exchange => Some(&mut *to),
+                Action::Assert => Some(&mut *from),
+                _ => None,
+            };
+            if let Some(end) = debt_end
                 && let Some(name) = self
                     .book
                     .names
-                    .get_in(Namespace::Contract, self.book.names.text(e.to))
+                    .get_in(Namespace::Contract, self.book.names.text(*end))
                 && self
                     .book
                     .promises
                     .iter()
                     .any(|p| p.name == name && p.loan.is_some())
             {
-                e.to = name;
+                *end = name;
             }
-            let counter = match &mut e.gap {
-                Gap::Via(counter) => Some(counter),
-                _ => None,
-            };
-            for name in [&mut e.from, &mut e.to].into_iter().chain(counter) {
+            for name in [&mut *from, &mut *to].into_iter().chain(counter) {
                 match resolve(&self.book.names, *name) {
                     Ok(s) => *name = s,
                     Err(code) => problems.push(Diagnostic::error(
                         code,
-                        e.location,
+                        location,
                         format!(
                             "`{}` names more than one account; use its full path",
                             self.book.names.text(*name)
@@ -2466,16 +2465,16 @@ impl Compiler<'_> {
                     )),
                 }
             }
-            if e.purpose == Sym(0) {
+            if *purpose == Sym(0) {
                 let party = if self
                     .book
                     .definitions
-                    .get(&e.to)
+                    .get(&*to)
                     .is_some_and(|d| d.sort == Sort::Entity)
                 {
-                    e.to
+                    *to
                 } else {
-                    e.from
+                    *from
                 };
                 let property = self.book.names.get("purpose");
                 let mut current = party;
@@ -2484,7 +2483,7 @@ impl Compiler<'_> {
                         break;
                     };
                     if let Some(value) = property.and_then(|p| d.properties.get(&p)) {
-                        e.purpose = self
+                        *purpose = self
                             .book
                             .names
                             .get_in(
@@ -2502,6 +2501,30 @@ impl Compiler<'_> {
                     current = d.kind;
                 }
             }
+        };
+        for event in &mut self.book.events {
+            let counter = match &mut event.gap {
+                Gap::Via(counter) => Some(counter),
+                _ => None,
+            };
+            link(
+                &mut event.from,
+                &mut event.to,
+                &mut event.purpose,
+                counter,
+                event.location,
+                event.action,
+            );
+        }
+        for part in &mut self.book.parts {
+            link(
+                &mut part.from,
+                &mut part.to,
+                &mut part.purpose,
+                None,
+                part.location,
+                Action::Transfer,
+            );
         }
         self.book.diagnostics.extend(problems);
         for &name in &declared {

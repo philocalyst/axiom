@@ -1,0 +1,68 @@
+[
+  {
+    "case": "freelancer",
+    "equal": true,
+    "bytes": 2271485,
+    "sha256": "744c9dc29a62eff0e78c3b91c6e31f73c5bfe288fe8d319b8e22ea9b03b4b16e"
+  },
+  {
+    "case": "asset-parts",
+    "equal": true,
+    "bytes": 40059,
+    "sha256": "75a4bc316b8d94bea8a2cf98cca9f2349798f23d71cbd2f66550b81ca4e73218"
+  },
+  {
+    "case": "expat",
+    "equal": true,
+    "bytes": 1611996,
+    "sha256": "4bf9533ac5568a0c3a06262e09ac8f1501fd8a561f0584e9602bd3c5daa5b601"
+  },
+  {
+    "case": "employer-templates",
+    "equal": true,
+    "bytes": 209303,
+    "sha256": "2578333ec27ca6a268efa06cf852d2a5e2707f275396df94740aa6a29cd7b1e2"
+  },
+  {
+    "case": "exchange-wise",
+    "equal": true,
+    "bytes": 23378,
+    "sha256": "48bde62a8cd9fa38323d205dd40abe5deb0250e722ac86f0ede3079497d8bc2e"
+  },
+  {
+    "case": "exchange-incoming",
+    "equal": true,
+    "bytes": 20761,
+    "sha256": "87aa346e130c014017a1d6f080e68de8dfdce49b457511a62d9721039205bb26"
+  },
+  {
+    "case": "exchange-direct",
+    "equal": true,
+    "bytes": 23227,
+    "sha256": "30981c341f1407236c62551005ff191e9b812349ea8a390d976369ddf1b3c9c9"
+  },
+  {
+    "case": "exchange-rollback",
+    "equal": true,
+    "bytes": 4558,
+    "sha256": "041362137ebbb93184c658ce1b130e295fe769ad7f0a2c540d16ab9fcee91c2d"
+  },
+  {
+    "case": "runtime-metadata",
+    "equal": true,
+    "bytes": 27403,
+    "sha256": "8822cae8e4c9553f785fcfa916e132ecdec6f280184fa7f41401f84950f3205b"
+  },
+  {
+    "case": "unknown-compound",
+    "equal": true,
+    "bytes": 5604,
+    "sha256": "3b2e5199936f714a1250c0c4a7476058201408b478c4cd1711f675b2bfb08333"
+  },
+  {
+    "case": "compound-heavy",
+    "equal": true,
+    "bytes": 8630031,
+    "sha256": "8b43f69638b47721c2b98aca23be6d91d6d2c8cbc0704279bc3e66627fbcae2a"
+  }
+]

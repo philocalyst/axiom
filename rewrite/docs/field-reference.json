@@ -1,0 +1,30 @@
+{
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "scope": "identical fixture reference checks for value-field aliases/chains, debt invariants and balanced funding laws; not complete type or loan parity",
+  "cases": [
+    {
+      "fixture": "crates/kernel/tests/fixtures/field-projections.ax",
+      "sha256": "6dc50443bd2fedf39f0c8b48d6653dff50dca8ba46867ab8e6cd10d668dbed29",
+      "at": "2026-02-03",
+      "reference_exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "fixture": "crates/kernel/tests/fixtures/debt-fields.ax",
+      "sha256": "912e1a9046ee878aa508e445767eeda97ff73b6929858ae511b7ec9927d84bb2",
+      "at": "2026-01-02",
+      "reference_exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "fixture": "crates/kernel/tests/fixtures/loan-funding.ax",
+      "sha256": "fedc5c06bebad535351ef548287681abe1968802c605f2e8b06a5f3a2d26ab81",
+      "at": "2026-01-01",
+      "reference_exit": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ]
+}
