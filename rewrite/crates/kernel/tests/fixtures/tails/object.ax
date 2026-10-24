@@ -1,0 +1,4 @@
+use std
+asset planned : thing
+account checking : bank
+2026-01-02 checking <- buyer 1 USD #groceries of planned

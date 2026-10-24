@@ -175,6 +175,11 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     book.diagnostics.extend(diagnostics);
     book
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TailPolicy {
+    Ordinary,
+    Component,
+}
 struct Compiler<'a> {
     sources: &'a [Source],
     libraries: &'a [&'static Source],
@@ -1191,7 +1196,7 @@ impl Compiler<'_> {
             if self.book.is_asset(event.to) && words.get(1).is_some_and(|word| word.text == "basis")
             {
                 event.quantity = Some(Quantity::new(Money::ONE, event.to));
-                self.tail(&mut event, words.slice(1..));
+                self.tail(&mut event, words.slice(1..), TailPolicy::Ordinary);
                 self.book.events.push(event);
                 continue;
             }
@@ -1200,7 +1205,11 @@ impl Compiler<'_> {
                 continue;
             };
             event.quantity = Some(quantity);
-            self.tail(&mut event, words.slice(consumed + 1..));
+            self.tail(
+                &mut event,
+                words.slice(consumed + 1..),
+                TailPolicy::Ordinary,
+            );
             self.book.events.push(event);
         }
     }
@@ -1531,7 +1540,7 @@ impl Compiler<'_> {
                 } else if incoming || !one_ended && own_amount.is_none() {
                     e.exchange = ExchangeKind::Buy;
                 }
-                if !self.compound_tail(&mut e, t.slice(at..)) {
+                if !self.tail(&mut e, t.slice(at..), TailPolicy::Component) {
                     return;
                 }
                 let children: Vec<_> = doc.children(node).collect();
@@ -1703,11 +1712,11 @@ impl Compiler<'_> {
                 self.error(Code::Unsupported, location, "an owes statement needs one creation day; use an explicitly ranged claim-place flow for covered value");
                 return;
             }
-            if !self.compound_tail(&mut e, t.slice(at..)) {
+            if !self.tail(&mut e, t.slice(at..), TailPolicy::Component) {
                 return;
             }
         } else {
-            self.tail(&mut e, t.slice(at..));
+            self.tail(&mut e, t.slice(at..), TailPolicy::Ordinary);
         }
         if e.action == Action::Waive && self.book.text(e.from).starts_with('^') {
             self.book.events.push(e);
@@ -2066,9 +2075,21 @@ impl Compiler<'_> {
             }
         }
     }
-    fn tail(&mut self, e: &mut Event, t: Tokens<'_, '_>) {
-        for (i, token) in t.iter().enumerate() {
+    fn tail(&mut self, e: &mut Event, t: Tokens<'_, '_>, policy: TailPolicy) -> bool {
+        let mut words = t.iter().enumerate().peekable();
+        while let Some((i, token)) = words.next() {
             let text = token.text;
+            if policy == TailPolicy::Component
+                && matches!(text, "of" | "due" | "for" | "since" | "via")
+                && words.peek().is_none()
+            {
+                self.error(
+                    Code::Unsupported,
+                    e.location,
+                    format!("unsupported compound component suffix `{text}`"),
+                );
+                return false;
+            }
             if text.starts_with('#') {
                 e.attribution.purpose = self.reference(Namespace::Purpose, token, e.location.file);
             } else if text.starts_with('^') {
@@ -2079,11 +2100,11 @@ impl Compiler<'_> {
                     e.attribution.description = self.sym(&decoded);
                 }
             } else if text == "of" {
-                if let Some(t) = t.get(i + 1) {
+                if let Some((_, t)) = words.next() {
                     e.attribution.object = self.endpoint(t, e.location.file);
                 }
             } else if text == "due" {
-                if let Some(t) = t.get(i + 1) {
+                if let Some((_, t)) = words.next() {
                     e.due = t
                         .text
                         .parse()
@@ -2091,7 +2112,7 @@ impl Compiler<'_> {
                         .or_else(|| CalendarSpan::parse(t.text).and_then(|s| s.after(e.day)));
                 }
             } else if text == "for" {
-                if let Some(t) = t.get(i + 1) {
+                if let Some((_, t)) = words.next() {
                     if let Some(period) = period(t.text, e.day) {
                         e.covers = Some(period);
                     } else {
@@ -2101,9 +2122,22 @@ impl Compiler<'_> {
             } else if text == "planned" {
                 e.mode = Mode::Planned;
             } else if text == "basis" {
-                e.basis = self.amount(t.slice(i + 1..), e.location).map(|a| a.0);
+                if let Some((quantity, used)) = self.amount(t.slice(i + 1..), e.location) {
+                    e.basis = Some(quantity);
+                    words.nth(used - 1);
+                } else {
+                    e.basis = None;
+                    if policy == TailPolicy::Component {
+                        self.error(
+                            Code::InvalidAmount,
+                            e.location,
+                            "basis needs an amount and unit",
+                        );
+                        return false;
+                    }
+                }
             } else if text == "since" {
-                e.acquired = t.get(i + 1).and_then(|t| t.text.parse().ok());
+                e.acquired = words.next().and_then(|(_, t)| t.text.parse().ok());
                 if e.acquired.is_none() {
                     self.error(
                         Code::InvalidDate,
@@ -2117,7 +2151,7 @@ impl Compiler<'_> {
                     e.gap = Gap::Unexplained;
                 }
             } else if text == "via" {
-                if let Some(counter) = t.get(i + 1) {
+                if let Some((_, counter)) = words.next() {
                     let party = self.endpoint(counter, e.location.file);
                     if e.action == Action::Assert {
                         e.gap = Gap::Via(party);
@@ -2137,47 +2171,15 @@ impl Compiler<'_> {
                 } else {
                     self.error(Code::Syntax, e.location, "via needs a counterparty");
                 }
+            } else if policy == TailPolicy::Component {
+                self.error(
+                    Code::Unsupported,
+                    e.location,
+                    format!("unsupported compound component suffix `{text}`"),
+                );
+                return false;
             }
         }
-    }
-    /// Compound components consume their entire tail. Unsupported clauses must
-    /// not disappear when a newly supported quantity shape starts executing.
-    fn compound_tail(&mut self, event: &mut Event, tokens: Tokens<'_, '_>) -> bool {
-        let mut at = 0;
-        while let Some(token) = tokens.get(at) {
-            if token.text.starts_with('#')
-                || token.text.starts_with('^')
-                || token.kind == Kind::String
-            {
-                at += 1;
-                continue;
-            }
-            match token.text {
-                "planned" | "!" => at += 1,
-                "of" | "due" | "for" | "since" | "via" if tokens.get(at + 1).is_some() => at += 2,
-                "basis" => {
-                    let Some((_, used)) = self.amount(tokens.slice(at + 1..), event.location)
-                    else {
-                        self.error(
-                            Code::InvalidAmount,
-                            event.location,
-                            "basis needs an amount and unit",
-                        );
-                        return false;
-                    };
-                    at += used + 1;
-                }
-                _ => {
-                    self.error(
-                        Code::Unsupported,
-                        event.location,
-                        format!("unsupported compound component suffix `{}`", token.text),
-                    );
-                    return false;
-                }
-            }
-        }
-        self.tail(event, tokens);
         true
     }
     fn compound(
@@ -2336,7 +2338,7 @@ impl Compiler<'_> {
                 }
                 tail += 1;
             }
-            if !self.compound_tail(&mut event, words.slice(tail..)) {
+            if !self.tail(&mut event, words.slice(tail..), TailPolicy::Component) {
                 continue;
             }
             has_targets |= matches!(amount, Amount::Target(_));

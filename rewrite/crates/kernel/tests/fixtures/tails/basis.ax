@@ -1,0 +1,7 @@
+use std
+entity basis : person
+commodity TOKEN : commodity
+account wallet : brokerage
+  owner basis
+2026-01-01 TOKEN = 3 USD
+2026-01-02 wallet <- market 1 TOKEN basis 2 USD for basis
