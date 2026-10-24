@@ -3294,6 +3294,9 @@ impl<'book> Fold<'book> {
         event.purpose = p.purpose;
         event.object = p.object;
         event.owner = self.book.owner(p.holding);
+        if event.payee == Sym(0) {
+            event.payee = p.party;
+        }
         event.from = if p.incoming { p.party } else { p.holding };
         event.to = if p.incoming { p.holding } else { p.party };
         if !self.book.active_at(p.name, e.day) {

@@ -118,6 +118,7 @@ dependencies = [
 name = "axiom-input"
 version = "0.6.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "axiom-kernel",
  "axiom-syntax",
@@ -150,6 +151,7 @@ dependencies = [
  "thiserror",
  "time",
  "wide",
+ "winnow 0.7.15",
 ]
 
 [[package]]

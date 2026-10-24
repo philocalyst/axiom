@@ -117,6 +117,13 @@ pub fn builtin_formats() -> impl Iterator<Item = &'static str> {
     BUILTINS.iter().map(|(name, _)| *name)
 }
 impl StatementFormat {
+    pub(super) fn date_layout(&self) -> Option<&str> {
+        self.specs
+            .iter()
+            .find(|s| s.field == Field::Date)
+            .and_then(|s| s.layout.as_deref())
+    }
+
     pub fn named(snapshot: &Snapshot, name: &str) -> Result<Self> {
         if let Some(format) = snapshot
             .book()
@@ -531,6 +538,7 @@ impl<'f> Plan<'f> {
             category: text(Field::Category),
             object: text(Field::Object),
             route: text(Field::Route),
+            original: None,
         })
     }
 }
@@ -545,7 +553,7 @@ pub(super) fn join<'a>(values: impl Iterator<Item = Cow<'a, str>>) -> Cow<'a, st
     }
     out
 }
-fn read_date(text: &str, layout: Option<&str>) -> Result<Day> {
+pub(super) fn read_date(text: &str, layout: Option<&str>) -> Result<Day> {
     let Some(layout) = layout else {
         if let Ok(day) = text.parse() {
             return Ok(day);
@@ -627,7 +635,7 @@ fn valid_ofx_time(rest: &str) -> bool {
 }
 
 /// Bank decimal syntax, with validated thousands groups; never goes through f64.
-fn amount(text: &str) -> Result<Money> {
+pub(super) fn amount(text: &str) -> Result<Money> {
     let mut text = text.trim();
     let parens = text.starts_with('(') && text.ends_with(')');
     if parens {

@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 490 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 538 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 363 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -141,3 +141,7 @@ The integrated [claim recognition port](spikes/claim-recognition.md) now passes 
 Luna's [corrected native/WASM assembly review](spikes/luna-lots-review.md) verifies the index-based Lots sort and Event clone layout. Sorting moves machine-word indices instead of 68-byte rows; native helper code grows slightly. The corrected source-backed result is that Event promotion shares its Arc-backed codes and does not allocate. The superseded generic clone claim remains recorded in the proof bundle.
 
 The integrated [parameter binding port](spikes/parameter-bindings.md) and [indexed-call correction](spikes/index-boundary.md) pass all seven focused parameter tests, 23 actual LSP protocol tests and strict workspace Clippy. Parameter declarations have their own binding identity even when an account shares the spelling; navigation, scoped rename and signature help use the same declaration view. Indexed parameter calls bypass builtin literal-argument handling and tally dependency collection. The frozen cross-host and source-reconstruction proofs are separate from this newer combined-tree validation.
+
+The combined statement-pattern, CSV-view and retained-payee stage passes **538 workspace tests**, strict Clippy and formatting. [Pattern programs](spikes/statement-patterns.md) use Winnow and Aho-Corasick with one canonical capture matcher across native and embedded statement previews. Named patterns have a distinct symbol namespace and use the existing typed reference tape. [Borrowed CSV trimming](spikes/csv-trim.md) removes 60,000 allocation calls on 10,000 rows without changing the complete imported JSON. These measured costs and cross-host proofs are pinned to their isolated stages.
+
+Integration exposed two real boundaries: strict flow tails need retained `via` payee metadata, while a dated `now via` property remains custody metadata. Event and Part now retain payee identity, explicit entities are checked during linking, ordinary endpoints supply the reference default, and compound components inherit or override it. Both the importer regression and the existing dated-custody regression pass; statement `via` continues to describe a reconciliation gap. The early metadata patch is preserved in `payee-metadata.patch`; context evaluation follows separately.

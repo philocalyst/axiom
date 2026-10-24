@@ -25,23 +25,25 @@ pub enum Namespace {
     Kind = 1,
     Purpose = 2,
     Contract = 3,
+    Pattern = 4,
 }
 impl Sym {
     const fn index(self) -> usize {
-        (self.0 & 0x3fff_ffff) as usize
+        (self.0 & 0x1fff_ffff) as usize
     }
     pub const fn namespace(self) -> Namespace {
-        match self.0 >> 30 {
+        match self.0 >> 29 {
             0 => Namespace::Value,
             1 => Namespace::Kind,
             2 => Namespace::Purpose,
-            _ => Namespace::Contract,
+            3 => Namespace::Contract,
+            _ => Namespace::Pattern,
         }
     }
 }
 #[derive(Debug, Clone)]
 pub struct Names {
-    spaces: [DefaultStringInterner; 4],
+    spaces: [DefaultStringInterner; 5],
 }
 impl Default for Names {
     fn default() -> Self {
@@ -60,13 +62,13 @@ impl Names {
         let index = self.spaces[namespace as usize]
             .get_or_intern(text)
             .to_usize();
-        assert!(index < (1 << 30), "symbol arena exhausted");
-        Sym((namespace as u32) << 30 | index as u32)
+        assert!(index < (1 << 29), "symbol arena exhausted");
+        Sym((namespace as u32) << 29 | index as u32)
     }
     pub fn get_in(&self, namespace: Namespace, text: &str) -> Option<Sym> {
         self.spaces[namespace as usize]
             .get(text)
-            .map(|s| Sym((namespace as u32) << 30 | s.to_usize() as u32))
+            .map(|s| Sym((namespace as u32) << 29 | s.to_usize() as u32))
     }
     pub fn get(&self, text: &str) -> Option<Sym> {
         [
@@ -79,8 +81,9 @@ impl Names {
         .find_map(|namespace| self.get_in(namespace, text))
     }
     pub fn text(&self, sym: Sym) -> &str {
-        self.spaces[(sym.0 >> 30) as usize]
-            .resolve(SymbolU32::try_from_usize(sym.index()).unwrap())
+        self.spaces
+            .get((sym.0 >> 29) as usize)
+            .and_then(|space| space.resolve(SymbolU32::try_from_usize(sym.index()).unwrap()))
             .unwrap_or("")
     }
     pub fn iter(&self) -> impl Iterator<Item = (Sym, &str)> {
@@ -90,7 +93,7 @@ impl Names {
             .flat_map(|(namespace, space)| {
                 space
                     .iter()
-                    .map(move |(s, t)| (Sym((namespace as u32) << 30 | s.to_usize() as u32), t))
+                    .map(move |(s, t)| (Sym((namespace as u32) << 29 | s.to_usize() as u32), t))
             })
     }
 }
@@ -231,6 +234,7 @@ impl Diagnostic {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Sort {
+    Pattern,
     Account,
     Entity,
     Asset,
@@ -373,6 +377,7 @@ pub struct Event {
     pub tie: Sym,
     pub codes: Codes,
     pub description: Sym,
+    pub payee: Sym,
     pub mode: Mode,
     pub due: Option<Day>,
     pub covers: Option<(Day, Day)>,
@@ -405,6 +410,7 @@ impl Event {
             tie: Sym(0),
             codes: Codes::default(),
             description: Sym(0),
+            payee: Sym(0),
             mode: Mode::Posted,
             due: None,
             covers: None,
@@ -912,9 +918,16 @@ pub struct SourceFormat {
     pub location: Location,
 }
 #[derive(Clone, Debug)]
+pub enum CodeScope {
+    Kind(Sym),
+    Place(Sym),
+    PlacesGlob(String),
+}
+#[derive(Clone, Debug)]
 pub struct CodeRule {
-    pub patterns: Vec<String>,
-    pub on: Sym,
+    pub pattern: String,
+    pub known_as: Vec<crate::pattern::PatternId>,
+    pub on: Vec<CodeScope>,
     pub location: Location,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1070,6 +1083,7 @@ pub struct Book {
     pub formats: BTreeMap<Sym, SourceFormat>,
     pub source_specs: BTreeMap<Sym, SourceFormat>,
     pub code_rules: Vec<CodeRule>,
+    pub patterns: crate::pattern::Programs,
     pub names: Names,
     pub base: Sym,
     pub definitions: BTreeMap<Sym, Definition>,

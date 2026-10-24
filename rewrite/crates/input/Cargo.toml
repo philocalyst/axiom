@@ -13,3 +13,4 @@ blake3.workspace = true
 csv = "1.4"
 xmlparser = "0.13.6"
 anyhow = "1"
+aho-corasick = "1.1"

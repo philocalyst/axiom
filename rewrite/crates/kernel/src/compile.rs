@@ -45,6 +45,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             formats: BTreeMap::new(),
             source_specs: BTreeMap::new(),
             code_rules: Vec::new(),
+            patterns: Default::default(),
             names: Names::default(),
             base: Sym(0),
             definitions: BTreeMap::new(),
@@ -124,6 +125,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     c.loan_indexes();
     c.link(&docs);
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
+    crate::pattern::source::compile(&mut c.book, &docs, &closure.active);
     c.book
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
@@ -209,6 +211,7 @@ impl Compiler<'_> {
             Sort::Kind => Namespace::Kind,
             Sort::Purpose => Namespace::Purpose,
             Sort::Contract => Namespace::Contract,
+            Sort::Pattern => Namespace::Pattern,
             _ => Namespace::Value,
         };
         let name = self.in_space(namespace, name);
@@ -398,6 +401,7 @@ impl Compiler<'_> {
             "purpose" => Sort::Purpose,
             "kind" => Sort::Kind,
             "contract" => Sort::Contract,
+            "pattern" => Sort::Pattern,
             _ => return,
         };
         let Some(name_token) = t.get(1) else {
@@ -408,9 +412,33 @@ impl Compiler<'_> {
             Sort::Kind => Namespace::Kind,
             Sort::Purpose => Namespace::Purpose,
             Sort::Contract => Namespace::Contract,
+            Sort::Pattern => Namespace::Pattern,
             _ => Namespace::Value,
         };
-        let name = self.in_space(namespace, name_token.text);
+        let name = if sort == Sort::Pattern {
+            crate::pattern::source::name(&mut self.book, file, name_token.text)
+        } else {
+            self.in_space(namespace, name_token.text)
+        };
+        if sort == Sort::Pattern {
+            let anchor = self.anchor(file, t);
+            if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.book.definitions.entry(name)
+            {
+                entry.insert(Definition {
+                    name,
+                    kind: Sym(0),
+                    sort,
+                    location,
+                    anchor,
+                    properties: BTreeMap::new(),
+                    slots: Vec::new(),
+                });
+            } else {
+                self.error(Code::Duplicate, location, "pattern is already declared");
+            }
+            return;
+        }
         let kind_text = t
             .iter()
             .position(|t| t.text == ":")
@@ -537,7 +565,7 @@ impl Compiler<'_> {
                 }
                 continue;
             }
-            if matches!(words.at(0).text, "law" | "also" | "share") {
+            if matches!(words.at(0).text, "law" | "also" | "share" | "known-as") {
                 continue;
             }
             let key = self.sym(words.at(0).text);
@@ -678,26 +706,8 @@ impl Compiler<'_> {
                         self.error(Code::InvalidDate, location, "opening needs a date");
                     }
                 }
-                "format" | "sync" | "pattern" => self.source_format(doc, file, node),
-                "code" => {
-                    let patterns = t.slice(1..).iter().map(|t| t.text.to_owned()).collect();
-                    let on = doc
-                        .children(node)
-                        .find_map(|child| {
-                            let words = doc.words(child);
-                            (words.at(0).text == "on")
-                                .then(|| {
-                                    words.get(1).map(|t| self.in_space(Namespace::Kind, t.text))
-                                })
-                                .flatten()
-                        })
-                        .unwrap_or(Sym(0));
-                    self.book.code_rules.push(CodeRule {
-                        patterns,
-                        on,
-                        location,
-                    });
-                }
+                "format" | "sync" => self.source_format(doc, file, node),
+                "pattern" | "code" => {}
                 _ => {
                     if let Ok(y) = first.parse::<i32>()
                         && first.len() == 4
@@ -1513,9 +1523,24 @@ impl Compiler<'_> {
                 if e.action == Action::Assert {
                     e.gap = Gap::Unexplained;
                 }
-            } else if e.action == Action::Assert && text == "via" {
+            } else if text == "via" {
                 if let Some(counter) = t.get(i + 1) {
-                    e.gap = Gap::Via(self.sym(counter.text));
+                    let party = self.sym(counter.text);
+                    if e.action == Action::Assert {
+                        e.gap = Gap::Via(party);
+                    } else if matches!(
+                        e.action,
+                        Action::Transfer
+                            | Action::Exchange
+                            | Action::Compound(_)
+                            | Action::Claim
+                            | Action::ClaimItems(_)
+                            | Action::Keep
+                            | Action::Installment(_)
+                            | Action::Measure
+                    ) {
+                        e.payee = party;
+                    }
                 } else {
                     self.error(Code::Syntax, e.location, "via needs a counterparty");
                 }
@@ -1536,7 +1561,7 @@ impl Compiler<'_> {
             }
             match token.text {
                 "planned" | "!" => at += 1,
-                "of" | "due" | "for" | "since" if tokens.get(at + 1).is_some() => at += 2,
+                "of" | "due" | "for" | "since" | "via" if tokens.get(at + 1).is_some() => at += 2,
                 "basis" => {
                     let Some((_, used)) = self.amount(tokens.slice(at + 1..), event.location)
                     else {
@@ -2928,6 +2953,7 @@ impl Compiler<'_> {
         let mut link = |from: &mut Sym,
                         to: &mut Sym,
                         purpose: &mut Sym,
+                        payee: &mut Sym,
                         counter: Option<&mut Sym>,
                         location: Location,
                         action: Action,
@@ -2961,6 +2987,37 @@ impl Compiler<'_> {
                         ),
                     )),
                 }
+            }
+            if *payee != Sym(0) {
+                match resolve(*payee, day) {
+                    Ok(canonical)
+                        if self
+                            .book
+                            .definitions
+                            .get(&canonical)
+                            .is_some_and(|definition| definition.sort == Sort::Entity) =>
+                    {
+                        *payee = canonical
+                    }
+                    _ => problems.push(Diagnostic::error(
+                        Code::WrongKind,
+                        location,
+                        "via must name one declared entity",
+                    )),
+                }
+            } else if matches!(
+                action,
+                Action::Transfer | Action::Exchange | Action::Compound(_) | Action::Measure
+            ) {
+                *payee = [*to, *from]
+                    .into_iter()
+                    .find(|name| {
+                        self.book
+                            .definitions
+                            .get(name)
+                            .is_some_and(|definition| definition.sort == Sort::Entity)
+                    })
+                    .unwrap_or(Sym(0));
             }
             if *purpose == Sym(0) {
                 let party = if self
@@ -3008,6 +3065,7 @@ impl Compiler<'_> {
                 &mut event.from,
                 &mut event.to,
                 &mut event.purpose,
+                &mut event.payee,
                 counter,
                 event.location,
                 event.action,
@@ -3020,6 +3078,7 @@ impl Compiler<'_> {
                     &mut part.from,
                     &mut part.to,
                     &mut part.purpose,
+                    &mut part.payee,
                     None,
                     part.location,
                     Action::Transfer,

@@ -16,6 +16,7 @@ pub mod ledger;
 mod linear;
 pub mod model;
 pub mod modules;
+pub mod pattern;
 mod placement;
 pub mod query;
 pub mod recognition;

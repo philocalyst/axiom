@@ -15,6 +15,7 @@ fn declaration(words: Tokens<'_, '_>) -> Option<Namespace> {
         "kind" => Namespace::Kind,
         "purpose" => Namespace::Purpose,
         "contract" => Namespace::Contract,
+        "pattern" => Namespace::Pattern,
         "account" | "entity" | "asset" | "commodity" => Namespace::Value,
         _ => return None,
     })
@@ -94,13 +95,25 @@ fn add(refs: &mut Vec<Reference>, name: Option<Sym>, kind: ReferenceKind, locati
     };
     refs.push(Reference { target, location });
 }
-fn qualifiers(book: &Book, refs: &mut Vec<Reference>, name: Sym, location: Location, text: &str) {
-    if !book.address_names.has_qualifiers(name, text) {
-        return;
-    }
+pub(crate) fn qualifiers(
+    book: &Book,
+    refs: &mut Vec<Reference>,
+    name: Sym,
+    location: Location,
+    text: &str,
+) {
     let Some((prefix, _)) = text.rsplit_once('/') else {
         return;
     };
+    if !(book.address_names.has_qualifiers(name, text)
+        || book
+            .definitions
+            .get(&name)
+            .is_some_and(|d| d.sort == Sort::Account)
+            && book.text(name) != text)
+    {
+        return;
+    }
     let mut start = location.span.start;
     for word in prefix.split('/') {
         if let Some(entity) = book.names.get_in(Namespace::Value, word).filter(|name| {
@@ -222,6 +235,13 @@ pub(crate) fn compile(
         for node in 0..doc.nodes.len() {
             let words = doc.words(node);
             let first = words.at(0).text;
+            if matches!(first, "pattern" | "known-as" | "code")
+                || doc.nodes[node]
+                    .parent_index()
+                    .is_some_and(|p| doc.words(p).at(0).text == "code")
+            {
+                continue;
+            }
             if node >= law_end {
                 locals.clear();
                 rule = None;

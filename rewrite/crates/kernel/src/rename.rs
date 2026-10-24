@@ -1,8 +1,8 @@
 //! Semantic source edits. Recompilation proves that every existing reference
 //! and declaration keeps its binding before an editor receives a workspace edit.
 use crate::{
-    Binding, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot, Sort,
-    Span, Sym,
+    Binding, Book, CodeScope, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity,
+    Snapshot, Sort, Span, Sym,
 };
 use std::collections::BTreeMap;
 
@@ -614,6 +614,7 @@ fn validate(
                 event.purpose,
                 event.object,
                 event.owner,
+                event.payee,
                 event.tie,
                 event.selector,
             ]
@@ -624,6 +625,7 @@ fn validate(
                 candidate.purpose,
                 candidate.object,
                 candidate.owner,
+                candidate.payee,
                 candidate.tie,
                 candidate.selector,
             ])
@@ -723,9 +725,68 @@ fn validate(
         }
     }
     for (old, new) in book.code_rules.iter().zip(&next.code_rules) {
-        if mapped(book, names, old.on) != key(next, new.on) || old.patterns != new.patterns {
-            return Err(RenameError("rename changes a code pattern or kind filter"));
+        let scopes = old.on.len() == new.on.len()
+            && old.on.iter().zip(&new.on).all(|(a, b)| match (a, b) {
+                (CodeScope::Kind(a), CodeScope::Kind(b))
+                | (CodeScope::Place(a), CodeScope::Place(b)) => {
+                    mapped(book, names, *a) == key(next, *b)
+                }
+                (CodeScope::PlacesGlob(a), CodeScope::PlacesGlob(b)) => {
+                    a == b
+                        && book
+                            .definitions
+                            .values()
+                            .filter(|d| matches!(d.sort, Sort::Account | Sort::Entity))
+                            .all(|d| {
+                                crate::query::glob(a, book.text(d.name))
+                                    == crate::query::glob(b, mapped(book, names, d.name).1)
+                            })
+                }
+                _ => false,
+            });
+        if !scopes || old.pattern != new.pattern || old.known_as != new.known_as {
+            return Err(RenameError("rename changes a code pattern or scope"));
         }
+    }
+    let patterns =
+        book.patterns.iter().count() == next.patterns.iter().count()
+            && book.patterns.owners.len() == next.patterns.owners.len()
+            && book.patterns.owners.iter().zip(&next.patterns.owners).all(
+                |((a, id), (b, next_id))| id == next_id && mapped(book, names, *a) == key(next, *b),
+            )
+            && book
+                .patterns
+                .iter()
+                .zip(next.patterns.iter())
+                .all(|((id, a), (next_id, b))| {
+                    let named = match (a.name, b.name) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => mapped(book, names, a) == key(next, b),
+                        _ => false,
+                    };
+                    let a = book.patterns.body(id);
+                    let b = next.patterns.body(next_id);
+                    named
+                        && a.len() == b.len()
+                        && a.iter().zip(b).all(|(a, b)| match (a, b) {
+                            (crate::pattern::Op::Literal(a), crate::pattern::Op::Literal(b)) => {
+                                book.text(*a) == next.text(*b)
+                            }
+                            (
+                                crate::pattern::Op::Capture {
+                                    name: crate::pattern::Capture::Named(a),
+                                    len,
+                                },
+                                crate::pattern::Op::Capture {
+                                    name: crate::pattern::Capture::Named(b),
+                                    len: next_len,
+                                },
+                            ) => len == next_len && book.text(*a) == next.text(*b),
+                            _ => a == b,
+                        })
+                });
+    if !patterns {
+        return Err(RenameError("rename changes a statement pattern binding"));
     }
     for (old, new) in book.residences.iter().zip(&next.residences) {
         if mapped(book, names, old.subject) != key(next, new.subject)
@@ -750,6 +811,7 @@ fn validate(
             old.to,
             old.purpose,
             old.object,
+            old.payee,
             old.tie,
             old.selector,
         ]
@@ -759,6 +821,7 @@ fn validate(
             new.to,
             new.purpose,
             new.object,
+            new.payee,
             new.tie,
             new.selector,
         ])

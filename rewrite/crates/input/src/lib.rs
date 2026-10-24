@@ -8,6 +8,7 @@ use std::{
 };
 mod format;
 mod preview;
+pub mod recognize;
 mod tagged;
 use format::{Plan, Selector};
 pub use format::{StatementFormat, builtin_formats};
@@ -16,10 +17,18 @@ pub use preview::{Import, InputMetadata, preview_statements};
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Statement<'a> {
     pub format: String,
+    /// Captures reuse the reader's adapter, including externally compiled formats.
+    #[serde(skip)]
+    pub date_layout: Option<String>,
     /// Bank identifiers are observations, never implicitly Axiom account names.
     pub account: Option<Cow<'a, str>>,
     pub unit: Option<Cow<'a, str>>,
     pub records: Vec<Record<'a>>,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Original {
+    pub amount: Money,
+    pub unit: String,
 }
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Record<'a> {
@@ -40,11 +49,14 @@ pub struct Record<'a> {
     pub category: Option<Cow<'a, str>>,
     pub object: Option<Cow<'a, str>>,
     pub route: Option<Cow<'a, str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original: Option<Box<Original>>,
 }
 impl Statement<'_> {
     pub fn into_owned(self) -> Statement<'static> {
         Statement {
             format: self.format,
+            date_layout: self.date_layout,
             account: self.account.map(|s| Cow::Owned(s.into_owned())),
             unit: self.unit.map(|s| Cow::Owned(s.into_owned())),
             records: self.records.into_iter().map(Record::into_owned).collect(),
@@ -72,6 +84,7 @@ impl Record<'_> {
             category: own(self.category),
             object: own(self.object),
             route: own(self.route),
+            original: self.original,
         }
     }
 }
@@ -83,7 +96,7 @@ pub fn read_statement<'a>(text: &'a str, format: &StatementFormat) -> Result<Sta
     let has_headers = format.has_headers();
     let mut csv = csv::ReaderBuilder::new()
         .has_headers(has_headers)
-        .trim(csv::Trim::All)
+        .trim(csv::Trim::Headers)
         .from_reader(text.as_bytes());
     let headers = csv.headers()?.clone();
     if has_headers {
@@ -118,13 +131,17 @@ pub fn read_statement<'a>(text: &'a str, format: &StatementFormat) -> Result<Sta
     {
         row += 1;
         records.push(
-            plan.record(|i| record.get(i).map(Cow::Borrowed), row)
-                .with_context(|| format!("CSV row {row}"))?
-                .into_owned(),
+            plan.record(
+                |i| record.get(i).map(|text| Cow::Borrowed(text.trim())),
+                row,
+            )
+            .with_context(|| format!("CSV row {row}"))?
+            .into_owned(),
         );
     }
     Ok(Statement {
         format: format.name.clone(),
+        date_layout: format.date_layout().map(str::to_owned),
         account: None,
         unit: None,
         records,

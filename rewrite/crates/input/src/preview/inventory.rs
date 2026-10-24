@@ -8,14 +8,18 @@ pub(super) struct Bound {
     pub party: Option<Sym>,
     pub via: Option<Sym>,
     pub code: BankId,
+    pub original: Option<axiom_kernel::Quantity>,
 }
-impl Bound {
+pub(super) struct Binding {
+    pub account: Sym,
+    pub unit: Sym,
+}
+impl Binding {
     pub fn new(
         book: &Book,
         record: &Record<'_>,
         statement_unit: Option<&str>,
         account: Option<&str>,
-        occurrences: &mut BTreeMap<[u8; 32], u32>,
     ) -> Result<Self> {
         let place = record
             .route
@@ -28,7 +32,6 @@ impl Bound {
             .map_err(|code| anyhow::anyhow!("statement account `{place}`: {code:?}"))?
             .filter(|name| is_account(book, *name))
             .context("statement account is not declared")?;
-        let place = book.text(account);
         let unit = record
             .unit
             .as_deref()
@@ -40,6 +43,18 @@ impl Bound {
             .get(unit)
             .filter(|name| book.commodities.contains_key(name))
             .with_context(|| format!("unknown statement unit `{unit}`"))?;
+        Ok(Self { account, unit })
+    }
+}
+impl Bound {
+    pub fn new(
+        book: &Book,
+        record: &Record<'_>,
+        binding: Binding,
+        occurrences: &mut BTreeMap<[u8; 32], u32>,
+    ) -> Result<Self> {
+        let Binding { account, unit } = binding;
+        let place = book.text(account);
         ensure!(
             [
                 Some(record.amount),
@@ -54,13 +69,6 @@ impl Bound {
             record.amount,
             book.text(unit)
         );
-        let named = |text: &str| {
-            recognize(book, text, record.date)
-                .and_then(|name| book.names.get(name))
-                .filter(|name| *name != account)
-        };
-        let party = record.party.as_deref().and_then(named);
-        let via = record.via.as_deref().and_then(named);
         let mut hash = if let Some(id) = record.id.as_deref() {
             identity_hash(["id", place, id, "", "", "", ""])
         } else {
@@ -84,10 +92,45 @@ impl Bound {
         Ok(Self {
             account,
             unit,
-            party,
-            via,
+            party: None,
+            via: None,
             code: BankId::from(hash.finalize()),
+            original: record
+                .original
+                .as_ref()
+                .map(|original| {
+                    let unit = book
+                        .names
+                        .get_in(axiom_kernel::Namespace::Value, &original.unit)
+                        .filter(|name| book.commodities.contains_key(name))
+                        .context("unknown original currency")?;
+                    ensure!(
+                        original.amount.is_zero()
+                            || original.amount.is_sign_negative()
+                                == record.amount.is_sign_negative(),
+                        "original amount changed bank direction"
+                    );
+                    ensure!(
+                        original.amount.normalize().scale() <= book.precision(unit),
+                        "original amount exceeds currency precision"
+                    );
+                    Ok(axiom_kernel::Quantity {
+                        value: original.amount,
+                        unit,
+                    })
+                })
+                .transpose()?,
         })
+    }
+    pub fn candidates(self, record: &Record<'_>) -> impl Iterator<Item = axiom_kernel::Quantity> {
+        std::iter::once(axiom_kernel::Quantity {
+            value: record.amount,
+            unit: self.unit,
+        })
+        .chain(
+            self.original
+                .filter(|q| q.value != record.amount || q.unit != self.unit),
+        )
     }
     pub fn describe(self, record: &Record<'_>, book: &Book) -> String {
         format!(
@@ -141,8 +184,11 @@ impl Wanted {
         let mut keys: Vec<_> = rows
             .iter()
             .zip(records)
-            .filter(|(_, r)| !r.amount.is_zero())
-            .map(|(row, r)| (row.account, row.unit, r.amount))
+            .flat_map(|(row, r)| {
+                row.candidates(r)
+                    .filter(|q| !q.value.is_zero())
+                    .map(|q| (row.account, q.unit, q.value))
+            })
             .collect();
         keys.sort_unstable();
         keys.dedup();
@@ -167,11 +213,17 @@ impl Wanted {
             && self.keys.binary_search(&(account, unit, amount)).is_ok()
     }
 }
+#[derive(Clone, Copy)]
+pub(super) struct NativeMatch {
+    pub motion: Motion,
+    pub evidence: usize,
+}
 pub(super) struct Inventory {
     slots: Vec<Slot>,
     authorities: Vec<(Motion, Option<Sym>)>,
     proposed: BTreeMap<Key, usize>,
     extra_codes: Vec<(Motion, BankId)>,
+    claim_codes: Vec<(usize, Sym)>,
 }
 impl Inventory {
     pub fn new(
@@ -187,6 +239,7 @@ impl Inventory {
             authorities: Vec::new(),
             proposed: BTreeMap::new(),
             extra_codes: Vec::new(),
+            claim_codes: Vec::new(),
         };
         if wanted.keys.is_empty() {
             return inventory;
@@ -361,7 +414,7 @@ impl Inventory {
         rows: &[Bound],
         records: &[Record<'_>],
         identities: &Identities,
-    ) -> Result<Vec<Option<Motion>>> {
+    ) -> Result<Vec<Option<NativeMatch>>> {
         let mut matched = vec![None; rows.len()];
         if self.slots.is_empty() {
             return Ok(matched);
@@ -370,8 +423,13 @@ impl Inventory {
         by_id.sort_unstable_by_key(|&i| (rows[i].code, i));
         let mut representative = vec![0; rows.len()];
         for group in by_id.chunk_by(|&a, &b| rows[a].code == rows[b].code) {
+            let evidence = group
+                .iter()
+                .copied()
+                .find(|&row| rows[row].original.is_some())
+                .unwrap_or(group[0]);
             for &row in group {
-                representative[row] = group[0];
+                representative[row] = evidence;
             }
         }
         let mut reserved = vec![0u8; identities.motions.len()];
@@ -408,35 +466,46 @@ impl Inventory {
                 }
                 let row = rows[index];
                 let record = &records[index];
-                for &offset in offsets {
-                    let day = record.date.epoch_days().saturating_add(offset);
-                    let start = self.slots.partition_point(|slot| {
-                        (
+                'candidates: for candidate in row.candidates(record) {
+                    for &offset in offsets {
+                        let day = record.date.epoch_days().saturating_add(offset);
+                        let start = self.slots.partition_point(|slot| {
+                            (
+                                slot.key.account,
+                                slot.key.unit,
+                                slot.key.amount,
+                                slot.key.day.epoch_days(),
+                            ) < (row.account, candidate.unit, candidate.value, day)
+                        });
+                        let live = available(&mut next, start);
+                        let Some(slot) = self.slots.get(live) else {
+                            continue;
+                        };
+                        if (
                             slot.key.account,
                             slot.key.unit,
                             slot.key.amount,
                             slot.key.day.epoch_days(),
-                        ) < (row.account, row.unit, record.amount, day)
-                    });
-                    let live = available(&mut next, start);
-                    let Some(slot) = self.slots.get(live) else {
-                        continue;
-                    };
-                    if (
-                        slot.key.account,
-                        slot.key.unit,
-                        slot.key.amount,
-                        slot.key.day.epoch_days(),
-                    ) == (row.account, row.unit, record.amount, day)
-                    {
-                        matched[index] = Some(slot.key.motion);
-                        next[live] = available(&mut next, live + 1);
-                        break;
+                        ) == (row.account, candidate.unit, candidate.value, day)
+                        {
+                            matched[index] = Some(NativeMatch {
+                                motion: slot.key.motion,
+                                evidence: index,
+                            });
+                            next[live] = available(&mut next, live + 1);
+                            break 'candidates;
+                        }
                     }
                 }
             }
         }
+        for index in 0..matched.len() {
+            matched[index] = matched[representative[index]];
+        }
         Ok(matched)
+    }
+    pub fn claim_code(&mut self, row: usize, code: Sym) {
+        self.claim_codes.push((row, code));
     }
     pub fn target(&self, motion: Motion) -> Result<Target> {
         self.authorities.binary_search_by_key(&motion,|(motion,_)|*motion).ok()
@@ -571,10 +640,34 @@ impl Inventory {
                     {
                         line.push_str(&format!(" via {}", book.text(via)));
                     }
+                    let codes = &self.claim_codes
+                        [self.claim_codes.partition_point(|(index, _)| *index < row)..];
+                    let codes = &codes[..codes.partition_point(|(index, _)| *index == row)];
                     if let Some(code) = record.code.as_deref() {
-                        let code = code.trim().trim_start_matches('^').to_ascii_lowercase();
-                        if valid_identifier(&code) {
-                            line.push_str(&format!(" ^{code}"));
+                        let canonical =
+                            codes
+                                .iter()
+                                .map(|(_, code)| book.text(*code))
+                                .find(|known| {
+                                    known
+                                        .trim_start_matches('^')
+                                        .eq_ignore_ascii_case(code.trim_start_matches('^'))
+                                });
+                        let normalized = canonical.map_or_else(
+                            || Cow::Owned(code.trim().trim_start_matches('^').to_ascii_lowercase()),
+                            |code| Cow::Borrowed(code.trim_start_matches('^')),
+                        );
+                        if valid_identifier(&normalized) {
+                            line.push_str(&format!(" ^{normalized}"));
+                        }
+                    }
+                    for (_, code) in codes {
+                        if record.code.as_deref().is_none_or(|own| {
+                            !own.trim_start_matches('^')
+                                .eq_ignore_ascii_case(book.text(*code).trim_start_matches('^'))
+                        }) {
+                            line.push(' ');
+                            line.push_str(book.text(*code));
                         }
                     }
                     let start = self

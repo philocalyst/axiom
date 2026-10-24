@@ -41,6 +41,7 @@ pub struct Part {
     pub tie: Sym,
     pub codes: Codes,
     pub description: Sym,
+    pub payee: Sym,
     pub due: Option<Day>,
     pub covers: Option<(Day, Day)>,
     pub selector: Sym,
@@ -64,6 +65,7 @@ impl Part {
             tie: event.tie,
             codes: event.codes,
             description: event.description,
+            payee: event.payee,
             due: event.due,
             covers: event.covers,
             selector: event.selector,
@@ -102,6 +104,9 @@ impl Bound<'_> {
             event.object = part.object;
             event.tie = part.tie;
             event.description = part.description;
+            if part.payee != Sym(0) {
+                event.payee = part.payee;
+            }
             event.due = part.due;
             event.covers = part.covers;
             event.selector = part.selector;

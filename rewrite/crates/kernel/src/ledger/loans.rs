@@ -570,6 +570,9 @@ impl Fold<'_> {
                 event.from = promise.name;
                 event.to = promise.holding;
                 event.owner = self.book.owner(promise.holding);
+                if event.payee == Sym(0) {
+                    event.payee = promise.party;
+                }
                 event.purpose = promise.purpose;
                 event.quantity = Some(Quantity::new(loan.principal, promise.amount.unit));
                 (

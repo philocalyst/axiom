@@ -1,6 +1,6 @@
 mod inventory;
 use super::*;
-use inventory::{Bound, Inventory, Plan};
+use inventory::{Binding, Bound, Inventory, Plan};
 
 #[derive(serde::Serialize)]
 pub struct InputMetadata {
@@ -144,21 +144,23 @@ impl Identity {
             phase,
         }
     }
-    fn observe_native(
-        &mut self,
-        record: &Record<'_>,
-        account: axiom_kernel::Sym,
-        unit: axiom_kernel::Sym,
-    ) -> Result<Observation> {
-        let Self::Observed { money, phase } = self else {
+    fn observe_native(&mut self, record: &Record<'_>, row: Bound) -> Result<Observation> {
+        let Self::Observed { money, .. } = self else {
             bail!(
                 "native payment has an unsupported or ambiguous lifecycle; reconcile it explicitly"
             )
         };
         ensure!(
-            money.signed_at(account) == Some(record.amount) && money.unit == unit,
+            row.candidates(record)
+                .any(|q| money.signed_at(row.account) == Some(q.value) && money.unit == q.unit),
             "conflicting signed amount, unit or account for statement identity"
         );
+        self.advance_native(record)
+    }
+    fn advance_native(&mut self, record: &Record<'_>) -> Result<Observation> {
+        let Self::Observed { phase, .. } = self else {
+            bail!("native payment is unresolved; reconcile it explicitly")
+        };
         if matches!(phase, Phase::Pending { .. }) && !record.pending {
             phase.observe(record)
         } else {
@@ -267,16 +269,31 @@ enum Owner {
     Motion(Motion),
     Ambiguous,
 }
+#[derive(Clone, Copy)]
+struct NativeId(std::num::NonZeroUsize);
+impl NativeId {
+    fn index(self) -> usize {
+        self.0.get() - 1
+    }
+}
+struct NativeObservation {
+    account: axiom_kernel::Sym,
+    unit: axiom_kernel::Sym,
+    amount: Money,
+    phase: Phase,
+    original: bool,
+}
 struct BankAlias {
     owner: Owner,
     // A native receipt's bank day can differ from the authored motion's day.
-    dates: Option<Phase>,
+    native: Option<NativeId>,
 }
 #[derive(Default)]
 struct Identities {
     motions: Vec<Identity>,
     bank: BTreeMap<BankId, BankAlias>,
     authored: BTreeMap<axiom_kernel::Anchor, Motion>,
+    observations: Vec<NativeObservation>,
 }
 impl Identities {
     fn bind(&mut self, id: BankId, motion: Motion) {
@@ -285,7 +302,7 @@ impl Identities {
             Entry::Vacant(entry) => {
                 entry.insert(BankAlias {
                     owner: Owner::Motion(motion),
-                    dates: None,
+                    native: None,
                 });
             }
             Entry::Occupied(mut entry) => {
@@ -297,7 +314,7 @@ impl Identities {
                 self.motions[motion.index()] = Identity::Ambiguous;
                 entry.insert(BankAlias {
                     owner: Owner::Ambiguous,
-                    dates: None,
+                    native: None,
                 });
             }
         }
@@ -318,27 +335,57 @@ impl Identities {
             ),
         }
     }
-    fn observe(
-        &mut self,
-        id: BankId,
-        record: &Record<'_>,
-        account: axiom_kernel::Sym,
-        unit: axiom_kernel::Sym,
-    ) -> Result<Observation> {
+    fn observe(&mut self, id: BankId, record: &Record<'_>, row: Bound) -> Result<Observation> {
         let motion = self.get(&id)?.unwrap();
-        if let Some(dates) = &mut self.bank.get_mut(&id).unwrap().dates {
-            dates.observe(record)?;
-            self.motions[motion.index()].observe_native(record, account, unit)
+        if let Some(native) = self.bank[&id].native {
+            let observation = &mut self.observations[native.index()];
+            ensure!(
+                observation.account == row.account
+                    && observation.unit == row.unit
+                    && observation.amount == record.amount,
+                "conflicting signed amount, unit or account for native statement identity"
+            );
+            observation.phase.observe(record)?;
+            if observation.original
+                && let Some(original) = row.original
+            {
+                let Identity::Observed { money, .. } = self.motions[motion.index()] else {
+                    bail!("native payment is unresolved; reconcile it explicitly")
+                };
+                ensure!(
+                    money.unit == original.unit
+                        && money.signed_at(row.account) == Some(original.value),
+                    "conflicting original amount or currency for native statement identity"
+                );
+            }
+            self.motions[motion.index()].advance_native(record)
         } else {
-            self.motions[motion.index()].observe(record, account, unit)
+            self.motions[motion.index()].observe(record, row.account, row.unit)
         }
     }
-    fn bind_native(&mut self, id: BankId, motion: Motion, record: &Record<'_>) {
+    fn bind_native(
+        &mut self,
+        id: BankId,
+        motion: Motion,
+        record: &Record<'_>,
+        row: Bound,
+        remaining: usize,
+    ) {
+        self.observations.reserve(remaining);
+        let native = NativeId(std::num::NonZeroUsize::new(self.observations.len() + 1).unwrap());
+        let original = matches!(self.motions[motion.index()],Identity::Observed{money,..} if money.unit!=row.unit||money.signed_at(row.account)!=Some(record.amount));
+        self.observations.push(NativeObservation {
+            account: row.account,
+            unit: row.unit,
+            amount: record.amount,
+            phase: Phase::of(record),
+            original,
+        });
         self.bank.insert(
             id,
             BankAlias {
                 owner: Owner::Motion(motion),
-                dates: Some(Phase::of(record)),
+                native: Some(native),
             },
         );
     }
@@ -469,16 +516,26 @@ pub fn preview_statements<'a>(
         inputs: Vec::new(),
     };
     let mut rows = Vec::new();
+    let recognizer = crate::recognize::Recognizer::new(book)?;
+    let mut scratch = crate::recognize::Scratch::default();
+    let mut readings = Vec::new();
     for statement in statements {
         rows.reserve(statement.records.len());
         let start = out.records.len();
+        let layout = statement.date_layout;
+        readings.reserve(statement.records.len());
         for record in statement.records {
-            out.records.push(record.into_owned());
+            let mut record = record.into_owned();
+            let reading = recognizer.read(&record.memo, &mut scratch);
+            crate::recognize::adopt_date(&mut record, &reading, layout.as_deref())?;
+            let binding = Binding::new(book, &record, statement.unit.as_deref(), account)?;
+            crate::recognize::adopt(book, &mut record, &reading, binding.unit)?;
+            readings.push(crate::recognize::MemoReading::from(reading));
+            out.records.push(record);
             rows.push(Bound::new(
                 book,
                 out.records.last().unwrap(),
-                statement.unit.as_deref(),
-                account,
+                binding,
                 &mut occurrences,
             )?);
         }
@@ -492,20 +549,63 @@ pub fn preview_statements<'a>(
     }
     let mut inventory = Inventory::new(snapshot, &rows, &out.records, &mut identities);
     let matched = inventory.native(&rows, &out.records, &identities)?;
+    let claims = std::cell::LazyCell::new(|| crate::recognize::claims(snapshot));
+    for (index, (row, memo)) in rows.iter_mut().zip(readings).enumerate() {
+        if matched[index].is_some() || identities.get(&row.code)?.is_some() {
+            continue;
+        }
+        let other = recognizer.other(&out.records[index], memo, &claims, &mut scratch);
+        let recognized = if out.records[index].amount.is_zero() {
+            other.who.unwrap_or_default()
+        } else {
+            other.who.map_err(|tie| {
+                anyhow::anyhow!(
+                    "record {} has ambiguous known-as parties `{}` and `{}`",
+                    out.records[index].row,
+                    book.text(tie.first),
+                    book.text(tie.second)
+                )
+            })?
+        };
+        if recognized.who != Some(row.account) {
+            row.party = recognized.who;
+            row.via = recognized.via;
+        }
+        if !out.records[index].amount.is_zero() {
+            for code in other.codes {
+                inventory.claim_code(index, code);
+            }
+        }
+    }
     let mut plans = Vec::new();
     for (index, (row, record)) in rows.iter().copied().zip(&out.records).enumerate() {
         let (motion, observation) = if let Some(motion) = identities.get(&row.code)? {
             (
                 motion,
                 identities
-                    .observe(row.code, record, row.account, row.unit)
+                    .observe(row.code, record, row)
                     .with_context(|| row.describe(record, book))?,
             )
-        } else if let Some(motion) = matched[index] {
+        } else if let Some(matched) = matched[index] {
+            let motion = matched.motion;
+            let evidence = rows[matched.evidence];
+            let observed = &out.records[matched.evidence];
+            ensure!(
+                row.account == evidence.account
+                    && row.unit == evidence.unit
+                    && record.amount == observed.amount,
+                "conflicting signed amount, unit or account for native statement identity"
+            );
             let observation = identities.motions[motion.index()]
-                .observe_native(record, row.account, row.unit)
+                .observe_native(
+                    record,
+                    Bound {
+                        original: row.original.or(evidence.original),
+                        ..row
+                    },
+                )
                 .with_context(|| row.describe(record, book))?;
-            identities.bind_native(row.code, motion, record);
+            identities.bind_native(row.code, motion, record, row, rows.len() - index);
             (motion, observation)
         } else if let Some(motion) = inventory.coalesce(row, record, &out.records)? {
             let observation = identities.motions[motion.index()]
@@ -532,7 +632,7 @@ pub fn preview_statements<'a>(
         match observation {
             Observation::Duplicate => out.duplicates += 1,
             Observation::Settle => {
-                let target = if identities.bank[&row.code].dates.is_some() {
+                let target = if identities.bank[&row.code].native.is_some() {
                     inventory
                         .target(motion)
                         .with_context(|| row.describe(record, book))?
@@ -585,18 +685,6 @@ fn valid_identifier(text: &str) -> bool {
         && text.bytes().all(|b| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'/')
         })
-}
-fn recognize<'a>(book: &'a axiom_kernel::Book, text: &str, day: Day) -> Option<&'a str> {
-    let name = text.to_lowercase().replace(' ', "-");
-    book.resolve_name(&name, Some(day))
-        .ok()
-        .flatten()
-        .filter(|n| {
-            book.definitions
-                .get(n)
-                .is_some_and(|d| matches!(d.sort, Sort::Account | Sort::Entity))
-        })
-        .map(|n| book.text(n))
 }
 
 #[cfg(test)]
