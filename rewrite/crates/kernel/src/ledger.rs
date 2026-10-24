@@ -832,11 +832,13 @@ impl Run {
         }
     }
 
-    pub fn lots(&self) -> impl Iterator<Item = Lot> + '_ {
+    pub(crate) fn lot_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.parcels
             .live()
             .filter(|&i| self.positions[self.parcels.position[i] as usize].plain() != i as u32)
-            .map(|i| self.parcels.lot(i))
+    }
+    pub fn lots(&self) -> impl Iterator<Item = Lot> + '_ {
+        self.lot_indices().map(|i| self.parcels.lot(i))
     }
 
     pub fn history_anchor(&self, origin: HistoryOrigin) -> Option<Anchor> {

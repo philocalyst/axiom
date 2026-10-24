@@ -231,3 +231,104 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+mod lots_ordering_tests {
+    use super::*;
+    use crate::{
+        Money, Quantity,
+        query::{Cell, View},
+    };
+
+    #[test]
+    fn lots_order_equal_numbers_by_their_visible_scale_and_sign() {
+        for zero_basis in [false, true] {
+            let source = format!(
+                "commodity LOT\n  precision 3\naccount broker : brokerage\nopening 2026-01-01\n{}",
+                "  broker 20 LOT basis 20 USD\n".repeat(21)
+            );
+            let mut book = compile(vec![Source::new("book.ax", source)]);
+            let unit = book.events[0].quantity.unwrap().unit;
+            let shared = Anchor([1; 16]);
+            let mut dice = 1_u64;
+            let mut next = || {
+                dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (dice >> 32) as u32
+            };
+            for event in &mut book.events {
+                let acquired = Day::from_epoch_days((next() % 5) as i32 + 1).unwrap();
+                let quantity_scale = next() % 4;
+                let basis_scale = next() % 4;
+                let quantity = Money::new(20 * 10_i64.pow(quantity_scale), quantity_scale);
+                let mut basis = Money::new(
+                    if zero_basis {
+                        0
+                    } else {
+                        20 * 10_i64.pow(basis_scale)
+                    },
+                    basis_scale,
+                );
+                if zero_basis {
+                    basis.set_sign_negative(next() % 2 == 0);
+                }
+                event.quantity = Some(Quantity::new(quantity, unit));
+                event.basis = Some(Quantity::new(basis, book.base));
+                event.acquired = Some(acquired);
+                event.anchor = shared;
+            }
+            let revision = book.revision();
+            let snapshot = Snapshot {
+                book,
+                at: "2026-01-31".parse().unwrap(),
+                revision,
+                run: OnceLock::new(),
+            };
+            assert!(
+                !snapshot.run().has_errors(),
+                "{:?}",
+                snapshot.run().diagnostics
+            );
+            let table = snapshot.query(&Query {
+                view: View::Lots,
+                ..Query::default()
+            });
+            assert_eq!(table.rows.len(), 21);
+            assert!(table.rows.iter().all(|row| row.anchor == Some(shared)));
+            let mut visible = Vec::new();
+            for i in 0..table.rows.len() {
+                let [
+                    _,
+                    Cell::Amount {
+                        value: quantity, ..
+                    },
+                    Cell::Amount { value: basis, .. },
+                    Cell::Date(acquired),
+                    _,
+                ] = table.row(i).unwrap()
+                else {
+                    panic!("expected a lot row")
+                };
+                assert_eq!(*quantity, Money::from(20));
+                assert_eq!(
+                    *basis,
+                    if zero_basis {
+                        Money::ZERO
+                    } else {
+                        Money::from(20)
+                    }
+                );
+                visible.push((
+                    *acquired,
+                    quantity.scale(),
+                    quantity.is_sign_negative(),
+                    basis.scale(),
+                    basis.is_sign_negative(),
+                ));
+            }
+            assert!(
+                visible.windows(2).all(|pair| pair[0] <= pair[1]),
+                "{visible:?}"
+            );
+        }
+    }
+}

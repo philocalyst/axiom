@@ -432,35 +432,53 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 &["Account", "Quantity", "Basis", "Acquired", "Held for"],
             );
             // Report order is semantic, independent of recycled storage slots.
-            let mut lots: Vec<_> = run.lots().collect();
-            lots.sort_unstable_by_key(|lot| {
-                let p = &run.positions[lot.position as usize];
-                (
-                    book.text(p.key.account),
-                    book.text(p.key.unit),
-                    lot.acquired,
-                    lot.origin,
-                    lot.tie,
-                    lot.held_since,
-                    lot.wash_matched,
-                    lot.quantity,
-                    lot.basis,
-                )
+            let parcels = &run.parcels;
+            let mut lots: Vec<_> = run.lot_indices().collect();
+            let position_key = |i: usize| {
+                let p = &run.positions[parcels.position[i] as usize];
+                (book.text(p.key.account), book.text(p.key.unit))
+            };
+            lots.sort_unstable_by(|&a, &b| {
+                position_key(a)
+                    .cmp(&position_key(b))
+                    .then_with(|| parcels.acquired[a].cmp(&parcels.acquired[b]))
+                    .then_with(|| parcels.origin[a].cmp(&parcels.origin[b]))
+                    .then_with(|| parcels.tie[a].cmp(&parcels.tie[b]))
+                    .then_with(|| parcels.held_since[a].cmp(&parcels.held_since[b]))
+                    .then_with(|| parcels.wash_matched[a].cmp(&parcels.wash_matched[b]))
+                    .then_with(|| {
+                        let (qa, ba) = (parcels.quantity[a], parcels.basis[a]);
+                        let (qb, bb) = (parcels.quantity[b], parcels.basis[b]);
+                        (qa, ba).cmp(&(qb, bb)).then_with(|| {
+                            (
+                                qa.scale(),
+                                qa.is_sign_negative(),
+                                ba.scale(),
+                                ba.is_sign_negative(),
+                            )
+                                .cmp(&(
+                                    qb.scale(),
+                                    qb.is_sign_negative(),
+                                    bb.scale(),
+                                    bb.is_sign_negative(),
+                                ))
+                        })
+                    })
             });
-            for lot in lots {
-                let p = &run.positions[lot.position as usize];
+            for i in lots {
+                let p = &run.positions[parcels.position[i] as usize];
                 if !matches(p.key.account) || !belongs(p.key.account) {
                     continue;
                 }
                 table.push(
                     [
                         text(book, p.key.account),
-                        amount(book, Quantity::new(lot.quantity, p.key.unit)),
-                        amount(book, Quantity::new(lot.basis, book.base)),
-                        date(lot.acquired),
-                        text(book, lot.tie),
+                        amount(book, Quantity::new(parcels.quantity[i], p.key.unit)),
+                        amount(book, Quantity::new(parcels.basis[i], book.base)),
+                        date(parcels.acquired[i]),
+                        text(book, parcels.tie[i]),
                     ],
-                    Some(lot.origin),
+                    Some(parcels.origin[i]),
                     None,
                 );
             }
