@@ -11,9 +11,9 @@ fn book(source: &str) -> Snapshot {
 }
 fn balance(snapshot: &Snapshot, account: &str) -> Money {
     snapshot.run().balance(
-        snapshot.book.names.get(account).unwrap(),
-        snapshot.book.base,
-        snapshot.at,
+        snapshot.book().names.get(account).unwrap(),
+        snapshot.book().base,
+        snapshot.at(),
     )
 }
 fn clean(snapshot: &Snapshot) {
@@ -72,7 +72,7 @@ opening 2026-01-01
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book.names.get("visits").unwrap(), 2026),
+            .counted(snapshot.book().names.get("visits").unwrap(), 2026),
         Some(Money::ONE)
     );
     assert!(matches!(
@@ -101,7 +101,7 @@ opening 2026-01-01
     assert_eq!(balance(&snapshot, "assets/checking"), money("975"));
     assert_eq!(
         snapshot.run().postings[0].from,
-        snapshot.book.names.get("assets/checking").unwrap()
+        snapshot.book().names.get("assets/checking").unwrap()
     );
 }
 

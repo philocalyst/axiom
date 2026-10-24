@@ -74,7 +74,7 @@ fn each_realized_slice_retains_its_cost_holding_period_and_rounding_quantum() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book.names.get(line).unwrap(), 2026),
+                .counted(snapshot.book().names.get(line).unwrap(), 2026),
             Some(money(expected)),
             "{line}"
         );
@@ -142,7 +142,7 @@ opening 2026-01-01
     );
     clean(&snapshot);
     let run = snapshot.run();
-    let retirement = snapshot.book.names.get("retirement").unwrap();
+    let retirement = snapshot.book().names.get("retirement").unwrap();
     let lots: Vec<_> = run
         .parcels
         .live()

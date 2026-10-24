@@ -84,8 +84,7 @@ fn project(
         Action::Keep => {
             let promise = book
                 .promises
-                .iter()
-                .find(|p| p.name == event.from)
+                .get(event.from)
                 .ok_or("unknown contract in inference")?;
             if promise.loan.is_some() {
                 return Err("unknown amounts across loan state need a causal constraint solution");
@@ -146,11 +145,7 @@ fn project(
                     None
                 },
                 |account, value| {
-                    if book.is_a(account, "debt") || book.loan_names.contains(&account) {
-                        -value
-                    } else {
-                        value
-                    }
+                    if book.is_debt(account) { -value } else { value }
                 },
                 |commodity| book.precision(commodity),
             )
@@ -214,12 +209,7 @@ fn solve_unit(
         match event.action {
             Action::Opening => {
                 if let Some(q) = event.quantity.filter(|q| q.unit == unit) {
-                    let sign = if book.is_a(event.to, "debt") || book.loan_names.contains(&event.to)
-                    {
-                        -1
-                    } else {
-                        1
-                    };
+                    let sign = if book.is_debt(event.to) { -1 } else { 1 };
                     positions.entry(event.to).or_default().value +=
                         rational(q.value) * Rational::from_integer(BigInt::from(sign));
                 }

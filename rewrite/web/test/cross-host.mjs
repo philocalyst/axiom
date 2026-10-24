@@ -118,8 +118,37 @@ try {
       tables += 1;
     }
   }
+  for (const fixture of [
+    'zero-authored-opening',
+    'partial-prepayment-no-keeps',
+    'payoff-on-due-day',
+    'payoff-then-new-draw',
+  ]) {
+    project = fileURLToPath(
+      new URL(`crates/kernel/tests/fixtures/loan-reference/${fixture}.ax`, root),
+    );
+    at = '2026-01-15';
+    ledger.free();
+    ledger = new Ledger(at);
+    ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
+    for (const view of ['balance', 'register', 'contracts', 'agenda']) {
+      assert.deepEqual(
+        JSON.parse(ledger.query(JSON.stringify({ view }))),
+        native(view),
+        `${fixture}: ${view}`,
+      );
+      tables += 1;
+    }
+    assert.deepEqual(
+      JSON.parse(
+        ledger.forecast(JSON.stringify({ until: dayNumber('2026-06-30'), paths: 7, infer: false })),
+      ),
+      native('forecast', '--until', '2026-06-30', '--paths', '7', '--no-infer'),
+      `${fixture}: expected loan program`,
+    );
+  }
   console.log(
-    `Native/WASM parity passed: ${tables} complete query tables, 17 varying paths and 4096 identical paths.`,
+    `Native/WASM parity passed: ${tables} complete query tables, 17 varying paths, 4096 identical paths and four expected loan programs.`,
   );
 } finally {
   ledger.free();

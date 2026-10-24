@@ -204,7 +204,7 @@ impl Agenda {
             if terms.deadline.is_none() {
                 continue;
             }
-            for owed in book.scheduled_days(terms, start.max(terms.start), at) {
+            for owed in book.occurrence_days(terms, start.max(terms.start), at) {
                 if let Some(day) = terms.missed_on(owed).filter(|&day| day <= at) {
                     due.push(Deadline {
                         day,

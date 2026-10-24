@@ -1097,8 +1097,8 @@ impl<'a> Context<'a> {
             (Value::Date(day), "month") => Ok(Value::Number(Money::from(day.month()), Sym(0))),
             (Value::Name(target), field) => {
                 let sort = self.book.definitions.get(&target).map(|d| d.sort);
-                let place = matches!(sort, Some(Sort::Account | Sort::Gauge))
-                    || self.book.loan_names.contains(&target);
+                let place =
+                    matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
                 match field {
                     "balance" if place || sort == Some(Sort::Entity) => {
                         let value = self
@@ -1111,9 +1111,7 @@ impl<'a> Context<'a> {
                                 }),
                             )
                             .map_err(|_| expr::Error::Arithmetic)?;
-                        let debt = place
-                            && (self.book.is_a(target, "debt")
-                                || self.book.loan_names.contains(&target));
+                        let debt = place && (self.book.is_debt(target));
                         Ok(Value::Number(
                             if debt { -value } else { value },
                             self.book.base,

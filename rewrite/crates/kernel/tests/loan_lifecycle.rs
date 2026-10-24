@@ -11,15 +11,15 @@ fn snapshot(lines: &str, at: &str) -> Snapshot {
 fn balance(s: &Snapshot, name: &str) -> Money {
     s.run().balance(
         if name == "loan" {
-            s.book
+            s.book()
                 .names
                 .get_in(Namespace::Contract, "home-loan")
                 .unwrap()
         } else {
-            s.book.names.get(name).unwrap()
+            s.book().names.get(name).unwrap()
         },
-        s.book.base,
-        s.at,
+        s.book().base,
+        s.at(),
     )
 }
 fn clean(s: &Snapshot) {
@@ -35,7 +35,7 @@ fn funding_is_a_balanced_start_not_a_scheduled_installment() {
     assert!(s.run().kept.is_empty());
     assert_eq!(
         s.run().loans[&s
-            .book
+            .book()
             .names
             .get_in(Namespace::Contract, "home-loan")
             .unwrap()]
@@ -45,7 +45,7 @@ fn funding_is_a_balanced_start_not_a_scheduled_installment() {
     assert_eq!(s.run().postings.len(), 1);
     assert_eq!(
         s.run().postings[0].from,
-        s.book
+        s.book()
             .names
             .get_in(Namespace::Contract, "home-loan")
             .unwrap()
@@ -60,7 +60,7 @@ fn funding_laws_see_the_whole_balanced_start() {
     clean(&s);
     assert_eq!(balance(&s, "checking"), money("300"));
     assert_eq!(balance(&s, "loan"), money("-300"));
-    assert_eq!(s.run().net_worth(&s.book, s.at), Ok(Money::ZERO));
+    assert_eq!(s.run().net_worth(s.book(), s.at()), Ok(Money::ZERO));
 }
 #[test]
 fn a_reconstructed_opening_is_invisible_to_earlier_laws() {
@@ -72,17 +72,18 @@ fn a_reconstructed_opening_is_invisible_to_earlier_laws() {
     );
     clean(&s);
     assert_eq!(
-        s.run().counted(s.book.names.get("observed").unwrap(), 2026),
+        s.run()
+            .counted(s.book().names.get("observed").unwrap(), 2026),
         Some(Money::ZERO)
     );
     assert_eq!(balance(&s, "loan"), money("-300"));
     assert_eq!(
         s.run().balance(
-            s.book
+            s.book()
                 .names
                 .get_in(Namespace::Contract, "home-loan")
                 .unwrap(),
-            s.book.base,
+            s.book().base,
             day("2026-01-14")
         ),
         Money::ZERO
@@ -119,7 +120,7 @@ fn written_debt_opening_replaces_reconstruction_and_does_not_advance_cash() {
         s.run()
             .postings
             .iter()
-            .all(|post| post.to != s.book.names.get("checking").unwrap())
+            .all(|post| post.to != s.book().names.get("checking").unwrap())
     );
 }
 #[test]
@@ -135,7 +136,7 @@ fn reference_opening_fixture_keeps_its_twelfth_payment() {
         s.run()
             .postings
             .iter()
-            .filter(|post| s.book.text(post.purpose) == name)
+            .filter(|post| s.book().text(post.purpose) == name)
             .map(|post| post.quantity.value)
             .sum::<Money>()
     };

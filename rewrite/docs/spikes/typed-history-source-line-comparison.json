@@ -1,0 +1,38 @@
+[
+  {
+    "file": "ledger.rs",
+    "baseline_production_physical_lines": 2543,
+    "prototype_production_physical_lines": 2664,
+    "delta": 121
+  },
+  {
+    "file": "ledger/assets.rs",
+    "baseline_production_physical_lines": 241,
+    "prototype_production_physical_lines": 249,
+    "delta": 8
+  },
+  {
+    "file": "ledger/reconciliation.rs",
+    "baseline_production_physical_lines": 233,
+    "prototype_production_physical_lines": 233,
+    "delta": 0
+  },
+  {
+    "file": "ledger/loans.rs",
+    "baseline_production_physical_lines": 165,
+    "prototype_production_physical_lines": 165,
+    "delta": 0
+  },
+  {
+    "file": "journal.rs",
+    "baseline_production_physical_lines": 98,
+    "prototype_production_physical_lines": 101,
+    "delta": 3
+  },
+  {
+    "file": "query.rs",
+    "baseline_production_physical_lines": 1073,
+    "prototype_production_physical_lines": 1209,
+    "delta": 136
+  }
+]

@@ -8,6 +8,8 @@ use std::{
     sync::Arc,
 };
 use string_interner::{DefaultStringInterner, Symbol, symbol::SymbolU32};
+mod contracts;
+pub use contracts::Contracts;
 
 #[derive(
     Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize,
@@ -25,6 +27,9 @@ pub enum Namespace {
     Contract = 3,
 }
 impl Sym {
+    const fn index(self) -> usize {
+        (self.0 & 0x3fff_ffff) as usize
+    }
     pub const fn namespace(self) -> Namespace {
         match self.0 >> 30 {
             0 => Namespace::Value,
@@ -75,7 +80,7 @@ impl Names {
     }
     pub fn text(&self, sym: Sym) -> &str {
         self.spaces[(sym.0 >> 30) as usize]
-            .resolve(SymbolU32::try_from_usize((sym.0 & 0x3fffffff) as usize).unwrap())
+            .resolve(SymbolU32::try_from_usize(sym.index()).unwrap())
             .unwrap_or("")
     }
     pub fn iter(&self) -> impl Iterator<Item = (Sym, &str)> {
@@ -252,6 +257,8 @@ pub enum Action {
     Returned,
     Split,
     Keep,
+    /// Generated occurrence intent; it can never become a loan advance.
+    Installment(Day),
     Change,
     End,
     Waive,
@@ -795,7 +802,8 @@ pub struct Book {
     pub events: Vec<Event>,
     pub flows: Vec<crate::flow::Flow>,
     pub parts: Vec<crate::flow::Part>,
-    pub promises: Vec<Promise>,
+    pub promises: Contracts,
+    pub(crate) loan_schedules: BTreeMap<Sym, crate::ledger::LoanSchedule>,
     pub budgets: Vec<Budget>,
     pub rules: Vec<Rule>,
     pub parameters: BTreeMap<Sym, Parameter>,
@@ -804,13 +812,15 @@ pub struct Book {
     pub relaxed: bool,
     pub expressions: Vec<crate::expr::Expression>,
     pub taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
-    pub loan_names: BTreeSet<Sym>,
     pub owners: BTreeSet<Sym>,
     pub residences: Vec<crate::governance::Residence>,
     pub governance: crate::governance::Index,
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    pub fn loan_schedule(&self, contract: Sym) -> Option<&crate::ledger::LoanSchedule> {
+        self.loan_schedules.get(&contract)
+    }
     /// Add a program to this book. Invalid syntax stays a deferred evaluation
     /// error; callers choose where to report compilation diagnostics.
     pub fn compile_expression(&mut self, text: &str) -> ExprId {
@@ -925,6 +935,32 @@ impl Book {
             .filter(|(_, _, value)| !value.is_some_and(|value| value.inactive(self)))
             .flat_map(move |(from, until, _)| promise.due_days(from, until))
     }
+    /// Financial occurrence support is finite for loans and shared by monitors
+    /// and forecasts; ordinary contracts retain their calendar iterator.
+    pub fn occurrence_days<'a>(
+        &'a self,
+        promise: &'a Promise,
+        from: Day,
+        until: Day,
+    ) -> impl Iterator<Item = Day> + 'a {
+        let schedule = self.loan_schedules.get(&promise.name);
+        schedule
+            .into_iter()
+            .flat_map(move |schedule| {
+                schedule
+                    .entries_in(from..=until)
+                    .iter()
+                    .filter(|entry| matches!(entry.kind, crate::ledger::LoanEntryKind::Pay(_)))
+                    .map(|entry| entry.day)
+            })
+            .chain(
+                schedule
+                    .is_none()
+                    .then_some(())
+                    .into_iter()
+                    .flat_map(move |_| self.scheduled_days(promise, from, until)),
+            )
+    }
     /// One line identifies one nearest owed day; ties choose the earlier day.
     pub fn keeps(&self, promise: &Promise, day: Day) -> Option<Day> {
         if day < promise.start || day > promise.end || !self.active_at(promise.name, day) {
@@ -957,6 +993,16 @@ impl Book {
             .map(|event| event.day)
     }
     pub fn promise_amount(&self, promise: &Promise, day: Day) -> Result<Quantity, Code> {
+        if let Some(schedule) = self.loan_schedules.get(&promise.name) {
+            let entry = schedule.payment(day).ok_or(Code::InvalidDate)?;
+            return Ok(Quantity::new(
+                entry
+                    .interest
+                    .checked_add(entry.principal)
+                    .ok_or(Code::Overflow)?,
+                promise.amount.unit,
+            ));
+        }
         let mut amount = match self.property_at(promise.name, "amount", day) {
             Some(PropertyRef::Value(crate::expr::Value::Number(value, unit))) => {
                 Quantity::new(value, unit)
@@ -1031,13 +1077,21 @@ impl Book {
         self.definitions
             .get(&name)
             .is_some_and(|d| matches!(d.sort, Sort::Account | Sort::Asset | Sort::Gauge))
-            || self.loan_names.contains(&name)
+            || self.is_loan(name)
             || self.owners.contains(&name)
     }
     pub fn is_asset(&self, name: Sym) -> bool {
         self.definitions
             .get(&name)
             .is_some_and(|definition| definition.sort == Sort::Asset)
+    }
+    pub fn is_loan(&self, name: Sym) -> bool {
+        self.promises
+            .get(name)
+            .is_some_and(|promise| promise.loan.is_some())
+    }
+    pub fn is_debt(&self, name: Sym) -> bool {
+        self.is_loan(name) || self.is_a(name, "debt")
     }
     pub fn revision(&self) -> String {
         let mut hash = blake3::Hasher::new();

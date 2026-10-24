@@ -1,0 +1,24 @@
+{
+  "decision": "reject; not integrated",
+  "toolchain": "Rust 1.99.1",
+  "retained_snapshot_git_head": "0c481e50a32e69f7c7063c4bc912a2186b312681",
+  "snapshot_includes_uncommitted_root_value_fields_debt_date_pending_changes": true,
+  "tests_passed": 204,
+  "tests_failed": 0,
+  "new_semantic_tests": 2,
+  "strict_clippy": "passed workspace all targets -D warnings",
+  "native_run_comparisons": 12,
+  "wasm": {
+    "cases": 12,
+    "complete_tables": 192,
+    "diagnostic_sets": 12,
+    "equal": true
+  },
+  "production_physical_delta": 144,
+  "production_nonblank_non_line_comment_delta": 142,
+  "main_workspace_modified": false,
+  "function_tags_added": false,
+  "local_slots_added": false,
+  "new_vm_or_jit_added": false,
+  "dependency_cleanup_claimed": false
+}

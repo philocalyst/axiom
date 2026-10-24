@@ -73,7 +73,7 @@
       "errors": 5,
       "diagnostics": {
         "Assertion": 5,
-        "Missed": 3
+        "Missed": 2
       },
       "samples": [
         "deposit-bank is 0 USD; statement says 2400.00 (new difference 2400.00; total difference 2400.00)",
@@ -166,15 +166,14 @@
     {
       "project": "examples/explore-v5/02-family",
       "exit_code": 1,
-      "errors": 60,
+      "errors": 40,
       "diagnostics": {
-        "Assertion": 14,
+        "Assertion": 11,
         "Duplicate": 2,
-        "Inference": 17,
         "InvalidAmount": 3,
         "InvalidDate": 2,
         "Law": 1,
-        "Missed": 3,
+        "Missed": 1,
         "Syntax": 12,
         "UnknownName": 8,
         "Unsupported": 2

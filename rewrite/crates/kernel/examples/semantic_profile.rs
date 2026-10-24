@@ -158,7 +158,7 @@ fn main() {
     measure("100000_economic_holdings_valuations", || {
         for _ in 0..100_000 {
             assert_eq!(
-                black_box(run.net_worth(&claims.book, black_box(claims.at))),
+                black_box(run.net_worth(claims.book(), black_box(claims.at()))),
                 Ok(Money::from(1350))
             );
         }

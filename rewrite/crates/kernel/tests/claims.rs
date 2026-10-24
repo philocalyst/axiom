@@ -43,15 +43,15 @@ opening 2026-01-01
     let off = &book.run().written_off[0];
     assert_eq!(off.quantity.value, money("200"));
     assert_eq!(off.made.to_string(), "2026-01-02");
-    assert_eq!(book.book.text(off.description), "not collected");
+    assert_eq!(book.book().text(off.description), "not collected");
     assert_eq!(
         book.run()
-            .counted(book.book.names.get("received").unwrap(), 2026),
+            .counted(book.book().names.get("received").unwrap(), 2026),
         Some(money("100"))
     );
-    let checking = book.book.names.get("checking").unwrap();
+    let checking = book.book().names.get("checking").unwrap();
     assert_eq!(
-        book.run().balance(checking, book.book.base, book.at),
+        book.run().balance(checking, book.book().base, book.at()),
         money("1100")
     );
     let explanation = book.query(&Query {
@@ -137,7 +137,7 @@ fn residual_history_tracks_creation_payment_and_forgiveness() {
         );
     }
     assert_eq!(
-        book.run().histories.claim_at(usize::MAX, book.at),
+        book.run().histories.claim_at(usize::MAX, book.at()),
         Money::ZERO
     );
 }
@@ -163,19 +163,19 @@ opening 2026-01-01
     ] {
         let total: Money = book
             .run()
-            .holdings_at(&book.book, date.parse().unwrap())
+            .holdings_at(book.book(), date.parse().unwrap())
             .map(|holding| holding.quantity.value)
             .sum();
         assert_eq!(total, money(expected), "{date}");
     }
-    let checking = book.book.names.get("checking").unwrap();
+    let checking = book.book().names.get("checking").unwrap();
     assert_eq!(
-        book.run().balance(checking, book.book.base, book.at),
+        book.run().balance(checking, book.book().base, book.at()),
         money("1100")
     );
     assert_eq!(
         book.run()
-            .holdings(&book.book)
+            .holdings(book.book())
             .map(|holding| holding.quantity.value)
             .sum::<Money>(),
         money("1050")
@@ -208,7 +208,7 @@ opening 2026-01-01
     assert_eq!(
         after
             .run()
-            .holdings(&after.book)
+            .holdings(after.book())
             .map(|holding| holding.quantity.value)
             .sum::<Money>(),
         money("100")
@@ -235,7 +235,7 @@ opening 2026-01-01
     for date in ["2026-01-08", "2026-01-11"] {
         assert_eq!(
             book.run()
-                .holdings_at(&book.book, date.parse().unwrap())
+                .holdings_at(book.book(), date.parse().unwrap())
                 .map(|holding| holding.quantity.value)
                 .sum::<Money>(),
             money("100")
@@ -303,7 +303,7 @@ fn outgoing_misses_and_incoming_promises_without_deadlines_are_not_claim_holding
         assert!(book.run().claims.is_empty());
         assert_eq!(
             book.run()
-                .holdings(&book.book)
+                .holdings(book.book())
                 .map(|holding| holding.quantity.value)
                 .sum::<Money>(),
             money("1000")
@@ -333,12 +333,12 @@ opening 2026-01-01
     clean(&snapshot);
     let run = snapshot.run();
     assert_eq!(
-        run.net_worth(&snapshot.book, snapshot.at),
+        run.net_worth(snapshot.book(), snapshot.at()),
         Ok(money("1250"))
     );
     for (line, value) in [("wealth", "1250"), ("cash", "1100")] {
         assert_eq!(
-            run.counted(snapshot.book.names.get(line).unwrap(), 2026),
+            run.counted(snapshot.book().names.get(line).unwrap(), 2026),
             Some(money(value))
         );
     }
@@ -354,7 +354,7 @@ opening 2026-01-01
     );
     let timeline = snapshot.query(&Query {
         view: View::Timeline,
-        from: Some(snapshot.at),
+        from: Some(snapshot.at()),
         ..Query::default()
     });
     assert!(
@@ -418,7 +418,7 @@ account b : bank
         ));
     }
     assert_eq!(
-        snapshot.run().net_worth(&snapshot.book, snapshot.at),
+        snapshot.run().net_worth(snapshot.book(), snapshot.at()),
         Ok(money("210"))
     );
 }
@@ -445,13 +445,15 @@ opening 2026-01-01
     for date in ["2026-01-05", "2026-01-15"] {
         let day = date.parse().unwrap();
         for (owner, expected) in [("alice", "60"), ("bob", "40")] {
-            let owner = snapshot.book.names.get(owner).unwrap();
+            let owner = snapshot.book().names.get(owner).unwrap();
             let holdings = snapshot
                 .run()
-                .holdings_at(&snapshot.book, day)
+                .holdings_at(snapshot.book(), day)
                 .filter(|holding| holding.owner == owner);
             assert_eq!(
-                snapshot.run().value_holdings(&snapshot.book, day, holdings),
+                snapshot
+                    .run()
+                    .value_holdings(snapshot.book(), day, holdings),
                 Ok(money(expected))
             );
         }

@@ -144,7 +144,7 @@ fn run() -> Result<()> {
     let snapshot = Snapshot::new(project::load(&cli.project)?, today);
     if let Command::Fmt { check } = cli.command {
         let mut changed = 0;
-        for source in &snapshot.book.sources {
+        for source in &snapshot.book().sources {
             let formatted = project::format(&source.text);
             if formatted != source.text.as_ref() {
                 changed += 1;

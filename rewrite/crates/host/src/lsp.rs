@@ -399,7 +399,7 @@ impl Server {
         }
     }
     fn request(&self, r: &Request, snapshot: &Snapshot) -> Result<Value> {
-        let book = &snapshot.book;
+        let book = &snapshot.book();
         match r.method.as_str() {
             "axiom/source" => {
                 let uri = r
@@ -545,7 +545,7 @@ impl Server {
                     if !balances.is_empty() {
                         text.push_str(&format!(
                             "\n\nBalance at {}: **{}**",
-                            snapshot.at,
+                            snapshot.at(),
                             balances.join(", ")
                         ));
                     }
@@ -783,7 +783,7 @@ impl Server {
         )
     }
     fn location(&self, snapshot: &Snapshot, location: Location) -> Value {
-        let Some(source) = snapshot.book.source(location.file) else {
+        let Some(source) = snapshot.book().source(location.file) else {
             return Value::Null;
         };
         let rope = Rope::from_str(&source.text);
@@ -791,7 +791,7 @@ impl Server {
     }
     fn diagnostics(&self, snapshot: &Snapshot) -> Result<Vec<Notification>> {
         let mut notifications = Vec::new();
-        for (file, source) in snapshot.book.all_sources().enumerate() {
+        for (file, source) in snapshot.book().all_sources().enumerate() {
             let uri = self.uri(&source.path)?;
             let rope = Rope::from_str(&source.text);
             let diagnostics: Vec<_> = snapshot

@@ -1,0 +1,8 @@
+use std
+base USD
+entity lender
+account checking
+contract home-loan with lender
+  loan 300 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-01-01

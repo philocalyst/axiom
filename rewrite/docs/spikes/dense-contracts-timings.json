@@ -1,0 +1,261 @@
+{
+  "scope": "1000 contracts,12000 actual keeps,7-fold batches over6 alternating process pairs; one CPU affinity; other agents may run concurrently; full Run Debug hashes equal",
+  "median_fold_us": {
+    "baseline": 49694.5,
+    "candidate": 47170.5
+  },
+  "runs": [
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        51644,
+        51377,
+        50501,
+        49429,
+        50145,
+        50536,
+        53042
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 0,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        54148,
+        48898,
+        49342,
+        49560,
+        47679,
+        47837,
+        49972
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 0,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        48667,
+        47167,
+        49251,
+        47932,
+        48179,
+        47973,
+        46785
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 1,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        53030,
+        57444,
+        49184,
+        49301,
+        48945,
+        49391,
+        50628
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 1,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        49773,
+        48965,
+        48713,
+        48702,
+        48549,
+        48424,
+        48394
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 2,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        46385,
+        45985,
+        46414,
+        45619,
+        45294,
+        45470,
+        46035
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 2,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        46147,
+        44812,
+        44927,
+        45011,
+        45015,
+        45274,
+        44862
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 3,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        50014,
+        49551,
+        50226,
+        49454,
+        49887,
+        49187,
+        49616
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 3,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        50548,
+        48749,
+        49544,
+        51994,
+        50210,
+        59105,
+        51133
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 4,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        48816,
+        47135,
+        48832,
+        48277,
+        48245,
+        47019,
+        46755
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 4,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8414,
+      "compile_bytes": 11858725,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        47666,
+        47367,
+        46394,
+        47532,
+        47596,
+        46864,
+        47174
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "candidate",
+      "round": 5,
+      "cpu": 0
+    },
+    {
+      "compile_allocations": 8413,
+      "compile_bytes": 11854629,
+      "contracts": 1000,
+      "fold_allocations": 21,
+      "fold_bytes": 4302213,
+      "fold_us": [
+        50140,
+        50010,
+        48992,
+        49440,
+        48805,
+        50028,
+        48973
+      ],
+      "full_run_blake3": "da26c3b6f038678a5b2d7db5a273a8bc235b92087a08933e5c878a15076657ec",
+      "postings": 12000,
+      "version": "baseline",
+      "round": 5,
+      "cpu": 0
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+[
+  {
+    "case": "freelancer",
+    "equal": true,
+    "bytes": 2271485,
+    "sha256": "744c9dc29a62eff0e78c3b91c6e31f73c5bfe288fe8d319b8e22ea9b03b4b16e"
+  },
+  {
+    "case": "expat",
+    "equal": true,
+    "bytes": 1592732,
+    "sha256": "cf8595c66cbd08ac26a904890e1570638116a7f250eab32c1bc6b194d9061e8d"
+  },
+  {
+    "case": "asset-parts",
+    "equal": true,
+    "bytes": 40059,
+    "sha256": "75a4bc316b8d94bea8a2cf98cca9f2349798f23d71cbd2f66550b81ca4e73218"
+  },
+  {
+    "case": "employer",
+    "equal": true,
+    "bytes": 209303,
+    "sha256": "2578333ec27ca6a268efa06cf852d2a5e2707f275396df94740aa6a29cd7b1e2"
+  },
+  {
+    "case": "expression-heavy",
+    "equal": true,
+    "bytes": 14226350,
+    "sha256": "711662b09acbcbbe8fc4592687a814daa0a0120299df82e93c32a0306bfca55f"
+  },
+  {
+    "case": "scopes",
+    "equal": true,
+    "bytes": 11558,
+    "sha256": "14625403aa7b5389da718fbd3641938fb978a81f1b8b07c4a41f843e5e2e72b1"
+  },
+  {
+    "case": "lazy-errors",
+    "equal": true,
+    "bytes": 10962,
+    "sha256": "4f58daa980ae0d6a4d1c05f76b556f2c9cd6f46ca4d35e86342594ad6f8dd2a6"
+  },
+  {
+    "case": "recursive-depth",
+    "equal": true,
+    "bytes": 5185,
+    "sha256": "fc43715b5f480ea585cd794f5f8dcf6fab272f337aa4565c46b7a5af36e92506"
+  },
+  {
+    "case": "exchange-wise",
+    "equal": true,
+    "bytes": 23378,
+    "sha256": "48bde62a8cd9fa38323d205dd40abe5deb0250e722ac86f0ede3079497d8bc2e"
+  },
+  {
+    "case": "exchange-incoming",
+    "equal": true,
+    "bytes": 20761,
+    "sha256": "87aa346e130c014017a1d6f080e68de8dfdce49b457511a62d9721039205bb26"
+  },
+  {
+    "case": "exchange-direct",
+    "equal": true,
+    "bytes": 23227,
+    "sha256": "30981c341f1407236c62551005ff191e9b812349ea8a390d976369ddf1b3c9c9"
+  },
+  {
+    "case": "runtime-metadata",
+    "equal": true,
+    "bytes": 27403,
+    "sha256": "8822cae8e4c9553f785fcfa916e132ecdec6f280184fa7f41401f84950f3205b"
+  }
+]

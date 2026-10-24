@@ -1,0 +1,122 @@
+[
+  {
+    "variant": "current-main",
+    "allocations": 127,
+    "bytes_allocated": 7907053,
+    "bytes_deallocated": 3590461,
+    "elapsed_us": 297537,
+    "reallocations": 59,
+    "stage": "compile",
+    "retained_bytes": 4316592
+  },
+  {
+    "variant": "current-main",
+    "allocations": 19,
+    "bytes_allocated": 3775605,
+    "bytes_deallocated": 965008,
+    "elapsed_us": 201653,
+    "reallocations": 0,
+    "stage": "fold",
+    "retained_bytes": 2810597
+  },
+  {
+    "variant": "current-main",
+    "allocations": 3,
+    "bytes_allocated": 4653200,
+    "bytes_deallocated": 0,
+    "elapsed_us": 9341,
+    "reallocations": 26,
+    "stage": "register_all",
+    "retained_bytes": 4653200
+  },
+  {
+    "variant": "current-main",
+    "allocations": 4,
+    "bytes_allocated": 4653208,
+    "bytes_deallocated": 8,
+    "elapsed_us": 8475,
+    "reallocations": 26,
+    "stage": "register_checking",
+    "retained_bytes": 4653200
+  },
+  {
+    "variant": "rejected-untyped",
+    "allocations": 127,
+    "bytes_allocated": 7907053,
+    "bytes_deallocated": 3590461,
+    "elapsed_us": 319297,
+    "reallocations": 59,
+    "stage": "compile",
+    "retained_bytes": 4316592
+  },
+  {
+    "variant": "rejected-untyped",
+    "allocations": 19,
+    "bytes_allocated": 3215617,
+    "bytes_deallocated": 4912,
+    "elapsed_us": 231735,
+    "reallocations": 0,
+    "stage": "fold",
+    "retained_bytes": 3210705
+  },
+  {
+    "variant": "rejected-untyped",
+    "allocations": 4,
+    "bytes_allocated": 7360556,
+    "bytes_deallocated": 80000,
+    "elapsed_us": 72452,
+    "reallocations": 0,
+    "stage": "register_all",
+    "retained_bytes": 7280556
+  },
+  {
+    "variant": "rejected-untyped",
+    "allocations": 5,
+    "bytes_allocated": 3720564,
+    "bytes_deallocated": 80008,
+    "elapsed_us": 44857,
+    "reallocations": 0,
+    "stage": "register_checking",
+    "retained_bytes": 3640556
+  },
+  {
+    "variant": "typed-origin",
+    "allocations": 127,
+    "bytes_allocated": 7907053,
+    "bytes_deallocated": 3590461,
+    "elapsed_us": 313111,
+    "reallocations": 59,
+    "stage": "compile",
+    "retained_bytes": 4316592
+  },
+  {
+    "variant": "typed-origin",
+    "allocations": 19,
+    "bytes_allocated": 3375633,
+    "bytes_deallocated": 4912,
+    "elapsed_us": 230932,
+    "reallocations": 0,
+    "stage": "fold",
+    "retained_bytes": 3370721
+  },
+  {
+    "variant": "typed-origin",
+    "allocations": 3,
+    "bytes_allocated": 7280556,
+    "bytes_deallocated": 0,
+    "elapsed_us": 29391,
+    "reallocations": 0,
+    "stage": "register_all",
+    "retained_bytes": 7280556
+  },
+  {
+    "variant": "typed-origin",
+    "allocations": 4,
+    "bytes_allocated": 3640564,
+    "bytes_deallocated": 8,
+    "elapsed_us": 17685,
+    "reallocations": 0,
+    "stage": "register_checking",
+    "retained_bytes": 3640556
+  }
+]

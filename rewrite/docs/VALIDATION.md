@@ -5,13 +5,13 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 202 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 185 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 232 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 215 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
 | JavaScript and actual WASM tests | 6 passed |
-| Native/WASM comparison | 85 complete query tables, 17 varying forecast paths and 4,096 identical paths equal |
+| Native/WASM comparison | 101 complete query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs equal |
 | Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition and forecasting exercised |
 | Unchanged reference example checks | **6 of 17 clean**; this is not output parity |
 
@@ -39,24 +39,30 @@ For browser smoke, start Vite, then run `npm --prefix web run test:browser`. `AX
 
 ## Allocations and size
 
-The allocation artifact measures the expression-handle, posting-context and LSP consolidation checkpoint. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
+The allocation artifact measures the typed-history, immutable-snapshot and expected-loan checkpoint. This transfer fixture contains no loans; its compile storage therefore does not measure expected schedules. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
 
 | Stage | Allocations | Reallocations | Bytes allocated | Elapsed µs |
 |---|---:|---:|---:|---:|
-| parse | 3 | 0 | 3,121,312 | 7,145 |
-| compile | 127 | 60 | 8,038,125 | 15,836 |
-| fold | 19 | 0 | 3,775,605 | 12,061 |
-| balance_query | 4 | 0 | 1,400 | 11 |
+| parse | 3 | 0 | 3,121,312 | 18,119 |
+| compile | 127 | 60 | 8,038,125 | 54,127 |
+| fold | 19 | 0 | 3,375,633 | 26,873 |
+| balance_query | 4 | 0 | 1,400 | 5 |
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **16,852 physical / 16,504 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **17,854 physical / 17,475 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 
 The [actual ra-jit developer experiment](spikes/ra-jit-developer.md) ran five real body edits with matching financial results and no warm Cargo fallbacks. Its 31.6 ms versus 180.8 ms median supports an optional warm probe loop; startup and the first edit were slower. Portable sources and original measurements are archived. It does not measure kernel-internal edits or production throughput.
 
-The compact-component experiment records 304 → 176 byte Parts and 524,288 fewer compile allocation bytes on 4,000 components, with unchanged fold allocations; see `spikes/compact-parts.md`. Three identical source fixtures check cleanly against the reference for field chains, debt projection and funding laws (`field-reference.json`). The current native kernel also matches raw landlord cash/debt at nine dates and all 22 installment components (`loan-reference.json`). It still has an extra post-payoff warning and retains five unrelated source assertions.
+The compact-component experiment records 304 → 176 byte Parts and 524,288 fewer compile allocation bytes on 4,000 components, with unchanged fold allocations; see `spikes/compact-parts.md`. Three identical source fixtures check cleanly against the reference for field chains, debt projection and funding laws (`field-reference.json`). The current native kernel also matches raw landlord cash/debt at nine dates and all 22 installment components (`loan-reference.json`). Finite expected support removes its former post-payoff warning. The five unrelated source assertions remain. The independent 18-case loan audit, source archive and expected-program boundaries are recorded in `spikes/expected-loan-reference-audit.md` and `spikes/expected-loans.md`.
+
+The [typed history iteration](spikes/typed-history.md) removes register metadata joins by carrying exact posting identity on one canonical intraday tape. On its matched 10,000-transfer fixture, fold allocation drops 399,972 bytes, but the frozen Run retains 560,124 more bytes than the old end-of-day-only history. The report explicitly separates that information cost from temporary savings and changed register row counts. Register reference checks match twelve purchase/sale account rows in date, quantity, unit, balance and source line.
+
+The [dense contract index](spikes/dense-contracts.md) replaces repeated source-order searches and the redundant loan-membership set. Its matched 1,000-contract/12,000-Keep experiment has identical complete Run hashes, one additional 4,096-byte compile allocation, unchanged fold allocation and about 5% lower median fold time on a shared machine.
+
+The [bound-read expression spike](spikes/rejected-read-binding.md) was rejected. It added 144 production lines for mixed whole-book fold changes between −3.6% and +2.7%, despite passing its complete-state and cross-host comparisons. Those changes are absent from the shipping kernel; the sources and raw paired measurements are retained.
 
 ## Removing repeated forecast work
 

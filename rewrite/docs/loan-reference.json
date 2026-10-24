@@ -1,6 +1,6 @@
 {
   "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
-  "scope": "actual current kernel versus unchanged reference Plan.start/advance at each date; --verify asserted raw cash/debt at 9 checkpoints and all 22 interest/principal components; includes unrelated assertions and known post-payoff warning difference",
+  "scope": "actual current kernel versus unchanged reference Plan.start/advance at each date; --verify asserted raw cash/debt at 9 checkpoints and all 22 interest/principal components; finite expected support removes the former post-payoff warning; five unrelated source assertions remain",
   "source_sha256": {
     "accounts.ax": "2bb200b31e679a96649d276c42bbd30dcfa2768abeed7e64b8c95f9499b4b554",
     "assets.ax": "77011d1b274f509c7555fbd3c55ac943ef280a5264b280285dd4ed3fc8203bee",
@@ -196,7 +196,6 @@
         "rental-bank": "0.00",
         "warnings": [
           "paycheck has 11 missed occurrences since 2026-01-28",
-          "home-loan has 12 missed occurrences since 2026-01-01",
           "manager-fee has 1 missed occurrences since 2025-10-05"
         ]
       }

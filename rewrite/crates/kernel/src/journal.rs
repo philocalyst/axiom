@@ -40,11 +40,13 @@ impl<T> Journal<T> {
             self.appended.get(index - prefix.len())
         }
     }
+    /// Shared prefixes are immutable; only an appended record can be edited.
+    pub(crate) fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        let index = index.checked_sub(self.prefix().len())?;
+        self.appended.get_mut(index)
+    }
     pub fn last(&self) -> Option<&T> {
         self.appended.last().or_else(|| self.prefix().last())
-    }
-    pub(crate) fn last_mut(&mut self) -> Option<&mut T> {
-        self.appended.last_mut()
     }
     pub fn iter(&self) -> Chain<slice::Iter<'_, T>, slice::Iter<'_, T>> {
         self.prefix().iter().chain(self.appended.iter())
@@ -94,5 +96,23 @@ impl<T: Serialize> Serialize for Journal<T> {
             sequence.serialize_element(value)?;
         }
         sequence.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn indexed_mutation_cannot_edit_a_shared_prefix() {
+        let mut journal = Journal::default();
+        journal.push(1);
+        journal.seal();
+        let prefix = journal.clone();
+        journal.push(2);
+        assert!(journal.get_mut(0).is_none());
+        *journal.get_mut(1).unwrap() = 3;
+        assert_eq!(journal.get(0), Some(&1));
+        assert_eq!(journal.get(1), Some(&3));
+        assert_eq!(prefix.get(0), Some(&1));
     }
 }

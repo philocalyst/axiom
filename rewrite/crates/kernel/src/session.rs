@@ -12,12 +12,21 @@ use std::{
 
 #[derive(Debug)]
 pub struct Snapshot {
-    pub book: Book,
-    pub at: Day,
-    pub revision: String,
+    book: Book,
+    at: Day,
+    revision: String,
     run: OnceLock<Run>,
 }
 impl Snapshot {
+    pub const fn book(&self) -> &Book {
+        &self.book
+    }
+    pub const fn at(&self) -> Day {
+        self.at
+    }
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
     pub fn new(sources: Vec<Source>, at: Day) -> Self {
         let book = compile(sources);
         let revision = book.revision();

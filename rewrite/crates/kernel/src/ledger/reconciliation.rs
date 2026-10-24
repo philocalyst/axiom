@@ -90,7 +90,7 @@ impl Fold<'_> {
             let position = self.position(event.from, expected.unit);
             self.save_position(position);
             self.run.positions[position].balance = expected.value;
-            self.record(position, event.day, event.anchor);
+            self.record(position, event.day, HistoryOrigin::Source(event.anchor));
             return Ok(());
         }
         let key = PositionKey {
@@ -100,7 +100,7 @@ impl Fold<'_> {
         let raw = self.run.index.get(&key).map_or(Money::ZERO, |&position| {
             self.run.positions[position].balance
         });
-        let debt = self.book.is_a(event.from, "debt") || self.book.loan_names.contains(&event.from);
+        let debt = self.book.is_debt(event.from);
         let actual = if debt { -raw } else { raw };
         let difference = expected
             .value

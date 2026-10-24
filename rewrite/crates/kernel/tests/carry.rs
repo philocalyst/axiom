@@ -49,7 +49,7 @@ fn prior_and_future_replacements_match_only_the_first_parcels_loss_once() {
             .collect::<Vec<_>>(),
         [money("10"), money("10")]
     );
-    let unit = snapshot.book.names.get("VTI").unwrap();
+    let unit = snapshot.book().names.get("VTI").unwrap();
     let lots: Vec<_> = run
         .parcels
         .live()
@@ -84,7 +84,7 @@ fn partial_matching_splits_only_the_matched_quantity_and_conserves_total_basis()
     let snapshot = book(&source, "2026-02-02");
     clean(&snapshot);
     let run = snapshot.run();
-    let unit = snapshot.book.names.get("VTI").unwrap();
+    let unit = snapshot.book().names.get("VTI").unwrap();
     let lots: Vec<_> = run
         .parcels
         .live()

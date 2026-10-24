@@ -30,6 +30,9 @@ pub fn streams(book: &Book, run: &Run) -> Vec<Stream> {
             || book.promises.iter().any(|plan| {
                 plan.holding == p.from && plan.party == p.to
                     || plan.holding == p.to && plan.party == p.from
+                    || plan.loan.is_some()
+                        && (plan.holding == p.from && plan.name == p.to
+                            || plan.holding == p.to && plan.name == p.from)
             })
         {
             continue;
@@ -123,12 +126,51 @@ struct Planned {
     event: Event,
     draw: Option<(usize, u64)>,
 }
+fn contract_program(book: &Book, after: Day, until: Day) -> Vec<Planned> {
+    let kept: std::collections::BTreeSet<_> = book
+        .events
+        .iter()
+        .filter(|e| e.action == Action::Keep)
+        .filter_map(|event| {
+            let promise = book.promises.get(event.from)?;
+            Some((event.from, book.keeps(promise, event.day)?))
+        })
+        .collect();
+    let mut program = Vec::new();
+    for p in &book.promises {
+        for day in book.occurrence_days(p, after.add_days(1).unwrap_or(after), until) {
+            if kept.contains(&(p.name, day)) {
+                continue;
+            }
+            let mut h = blake3::Hasher::new();
+            h.update(&p.anchor.0);
+            h.update(&day.0.to_le_bytes());
+            let mut bytes = [0; 16];
+            bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
+            let mut e = Event::at(
+                day,
+                p.name,
+                Action::Installment(day),
+                p.location,
+                Anchor(bytes),
+            );
+            e.mode = Mode::Planned;
+            e.cause = Some(p.anchor);
+            program.push(Planned {
+                event: e,
+                draw: None,
+            });
+        }
+    }
+
+    program
+}
 pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Forecast {
     let scenario;
     let book = if spec.scenarios.is_empty() {
-        &snapshot.book
+        snapshot.book()
     } else {
-        let mut sources = snapshot.book.sources.clone();
+        let mut sources = snapshot.book().sources.clone();
         sources.retain(|s| !spec.scenarios.iter().any(|overlay| overlay.path == s.path));
         sources.extend(spec.scenarios.clone());
         scenario = crate::compile(sources);
@@ -139,7 +181,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         let run = if spec.scenarios.is_empty() {
             snapshot.run()
         } else {
-            observed = crate::evaluate(book, snapshot.at);
+            observed = crate::evaluate(book, snapshot.at());
             &observed
         };
         streams(book, run)
@@ -149,56 +191,24 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     let paths = spec.paths.clamp(1, 4096);
     let until = spec
         .until
-        .max(snapshot.at)
-        .min(snapshot.at.add_months(1200).unwrap_or(Day::MAX));
+        .max(snapshot.at())
+        .min(snapshot.at().add_months(1200).unwrap_or(Day::MAX));
     let mut dates = Vec::new();
     let mut month = 1;
-    while dates.last().copied().unwrap_or(snapshot.at) < until {
-        let day = snapshot.at.add_months(month).unwrap_or(until).min(until);
+    while dates.last().copied().unwrap_or(snapshot.at()) < until {
+        let day = snapshot.at().add_months(month).unwrap_or(until).min(until);
         dates.push(day);
         month += 1;
     }
-    // Terms, dates and explicit occurrences are identical in every path. Lower
-    // them once, before the stochastic part of the program.
-    let kept: std::collections::BTreeSet<_> = book
-        .events
-        .iter()
-        .filter(|e| e.action == Action::Keep)
-        .filter_map(|event| {
-            let promise = book
-                .promises
-                .iter()
-                .find(|promise| promise.name == event.from)?;
-            Some((event.from, book.keeps(promise, event.day)?))
-        })
-        .collect();
-    let mut program = Vec::new();
-    for p in &book.promises {
-        for day in book.scheduled_days(p, snapshot.at.add_days(1).unwrap_or(snapshot.at), until) {
-            if kept.contains(&(p.name, day)) {
-                continue;
-            }
-            let mut h = blake3::Hasher::new();
-            h.update(&p.anchor.0);
-            h.update(&day.0.to_le_bytes());
-            let mut bytes = [0; 16];
-            bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
-            let mut e = Event::at(day, p.name, Action::Keep, p.location, Anchor(bytes));
-            e.mode = Mode::Planned;
-            e.cause = Some(p.anchor);
-            program.push(Planned {
-                event: e,
-                draw: None,
-            });
-        }
-    }
+    // Immutable contractual support is planned once, before stochastic paths.
+    let mut program = contract_program(book, snapshot.at(), until);
 
     for (stream_index, stream) in inferred.iter().enumerate() {
         let mut day = stream.last;
         let mut ordinal = 0;
         while let Some(next) = day.add_days(stream.interval as i64).filter(|d| *d <= until) {
             day = next;
-            if day <= snapshot.at {
+            if day <= snapshot.at() {
                 continue;
             }
             let mut event = Event::at(
@@ -233,7 +243,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     let path_count = paths / multiplicity;
     let continuation = (path_count > 1).then(|| {
         let additional: Vec<_> = program.iter().map(|plan| plan.event.clone()).collect();
-        Continuation::new(book, snapshot.at, until, &additional)
+        Continuation::new(book, snapshot.at(), until, &additional)
     });
     let sample = |continuation: &mut Option<Continuation<'_>>, path: u32| {
         if cancel.load(Ordering::Relaxed) {
@@ -334,7 +344,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         });
     }
     Forecast {
-        revision: snapshot.revision.clone(),
+        revision: snapshot.revision().to_owned(),
         unit: book.text(book.base).into(),
         paths: completed.len() as u32 * multiplicity,
         bands,
@@ -373,4 +383,171 @@ pub fn moments(values: &[f64]) -> (f64, f64) {
             .map(|&v| ((v - origin) - offset).powi(2))
             .sum::<f64>();
     (origin + offset, (square / values.len() as f64).sqrt())
+}
+
+#[cfg(test)]
+mod loan_plan_tests {
+    use super::*;
+    fn day(value: &str) -> Day {
+        value.parse().unwrap()
+    }
+    fn source(name: &str) -> String {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/loan-reference")
+                .join(format!("{name}.ax")),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn actual_forecast_plan_matches_four_raw_reference_cases() {
+        for (case, cash, debt, origin_cash, origin_debt) in [
+            (
+                "no-advance-origin-before-first-due",
+                70000,
+                30000,
+                100000,
+                0,
+            ),
+            ("no-advance-origin-on-cadence-day", 70000, 30000, 100000, 0),
+            ("loan-only-no-advance", -30000, 0, 0, -30000),
+            ("future-written-advance", 100000, 0, 130000, -30000),
+        ] {
+            let book = crate::compile(vec![Source::new("book.ax", source(case))]);
+            let events: Vec<_> = contract_program(&book, day("2025-12-31"), day("2026-06-30"))
+                .into_iter()
+                .map(|p| p.event)
+                .collect();
+            let dues: Vec<_> = events
+                .iter()
+                .map(|e| {
+                    assert_eq!(e.action, Action::Installment(e.day));
+                    e.day
+                })
+                .collect();
+            assert_eq!(
+                dues,
+                vec![day("2026-02-01"), day("2026-03-01"), day("2026-04-01")],
+                "{case}"
+            );
+            let checking = book.names.get("checking").unwrap();
+            let loan = book.names.get_in(Namespace::Contract, "home-loan").unwrap();
+            let run = evaluate_events(&book, day("2026-06-30"), &events, true);
+            assert!(!run.has_errors(), "{case}: {:?}", run.diagnostics);
+            for (date, cash, debt) in [
+                ("2026-01-15", origin_cash, origin_debt),
+                ("2026-06-30", cash, debt),
+            ] {
+                assert_eq!(
+                    run.balance(checking, book.base, day(date)),
+                    Money::new(cash, 2),
+                    "{case}: {date}"
+                );
+                assert_eq!(
+                    run.balance(loan, book.base, day(date)),
+                    Money::new(debt, 2),
+                    "{case}: {date}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn applied_prepayment_keeps_reference_compile_from_authored_boundary() {
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            source("applied-payoff-after-compilation"),
+        )]);
+        let loan = book.names.get_in(Namespace::Contract, "home-loan").unwrap();
+        let checking = book.names.get("checking").unwrap();
+        let mut events: Vec<_> = contract_program(&book, day("2026-01-14"), day("2026-06-30"))
+            .into_iter()
+            .map(|p| p.event)
+            .collect();
+        let mut payoff = Event::at(
+            day("2026-01-15"),
+            checking,
+            Action::Transfer,
+            Location::default(),
+            Anchor([9; 16]),
+        );
+        payoff.to = loan;
+        payoff.quantity = Some(Quantity::new(Money::from(300), book.base));
+        events.push(payoff);
+        events.sort_by_key(crate::ledger::event_order);
+        let run = evaluate_events(&book, day("2026-06-30"), &events, true);
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        assert_eq!(
+            run.balance(checking, book.base, day("2026-06-30")),
+            Money::from(700)
+        );
+        assert_eq!(
+            run.balance(loan, book.base, day("2026-06-30")),
+            Money::from(300)
+        );
+    }
+}
+
+#[cfg(test)]
+mod loan_boundary_tests {
+    use super::*;
+    #[test]
+    fn future_first_fact_does_not_make_generated_installments_into_advances() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/loan-reference/future-first-fact-is-installment.ax"),
+        )
+        .unwrap();
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
+        let program = contract_program(
+            &book,
+            "2025-12-31".parse().unwrap(),
+            "2026-06-30".parse().unwrap(),
+        );
+        assert_eq!(
+            program
+                .iter()
+                .map(|p| p.event.day.to_string())
+                .collect::<Vec<_>>(),
+            vec!["2026-02-01", "2026-03-01"]
+        );
+        assert!(
+            program
+                .iter()
+                .all(|p| p.event.action == Action::Installment(p.event.day))
+        );
+    }
+}
+
+#[cfg(test)]
+mod planned_order_tests {
+    use super::*;
+    #[test]
+    fn generated_occurrences_follow_same_day_authored_money_and_precede_assertions() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/loan-reference/future-written-advance.ax"),
+        )
+        .unwrap();
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            format!(
+                "{source}2026-02-01 checking <- client 50 USD\n2026-02-01 checking = 1250 USD\n"
+            ),
+        )]);
+        let at: Day = "2026-02-01".parse().unwrap();
+        let events: Vec<_> = contract_program(&book, "2025-12-31".parse().unwrap(), at)
+            .into_iter()
+            .map(|p| p.event)
+            .collect();
+        let run = evaluate_events(&book, at, &events, true);
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        assert_eq!(
+            run.postings
+                .iter()
+                .filter(|p| p.day == at)
+                .map(|p| book.text(p.from))
+                .collect::<Vec<_>>(),
+            vec!["client", "checking"]
+        );
+    }
 }

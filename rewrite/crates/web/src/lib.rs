@@ -27,23 +27,23 @@ impl Ledger {
     pub fn load(&mut self, sources: &str) -> Result<String, JsValue> {
         let sources: Vec<Source> = serde_json::from_str(sources).map_err(error)?;
         self.session = Session::new(sources, self.at);
-        Ok(self.session.snapshot().revision.clone())
+        Ok(self.session.snapshot().revision().to_owned())
     }
     pub fn replace(&mut self, path: &str, text: &str) -> String {
         self.session.replace(path, text).after
     }
     pub fn revision(&self) -> String {
-        self.session.snapshot().revision.clone()
+        self.session.snapshot().revision().to_owned()
     }
     pub fn sources(&self) -> Result<String, JsValue> {
-        serde_json::to_string(&self.session.snapshot().book.sources).map_err(error)
+        serde_json::to_string(&self.session.snapshot().book().sources).map_err(error)
     }
     /// Includes immutable system modules for navigation. Export and persistence
     /// use `sources`, which contains only the user's authored documents.
     pub fn documents(&self) -> Result<String, JsValue> {
         let snapshot = self.session.snapshot();
-        let documents: Vec<_> = snapshot.book.all_sources().enumerate().map(|(file, source)| {
-            serde_json::json!({"file":file,"path":source.path,"text":source.text,"readOnly":file >= snapshot.book.sources.len()})
+        let documents: Vec<_> = snapshot.book().all_sources().enumerate().map(|(file, source)| {
+            serde_json::json!({"file":file,"path":source.path,"text":source.text,"readOnly":file >= snapshot.book().sources.len()})
         }).collect();
         serde_json::to_string(&documents).map_err(error)
     }
@@ -60,7 +60,7 @@ impl Ledger {
     }
     pub fn preview(&self, path: &str, text: &str) -> Result<String, JsValue> {
         let snapshot = self.session.snapshot().preview(path, text);
-        serde_json::to_string(&serde_json::json!({"revision":snapshot.revision,"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
+        serde_json::to_string(&serde_json::json!({"revision":snapshot.revision(),"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
     }
     pub fn forecast(&self, spec: &str) -> Result<String, JsValue> {
         let spec: Spec = serde_json::from_str(spec).map_err(error)?;

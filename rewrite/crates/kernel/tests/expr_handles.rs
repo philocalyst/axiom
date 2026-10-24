@@ -86,7 +86,7 @@ fn shared_property_and_parameter_programs_keep_the_callers_locals_and_scope() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book.names.get(name).unwrap(), 2026),
+                .counted(snapshot.book().names.get(name).unwrap(), 2026),
             Some(Money::from(expected))
         );
     }

@@ -1,0 +1,46 @@
+[
+  {
+    "case": "sale-fee",
+    "target": "assets/broker",
+    "rows": 3,
+    "quantities_and_running_balances": "exact reference match",
+    "source_lines": [
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "case": "sale-fee",
+    "target": "assets/checking",
+    "rows": 3,
+    "quantities_and_running_balances": "exact reference match",
+    "source_lines": [
+      10,
+      12,
+      13
+    ]
+  },
+  {
+    "case": "purchase-fee",
+    "target": "assets/broker",
+    "rows": 3,
+    "quantities_and_running_balances": "exact reference match",
+    "source_lines": [
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "case": "purchase-fee",
+    "target": "assets/checking",
+    "rows": 3,
+    "quantities_and_running_balances": "exact reference match",
+    "source_lines": [
+      10,
+      12,
+      13
+    ]
+  }
+]

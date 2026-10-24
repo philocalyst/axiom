@@ -127,7 +127,7 @@ impl<'a> Table<'a> {
     }
     fn new(snapshot: &'a Snapshot, title: &'static str, columns: &[&'static str]) -> Self {
         Self {
-            revision: Cow::Borrowed(&snapshot.revision),
+            revision: Cow::Borrowed(snapshot.revision()),
             title: title.into(),
             columns: columns.iter().copied().map(Cow::Borrowed).collect(),
             cells: Vec::new(),
@@ -167,10 +167,10 @@ fn text(book: &Book, sym: Sym) -> Cell<'_> {
     book.text(sym).into()
 }
 pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
-    let book = &snapshot.book;
+    let book = &snapshot.book();
     let computed;
-    let at = q.at.unwrap_or(snapshot.at);
-    let run = if at == snapshot.at {
+    let at = q.at.unwrap_or(snapshot.at());
+    let run = if at == snapshot.at() {
         snapshot.run()
     } else {
         computed = crate::evaluate(book, at);
@@ -307,35 +307,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-        View::Register => {
-            let mut table = Table::new(
-                snapshot,
-                "Register",
-                &["Date", "From", "To", "Amount", "Purpose", "Gain"],
-            );
-            for p in &run.postings {
-                if p.day < range.0
-                    || p.day > range.1
-                    || !(matches(p.from) || matches(p.to))
-                    || !(belongs(p.from) || belongs(p.to))
-                {
-                    continue;
-                }
-                table.push(
-                    [
-                        date(p.day),
-                        text(book, p.from),
-                        text(book, p.to),
-                        amount(book, p.quantity),
-                        text(book, p.purpose),
-                        amount(book, Quantity::new(p.gain, book.base)),
-                    ],
-                    Some(p.anchor),
-                    Some(p.location),
-                );
-            }
-            table
-        }
+        View::Register => register(snapshot, run, range, owner, matches),
         View::Flow => {
             let mut table = Table::new(snapshot, "Flow", &["Purpose", "Amount"]);
             let mut totals = BTreeMap::<Sym, Money>::new();
@@ -612,17 +584,29 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             let mut table = Table::new(
                 snapshot,
                 "Commitments",
-                &["Name", "Party", "Amount", "Starts", "Ends"],
+                &["Name", "Party", "Next amount", "Next due", "Starts", "Ends"],
             );
             for p in &book.promises {
-                if !matches(p.name) {
+                if !matches(p.name) || !belongs(p.holding) {
                     continue;
                 }
+                let next = at
+                    .add_days(1)
+                    .and_then(|from| book.occurrence_days(p, from, Day::MAX).next());
+                let scheduled = match next.map(|day| book.promise_amount(p, day)) {
+                    Some(Ok(quantity)) => amount(book, quantity),
+                    Some(Err(code)) => {
+                        table.diagnostics.push(report_error(code, p.location));
+                        Cell::Empty
+                    }
+                    None => Cell::Empty,
+                };
                 table.push(
                     [
                         text(book, p.name),
                         text(book, p.party),
-                        amount(book, p.amount),
+                        scheduled,
+                        next.map_or(Cell::Empty, date),
                         date(p.start),
                         date(p.end),
                     ],
@@ -635,7 +619,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
         View::Agenda => {
             let mut table = Table::new(snapshot, "Agenda", &["Date", "Subject", "Amount", "State"]);
             for p in &book.promises {
-                for day in book.scheduled_days(
+                for day in book.occurrence_days(
                     p,
                     range.0.max(at),
                     range.1.max(at.add_months(1).unwrap_or(at)),
@@ -900,7 +884,7 @@ fn budget<'a>(
     at: Day,
     recognition: crate::recognition::Recognition,
 ) -> Table<'a> {
-    let book = &snapshot.book;
+    let book = &snapshot.book();
     let mut table = Table::new(
         snapshot,
         "Budgets",
@@ -1000,12 +984,12 @@ fn report_error(code: Code, location: Location) -> Diagnostic {
     Diagnostic::error(code, location, message)
 }
 fn timeline<'a>(snapshot: &'a Snapshot, run: &Run, q: &Query, owner: Option<Sym>) -> Table<'a> {
-    let book = &snapshot.book;
+    let book = &snapshot.book();
     let mut table = Table::new(snapshot, "Timeline", &["From", "Until", "Net worth"]);
     let from = q
         .from
-        .unwrap_or_else(|| book.events.first().map_or(snapshot.at, |e| e.day));
-    let until = q.until.unwrap_or(snapshot.at);
+        .unwrap_or_else(|| book.events.first().map_or(snapshot.at(), |e| e.day));
+    let until = q.until.unwrap_or(snapshot.at());
     if until < from {
         return table;
     }
@@ -1070,4 +1054,168 @@ pub fn glob(pattern: &str, text: &str) -> bool {
         i += 1;
     }
     i == p.len()
+}
+
+fn register<'a>(
+    snapshot: &'a Snapshot,
+    run: &Run,
+    range: (Day, Day),
+    owner: Option<Sym>,
+    matches: impl Fn(Sym) -> bool,
+) -> Table<'a> {
+    use crate::ledger::{HistoryOrigin, HistorySubject};
+    let book = &snapshot.book();
+    struct PositionView {
+        selected: bool,
+        debt: bool,
+    }
+    let positions: smallvec::SmallVec<[PositionView; 8]> = run
+        .positions
+        .iter()
+        .map(|p| PositionView {
+            selected: matches(p.key.account),
+            debt: book.is_debt(p.key.account),
+        })
+        .collect();
+    let visible = |c: &crate::ledger::HistoryChange<'_>| {
+        let HistorySubject::Position(i) = c.subject else {
+            return false;
+        };
+        c.step.day >= range.0
+            && c.step.day <= range.1
+            && c.step.value != c.before
+            && positions[i].selected
+            && owner
+                .is_none_or(|owner| book.contains(owner, run.positions[i].key.account, c.step.day))
+    };
+    let mut rows = 0;
+    let mut anchors: smallvec::SmallVec<[Anchor; 8]> = smallvec::SmallVec::new();
+    for change in run.histories.changes().filter(visible) {
+        rows += 1;
+        if let HistoryOrigin::Source(anchor) = change.step.origin {
+            anchors.push(anchor);
+        }
+    }
+    let changes = run.histories.changes().filter(visible);
+    // Only source origins need an index. Posted changes carry their exact
+    // logical Journal index, including an immutable prefix.
+    anchors.sort_unstable();
+    anchors.dedup();
+    let mut sources: smallvec::SmallVec<[RegisterSource<'_>; 8]> = smallvec::SmallVec::new();
+    if !anchors.is_empty() {
+        sources.extend(
+            book.events
+                .iter()
+                .filter(|e| anchors.binary_search(&e.anchor).is_ok())
+                .map(RegisterSource::Event),
+        );
+        sources.extend(
+            book.definitions
+                .values()
+                .filter(|d| anchors.binary_search(&d.anchor).is_ok())
+                .map(RegisterSource::Definition),
+        );
+        sources.sort_unstable_by_key(|source| source.anchor());
+    }
+    let mut table = Table::new(
+        snapshot,
+        "Register",
+        &[
+            "Date", "From", "To", "Amount", "Balance", "Account", "Purpose", "Gain",
+        ],
+    );
+    table.rows.reserve(rows);
+    table.cells.reserve(rows * table.columns.len());
+    for change in changes {
+        let HistorySubject::Position(index) = change.subject else {
+            unreachable!()
+        };
+        let key = run.positions[index].key;
+        let Some(delta) = change.step.value.checked_sub(change.before) else {
+            table.diagnostics.push(Diagnostic::error(
+                Code::Overflow,
+                Location::default(),
+                "register change exceeds decimal capacity",
+            ));
+            continue;
+        };
+        let post = match change.step.origin {
+            HistoryOrigin::Posting(index) => Some(&run.postings[index]),
+            _ => None,
+        };
+        let anchor = run
+            .history_anchor(change.step.origin)
+            .expect("history origin is retained by its Run");
+        let source = post
+            .is_none()
+            .then(|| {
+                sources
+                    .binary_search_by_key(&anchor, |source| source.anchor())
+                    .ok()
+                    .map(|index| sources[index])
+            })
+            .flatten();
+        let event = source.and_then(RegisterSource::event);
+        let location = post
+            .map(|p| p.location)
+            .or_else(|| source.map(RegisterSource::location));
+        let from = if event.is_some_and(|e| e.action == Action::Opening) {
+            "opening".into()
+        } else {
+            text(
+                book,
+                post.map_or_else(|| event.map_or(Sym(0), |e| e.from), |p| p.from),
+            )
+        };
+        let to = post.map_or_else(|| event.map_or(Sym(0), |e| e.to), |p| p.to);
+        let purpose = post.map_or_else(|| event.map_or(Sym(0), |e| e.purpose), |p| p.purpose);
+        let gain = post
+            .filter(|p| p.from == key.account || p.object == key.account && delta < Money::ZERO)
+            .map_or(Money::ZERO, |p| p.gain);
+        let (delta, balance) = if positions[index].debt {
+            (-delta, -change.step.value)
+        } else {
+            (delta, change.step.value)
+        };
+        table.push(
+            [
+                date(change.step.day),
+                from,
+                text(book, to),
+                amount(book, Quantity::new(delta, key.unit)),
+                amount(book, Quantity::new(balance, key.unit)),
+                text(book, key.account),
+                text(book, purpose),
+                amount(book, Quantity::new(gain, book.base)),
+            ],
+            Some(anchor),
+            location,
+        );
+    }
+    table
+}
+#[derive(Clone, Copy)]
+enum RegisterSource<'a> {
+    Event(&'a Event),
+    Definition(&'a Definition),
+}
+impl<'a> RegisterSource<'a> {
+    fn anchor(self) -> Anchor {
+        match self {
+            Self::Event(e) => e.anchor,
+            Self::Definition(d) => d.anchor,
+        }
+    }
+    fn location(self) -> Location {
+        match self {
+            Self::Event(e) => e.location,
+            Self::Definition(d) => d.location,
+        }
+    }
+    fn event(self) -> Option<&'a Event> {
+        match self {
+            Self::Event(e) => Some(e),
+            Self::Definition(_) => None,
+        }
+    }
 }

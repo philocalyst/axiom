@@ -41,7 +41,8 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             events: Vec::with_capacity(nodes),
             flows: Vec::new(),
             parts: Vec::new(),
-            promises: Vec::new(),
+            promises: Contracts::default(),
+            loan_schedules: BTreeMap::new(),
             budgets: Vec::new(),
             rules: Vec::new(),
             parameters: BTreeMap::new(),
@@ -50,7 +51,6 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             relaxed: false,
             expressions: Vec::new(),
             taxonomy: BTreeMap::new(),
-            loan_names: std::collections::BTreeSet::new(),
             owners: std::collections::BTreeSet::new(),
             residences: Vec::new(),
             governance: crate::governance::Index::default(),
@@ -126,6 +126,9 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     drop(user_docs);
     book.sources = sources;
     book.libraries = libraries;
+    let (schedules, diagnostics) = crate::ledger::compile_loans(&book);
+    book.loan_schedules = schedules;
+    book.diagnostics.extend(diagnostics);
     book
 }
 struct Compiler<'a> {
@@ -2300,13 +2303,6 @@ impl Compiler<'_> {
             }
         }
 
-        self.book.loan_names = self
-            .book
-            .promises
-            .iter()
-            .filter(|p| p.loan.is_some())
-            .map(|p| p.name)
-            .collect();
         let mut edges: Vec<_> = self
             .book
             .definitions
@@ -2434,25 +2430,24 @@ impl Compiler<'_> {
                         counter: Option<&mut Sym>,
                         location: Location,
                         action: Action| {
-            let debt_end = match action {
-                Action::Opening | Action::Transfer | Action::Exchange => Some(&mut *to),
-                Action::Assert => Some(&mut *from),
-                _ => None,
-            };
-            if let Some(end) = debt_end
-                && let Some(name) = self
-                    .book
-                    .names
-                    .get_in(Namespace::Contract, self.book.names.text(*end))
-                && self
-                    .book
-                    .promises
-                    .iter()
-                    .any(|p| p.name == name && p.loan.is_some())
-            {
-                *end = name;
-            }
+            let loan_endpoints = matches!(
+                action,
+                Action::Opening | Action::Transfer | Action::Exchange | Action::Assert
+            );
             for name in [&mut *from, &mut *to].into_iter().chain(counter) {
+                if loan_endpoints
+                    && let Some(loan) = self
+                        .book
+                        .names
+                        .get_in(Namespace::Contract, self.book.names.text(*name))
+                    && self
+                        .book
+                        .promises
+                        .get(loan)
+                        .is_some_and(|promise| promise.loan.is_some())
+                {
+                    *name = loan;
+                }
                 match resolve(&self.book.names, *name) {
                     Ok(s) => *name = s,
                     Err(code) => problems.push(Diagnostic::error(

@@ -42,6 +42,8 @@ mod holdings;
 mod laws;
 mod loans;
 pub use holdings::{Holding, HoldingKind};
+pub(crate) use loans::compile as compile_loans;
+pub use loans::{LoanEntry, LoanEntryKind, LoanSchedule};
 mod pending;
 mod realization;
 mod reconciliation;
@@ -375,15 +377,22 @@ pub struct TallyKey {
     pub line: Sym,
     pub scope: Sym,
 }
+/// Provenance is a direct relation: immutable source identity or a posting's
+/// logical index, including its shared Journal prefix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HistoryOrigin {
+    Source(Anchor),
+    Posting(usize),
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Step {
     pub day: Day,
     pub value: Money,
-    pub anchor: Anchor,
+    pub origin: HistoryOrigin,
 }
 /// Logical series stay stable when a branch appends inventory positions. Rows
 /// are packed only at freeze; a parent's claim prefix has its own row offset.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Series(usize);
 impl Series {
     fn position(index: usize) -> Self {
@@ -395,11 +404,38 @@ impl Series {
     fn row(self, positions: usize) -> usize {
         self.0 / 2 + if self.0 & 1 == 1 { positions } else { 0 }
     }
+    fn subject(self) -> HistorySubject {
+        if self.0 & 1 == 0 {
+            HistorySubject::Position(self.0 / 2)
+        } else {
+            HistorySubject::Claim(self.0 / 2)
+        }
+    }
+}
+const NO_RECORD: usize = usize::MAX;
+#[derive(Clone, Copy, Debug)]
+struct HistoryRecord {
+    series: Series,
+    previous: usize,
+    step: Step,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HistorySubject {
+    Position(usize),
+    Claim(usize),
+}
+/// A canonical intraday state transition, borrowing its retained history row.
+#[derive(Clone, Copy, Debug)]
+pub struct HistoryChange<'a> {
+    pub subject: HistorySubject,
+    pub step: &'a Step,
+    pub before: Money,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Histories {
-    pub offsets: Vec<usize>,
-    pub steps: Vec<Step>,
+    offsets: Vec<usize>,
+    daily: Vec<usize>,
+    records: Vec<HistoryRecord>,
     /// A forecast branch stores only changes after this immutable prefix.
     pub parent: Option<Arc<Histories>>,
     positions: usize,
@@ -427,17 +463,74 @@ impl Histories {
             .then(|| self.offsets.get(row..=row + 1))
             .flatten()
             .and_then(|range| {
-                let steps = &self.steps[range[0]..range[1]];
-                steps
-                    .partition_point(|s| s.day <= day)
+                let indices = &self.daily[range[0]..range[1]];
+                indices
+                    .partition_point(|&index| self.records[index].step.day <= day)
                     .checked_sub(1)
-                    .map(|index| steps[index].value)
+                    .map(|index| self.records[indices[index]].step.value)
             });
         local.unwrap_or_else(|| {
             self.parent
                 .as_ref()
                 .map_or(Money::ZERO, |parent| parent.lookup(series, day))
         })
+    }
+    /// Prefixes are traversed oldest first without allocating an iterator stack.
+    pub fn changes(&self) -> HistoryChanges<'_> {
+        let mut current = self;
+        let mut depth = 0;
+        while let Some(parent) = current.parent.as_deref() {
+            current = parent;
+            depth += 1;
+        }
+        HistoryChanges {
+            root: self,
+            current,
+            depth,
+            next: 0,
+        }
+    }
+    fn change(&self, index: usize) -> HistoryChange<'_> {
+        let record = &self.records[index];
+        let before = if record.previous != NO_RECORD {
+            self.records[record.previous].step.value
+        } else {
+            self.parent.as_ref().map_or(Money::ZERO, |parent| {
+                parent.lookup(record.series, record.step.day)
+            })
+        };
+        HistoryChange {
+            subject: record.series.subject(),
+            step: &record.step,
+            before,
+        }
+    }
+}
+pub struct HistoryChanges<'a> {
+    root: &'a Histories,
+    current: &'a Histories,
+    depth: usize,
+    next: usize,
+}
+impl<'a> Iterator for HistoryChanges<'a> {
+    type Item = HistoryChange<'a>;
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.next < self.current.records.len() {
+                let index = self.next;
+                self.next += 1;
+                return Some(self.current.change(index));
+            }
+            if self.depth == 0 {
+                return None;
+            }
+            self.depth -= 1;
+            self.current = self.root;
+            for _ in 0..self.depth {
+                self.current = self.current.parent.as_deref().unwrap();
+            }
+            self.next = 0;
+        }
     }
 }
 #[derive(Clone, Debug)]
@@ -488,37 +581,45 @@ impl LoanState {
             payment,
         })
     }
-    /// A pure amortization step, shared by pre-journal reconstruction and facts.
-    fn advance(
+    fn reprice(
         mut self,
-        loan: &Loan,
         owed: Money,
         annual_rate: Money,
         precision: u32,
-        payment: Option<Money>,
-    ) -> Result<(Self, Money, Money), Fault> {
+        limit: u32,
+    ) -> Result<Self, Fault> {
         let rate = annual_rate
             .checked_div(Money::from(12))
             .ok_or_else(Fault::overflow)?;
-        if loan.recast || annual_rate != self.rate {
-            self.payment = annuity(
-                owed,
-                rate,
-                loan.payments.saturating_sub(self.payments).max(1),
-            )
+        self.payment = annuity(owed, rate, limit.saturating_sub(self.payments).max(1))
             .ok_or_else(Fault::overflow)?
             .round_dp(precision);
-            self.rate = annual_rate;
-        }
+        self.rate = annual_rate;
+        Ok(self)
+    }
+    /// One normative payment. The finite expected support supplies its limit.
+    fn advance(
+        mut self,
+        owed: Money,
+        precision: u32,
+        limit: u32,
+    ) -> Result<(Self, Money, Money), Fault> {
+        let rate = self
+            .rate
+            .checked_div(Money::from(12))
+            .ok_or_else(Fault::overflow)?;
         let interest = owed
             .checked_mul(rate)
             .ok_or_else(Fault::overflow)?
             .round_dp(precision);
-        let total = payment
-            .unwrap_or(self.payment)
-            .min(owed.checked_add(interest).ok_or_else(Fault::overflow)?);
+        let total = if self.payments + 1 >= limit {
+            owed.checked_add(interest).ok_or_else(Fault::overflow)?
+        } else {
+            self.payment
+                .min(owed.checked_add(interest).ok_or_else(Fault::overflow)?)
+        };
         let principal = total.checked_sub(interest).ok_or_else(Fault::overflow)?;
-        if principal <= Money::ZERO {
+        if principal < Money::ZERO {
             return Err(Fault::new(
                 Code::InvalidAmount,
                 "payment does not cover interest",
@@ -555,6 +656,12 @@ pub struct Run {
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
+    pub fn history_anchor(&self, origin: HistoryOrigin) -> Option<Anchor> {
+        match origin {
+            HistoryOrigin::Source(anchor) => Some(anchor),
+            HistoryOrigin::Posting(index) => self.postings.get(index).map(|posting| posting.anchor),
+        }
+    }
     pub fn claim_remaining(&self, index: usize, day: Day) -> Money {
         self.histories.claim_at(index, day)
     }
@@ -749,7 +856,7 @@ struct Checkpoint {
 struct Fold<'b> {
     book: &'b Book,
     run: Run,
-    changes: Vec<(Series, Step)>,
+    changes: Vec<HistoryRecord>,
     candidates: Vec<u32>,
     cursors: Vec<usize>,
     machine: laws::RuleMachine,
@@ -784,8 +891,9 @@ pub(crate) fn event_order(event: &Event) -> (Day, u8, u32, u32) {
     let phase = match event.action {
         Action::Split => 0,
         Action::Settle | Action::Void | Action::Returned => 1,
-        Action::Waive if event.from.namespace() != Namespace::Contract => 3,
-        Action::Assert => 4,
+        Action::Installment(_) => 3,
+        Action::Waive if event.from.namespace() != Namespace::Contract => 4,
+        Action::Assert => 5,
         _ => 2,
     };
     (
@@ -817,7 +925,7 @@ pub fn evaluate(book: &Book, at: Day) -> Run {
 }
 /// The forecast supplies additional planned events to precisely the same fold.
 pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans: bool) -> Run {
-    let (mut fold, resolved) = prepare(book, at, additional);
+    let (mut fold, resolved) = prepare(book, at, additional, None);
     let authored = resolved.as_deref().unwrap_or(&book.events);
     fold.advance(merge_events(authored, additional), at, plans, false);
     fold.monitor(at);
@@ -825,8 +933,16 @@ pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans:
     fold.run
 }
 
-fn prepare<'b>(book: &'b Book, at: Day, additional: &[Event]) -> (Fold<'b>, Option<Vec<Event>>) {
+fn prepare<'b>(
+    book: &'b Book,
+    at: Day,
+    additional: &[Event],
+    prefix: Option<Day>,
+) -> (Fold<'b>, Option<Vec<Event>>) {
     let capacity = book.events.len().saturating_add(additional.len());
+    let history_capacity = prefix.map_or(capacity, |through| {
+        book.events.partition_point(|event| event.day <= through)
+    });
     let mut f = Fold {
         book,
         run: Run {
@@ -854,7 +970,7 @@ fn prepare<'b>(book: &'b Book, at: Day, additional: &[Event]) -> (Fold<'b>, Opti
             kept: Journal::default(),
             loans: BTreeMap::new(),
         },
-        changes: Vec::with_capacity(capacity.saturating_mul(2)),
+        changes: Vec::with_capacity(history_capacity.saturating_mul(2)),
         candidates: Vec::new(),
         cursors: Vec::new(),
         machine: laws::RuleMachine::default(),
@@ -914,13 +1030,19 @@ pub(crate) struct Continuation<'b> {
     resolved: Option<Arc<[Event]>>,
     split: usize,
     mark: Checkpoint,
+    change_capacity: usize,
 }
 impl<'b> Continuation<'b> {
     pub fn new(book: &'b Book, start: Day, at: Day, additional: &[Event]) -> Self {
-        let (mut fold, resolved) = prepare(book, at, additional);
+        let (mut fold, resolved) = prepare(book, at, additional, Some(start));
         let resolved: Option<Arc<[Event]>> = resolved.map(Arc::from);
         let authored = resolved.as_deref().unwrap_or(&book.events);
         let split = authored.partition_point(|event| event.day <= start);
+        let change_capacity = authored
+            .len()
+            .saturating_sub(split)
+            .saturating_add(additional.len())
+            .saturating_mul(2);
         fold.advance(authored[..split].iter(), start, true, false);
         fold.freeze();
         let parent = Arc::new(std::mem::take(&mut fold.run.histories));
@@ -942,9 +1064,13 @@ impl<'b> Continuation<'b> {
             resolved,
             split,
             mark,
+            change_capacity,
         }
     }
     pub fn with_events<R>(&mut self, additional: &[Event], read: impl FnOnce(&Run) -> R) -> R {
+        // Empty branch buffers clone without allocating; each worker reserves
+        // its suffix once, rather than pinning future capacity in the prefix.
+        self.fold.changes.reserve(self.change_capacity);
         let authored = self.resolved.as_deref().unwrap_or(&self.fold.book.events);
         let at = self.fold.run.at;
         self.fold.advance(
@@ -956,9 +1082,12 @@ impl<'b> Continuation<'b> {
         self.fold.monitor(at);
         self.fold.freeze();
         let value = read(&self.fold.run);
+        // Return the moved branch tape before undo truncates it, retaining its
+        // capacity for the next path. The immutable parent is never moved.
+        self.fold.changes = std::mem::take(&mut self.fold.run.histories.records);
         self.fold.rollback(self.mark);
         self.fold.run.histories.offsets.clear();
-        self.fold.run.histories.steps.clear();
+        self.fold.run.histories.daily.clear();
         value
     }
 }
@@ -1147,30 +1276,32 @@ impl Fold<'_> {
         self.run.index.insert(key, i);
         i
     }
-    fn record(&mut self, p: usize, day: Day, anchor: Anchor) {
-        self.changes.push((
-            Series::position(p),
-            Step {
+    fn record(&mut self, p: usize, day: Day, origin: HistoryOrigin) {
+        self.changes.push(HistoryRecord {
+            series: Series::position(p),
+            previous: NO_RECORD,
+            step: Step {
                 day,
                 value: self.run.positions[p].balance,
-                anchor,
+                origin,
             },
-        ));
+        });
     }
-    fn record_claim(&mut self, index: usize, day: Day, anchor: Anchor) {
-        self.changes.push((
-            Series::claim(index),
-            Step {
+    fn record_claim(&mut self, index: usize, day: Day, origin: HistoryOrigin) {
+        self.changes.push(HistoryRecord {
+            series: Series::claim(index),
+            previous: NO_RECORD,
+            step: Step {
                 day,
                 value: self.run.claims[index].remaining,
-                anchor,
+                origin,
             },
-        ));
+        });
     }
-    fn add_claim(&mut self, claim: Claim) {
-        let (index, day, anchor) = (self.run.claims.len(), claim.made, claim.anchor);
+    fn add_claim(&mut self, claim: Claim, origin: HistoryOrigin) {
+        let (index, day) = (self.run.claims.len(), claim.made);
         self.run.claims.push(claim);
-        self.record_claim(index, day, anchor);
+        self.record_claim(index, day, origin);
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
         match e.action {
@@ -1178,11 +1309,11 @@ impl Fold<'_> {
                 match self
                     .book
                     .promises
-                    .iter()
-                    .position(|p| p.name == e.to && p.loan.is_some())
+                    .index_of(e.to)
+                    .filter(|&index| self.book.promises[index].loan.is_some())
                 {
                     Some(index) => self.begin_loan(index, loans::LoanStart::Written(e)),
-                    None => self.opening(e),
+                    None => self.opening(e, HistoryOrigin::Source(e.anchor)),
                 }
             }
             Action::Compound(id) => self.compound(e, id),
@@ -1208,7 +1339,7 @@ impl Fold<'_> {
                 Ok(())
             }
             Action::Assert => self.assert(e),
-            Action::Claim => self.claim(e),
+            Action::Claim => self.claim(e, HistoryOrigin::Source(e.anchor)),
             Action::Measure => {
                 let q = e
                     .quantity
@@ -1232,7 +1363,7 @@ impl Fold<'_> {
                 Ok(())
             }
             Action::Settle | Action::Void | Action::Returned => self.lifecycle(e),
-            Action::Keep => self.keep(e),
+            Action::Keep | Action::Installment(_) => self.keep(e),
             Action::Split => self.split(e),
             Action::Waive if self.book.text(e.from).starts_with('^') => self.write_off(e),
             Action::Change | Action::End | Action::Waive => Ok(()),
@@ -1270,11 +1401,7 @@ impl Fold<'_> {
                     units.next().is_none().then_some(first)
                 },
                 |account, value| {
-                    if book.is_a(account, "debt") || book.loan_names.contains(&account) {
-                        -value
-                    } else {
-                        value
-                    }
+                    if book.is_debt(account) { -value } else { value }
                 },
                 |unit| book.precision(unit),
             )
@@ -1332,7 +1459,7 @@ impl Fold<'_> {
         }
         Ok(())
     }
-    fn opening(&mut self, e: &Event) -> Result<(), Fault> {
+    fn opening(&mut self, e: &Event, origin: HistoryOrigin) -> Result<(), Fault> {
         let quantity = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "opening needs a quantity"))?;
@@ -1355,7 +1482,7 @@ impl Fold<'_> {
                 "opening acquisition date is after the opening",
             ));
         }
-        let debt = self.book.is_a(e.to, "debt") || self.book.loan_names.contains(&e.to);
+        let debt = self.book.is_debt(e.to);
         let value = if debt {
             -quantity.value
         } else {
@@ -1410,7 +1537,7 @@ impl Fold<'_> {
                 .parcels
                 .push(&mut self.run.positions, seed, &mut self.undo)?;
         }
-        self.record(position, e.day, e.anchor);
+        self.record(position, e.day, origin);
         if self.book.is_asset(e.to) {
             if quantity.unit != e.to || quantity.value != Money::ONE {
                 return Err(Fault::new(
@@ -1590,19 +1717,25 @@ impl Fold<'_> {
         if let Some((asset, true)) = capital {
             self.pre_disposal(asset, e.day)?;
         }
-        let Some(mut movement) = self.move_inventory(e, cost)? else {
+        let posting = self.run.postings.len();
+        let Some(mut movement) = self.move_inventory(e, cost, posting)? else {
             return Ok(None);
         };
         if let Some((asset, incoming)) = capital {
             if incoming {
-                self.sell_asset(asset, e, &mut movement)?;
+                self.sell_asset(asset, e, &mut movement, posting)?;
             } else {
-                self.capitalize_asset(asset, e)?;
+                self.capitalize_asset(asset, e, posting)?;
             }
         }
         Ok(Some(movement))
     }
-    fn move_inventory(&mut self, e: &Event, cost: Money) -> Result<Option<Movement>, Fault> {
+    fn move_inventory(
+        &mut self,
+        e: &Event,
+        cost: Money,
+        posting: usize,
+    ) -> Result<Option<Movement>, Fault> {
         if self.book.is_asset(e.from) || self.book.is_asset(e.to) {
             return Err(Fault::new(
                 Code::WrongKind,
@@ -1689,18 +1822,8 @@ impl Fold<'_> {
                     .ok_or_else(Fault::overflow)
             })
             .transpose()?;
-        let source_debt = self.book.is_a(e.from, "debt")
-            || self
-                .book
-                .promises
-                .iter()
-                .any(|p| p.name == e.from && p.loan.is_some());
-        let destination_debt = self.book.is_a(e.to, "debt")
-            || self
-                .book
-                .promises
-                .iter()
-                .any(|p| p.name == e.to && p.loan.is_some());
+        let source_debt = self.book.is_debt(e.from);
+        let destination_debt = self.book.is_debt(e.to);
         let mut takes = SmallVec::<[Take; 4]>::new();
         let basis =
             if !from_owned && (growth || self.property(e.to, "basis", e.day) == Some("zero")) {
@@ -1825,7 +1948,7 @@ impl Fold<'_> {
         if let Some(p) = from {
             self.save_position(p);
             self.run.positions[p].balance = new_from.unwrap();
-            self.record(p, e.day, e.anchor);
+            self.record(p, e.day, HistoryOrigin::Posting(posting));
         }
         if let Some(p) = to {
             self.save_position(p);
@@ -1925,7 +2048,7 @@ impl Fold<'_> {
                         .push(&mut self.run.positions, seed, &mut self.undo)?;
                 }
             }
-            self.record(p, e.day, e.anchor);
+            self.record(p, e.day, HistoryOrigin::Posting(posting));
         }
         if exchange {
             if let Some(price) = e.price {
@@ -1948,6 +2071,7 @@ impl Fold<'_> {
         if to_owned && !destination_debt && (realizes || exchange || !from_owned || source_debt) {
             self.match_pending_carries(e.to, incoming.unit, e.day)?;
         }
+        debug_assert_eq!(posting, self.run.postings.len());
         self.run.postings.push(Posting {
             day: e.day,
             from: e.from,
@@ -1964,7 +2088,7 @@ impl Fold<'_> {
             covers: e.covers,
         });
         if !e.reversal {
-            self.pay_claims(e, incoming)?;
+            self.pay_claims(e, incoming, HistoryOrigin::Posting(posting))?;
         }
         if e.due.is_some() && !to_owned && from_owned {
             let mut claim = e.clone();
@@ -1972,7 +2096,7 @@ impl Fold<'_> {
             claim.from = e.to;
             claim.to = e.from;
             claim.quantity = Some(out);
-            self.claim(&claim)?;
+            self.claim(&claim, HistoryOrigin::Posting(posting))?;
         }
         Ok(Some(movement))
     }
@@ -2014,7 +2138,7 @@ impl Fold<'_> {
             };
             self.undo.push(Undo::Claim(index, claim.remaining));
             self.run.claims[index].remaining = Money::ZERO;
-            self.record_claim(index, event.day, event.anchor);
+            self.record_claim(index, event.day, HistoryOrigin::Source(event.anchor));
             self.run.written_off.push(off);
         }
         if !found {
@@ -2035,7 +2159,7 @@ impl Fold<'_> {
         }
         Ok(())
     }
-    fn claim(&mut self, e: &Event) -> Result<(), Fault> {
+    fn claim(&mut self, e: &Event, origin: HistoryOrigin) -> Result<(), Fault> {
         let q = e.quantity.ok_or_else(|| {
             Fault::new(
                 Code::InvalidAmount,
@@ -2048,21 +2172,24 @@ impl Fold<'_> {
                 "claim amount must be nonnegative and fit its commodity precision",
             ));
         }
-        self.add_claim(Claim {
-            anchor: e.anchor,
-            debtor: e.from,
-            creditor: e.to,
-            amount: q,
-            remaining: q.value,
-            due: e.due.unwrap_or(e.day),
-            made: e.day,
-            purpose: e.purpose,
-            codes: e.codes.clone(),
-            location: e.location,
-        });
+        self.add_claim(
+            Claim {
+                anchor: e.anchor,
+                debtor: e.from,
+                creditor: e.to,
+                amount: q,
+                remaining: q.value,
+                due: e.due.unwrap_or(e.day),
+                made: e.day,
+                purpose: e.purpose,
+                codes: e.codes.clone(),
+                location: e.location,
+            },
+            origin,
+        );
         Ok(())
     }
-    fn pay_claims(&mut self, e: &Event, q: Quantity) -> Result<(), Fault> {
+    fn pay_claims(&mut self, e: &Event, q: Quantity, origin: HistoryOrigin) -> Result<(), Fault> {
         let mut amount = q.value;
         let from_owned = self.book.owned(e.from);
         let to_owned = self.book.owned(e.to);
@@ -2128,7 +2255,7 @@ impl Fold<'_> {
                 amount: paid,
                 cause: e.cause,
             });
-            self.record_claim(i, e.day, e.anchor);
+            self.record_claim(i, e.day, origin);
         }
         Ok(())
     }
@@ -2175,7 +2302,7 @@ impl Fold<'_> {
                 ));
             }
             self.run.claims[index].remaining = remaining;
-            self.record_claim(index, day, payment);
+            self.record_claim(index, day, HistoryOrigin::Source(payment));
             self.run.settlements.push(Settlement {
                 claim,
                 payment,
@@ -2214,22 +2341,20 @@ impl Fold<'_> {
     }
     fn keep(&mut self, e: &Event) -> Result<(), Fault> {
         let supplied_from = self.run.postings.len();
-        let index = self
-            .book
-            .promises
-            .iter()
-            .position(|p| p.name == e.from)
-            .ok_or_else(|| {
-                Fault::new(
-                    Code::UnknownName,
-                    format!("`{}` is not a contract", self.book.text(e.from)),
-                )
-            })?;
+        let index = self.book.promises.index_of(e.from).ok_or_else(|| {
+            Fault::new(
+                Code::UnknownName,
+                format!("`{}` is not a contract", self.book.text(e.from)),
+            )
+        })?;
         let p = &self.book.promises[index];
         let due = match loans::ContractAction::resolve(self.book, p, e)? {
             loans::ContractAction::Start(start) => return self.begin_loan(index, start),
             loans::ContractAction::Installment(due) => due,
         };
+        if p.loan.is_some() && self.book.loan_schedules[&p.name].payment(due).is_none() {
+            return Ok(()); // An exhausted stream cannot post another installment.
+        }
         self.resolve_promise(index, due, e.day, true)?;
         self.run.kept.push(Kept {
             contract: p.name,
@@ -2256,33 +2381,31 @@ impl Fold<'_> {
                 .map_err(|code| Fault::new(code, "contract amount exceeds decimal capacity"))?,
         };
         event.quantity = Some(amount);
-        if let Some(loan) = &p.loan {
+        if p.loan.is_some() {
             self.undo
                 .push(Undo::Loan(p.name, self.run.loans.get(&p.name).copied()));
-            let debt = self.position(p.name, p.amount.unit);
-            let state = *self.run.loans.get(&p.name).ok_or_else(|| {
-                Fault::new(
-                    Code::Inference,
-                    "loan needs an origination or a scheduled opening",
-                )
-            })?;
-            let owed = -self.run.positions[debt].balance;
-            if owed <= Money::ZERO {
-                return Ok(());
-            }
+            let expected = *self.book.loan_schedules[&p.name].payment(due).unwrap();
             if e.quantity.is_some_and(|q| q.unit != p.amount.unit) {
                 return Err(Fault::new(
                     Code::UnitMismatch,
                     "loan payment unit differs from its principal",
                 ));
             }
-            let (state, interest, principal) = state.advance(
-                loan,
-                owed,
-                loan.rate_at(self.book, p.name, e.day),
-                self.book.precision(p.amount.unit),
-                e.quantity.map(|q| q.value),
-            )?;
+            let total = e
+                .quantity
+                .map(|q| q.value)
+                .unwrap_or(expected.interest + expected.principal);
+            if total < Money::ZERO {
+                return Err(Fault::new(
+                    Code::InvalidAmount,
+                    "loan payment must be nonnegative",
+                ));
+            }
+            let interest = expected.interest.min(total);
+            let principal = total.checked_sub(interest).ok_or_else(Fault::overflow)?;
+            let state = self.book.loan_schedules[&p.name]
+                .before(self.book, p, due.add_days(1).unwrap_or(Day::MAX))?
+                .1;
             let mut charge = event.clone();
             charge.to = p.party;
             charge.quantity = Some(Quantity::new(interest, p.amount.unit));
@@ -2367,7 +2490,7 @@ impl Fold<'_> {
         for (i, q) in balances {
             self.save_position(i);
             self.run.positions[i].balance = q;
-            self.record(i, e.day, e.anchor);
+            self.record(i, e.day, HistoryOrigin::Source(e.anchor));
         }
         Ok(())
     }
@@ -2387,7 +2510,7 @@ impl Fold<'_> {
         let from = previous
             .and_then(|day| day.add_days(1))
             .unwrap_or_else(|| book.observation_start().unwrap_or(found).max(terms.start));
-        for owed in book.scheduled_days(terms, from, due) {
+        for owed in book.occurrence_days(terms, from, due) {
             if !(kept && owed == due) && terms.incoming && terms.deadline.is_some() {
                 self.claim_missed(promise, owed, found)?;
             }
@@ -2410,18 +2533,21 @@ impl Fold<'_> {
         hash.update(&due.epoch_days().to_le_bytes());
         let mut anchor = Anchor::default();
         anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-        self.add_claim(Claim {
-            anchor,
-            debtor: terms.party,
-            creditor: self.book.owner(terms.holding),
-            amount,
-            remaining: amount.value,
-            due,
-            made: found,
-            purpose: terms.purpose,
-            codes: Codes::One(terms.name),
-            location: terms.location,
-        });
+        self.add_claim(
+            Claim {
+                anchor,
+                debtor: terms.party,
+                creditor: self.book.owner(terms.holding),
+                amount,
+                remaining: amount.value,
+                due,
+                made: found,
+                purpose: terms.purpose,
+                codes: Codes::One(terms.name),
+                location: terms.location,
+            },
+            HistoryOrigin::Source(anchor),
+        );
         Ok(())
     }
     fn monitor(&mut self, at: Day) {
@@ -2441,7 +2567,7 @@ impl Fold<'_> {
                 .peekable();
             let mut missed = 0;
             let mut since = None;
-            for due in self.book.scheduled_days(p, from, at) {
+            for due in self.book.occurrence_days(p, from, at) {
                 if !self.frontiers[index].is_some_and(|last| due <= last)
                     && !p.missed_on(due).is_some_and(|found| found <= at)
                 {
@@ -2473,52 +2599,50 @@ impl Fold<'_> {
         }
     }
     fn freeze(&mut self) {
+        debug_assert!(
+            self.changes
+                .iter()
+                .filter(|r| r.series.0 & 1 == 0)
+                .map(|r| r.step.day)
+                .is_sorted(),
+            "canonical position changes follow the dated agenda"
+        );
         let positions = self.run.positions.len();
         let count = positions + self.run.claims.len();
-        self.run.histories.positions = positions;
-        let mut offsets = std::mem::take(&mut self.run.histories.offsets);
-        offsets.clear();
-        offsets.resize(count + 1, 0);
-        for &(series, _) in &self.changes {
-            let position = series.row(positions);
-            offsets[position + 1] += 1;
-        }
-        for i in 1..offsets.len() {
-            offsets[i] += offsets[i - 1];
-        }
+        let history = &mut self.run.histories;
+        history.positions = positions;
+        history.offsets.clear();
+        history.offsets.resize(count + 1, 0);
         self.cursors.clear();
-        self.cursors.extend_from_slice(&offsets[..count]);
-        let empty = Step {
-            day: Day::EPOCH,
-            value: Money::ZERO,
-            anchor: Anchor::default(),
-        };
-        let mut steps = std::mem::take(&mut self.run.histories.steps);
-        steps.resize(self.changes.len(), empty);
-        for &(series, step) in &self.changes {
-            let position = series.row(positions);
-            steps[self.cursors[position]] = step;
-            self.cursors[position] += 1;
-        }
-        let mut write = 0;
-        for position in 0..count {
-            let start = offsets[position];
-            let end = offsets[position + 1];
-            offsets[position] = write;
-            for read in start..end {
-                let step = steps[read];
-                if write > offsets[position] && steps[write - 1].day == step.day {
-                    steps[write - 1] = step;
-                } else {
-                    steps[write] = step;
-                    write += 1;
-                }
+        self.cursors.resize(count, NO_RECORD);
+        // Changes for each logical series are chronological. Link every raw
+        // record, while counting just the distinct end-of-day lookup slots.
+        for index in 0..self.changes.len() {
+            let record = self.changes[index];
+            let row = record.series.row(positions);
+            let previous = self.cursors[row];
+            if previous == NO_RECORD || self.changes[previous].step.day != record.step.day {
+                history.offsets[row + 1] += 1;
             }
+            self.changes[index].previous = previous;
+            self.cursors[row] = index;
         }
-        offsets[count] = write;
-        steps.truncate(write);
-        self.run.histories.offsets = offsets;
-        self.run.histories.steps = steps;
+        for i in 1..history.offsets.len() {
+            history.offsets[i] += history.offsets[i - 1];
+        }
+        self.cursors.copy_from_slice(&history.offsets[..count]);
+        history.daily.resize(history.offsets[count], 0);
+        for (index, record) in self.changes.iter().enumerate() {
+            let row = record.series.row(positions);
+            let same_day = record.previous != NO_RECORD
+                && self.changes[record.previous].step.day == record.step.day;
+            if !same_day {
+                self.cursors[row] += 1;
+            }
+            history.daily[self.cursors[row] - 1] = index;
+        }
+        // The only retained Step array is the chronological tape itself.
+        history.records = std::mem::take(&mut self.changes);
     }
 }
 /// Level payment; a zero-rate loan has the continuous limiting value P / n.
@@ -2628,7 +2752,28 @@ mod continuation_tests {
                 )
             })
             .collect();
-        serde_json::json!({"balances":balances,"parcels":parcels,"postings":run.postings,
+        let history: Vec<_> = run
+            .histories
+            .changes()
+            .map(|change| {
+                let subject = match change.subject {
+                    HistorySubject::Position(i) => (false, i),
+                    HistorySubject::Claim(i) => (true, i),
+                };
+                (
+                    subject,
+                    change.step.day,
+                    change.step.value,
+                    change.before,
+                    run.history_anchor(change.step.origin).unwrap(),
+                    match change.step.origin {
+                        HistoryOrigin::Source(_) => None,
+                        HistoryOrigin::Posting(index) => Some(index),
+                    },
+                )
+            })
+            .collect();
+        serde_json::json!({"history":history,"balances":balances,"parcels":parcels,"postings":run.postings,
             "claims":run.claims,"settlements":run.settlements,"written_off":run.written_off,"effects":run.effects,"statements":run.statements,"realizations":run.realizations,"adjustments":run.adjustments,"carries":run.pending_carries.iter().collect::<Vec<_>>(),
             "diagnostics":run.diagnostics,"pending":pending,"rates":run.rates.iter().collect::<Vec<_>>(),
             "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans,
@@ -2690,5 +2835,138 @@ mod continuation_tests {
                 "improvement cost {cost}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tape_tests {
+    use super::*;
+    fn day(s: &str) -> Day {
+        s.parse().unwrap()
+    }
+    fn record(series: usize, date: &str, value: i32) -> HistoryRecord {
+        HistoryRecord {
+            series: Series(series),
+            previous: NO_RECORD,
+            step: Step {
+                day: day(date),
+                value: Money::from(value),
+                origin: HistoryOrigin::Source(Anchor([value as u8; 16])),
+            },
+        }
+    }
+    #[test]
+    fn deep_prefixes_keep_logical_claim_identity_and_first_local_baselines() {
+        let root = Histories {
+            positions: 1,
+            offsets: vec![0, 1, 2],
+            daily: vec![0, 1],
+            records: vec![record(0, "2025-01-01", 100), record(1, "2025-01-01", 300)],
+            parent: None,
+        };
+        let middle = Histories {
+            positions: 2,
+            offsets: vec![0, 0, 1, 2],
+            daily: vec![0, 1],
+            records: vec![record(2, "2025-02-01", 20), record(1, "2025-02-02", 250)],
+            parent: Some(Arc::new(root)),
+        };
+        let leaf = Histories {
+            positions: 3,
+            offsets: vec![0, 0, 0, 1, 2],
+            daily: vec![0, 1],
+            records: vec![record(4, "2025-03-01", 10), record(1, "2025-03-02", 200)],
+            parent: Some(Arc::new(middle)),
+        };
+        for (date, value) in [
+            ("2025-01-01", 300),
+            ("2025-02-03", 250),
+            ("2025-03-03", 200),
+        ] {
+            assert_eq!(leaf.claim_at(0, day(date)), Money::from(value));
+        }
+        assert_eq!(leaf.at(0, day("2025-03-03")), Money::from(100));
+        let claims: Vec<_> = leaf
+            .changes()
+            .filter(|c| matches!(c.subject, HistorySubject::Claim(0)))
+            .map(|c| (c.before, c.step.value))
+            .collect();
+        assert_eq!(
+            claims,
+            [
+                (Money::ZERO, Money::from(300)),
+                (Money::from(300), Money::from(250)),
+                (Money::from(250), Money::from(200))
+            ]
+        );
+        assert_eq!(leaf.changes().count(), 6);
+    }
+    #[test]
+    fn future_history_capacity_is_reserved_by_the_worker_not_the_immutable_prefix() {
+        let mut text = String::from(
+            "account checking : bank\naccount savings : bank\nopening 2025-01-01\n  checking 1000 USD\n",
+        );
+        for i in 0..10_000 {
+            text.push_str(&format!(
+                "2025-02-01 checking -> savings 0.01 USD ^future-{i}\n"
+            ));
+        }
+        let mut book = crate::compile(vec![Source::new("axiom.ax", text)]);
+        let program: Vec<_> = book.events.drain(1..).collect();
+        let mut branch = Continuation::new(&book, day("2025-01-31"), day("2025-02-28"), &program);
+        let prefix = branch.fold.run.histories.parent.as_ref().unwrap();
+        assert_eq!(prefix.records.len(), 1);
+        assert!(prefix.records.capacity() <= 2);
+        assert_eq!(branch.fold.changes.capacity(), 0);
+        let original = branch.with_events(&program, |run| {
+            (
+                run.histories.records.as_ptr(),
+                run.histories.records.capacity(),
+            )
+        });
+        assert!(original.1 >= 20_000);
+        println!(
+            "{}",
+            serde_json::json!({"variant":"tape_usize","record_bytes":std::mem::size_of::<HistoryRecord>(),"parent_records_capacity":branch.fold.run.histories.parent.as_ref().unwrap().records.capacity(),"parent_daily_capacity":branch.fold.run.histories.parent.as_ref().unwrap().daily.capacity(),"branch_records_capacity":branch.fold.changes.capacity(),"branch_daily_capacity":branch.fold.run.histories.daily.capacity()})
+        );
+        assert_eq!(
+            branch.with_events(&program, |run| (
+                run.histories.records.as_ptr(),
+                run.histories.records.capacity()
+            )),
+            original
+        );
+    }
+    #[test]
+    fn forecast_tape_returns_to_branch_storage_and_reuses_capacity() {
+        let mut book = crate::compile(vec![Source::new(
+            "axiom.ax",
+            "account checking : bank\nopening 2025-01-01\n  checking 100 USD\n2025-02-01 checking -> vendor 10 USD\n",
+        )]);
+        let program: Vec<_> = book.events.drain(1..).collect();
+        let mut branch = Continuation::new(&book, day("2025-01-31"), day("2025-02-28"), &program);
+        let parent = Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap());
+        let first = branch.with_events(&program, |run| {
+            (
+                run.histories.records.as_ptr(),
+                run.histories.records.capacity(),
+                run.histories.changes().count(),
+            )
+        });
+        assert_eq!(branch.fold.changes.as_ptr(), first.0);
+        assert_eq!(branch.fold.changes.capacity(), first.1);
+        assert!(branch.fold.changes.is_empty());
+        let second = branch.with_events(&program, |run| {
+            (
+                run.histories.records.as_ptr(),
+                run.histories.records.capacity(),
+                run.histories.changes().count(),
+            )
+        });
+        assert_eq!(first, second);
+        assert_eq!(
+            Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap()),
+            parent
+        );
     }
 }

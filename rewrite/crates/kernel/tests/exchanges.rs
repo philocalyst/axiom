@@ -14,14 +14,14 @@ fn clean(s: &Snapshot) {
 }
 fn balance(s: &Snapshot, a: &str, u: &str) -> Money {
     s.run().balance(
-        s.book.names.get(a).unwrap(),
-        s.book.names.get(u).unwrap(),
-        s.at,
+        s.book().names.get(a).unwrap(),
+        s.book().names.get(u).unwrap(),
+        s.at(),
     )
 }
 fn lots(s: &Snapshot, a: &str, u: &str) -> Vec<(Money, Money)> {
-    let a = s.book.names.get(a).unwrap();
-    let u = s.book.names.get(u).unwrap();
+    let a = s.book().names.get(a).unwrap();
+    let u = s.book().names.get(u).unwrap();
     s.run()
         .parcels
         .live()
@@ -170,9 +170,9 @@ fn header_basis_does_not_give_fee_cash_the_assets_basis() {
         .run()
         .postings
         .iter()
-        .find(|p| s.book.text(p.purpose) == "fees")
+        .find(|p| s.book().text(p.purpose) == "fees")
         .unwrap();
-    assert_eq!(s.book.text(fee.from), "assets/checking");
-    assert_eq!(s.book.text(fee.to), "assets/broker");
-    assert_eq!(fee.quantity, Quantity::new(m("5"), s.book.base));
+    assert_eq!(s.book().text(fee.from), "assets/checking");
+    assert_eq!(s.book().text(fee.to), "assets/broker");
+    assert_eq!(fee.quantity, Quantity::new(m("5"), s.book().base));
 }

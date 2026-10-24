@@ -68,12 +68,12 @@ pub fn render_diagnostics(
     use ariadne::{Config, Label, Report, ReportKind};
     let mut cache = ariadne::sources(
         snapshot
-            .book
+            .book()
             .all_sources()
             .map(|s| (s.path.clone(), s.text.to_string())),
     );
     for d in diagnostics {
-        let Some(source) = snapshot.book.source(d.location.file) else {
+        let Some(source) = snapshot.book().source(d.location.file) else {
             continue;
         };
         let span = (source.path.clone(), d.location.span.range());
@@ -92,7 +92,7 @@ pub fn render_diagnostics(
             .with_message(&d.message)
             .with_label(Label::new(span).with_message(&d.message));
         for related in &d.related {
-            if let Some(source) = snapshot.book.source(related.file) {
+            if let Some(source) = snapshot.book().source(related.file) {
                 report = report.with_label(
                     Label::new((source.path.clone(), related.span.range()))
                         .with_message("defined here"),

@@ -42,11 +42,7 @@ impl Fold<'_> {
         if !self.book.is_asset(event.object) || !self.book.is_a(event.purpose, "capital") {
             return None;
         }
-        let asset_side = |account| {
-            self.book.owned(account)
-                && !self.book.is_a(account, "debt")
-                && !self.book.loan_names.contains(&account)
-        };
+        let asset_side = |account| self.book.owned(account) && !self.book.is_debt(account);
         let from = asset_side(event.from);
         let to = asset_side(event.to);
         let holding = if to { event.to } else { event.from };
@@ -108,7 +104,12 @@ impl Fold<'_> {
         });
         Ok(())
     }
-    pub(super) fn capitalize_asset(&mut self, asset: Sym, event: &Event) -> Result<(), Fault> {
+    pub(super) fn capitalize_asset(
+        &mut self,
+        asset: Sym,
+        event: &Event,
+        posting: usize,
+    ) -> Result<(), Fault> {
         let quantity = event
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "capital payment needs an amount"))?;
@@ -129,7 +130,7 @@ impl Fold<'_> {
             opening.quantity = Some(Quantity::new(Money::ONE, asset));
             opening.basis = Some(Quantity::new(cost, self.book.base));
             opening.acquired = Some(event.day);
-            self.opening(&opening)?;
+            self.opening(&opening, HistoryOrigin::Posting(posting))?;
         }
         Ok(())
     }
@@ -138,6 +139,7 @@ impl Fold<'_> {
         asset: Sym,
         event: &Event,
         movement: &mut Movement,
+        posting: usize,
     ) -> Result<(), Fault> {
         let (position, _) = self.asset_parcel(asset)?;
         let mut disposal = event.clone();
@@ -159,11 +161,13 @@ impl Fold<'_> {
         self.consume_lots(&takes)?;
         self.save_position(position);
         self.run.positions[position].balance = Money::ZERO;
-        self.record(position, event.day, event.anchor);
+        self.record(position, event.day, HistoryOrigin::Posting(posting));
         self.rate((asset, self.book.base), event.day, proceeds, event.anchor);
-        if let Some(posting) = self.run.postings.last_mut() {
-            posting.gain = movement.gain;
-        }
+        self.run
+            .postings
+            .get_mut(posting)
+            .expect("the asset's new posting is mutable")
+            .gain = movement.gain;
         Ok(())
     }
     pub(super) fn consume_asset_part(

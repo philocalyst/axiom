@@ -122,10 +122,10 @@ pub fn import_csv(snapshot: &Snapshot, input: impl std::io::Read) -> Result<Impo
     let external_id = column("id");
     let mut occurrences = BTreeMap::<[u8; 32], u32>::new();
     let mut known: BTreeSet<String> = snapshot
-        .book
+        .book()
         .events
         .iter()
-        .flat_map(|e| e.codes.iter().map(|s| snapshot.book.text(*s).to_string()))
+        .flat_map(|e| e.codes.iter().map(|s| snapshot.book().text(*s).to_string()))
         .collect();
     let mut out = Import {
         added: 0,
@@ -156,7 +156,7 @@ pub fn import_csv(snapshot: &Snapshot, input: impl std::io::Read) -> Result<Impo
         }
         let unit = unit
             .and_then(|i| record.get(i))
-            .unwrap_or(snapshot.book.text(snapshot.book.base));
+            .unwrap_or(snapshot.book().text(snapshot.book().base));
         if !unit
             .bytes()
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.')
@@ -207,11 +207,11 @@ pub fn import_csv(snapshot: &Snapshot, input: impl std::io::Read) -> Result<Impo
         ));
         out.added += 1;
     }
-    let mut sources = snapshot.book.sources.clone();
+    let mut sources = snapshot.book().sources.clone();
     sources.push(Source::new("__import__.ax", out.text.clone()));
-    let candidate = Snapshot::new(sources, snapshot.at);
+    let candidate = Snapshot::new(sources, snapshot.at());
     if candidate
-        .book
+        .book()
         .diagnostics
         .iter()
         .any(|d| d.severity == axiom_kernel::Severity::Error)

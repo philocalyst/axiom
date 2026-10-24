@@ -14,7 +14,7 @@ Statements retain their reconciliation windows. An ordinary discrepancy carries 
 
 Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings.
 
-Loan advances, debt openings and installments are separate causal transitions. Funding installs cash and debt before laws run; reconstructed openings join the dated agenda and cannot leak into earlier state. Runtime field access follows values through local aliases and owner/kind chains. Full loan lifecycle and static type-checking parity remain unfinished.
+Loan advances, debt openings and installments are separate causal transitions. Funding installs cash and debt before laws run; reconstructed openings join the dated agenda and cannot leak into earlier state. Runtime field access follows values through local aliases and owner/kind chains. Expected installments compile separately from observed debt; forecasts, agenda, contract amounts and missed monitoring share their finite support. Full loan reset/index policy and static type-checking parity remain unfinished.
 
 Physical assets retain one parcel and flat attributable cost components. Improvements change basis without adding quantity. Depreciation shares the existing exact cumulative allocator, and a sale closes its terminal service period before one aggregate gain. `parts` exposes original cost, remaining basis and provenance through the CLI and browser. Full asset, tax and language compatibility remains unfinished.
 
@@ -58,7 +58,7 @@ let diagnostics = &book.run().diagnostics;
 let balances = book.query(&Query::default());
 ```
 
-`Snapshot` owns its source bytes through `Arc<str>`, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
+`Snapshot` owns its source bytes through `Arc<str>`, protects its cached inputs behind `book()`, `at()` and `revision()` accessors, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
 
 ## Structure and evidence
 
