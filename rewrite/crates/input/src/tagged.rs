@@ -154,7 +154,7 @@ pub(super) fn read<'a>(text: &'a str, format: &StatementFormat) -> Result<Statem
     let mut stack: Vec<Frame<'a>> = Vec::new();
     let mut serial = 0;
     let mut record_depth = None;
-    let mut records = Vec::new();
+    let mut records = Records::borrowing(text)?;
     let mut roots = 0;
     let shape = format.records.as_ref().unwrap();
     let record_name = &shape.record;
@@ -286,7 +286,7 @@ pub(super) fn read<'a>(text: &'a str, format: &StatementFormat) -> Result<Statem
                     records.push(
                         plan.record(|i| cells.get(i).map(|cell| cell.value.clone()), row)
                             .with_context(|| format!("statement record {row}"))?,
-                    );
+                    )?;
                     record_depth = None;
                 }
                 stack.pop().context("unexpected empty element")?;

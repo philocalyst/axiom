@@ -14,6 +14,13 @@ use winnow::{ModalResult, Parser, combinator::alt, token::take_while};
 
 mod style;
 
+/// Decode a quoted literal, borrowing its bytes when no escapes need expansion.
+pub fn decode_string(text: &str) -> Result<Cow<'_, str>, serde_json::Error> {
+    #[derive(Deserialize)]
+    struct Quoted<'a>(#[serde(borrow)] Cow<'a, str>);
+    serde_json::from_str::<Quoted<'_>>(text).map(|quoted| quoted.0)
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Span {
     pub start: u32,

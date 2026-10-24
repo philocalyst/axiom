@@ -440,10 +440,10 @@ pub(super) fn adopt(
             amount.normalize().scale() <= book.precision(*unit),
             "captured original exceeds currency precision"
         );
-        record.original = Some(Box::new(crate::Original {
+        record.original = Some(crate::Original {
             amount: signed(amount),
-            unit: book.text(*unit).to_owned(),
-        }));
+            unit: book.text(*unit).to_owned().into(),
+        });
     }
     Ok(())
 }

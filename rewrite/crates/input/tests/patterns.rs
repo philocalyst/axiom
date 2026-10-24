@@ -116,8 +116,8 @@ fn amount_and_date_are_adopted_before_native_matching_and_identity_hashing() {
     );
     let p = preview(&s, "2026-01-10,-99,,AMT 12.00 DAY 2026-01-05,a,,USD\n").unwrap();
     assert_eq!((p.added, p.duplicates), (0, 1));
-    assert_eq!(p.records[0].amount.to_string(), "-12.00");
-    assert_eq!(p.records[0].date.to_string(), "2026-01-05");
+    assert_eq!(p.records.get(0).unwrap().amount.to_string(), "-12.00");
+    assert_eq!(p.records.get(0).unwrap().date.to_string(), "2026-01-05");
     let s = snapshot("entity vendor\n  known-as \"AMT \" amount:rest\n");
     for memo in ["AMT abc", "AMT 0", "AMT 12.001"] {
         assert!(preview(&s, &row(memo)).is_err());
@@ -129,7 +129,7 @@ fn original_money_is_typed_and_matches_an_authored_motion_without_changing_it() 
     let s = snapshot(&format!("{ORIGINAL}2026-01-05 checking -> client 11 EUR\n"));
     let p = preview(&s, &row("ORIG EUR 11")).unwrap();
     assert_eq!((p.added, p.duplicates), (0, 1));
-    let o = p.records[0].original.as_ref().unwrap();
+    let o = p.records.get(0).unwrap().original.unwrap();
     assert_eq!(o.unit, "EUR");
     assert_eq!(o.amount.to_string(), "-11");
     assert!(s.book().sources[0].text().contains("client 11 EUR"));
@@ -254,7 +254,7 @@ fn equal_owner_specificity_preserves_short_prefix_search_order_for_monetary_capt
     ] {
         let s = snapshot(&format!("entity vendor\n{lines}"));
         let p = preview(&s, &row("PAY123")).unwrap();
-        assert_eq!(p.records[0].amount.to_string(), "-123");
+        assert_eq!(p.records.get(0).unwrap().amount.to_string(), "-123");
     }
 }
 
@@ -284,7 +284,10 @@ fn externally_compiled_adapters_carry_their_capture_date_layout_into_the_pure_pr
     drop(format);
     let result = axiom_input::preview_statements(&s, [statement], Some("checking")).unwrap();
     assert_eq!((result.added, result.duplicates), (0, 1));
-    assert_eq!(result.records[0].date.to_string(), "2026-01-05");
+    assert_eq!(
+        result.records.get(0).unwrap().date.to_string(),
+        "2026-01-05"
+    );
 }
 
 #[test]

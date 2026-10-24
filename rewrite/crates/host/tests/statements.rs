@@ -25,10 +25,10 @@ fn ofx_one_and_two_have_identical_typed_records_and_journal() {
     );
     assert_eq!(old.account.as_deref(), Some("000123"));
     assert_eq!(old.unit.as_deref(), Some("USD"));
-    assert_eq!(old.records[0].memo, "B & C Lunch & tea");
-    assert_eq!(old.records[0].amount.to_string(), "-84.20");
+    assert_eq!(old.records.get(0).unwrap().memo, "B & C Lunch & tea");
+    assert_eq!(old.records.get(0).unwrap().amount.to_string(), "-84.20");
     assert!(matches!(
-        old.records[0].id,
+        old.records.get(0).unwrap().id,
         Some(Cow::Borrowed("20260105-001"))
     ));
     let imported = sync::import_statement(&book, SGML, "ofx", Some("checking")).unwrap();
@@ -47,7 +47,7 @@ fn namespaced_camt_keeps_attribute_currency_sign_and_split_text() {
     let book = book("");
     let format = StatementFormat::named(&book, "camt053").unwrap();
     let statement = read_statement(CAMT, &format).unwrap();
-    let record = &statement.records[0];
+    let record = &statement.records.get(0).unwrap();
     assert_eq!(statement.account.as_deref(), Some("DE89370400440532013000"));
     assert_eq!(record.amount.to_string(), "-12.34");
     assert_eq!(record.unit.as_deref(), Some("EUR"));
@@ -56,7 +56,10 @@ fn namespaced_camt_keeps_attribute_currency_sign_and_split_text() {
     assert!(!record.pending);
     let imported = sync::import_statement(&book, CAMT, "camt053", Some("checking")).unwrap();
     assert!(imported.text.contains("12.34 EUR"));
-    assert_eq!(imported.records[0].id.as_deref(), Some("bank-1"));
+    assert_eq!(
+        imported.records.get(0).unwrap().id.as_deref(),
+        Some("bank-1")
+    );
 }
 #[test]
 fn declarations_compile_inline_layouts_and_read_globs_once_for_a_batch() {
@@ -87,9 +90,24 @@ fn declared_tag_paths_share_the_normalizer_and_preserve_optional_facts() {
     );
     let text = "<statement><payment><when>05/01/2026</when><net>12.50</net><title>A</title><note>B</note><closing>87.50</closing><merchant>Client</merchant><status>waiting</status><fee>0.10</fee><category>food</category><account>checking</account></payment></statement>";
     let imported = sync::import_statement(&book, text, "custom", None).unwrap();
-    assert_eq!(imported.records[0].balance.unwrap().to_string(), "87.50");
-    assert_eq!(imported.records[0].fee.unwrap().to_string(), "0.10");
-    assert_eq!(imported.records[0].category.as_deref(), Some("food"));
+    assert_eq!(
+        imported
+            .records
+            .get(0)
+            .unwrap()
+            .balance
+            .unwrap()
+            .to_string(),
+        "87.50"
+    );
+    assert_eq!(
+        imported.records.get(0).unwrap().fee.unwrap().to_string(),
+        "0.10"
+    );
+    assert_eq!(
+        imported.records.get(0).unwrap().category.as_deref(),
+        Some("food")
+    );
     assert!(imported.text.contains("checking -> client (12.50 USD)"));
     assert_eq!(
         book.preview("bank.ax", &imported.text).book().events[0].mode,
@@ -253,14 +271,22 @@ fn camt_selects_the_observed_other_party_by_credit_or_debit_direction() {
     );
     let format = StatementFormat::named(&book, "camt053").unwrap();
     assert_eq!(
-        read_statement(&both, &format).unwrap().records[0]
+        read_statement(&both, &format)
+            .unwrap()
+            .records
+            .get(0)
+            .unwrap()
             .party
             .as_deref(),
         Some("B & C")
     );
     let credit = both.replace(">DBIT<", ">CRDT<");
     assert_eq!(
-        read_statement(&credit, &format).unwrap().records[0]
+        read_statement(&credit, &format)
+            .unwrap()
+            .records
+            .get(0)
+            .unwrap()
             .party
             .as_deref(),
         Some("Client")
@@ -284,8 +310,11 @@ fn camt_date_time_and_nested_pending_choices_are_read_as_observed() {
         .replace("<c:Sts>BOOK</c:Sts>", "<c:Sts><c:Cd>PDNG</c:Cd></c:Sts>");
     let format = StatementFormat::named(&book, "camt053").unwrap();
     let statement = read_statement(&text, &format).unwrap();
-    assert_eq!(statement.records[0].date.to_string(), "2026-01-05");
-    assert!(statement.records[0].pending);
+    assert_eq!(
+        statement.records.get(0).unwrap().date.to_string(),
+        "2026-01-05"
+    );
+    assert!(statement.records.get(0).unwrap().pending);
     assert!(
         sync::import_statement(&book, &text, "camt053", Some("checking"))
             .unwrap()
@@ -338,17 +367,26 @@ fn quoted_numeric_headers_are_distinct_from_headerless_numeric_positions() {
     .into();
     let headers = StatementFormat::compile("headers", &fields).unwrap();
     let statement = read_statement("1,2,3,4\n4.25,2026-01-05,One,Two\n", &headers).unwrap();
-    assert_eq!(statement.records[0].date.to_string(), "2026-01-05");
-    assert_eq!(statement.records[0].amount.to_string(), "4.25");
-    assert_eq!(statement.records[0].memo, "One Two");
+    assert_eq!(
+        statement.records.get(0).unwrap().date.to_string(),
+        "2026-01-05"
+    );
+    assert_eq!(statement.records.get(0).unwrap().amount.to_string(), "4.25");
+    assert_eq!(statement.records.get(0).unwrap().memo, "One Two");
     let positions = StatementFormat::compile(
         "positions",
         &[("date".into(), "2".into()), ("amount".into(), "1".into())].into(),
     )
     .unwrap();
     let positional = read_statement("4.25,2026-01-05\n", &positions).unwrap();
-    assert_eq!(positional.records[0].amount, statement.records[0].amount);
-    assert_eq!(positional.records[0].date, statement.records[0].date);
+    assert_eq!(
+        positional.records.get(0).unwrap().amount,
+        statement.records.get(0).unwrap().amount
+    );
+    assert_eq!(
+        positional.records.get(0).unwrap().date,
+        statement.records.get(0).unwrap().date
+    );
     let signed = StatementFormat::compile(
         "signed",
         &[
@@ -361,7 +399,9 @@ fn quoted_numeric_headers_are_distinct_from_headerless_numeric_positions() {
     assert_eq!(
         read_statement("date,amount,2\n2026-01-05,4.25,DBIT\n", &signed)
             .unwrap()
-            .records[0]
+            .records
+            .get(0)
+            .unwrap()
             .amount
             .to_string(),
         "-4.25"
@@ -438,9 +478,18 @@ fn a_single_camt_detail_does_not_replace_its_entry_amount_with_nested_amounts() 
     let book = book("");
     let imported = sync::import_statement(&book, &single, "camt053", Some("checking")).unwrap();
     assert_eq!(imported.records.len(), 2);
-    assert_eq!(imported.records[1].amount.to_string(), "-10.00");
-    assert_eq!(imported.records[1].party.as_deref(), Some("First Supplier"));
-    assert_eq!(imported.records[1].memo, "Batch payment Invoice A");
+    assert_eq!(
+        imported.records.get(1).unwrap().amount.to_string(),
+        "-10.00"
+    );
+    assert_eq!(
+        imported.records.get(1).unwrap().party.as_deref(),
+        Some("First Supplier")
+    );
+    assert_eq!(
+        imported.records.get(1).unwrap().memo,
+        "Batch payment Invoice A"
+    );
 }
 
 #[test]
@@ -449,10 +498,16 @@ fn one_camt_detail_keeps_repeated_ordered_memo_leaves_and_split_text() {
     let book = book("");
     let imported = sync::import_statement(&book, text, "camt053", Some("checking")).unwrap();
     assert_eq!(imported.added, 1);
-    assert_eq!(imported.records[0].amount.to_string(), "-12.34");
-    assert_eq!(imported.records[0].party.as_deref(), Some("Client"));
     assert_eq!(
-        imported.records[0].memo,
+        imported.records.get(0).unwrap().amount.to_string(),
+        "-12.34"
+    );
+    assert_eq!(
+        imported.records.get(0).unwrap().party.as_deref(),
+        Some("Client")
+    );
+    assert_eq!(
+        imported.records.get(0).unwrap().memo,
         "Card & cafe First <2026> 1 Second & tea"
     );
     assert!(
@@ -493,7 +548,7 @@ fn identity_map_keeps_memo_enrichment_but_rejects_conflicting_batch_money() {
         sync::import_csv(&book, format!("{header}{first}{enriched}").as_bytes()).unwrap();
     assert_eq!((imported.added, imported.duplicates), (1, 1));
     assert_eq!(imported.records.len(), 2);
-    assert_eq!(imported.records[1].memo, "enriched memo");
+    assert_eq!(imported.records.get(1).unwrap().memo, "enriched memo");
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("book.ax"), book.book().sources[0].text()).unwrap();
     let journal = dir.path().join("journal.ax");
@@ -555,7 +610,7 @@ fn conflicting_posted_identity_never_changes_an_existing_journal() {
     )
     .unwrap();
     assert_eq!((identical.added, identical.duplicates), (0, 1));
-    assert_eq!(identical.records[0].memo, "richer description");
+    assert_eq!(identical.records.get(0).unwrap().memo, "richer description");
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("book.ax"), declarations).unwrap();
     let journal = dir.path().join("journal.ax");

@@ -32,7 +32,7 @@ fn headers_and_selected_fields_trim_unicode_without_changing_quoted_internal_tex
     let input = "\u{3000}DATE\t, amount , memo , extra, party, id, unit, account, code, balance, pending, gross, fee, category, object, route,unused\n\u{a0}2026-01-05\u{2003}, -12.00 ,\"  \"\"quoted\"\"\n inner\t \" , \u{2003}extra\u{3000}, CLIENT\t, ID-a\u{3000}, USD ,checking, ^INV-1 , 88.00 , false , 15.00 , 3.00 , food , note , checking ,\"unselected\n  text \"\n";
     let statement = read_statement(input, &format).unwrap();
     assert_eq!(statement.records.len(), 1);
-    let row = &statement.records[0];
+    let row = &statement.records.get(0).unwrap();
     assert_eq!(row.date.to_string(), "2026-01-05");
     assert_eq!(row.amount.to_string(), "-12.00");
     assert_eq!(row.memo, "\"quoted\"\n inner extra");
@@ -58,8 +58,8 @@ fn physical_empty_lines_skip_but_whitespace_records_and_missing_selected_dates_r
     )
     .unwrap();
     assert_eq!(rows.records.len(), 2);
-    assert_eq!(rows.records[0].row, 1);
-    assert_eq!(rows.records[1].row, 2);
+    assert_eq!(rows.records.get(0).unwrap().row, 1);
+    assert_eq!(rows.records.get(1).unwrap().row, 2);
     for input in [
         " \t \n2026-01-05,-12,One\n",
         "2026-01-05,-12,One\n \t \n",
@@ -90,6 +90,6 @@ fn duplicate_trimmed_headers_and_literal_numeric_headers_preserve_binding() {
         &numeric,
     )
     .unwrap();
-    assert_eq!(read.records[0].memo, "\u{200b} Memo \u{200b}");
-    assert_eq!(read.records[0].date.to_string(), "2026-01-05");
+    assert_eq!(read.records.get(0).unwrap().memo, "\u{200b} Memo \u{200b}");
+    assert_eq!(read.records.get(0).unwrap().date.to_string(), "2026-01-05");
 }

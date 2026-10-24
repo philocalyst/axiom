@@ -249,7 +249,11 @@ fn unknown_authored_money_remains_unreconciled_and_explicit_zero_is_retained() {
         "2026-01-05,0,zero,false,zero,USD,checking,client\n",
     );
     assert_eq!(
-        (zero.added, zero.duplicates, zero.records[0].amount),
+        (
+            zero.added,
+            zero.duplicates,
+            zero.records.get(0).unwrap().amount
+        ),
         (1, 0, Money::ZERO)
     );
 }

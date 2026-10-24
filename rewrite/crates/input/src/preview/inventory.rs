@@ -122,7 +122,10 @@ impl Bound {
                 .transpose()?,
         })
     }
-    pub fn candidates(self, record: &Record<'_>) -> impl Iterator<Item = axiom_kernel::Quantity> {
+    pub fn candidates(
+        self,
+        record: &Record<'_>,
+    ) -> impl Iterator<Item = axiom_kernel::Quantity> + use<> {
         std::iter::once(axiom_kernel::Quantity {
             value: record.amount,
             unit: self.unit,
@@ -160,6 +163,13 @@ pub(super) enum Plan {
     Motion { row: usize, motion: Motion },
     Settle { row: usize, target: Target },
 }
+impl Plan {
+    fn row(&self) -> usize {
+        match *self {
+            Self::Motion { row, .. } | Self::Settle { row, .. } => row,
+        }
+    }
+}
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 struct Key {
     account: Sym,
@@ -180,12 +190,12 @@ struct Wanted {
     last: i32,
 }
 impl Wanted {
-    fn new(rows: &[Bound], records: &[Record<'_>]) -> Self {
+    fn new(rows: &[Bound], records: &Records<'_>) -> Self {
         let mut keys: Vec<_> = rows
             .iter()
-            .zip(records)
+            .zip(records.iter())
             .flat_map(|(row, r)| {
-                row.candidates(r)
+                row.candidates(&r)
                     .filter(|q| !q.value.is_zero())
                     .map(|q| (row.account, q.unit, q.value))
             })
@@ -229,7 +239,7 @@ impl Inventory {
     pub fn new(
         snapshot: &Snapshot,
         rows: &[Bound],
-        records: &[Record<'_>],
+        records: &Records<'_>,
         identities: &mut Identities,
     ) -> Self {
         let book = snapshot.book();
@@ -412,7 +422,7 @@ impl Inventory {
     pub fn native(
         &mut self,
         rows: &[Bound],
-        records: &[Record<'_>],
+        records: &Records<'_>,
         identities: &Identities,
     ) -> Result<Vec<Option<NativeMatch>>> {
         let mut matched = vec![None; rows.len()];
@@ -449,7 +459,7 @@ impl Inventory {
         let mut order: Vec<_> = (0..rows.len())
             .filter(|&i| representative[i] == i && !identities.bank.contains_key(&rows[i].code))
             .collect();
-        order.sort_by_key(|&i| records[i].date);
+        order.sort_by_key(|&i| records.at(i).date);
         // Deleted slots point to their next live successor. Path compression
         // avoids rescanning thousands of already-consumed equal-price receipts.
         let mut next: Vec<_> = (0..=self.slots.len()).collect();
@@ -465,7 +475,7 @@ impl Inventory {
                     continue;
                 }
                 let row = rows[index];
-                let record = &records[index];
+                let record = &records.at(index);
                 'candidates: for candidate in row.candidates(record) {
                     for &offset in offsets {
                         let day = record.date.epoch_days().saturating_add(offset);
@@ -516,7 +526,7 @@ impl Inventory {
         &mut self,
         row: Bound,
         record: &Record<'_>,
-        records: &[Record<'_>],
+        records: &Records<'_>,
     ) -> Result<Option<Motion>> {
         let day = record.date.epoch_days();
         let from = Key {
@@ -542,7 +552,7 @@ impl Inventory {
             })
             .map(|(key, first)| (*key, *first));
         if let Some((key, first)) = found {
-            let origin = &records[first];
+            let origin = &records.at(first);
             let lifecycle_dates = (origin.pending && !record.pending && origin.date <= record.date)
                 || (!origin.pending && record.pending && record.date <= origin.date);
             ensure!(
@@ -581,64 +591,70 @@ impl Inventory {
         &mut self,
         book: &Book,
         rows: &[Bound],
-        records: &[Record<'_>],
-        plans: Vec<Plan>,
+        records: &Records<'_>,
+        mut plans: Vec<Plan>,
     ) -> Result<String> {
+        use std::io::Write;
         self.extra_codes.sort_by_key(|(motion, _)| *motion);
-        let mut lines = Vec::with_capacity(plans.len());
+        plans.sort_by_key(|plan| records.at(plan.row()).date);
+        let mut output = Vec::new();
         for plan in plans {
-            let (index, mut line) = match plan {
+            match plan {
                 Plan::Settle { row, target } => {
-                    let record = &records[row];
-                    let unit = book.text(rows[row].unit);
-                    let line = match target {
-                        Target::Bank(code) => format!(
-                            "{} {code} settled {} {unit}",
+                    let record = records.at(row);
+                    match target {
+                        Target::Bank(code) => write!(
+                            output,
+                            "{} {code} settled {} {}",
                             record.date,
-                            record.amount.abs()
-                        ),
+                            record.amount.abs(),
+                            book.text(rows[row].unit)
+                        )?,
                         Target::Authored(code) => {
-                            format!("{} {} settled", record.date, book.text(code))
+                            write!(output, "{} {} settled", record.date, book.text(code))?;
                         }
-                    };
-                    (row, line)
+                    }
                 }
                 Plan::Motion { row, motion } => {
                     let bound = rows[row];
-                    let record = &records[row];
+                    let record = records.at(row);
                     let other = bound
                         .party
                         .or(bound.via)
                         .map_or("?", |name| book.text(name));
-                    let mut memo = Cow::Borrowed(record.memo.as_ref());
-                    if bound.party.is_none()
-                        && let Some(name) = record.party.as_deref()
-                    {
-                        if memo.is_empty() {
-                            memo = Cow::Borrowed(name);
-                        } else if !memo.contains(name) {
-                            memo = Cow::Owned(format!("{name} {memo}"));
-                        }
-                    }
                     let arrow = if record.amount.is_sign_negative() {
                         "->"
                     } else {
                         "<-"
                     };
                     let (open, close) = if record.pending { ("(", ")") } else { ("", "") };
-                    let mut line = format!(
-                        "{} {} {arrow} {other} {open}{} {}{close} {} {}",
+                    write!(
+                        output,
+                        "{} {} {arrow} {other} {open}{} {}{close} ",
                         record.date,
                         book.text(bound.account),
                         record.amount.abs(),
-                        book.text(bound.unit),
-                        serde_json::to_string(&memo)?,
-                        bound.code
-                    );
+                        book.text(bound.unit)
+                    )?;
+                    let memo = record.memo.as_ref();
+                    let prefix = record
+                        .party
+                        .as_deref()
+                        .filter(|name| bound.party.is_none() && !memo.contains(name));
+                    let separator = if prefix.is_some() && !memo.is_empty() {
+                        " "
+                    } else {
+                        ""
+                    };
+                    serde::Serializer::collect_str(
+                        &mut serde_json::Serializer::new(&mut output),
+                        &format_args!("{}{}{memo}", prefix.unwrap_or(""), separator),
+                    )?;
+                    write!(output, " {}", bound.code)?;
                     if let (Some(party), Some(via)) = (bound.party, bound.via)
                         && party != via
                     {
-                        line.push_str(&format!(" via {}", book.text(via)));
+                        write!(output, " via {}", book.text(via))?;
                     }
                     let codes = &self.claim_codes
                         [self.claim_codes.partition_point(|(index, _)| *index < row)..];
@@ -658,7 +674,7 @@ impl Inventory {
                             |code| Cow::Borrowed(code.trim_start_matches('^')),
                         );
                         if valid_identifier(&normalized) {
-                            line.push_str(&format!(" ^{normalized}"));
+                            write!(output, " ^{normalized}")?;
                         }
                     }
                     for (_, code) in codes {
@@ -666,8 +682,7 @@ impl Inventory {
                             !own.trim_start_matches('^')
                                 .eq_ignore_ascii_case(book.text(*code).trim_start_matches('^'))
                         }) {
-                            line.push(' ');
-                            line.push_str(book.text(*code));
+                            write!(output, " {}", book.text(*code))?;
                         }
                     }
                     let start = self
@@ -677,16 +692,13 @@ impl Inventory {
                         .iter()
                         .take_while(|(known, _)| *known == motion)
                     {
-                        line.push_str(&format!(" {code}"));
+                        write!(output, " {code}")?;
                     }
-                    (row, line)
                 }
-            };
-            line.push('\n');
-            lines.push((records[index].date, line));
+            }
+            output.push(b'\n');
         }
-        lines.sort_by_key(|(day, _)| *day);
-        Ok(lines.into_iter().map(|(_, line)| line).collect())
+        Ok(String::from_utf8(output)?)
     }
 }
 

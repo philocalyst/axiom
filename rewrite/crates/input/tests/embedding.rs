@@ -24,6 +24,32 @@ fn owned_observations_survive_input_buffers_and_feed_the_same_preview() {
     assert_eq!(serde_json::to_value(&imported.records).unwrap(), before);
     assert_eq!(import_options(&snapshot).accounts, ["checking", "empty"]);
 }
+
+#[test]
+fn tagged_views_keep_input_and_decoded_text_after_detaching_the_owner() {
+    let snapshot = Snapshot::new(
+        vec![Source::new("book.ax", "account checking : bank\n")],
+        "2026-01-31".parse().unwrap(),
+    );
+    let format = StatementFormat::named(&snapshot, "ofx").unwrap();
+    let (statement, expected) = {
+        let input = String::from(
+            "<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20260105</DTPOSTED><TRNAMT>-12.50</TRNAMT><FITID>café-1</FITID><NAME>Café &amp; thé</NAME><MEMO>Quoted &quot;α&quot;</MEMO></STMTTRN></BANKTRANLIST></OFX>",
+        );
+        let statement = read_statement(&input, &format).unwrap();
+        let expected = serde_json::to_value(&statement.records).unwrap();
+        (statement.into_owned(), expected)
+    };
+    let moved = statement.clone();
+    drop(statement);
+    assert_eq!(serde_json::to_value(&moved.records).unwrap(), expected);
+    let row = moved.records.get(0).unwrap();
+    assert_eq!(row.id.as_deref(), Some("café-1"));
+    assert_eq!(row.memo, "Café & thé Quoted \"α\"");
+    let detached = row.into_owned();
+    drop(moved);
+    assert_eq!(detached.memo, "Café & thé Quoted \"α\"");
+}
 #[test]
 fn options_merge_authored_adapter_names_without_duplicate_builtin_names() {
     let snapshot = Snapshot::new(

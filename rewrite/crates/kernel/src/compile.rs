@@ -1650,7 +1650,7 @@ impl Compiler<'_> {
             } else if text.starts_with('^') {
                 e.codes.push(self.sym(text));
             } else if token.kind == Kind::String {
-                if let Ok(decoded) = serde_json::from_str::<String>(text) {
+                if let Ok(decoded) = axiom_syntax::decode_string(text) {
                     e.attribution.description = self.sym(&decoded);
                 }
             } else if text == "of" {

@@ -160,6 +160,7 @@ version = "0.6.0"
 dependencies = [
  "memchr",
  "serde",
+ "serde_json",
  "thiserror",
  "winnow 0.7.15",
 ]

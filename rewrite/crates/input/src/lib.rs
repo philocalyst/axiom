@@ -23,68 +23,19 @@ pub struct Statement<'a> {
     /// Bank identifiers are observations, never implicitly Axiom account names.
     pub account: Option<Cow<'a, str>>,
     pub unit: Option<Cow<'a, str>>,
-    pub records: Vec<Record<'a>>,
+    pub records: Records<'a>,
 }
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct Original {
-    pub amount: Money,
-    pub unit: String,
-}
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct Record<'a> {
-    pub row: usize,
-    pub date: Day,
-    pub amount: Money,
-    pub memo: Cow<'a, str>,
-    pub party: Option<Cow<'a, str>>,
-    pub via: Option<Cow<'a, str>>,
-    pub id: Option<Cow<'a, str>>,
-    pub code: Option<Cow<'a, str>>,
-    pub unit: Option<Cow<'a, str>>,
-    pub account: Option<Cow<'a, str>>,
-    pub balance: Option<Money>,
-    pub pending: bool,
-    pub gross: Option<Money>,
-    pub fee: Option<Money>,
-    pub category: Option<Cow<'a, str>>,
-    pub object: Option<Cow<'a, str>>,
-    pub route: Option<Cow<'a, str>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub original: Option<Box<Original>>,
-}
+mod records;
+pub use records::{Original, Record, Records, Row};
+
 impl Statement<'_> {
     pub fn into_owned(self) -> Statement<'static> {
         Statement {
             format: self.format,
             date_layout: self.date_layout,
-            account: self.account.map(|s| Cow::Owned(s.into_owned())),
-            unit: self.unit.map(|s| Cow::Owned(s.into_owned())),
-            records: self.records.into_iter().map(Record::into_owned).collect(),
-        }
-    }
-}
-impl Record<'_> {
-    pub fn into_owned(self) -> Record<'static> {
-        let own = |v: Option<Cow<'_, str>>| v.map(|s| Cow::Owned(s.into_owned()));
-        Record {
-            row: self.row,
-            date: self.date,
-            amount: self.amount,
-            memo: Cow::Owned(self.memo.into_owned()),
-            party: own(self.party),
-            via: own(self.via),
-            id: own(self.id),
-            code: own(self.code),
-            unit: own(self.unit),
-            account: own(self.account),
-            balance: self.balance,
-            pending: self.pending,
-            gross: self.gross,
-            fee: self.fee,
-            category: own(self.category),
-            object: own(self.object),
-            route: own(self.route),
-            original: self.original,
+            account: self.account.map(|text| Cow::Owned(text.into_owned())),
+            unit: self.unit.map(|text| Cow::Owned(text.into_owned())),
+            records: self.records.into_owned(),
         }
     }
 }
@@ -122,7 +73,7 @@ pub fn read_statement<'a>(text: &'a str, format: &StatementFormat) -> Result<Sta
             .with_context(|| format!("CSV needs column `{name}`")),
         Selector::Paths(_) => bail!("CSV format cannot select tagged paths"),
     })?;
-    let mut records = Vec::new();
+    let mut records = Records::default();
     let mut record = csv::StringRecord::new();
     let mut row = 0;
     while csv
@@ -135,9 +86,8 @@ pub fn read_statement<'a>(text: &'a str, format: &StatementFormat) -> Result<Sta
                 |i| record.get(i).map(|text| Cow::Borrowed(text.trim())),
                 row,
             )
-            .with_context(|| format!("CSV row {row}"))?
-            .into_owned(),
-        );
+            .with_context(|| format!("CSV row {row}"))?,
+        )?;
     }
     Ok(Statement {
         format: format.name.clone(),

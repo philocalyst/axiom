@@ -16,7 +16,7 @@ pub struct Import {
     pub duplicates: usize,
     pub text: String,
     /// Normalized observations stay reviewable even when recognition is unknown.
-    pub records: Vec<Record<'static>>,
+    pub records: Records<'static>,
     pub inputs: Vec<InputMetadata>,
 }
 /// The existing writer's 96-bit digest prefix, without a rendered map key.
@@ -512,7 +512,7 @@ pub fn preview_statements<'a>(
         added: 0,
         duplicates: 0,
         text: String::new(),
-        records: Vec::new(),
+        records: Records::default(),
         inputs: Vec::new(),
     };
     let mut rows = Vec::new();
@@ -524,17 +524,16 @@ pub fn preview_statements<'a>(
         let start = out.records.len();
         let layout = statement.date_layout;
         readings.reserve(statement.records.len());
-        for record in statement.records {
-            let mut record = record.into_owned();
+        for mut record in statement.records.iter() {
             let reading = recognizer.read(&record.memo, &mut scratch);
             crate::recognize::adopt_date(&mut record, &reading, layout.as_deref())?;
             let binding = Binding::new(book, &record, statement.unit.as_deref(), account)?;
             crate::recognize::adopt(book, &mut record, &reading, binding.unit)?;
             readings.push(crate::recognize::MemoReading::from(reading));
-            out.records.push(record);
+            out.records.push(record)?;
             rows.push(Bound::new(
                 book,
-                out.records.last().unwrap(),
+                &out.records.last().unwrap(),
                 binding,
                 &mut occurrences,
             )?);
@@ -554,14 +553,14 @@ pub fn preview_statements<'a>(
         if matched[index].is_some() || identities.get(&row.code)?.is_some() {
             continue;
         }
-        let other = recognizer.other(&out.records[index], memo, &claims, &mut scratch);
-        let recognized = if out.records[index].amount.is_zero() {
+        let other = recognizer.other(&out.records.at(index), memo, &claims, &mut scratch);
+        let recognized = if out.records.at(index).amount.is_zero() {
             other.who.unwrap_or_default()
         } else {
             other.who.map_err(|tie| {
                 anyhow::anyhow!(
                     "record {} has ambiguous known-as parties `{}` and `{}`",
-                    out.records[index].row,
+                    out.records.at(index).row,
                     book.text(tie.first),
                     book.text(tie.second)
                 )
@@ -571,14 +570,15 @@ pub fn preview_statements<'a>(
             row.party = recognized.who;
             row.via = recognized.via;
         }
-        if !out.records[index].amount.is_zero() {
+        if !out.records.at(index).amount.is_zero() {
             for code in other.codes {
                 inventory.claim_code(index, code);
             }
         }
     }
     let mut plans = Vec::new();
-    for (index, (row, record)) in rows.iter().copied().zip(&out.records).enumerate() {
+    for (index, (row, record)) in rows.iter().copied().zip(out.records.iter()).enumerate() {
+        let record = &record;
         let (motion, observation) = if let Some(motion) = identities.get(&row.code)? {
             (
                 motion,
@@ -589,7 +589,7 @@ pub fn preview_statements<'a>(
         } else if let Some(matched) = matched[index] {
             let motion = matched.motion;
             let evidence = rows[matched.evidence];
-            let observed = &out.records[matched.evidence];
+            let observed = &out.records.at(matched.evidence);
             ensure!(
                 row.account == evidence.account
                     && row.unit == evidence.unit
