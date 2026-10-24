@@ -1,0 +1,9 @@
+# Independent default claim vocabulary repair
+
+Apply `07b-default-claim-kinds-refined.patch` from a rewrite root with `patch -p1`. Exact compiler baseline: API06 source (`56b699d1827a7087144b4f5036120694ad9975d2f711628ac78da034a0b9e749` aggregate); compile.rs SHA-256 `4f7f56eba0cb822891a77d66c69ec00f5f5f0ad8ce9b99e030a9b25ef6db2ef8`. The only production change is the compiler bootstrap. This does not depend on Place, source, Payment or Claim implementation changes.
+
+Reference source: claude/crates/cli/src/project.rs lines5–6 and52–64 embeds standard sources into every project. claude/crates/systems/src/std.ax lines30–33 declares receivable : asset and payable : debt, each with a claim property. Bootstrap definitions retain the default anchor so an authored kind replaces these defaults instead of inheriting their trait. No dependency on rewrite claim/debt-claim inheritance is introduced.
+
+The refined test uses an account-nested law, with explicit `value(amount, USD)` to satisfy reference commodity typing. Both import and no-import actual reference books pass Claims, Balance and Why owed (six calls, exit0); raw results, original failed probes and manifests are in default-claim-kinds-reference/. Why includes the actual accepted count. This is evidence of vocabulary/classification and law binding, not a claim that differing report schemas are raw equal.
+
+Original 07-default-claim-kinds.patch is preserved unchanged. Its global on-flow law is a rewrite extension; refined tests replace that unsupported reference control. Prior intermediate nested-law raw runs lacked explicit value conversion and are also preserved. Pins are in 07b-default-claim-kinds-pins.json. Validation: `cargo test -p axiom-kernel --test default_claim_kinds` (2 tests); log default-claim-kinds-fourth-tests.log.

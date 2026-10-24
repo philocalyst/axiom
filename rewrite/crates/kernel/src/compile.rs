@@ -606,6 +606,27 @@ impl Compiler<'_> {
         ] {
             self.builtin(name, parent, Sort::Kind);
         }
+        // The CLI's embedded standard vocabulary is also available without an
+        // explicit import. Match its classes and claim property; declarations
+        // still replace these default-anchor bootstrap definitions.
+        for (name, parent) in [("receivable", "asset"), ("payable", "debt")] {
+            self.builtin(name, parent, Sort::Kind);
+            let name = self.book.names.get_in(Namespace::Kind, name).unwrap();
+            let claim = self.sym("claim");
+            let value = self.expression(String::new());
+            self.book
+                .definitions
+                .get_mut(&name)
+                .unwrap()
+                .properties
+                .insert(
+                    claim,
+                    Property {
+                        value,
+                        location: Location::default(),
+                    },
+                );
+        }
         self.builtin("owner", "person", Sort::Kind);
         self.builtin("me", "owner", Sort::Entity);
         self.builtin("market", "entity", Sort::Entity);
