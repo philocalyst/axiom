@@ -532,7 +532,7 @@ fn changed_roles_obey_the_same_declared_ranges_as_initial_roles() {
         book.book
             .property_at(account, "beneficiary", book.at)
             .unwrap()
-            .text(&book.book.names),
+            .text(&book.book),
         Some("alex")
     );
 }
@@ -594,10 +594,11 @@ fn inherited_temporal_terms_and_local_precedence_share_schedule_boundaries() {
         [day("2026-01-01"), day("2026-02-01"), day("2026-03-01")]
     );
     assert!(!book.active_at(name, day("2026-02-02")));
+    let active = book.compile_expression("true");
     book.definitions.get_mut(&name).unwrap().properties.insert(
         key,
         Property {
-            value: "true".into(),
+            value: active,
             location: Location::default(),
         },
     );
@@ -694,7 +695,7 @@ fn invalid_expression_changes_leave_the_previous_property_visible() {
     assert_eq!(
         book.book
             .property_at(checking, "limit", book.at)
-            .and_then(|p| p.text(&book.book.names)),
+            .and_then(|p| p.text(&book.book)),
         Some("100 USD")
     );
 }

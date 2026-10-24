@@ -141,7 +141,7 @@ impl Fold<'_> {
             adjustment.owner = self.book.owner(event.from);
             adjustment.cause = Some(event.anchor);
             adjustment.waived = event.waived;
-            self.post(&adjustment)?;
+            self.post(&adjustment, Money::ZERO)?;
             if event.gap == Gap::Unexplained {
                 let mut note = Diagnostic::error(
                     Code::Assertion,

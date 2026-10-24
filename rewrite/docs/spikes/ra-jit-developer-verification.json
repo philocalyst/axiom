@@ -1,0 +1,20 @@
+{
+  "archive": "ra-jit-developer-spike.tar.gz",
+  "archive_sha256": "7796ede5d14bfeda048bde149721efdf03d05d4470937d68ff0af9b0ff2f18d7",
+  "archive_bytes": 164485,
+  "packaged_files": 61,
+  "snapshot_files_verified_before_and_after_smoke": 48,
+  "packaged_files_verified_before_and_after_smoke": 60,
+  "absolute_machine_paths_found_in_packaged_contents": false,
+  "ordinary_smoke": {
+    "toolchain": "1.99.0",
+    "cargo_jobs": 2,
+    "locked": true,
+    "offline": true,
+    "exit": 0,
+    "stdout": "rate=24 tax=26400 postings=1 effects=1"
+  },
+  "timings_rerun": false,
+  "main_workspace_modified": false,
+  "excluded_generated_or_sensitive_files": true
+}

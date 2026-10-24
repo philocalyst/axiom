@@ -122,7 +122,9 @@ impl Agenda {
                     ) {
                         let day = match value {
                             Some(PropertyRef::Value(crate::expr::Value::Date(day))) => Some(day),
-                            Some(PropertyRef::Expression(text)) => text.parse::<Day>().ok(),
+                            Some(PropertyRef::Expression(id)) => {
+                                book.expression_text(id).parse::<Day>().ok()
+                            }
                             None => continue,
                             _ => None,
                         };

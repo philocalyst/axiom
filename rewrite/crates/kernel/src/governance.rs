@@ -93,9 +93,9 @@ impl Index {
             {
                 let parent = match value {
                     Some(PropertyRef::Value(crate::expr::Value::Name(name))) => Some(name),
-                    Some(PropertyRef::Expression(text)) => {
-                        book.names.get_in(Namespace::Value, text)
-                    }
+                    Some(PropertyRef::Expression(id)) => book
+                        .names
+                        .get_in(Namespace::Value, book.expression_text(id)),
                     None => continue,
                     _ => None,
                 };

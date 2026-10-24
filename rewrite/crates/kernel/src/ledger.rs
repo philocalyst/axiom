@@ -678,11 +678,21 @@ struct Take {
     tie: Sym,
     plain: bool,
 }
-#[derive(Default)]
 struct Movement {
+    quantities: (Quantity, Quantity),
     gain: Money,
     spent: SmallVec<[(Sym, Quantity); 2]>,
     realizations: std::ops::Range<usize>,
+}
+impl Movement {
+    fn new(out: Quantity, incoming: Quantity, realized: usize) -> Self {
+        Self {
+            quantities: (out, incoming),
+            gain: Money::ZERO,
+            spent: SmallVec::new(),
+            realizations: realized..realized,
+        }
+    }
 }
 #[derive(Clone, Copy)]
 struct ParcelState {
@@ -1109,9 +1119,7 @@ impl Fold<'_> {
         rates.insert(at, (day, value, anchor));
     }
     fn property(&self, name: Sym, key: &str, day: Day) -> Option<&str> {
-        self.book
-            .property_at(name, key, day)?
-            .text(&self.book.names)
+        self.book.property_at(name, key, day)?.text(self.book)
     }
     fn arrival_tie(&self, event: &Event, carried: Sym) -> Sym {
         if event.tie == Sym(0) {
@@ -1176,7 +1184,7 @@ impl Fold<'_> {
                     );
                     Ok(())
                 } else {
-                    self.post(e)
+                    self.post(e, Money::ZERO)
                 }
             }
             Action::Price => {
@@ -1210,7 +1218,7 @@ impl Fold<'_> {
                     basis: Money::ZERO,
                     covers: e.covers,
                 });
-                self.rules(e, Movement::default())?;
+                self.rules(e, Movement::new(q, q, self.run.realizations.len()))?;
                 Ok(())
             }
             Action::Settle | Action::Void | Action::Returned => self.lifecycle(e),
@@ -1227,6 +1235,10 @@ impl Fold<'_> {
     fn compound(&mut self, header: &Event, id: u32) -> Result<(), Fault> {
         let book = self.book;
         let flow = &book.flows[id as usize];
+        // The compiler already located an invalid component.
+        if !flow.valid {
+            return Ok(());
+        }
         let bound = flow
             .bind(
                 header,
@@ -1257,7 +1269,34 @@ impl Fold<'_> {
                 |unit| book.precision(unit),
             )
             .map_err(|error| Fault::new(error.code(), error.to_string()))?;
-        for value in bound {
+        // Cash conservation and economic costs are separate: a cost leg still
+        // posts once, while its value also qualifies the paired exchange.
+        let exchange = bound.iter().position(|value| {
+            value.received.is_some()
+                || value.part.is_none() && (header.received.is_some() || header.price.is_some())
+        });
+        let mut exchange_cost = Money::ZERO;
+        if exchange.is_some() {
+            for (index, value) in bound.iter().enumerate() {
+                let Some(part) = value.part else { continue };
+                let attributed = match part.role {
+                    crate::flow::Role::Leg { incoming } => !incoming,
+                    crate::flow::Role::Deduct => {
+                        header.received.is_some() || header.price.is_some()
+                    }
+                    _ => false,
+                };
+                if Some(index) != exchange
+                    && attributed
+                    && book.is_a(part.event.purpose, "spending")
+                {
+                    exchange_cost = exchange_cost
+                        .checked_add(self.value(value.quantity, header.day)?)
+                        .ok_or_else(Fault::overflow)?;
+                }
+            }
+        }
+        for (index, value) in bound.into_iter().enumerate() {
             let mut event = value.event(header);
             if !book.owned(event.from) && !book.owned(event.to) {
                 // A party-to-party leg passes through this transaction's owner.
@@ -1270,10 +1309,19 @@ impl Fold<'_> {
                 let mut arrival = event.clone();
                 arrival.to = owner;
                 arrival.purpose = header.purpose;
-                self.post(&arrival)?;
+                self.post(&arrival, Money::ZERO)?;
                 event.from = owner;
             }
-            self.event(&event)?;
+            if Some(index) == exchange && event.mode != Mode::Pending {
+                self.post(&event, exchange_cost)?;
+            } else if Some(index) == exchange && !exchange_cost.is_zero() {
+                return Err(Fault::new(
+                    Code::Unsupported,
+                    "pending compound exchange cost attribution needs lifecycle semantics",
+                ));
+            } else {
+                self.event(&event)?;
+            }
         }
         Ok(())
     }
@@ -1523,19 +1571,19 @@ impl Fold<'_> {
         }
         Ok(())
     }
-    fn post(&mut self, e: &Event) -> Result<(), Fault> {
+    fn post(&mut self, e: &Event, cost: Money) -> Result<(), Fault> {
         let event = oriented(e)?;
-        if let Some(movement) = self.post_movement(&event)? {
+        if let Some(movement) = self.post_movement(&event, cost)? {
             self.rules(&event, movement)?;
         }
         Ok(())
     }
-    fn post_movement(&mut self, e: &Event) -> Result<Option<Movement>, Fault> {
+    fn post_movement(&mut self, e: &Event, cost: Money) -> Result<Option<Movement>, Fault> {
         let capital = self.capital_asset(e);
         if let Some((asset, true)) = capital {
             self.pre_disposal(asset, e.day)?;
         }
-        let Some(mut movement) = self.move_inventory(e)? else {
+        let Some(mut movement) = self.move_inventory(e, cost)? else {
             return Ok(None);
         };
         if let Some((asset, incoming)) = capital {
@@ -1547,7 +1595,7 @@ impl Fold<'_> {
         }
         Ok(Some(movement))
     }
-    fn move_inventory(&mut self, e: &Event) -> Result<Option<Movement>, Fault> {
+    fn move_inventory(&mut self, e: &Event, cost: Money) -> Result<Option<Movement>, Fault> {
         if self.book.is_asset(e.from) || self.book.is_asset(e.to) {
             return Err(Fault::new(
                 Code::WrongKind,
@@ -1696,8 +1744,9 @@ impl Fold<'_> {
             && !loss
             && !(deferred && target_deferred)
             && (exchange || deferred || !stays);
-        let proceeds = if realizes {
-            (if exchange && e.exchange == ExchangeKind::Buy {
+        let purchase = exchange && out.unit == self.book.base;
+        let gross_proceeds = if realizes {
+            (if purchase || exchange && e.exchange == ExchangeKind::Buy {
                 self.run.convert(out, self.book.base, e.day)
             } else {
                 self.run.convert(incoming, self.book.base, e.day)
@@ -1712,13 +1761,12 @@ impl Fold<'_> {
         } else {
             basis
         };
-        let gain = if realizes {
-            proceeds
-                .checked_sub(basis)
+        let proceeds = if exchange && !purchase {
+            gross_proceeds
+                .checked_sub(cost)
                 .ok_or_else(Fault::overflow)?
-                .round_dp(self.book.precision(self.book.base))
         } else {
-            Money::ZERO
+            gross_proceeds
         };
         let unbased = growth || self.property(e.to, "basis", e.day) == Some("zero");
         let stated_basis = e
@@ -1730,14 +1778,17 @@ impl Fold<'_> {
         } else if unbased {
             Money::ZERO
         } else if realizes {
-            basis.checked_add(gain).ok_or_else(Fault::overflow)?
+            if purchase {
+                gross_proceeds
+                    .checked_add(cost)
+                    .ok_or_else(Fault::overflow)?
+            } else {
+                gross_proceeds.round_dp(self.book.precision(self.book.base))
+            }
         } else {
             basis
         };
-        let mut movement = Movement {
-            realizations: self.run.realizations.len()..self.run.realizations.len(),
-            ..Movement::default()
-        };
+        let mut movement = Movement::new(out, incoming, self.run.realizations.len());
         if realizes {
             self.realize(e, out, proceeds, &takes, &mut movement)?;
         }
@@ -2147,7 +2198,7 @@ impl Fold<'_> {
             .apply(e, |unit| book.precision(unit))
             .map_err(|error| Fault::new(error.code(), error.to_string()))?
         {
-            self.post(&posted)?;
+            self.post(&posted, Money::ZERO)?;
             if posted.reversal {
                 self.reverse_settlements(posted.cause.unwrap(), e.day, e.anchor)?;
             }
@@ -2272,7 +2323,7 @@ impl Fold<'_> {
                 event.from = p.party;
                 event.to = p.holding;
                 event.quantity = Some(Quantity::new(loan.principal, p.amount.unit));
-                self.post(&event)?;
+                self.post(&event, Money::ZERO)?;
                 self.save_position(debt);
                 self.run.positions[debt].balance = -loan.principal;
                 self.record(debt, e.day, e.anchor);
@@ -2320,8 +2371,8 @@ impl Fold<'_> {
                 .names
                 .get_in(Namespace::Purpose, "principal")
                 .unwrap_or(Sym(0));
-            self.post(&charge)?;
-            self.post(&event)?;
+            self.post(&charge, Money::ZERO)?;
+            self.post(&event, Money::ZERO)?;
             self.run.loans.insert(p.name, state);
             event.to = p.party;
             event.purpose = p.purpose;
@@ -2336,7 +2387,7 @@ impl Fold<'_> {
         }
         match p.template {
             Some(id) => self.compound(&event, id),
-            None => self.post(&event),
+            None => self.post(&event, Money::ZERO),
         }?;
         self.contract_rules(p, &event, supplied_from)?;
         Ok(())

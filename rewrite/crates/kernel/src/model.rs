@@ -1,3 +1,4 @@
+pub use crate::expr::ExprId;
 use crate::scalar::{Day, Money, Quantity, Span as CalendarSpan};
 use axiom_syntax::Span;
 use serde::{Deserialize, Serialize};
@@ -221,7 +222,7 @@ pub struct Definition {
 }
 #[derive(Clone, Debug)]
 pub struct Property {
-    pub value: String,
+    pub value: ExprId,
     pub location: Location,
 }
 #[derive(Clone, Debug)]
@@ -655,53 +656,53 @@ pub struct RuleStep {
 #[derive(Clone, Debug)]
 pub enum Instruction {
     When {
-        test: String,
+        test: ExprId,
         unless: bool,
     },
     Let {
         name: Sym,
-        expression: String,
+        expression: ExprId,
     },
     Check {
-        test: String,
+        test: ExprId,
         message: Option<Sym>,
         warning: bool,
         otherwise: std::ops::Range<usize>,
     },
     Count {
-        expression: String,
+        expression: ExprId,
         name: Sym,
     },
     Owe {
-        expression: String,
+        expression: ExprId,
         to: Sym,
         purpose: Sym,
-        due: Option<String>,
+        due: Option<ExprId>,
         penalty: bool,
     },
     Derive(DerivedFlow),
-    Consume(String),
+    Consume(ExprId),
     Carry {
-        expression: String,
-        unit: String,
+        expression: ExprId,
+        unit: ExprId,
         within: CalendarSpan,
     },
 }
 impl Instruction {
     /// One expression traversal serves compilation and legal dependency order.
-    pub fn expressions(&self) -> impl Iterator<Item = &str> {
+    pub fn expressions(&self) -> impl Iterator<Item = ExprId> {
         match self {
-            Self::When { test, .. } | Self::Check { test, .. } => [Some(test.as_str()), None],
+            Self::When { test, .. } | Self::Check { test, .. } => [Some(*test), None],
             Self::Let { expression, .. }
             | Self::Count { expression, .. }
-            | Self::Consume(expression) => [Some(expression.as_str()), None],
+            | Self::Consume(expression) => [Some(*expression), None],
             Self::Owe {
                 expression, due, ..
-            } => [Some(expression.as_str()), due.as_deref()],
-            Self::Derive(flow) => [Some(flow.amount.as_str()), None],
+            } => [Some(*expression), *due],
+            Self::Derive(flow) => [Some(flow.amount), None],
             Self::Carry {
                 expression, unit, ..
-            } => [Some(expression.as_str()), Some(unit.as_str())],
+            } => [Some(*expression), Some(*unit)],
         }
         .into_iter()
         .flatten()
@@ -711,7 +712,7 @@ impl Instruction {
 pub struct DerivedFlow {
     pub from: Option<Sym>,
     pub to: Option<Sym>,
-    pub amount: String,
+    pub amount: ExprId,
     pub purpose: Sym,
     pub object: Sym,
     pub location: Location,
@@ -750,28 +751,29 @@ pub struct Reference {
     pub location: Location,
 }
 /// A changed term is elaborated once; ordinary numeric/date/name terms are Copy
-/// values, while compound property expressions retain their compiled source key.
+/// values, while compound property expressions retain their compiled handle.
 #[derive(Clone, Debug)]
 pub enum Term {
     Value(crate::expr::Value),
-    Expression(String),
+    Expression(ExprId),
 }
 #[derive(Clone, Copy, Debug)]
-pub enum PropertyRef<'a> {
+pub enum PropertyRef {
     Value(crate::expr::Value),
-    Expression(&'a str),
+    Expression(ExprId),
 }
-impl<'a> PropertyRef<'a> {
-    fn inactive(self) -> bool {
-        matches!(
-            self,
-            Self::Value(crate::expr::Value::Bool(false)) | Self::Expression("false")
-        )
-    }
-    pub fn text(self, names: &'a Names) -> Option<&'a str> {
+impl PropertyRef {
+    fn inactive(self, book: &Book) -> bool {
         match self {
-            Self::Expression(text) => Some(text),
-            Self::Value(crate::expr::Value::Name(name)) => Some(names.text(name)),
+            Self::Value(crate::expr::Value::Bool(false)) => true,
+            Self::Expression(id) => book.expression_text(id) == "false",
+            _ => false,
+        }
+    }
+    pub fn text(self, book: &Book) -> Option<&str> {
+        match self {
+            Self::Expression(id) => Some(book.expression_text(id)),
+            Self::Value(crate::expr::Value::Name(name)) => Some(book.text(name)),
             _ => None,
         }
     }
@@ -800,7 +802,7 @@ pub struct Book {
     pub references: Vec<Reference>,
     pub diagnostics: Vec<Diagnostic>,
     pub relaxed: bool,
-    pub expressions: BTreeMap<String, crate::expr::Program>,
+    pub expressions: Vec<crate::expr::Expression>,
     pub taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
     pub loan_names: BTreeSet<Sym>,
     pub owners: BTreeSet<Sym>,
@@ -809,6 +811,21 @@ pub struct Book {
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    /// Add a program to this book. Invalid syntax stays a deferred evaluation
+    /// error; callers choose where to report compilation diagnostics.
+    pub fn compile_expression(&mut self, text: &str) -> ExprId {
+        let id = ExprId(u32::try_from(self.expressions.len()).expect("expression arena exhausted"));
+        self.expressions
+            .push(crate::expr::Expression::compile(text));
+        id
+    }
+    pub fn expression(&self, id: ExprId) -> &crate::expr::Expression {
+        &self.expressions[id.0 as usize]
+    }
+    pub fn expression_text(&self, id: ExprId) -> &str {
+        self.expression(id).source()
+    }
+
     pub fn source(&self, file: u32) -> Option<&Source> {
         let file = file as usize;
         self.sources.get(file).or_else(|| {
@@ -829,7 +846,7 @@ impl Book {
         for _ in 0..=self.definitions.len() {
             let def = self.definitions.get(&current)?;
             if let Some(value) = def.properties.get(&key) {
-                return Some(&value.value);
+                return Some(self.expression_text(value.value));
             }
             if def.kind == current || def.kind == Sym(0) {
                 break;
@@ -838,15 +855,10 @@ impl Book {
         }
         None
     }
-    pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef<'_>> {
+    pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef> {
         self.property_run(name, self.names.get(key), day).1
     }
-    fn property_run(
-        &self,
-        name: Sym,
-        key: Option<Sym>,
-        day: Day,
-    ) -> (Day, Option<PropertyRef<'_>>) {
+    fn property_run(&self, name: Sym, key: Option<Sym>, day: Day) -> (Day, Option<PropertyRef>) {
         let Some(key) = key else {
             return (Day::MAX, None);
         };
@@ -861,7 +873,7 @@ impl Book {
                         through,
                         Some(match &layer.value {
                             Term::Value(value) => PropertyRef::Value(*value),
-                            Term::Expression(text) => PropertyRef::Expression(text),
+                            Term::Expression(id) => PropertyRef::Expression(*id),
                         }),
                     );
                 }
@@ -870,7 +882,7 @@ impl Book {
                 break;
             };
             if let Some(property) = definition.properties.get(&key) {
-                return (through, Some(PropertyRef::Expression(&property.value)));
+                return (through, Some(PropertyRef::Expression(property.value)));
             }
             if definition.kind == current || definition.kind == Sym(0) {
                 break;
@@ -887,7 +899,7 @@ impl Book {
         key: &str,
         from: Day,
         until: Day,
-    ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef<'a>>)> + 'a {
+    ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef>)> + 'a {
         let key = self.names.get(key);
         let mut next = Some(from).filter(|day| *day <= until);
         std::iter::from_fn(move || {
@@ -901,7 +913,7 @@ impl Book {
     pub fn active_at(&self, subject: Sym, day: Day) -> bool {
         !self
             .property_at(subject, "active", day)
-            .is_some_and(PropertyRef::inactive)
+            .is_some_and(|value| value.inactive(self))
     }
     pub fn scheduled_days<'a>(
         &'a self,
@@ -910,7 +922,7 @@ impl Book {
         until: Day,
     ) -> impl Iterator<Item = Day> + 'a {
         self.property_segments(promise.name, "active", from, until)
-            .filter(|(_, _, value)| !value.is_some_and(PropertyRef::inactive))
+            .filter(|(_, _, value)| !value.is_some_and(|value| value.inactive(self)))
             .flat_map(move |(from, until, _)| promise.due_days(from, until))
     }
     /// One line identifies one nearest owed day; ties choose the earlier day.

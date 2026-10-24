@@ -189,7 +189,7 @@ pub(crate) fn slot(book: &Book, subject: Sym, property: Sym) -> Option<&Slot> {
 pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
     use crate::expr::Value;
     match term {
-        Term::Expression(text) => accepts(book, range, text),
+        Term::Expression(id) => accepts(book, range, book.expression_text(*id)),
         Term::Value(Value::Number(_, unit)) => match range {
             Range::Number | Range::Percent => *unit == Sym(0),
             Range::Amount(expected) => {

@@ -99,6 +99,7 @@ dependencies = [
  "axiom-syntax",
  "blake3",
  "clap",
+ "crossbeam-channel",
  "csv",
  "git2",
  "ignore",

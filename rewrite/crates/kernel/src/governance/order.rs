@@ -14,10 +14,13 @@ fn occasion(trigger: Trigger) -> u8 {
         _ => 6,
     }
 }
-pub(crate) fn sort(book: &mut Book) {
+pub(crate) fn sort(book: &mut Book, linked: &[crate::expr::ExprId]) {
     // Resolve literal line arguments even when no law has counted into that
     // line yet. Reading an empty tally is zero, not an unknown expression name.
-    for program in book.expressions.values() {
+    for program in linked
+        .iter()
+        .filter_map(|id| book.expressions[id.0 as usize].program().ok())
+    {
         for line in program.tally_reads() {
             book.names.intern(line);
         }
@@ -48,7 +51,7 @@ pub(crate) fn sort(book: &mut Book) {
             .steps
             .iter()
             .flat_map(|step| step.kind.expressions())
-            .filter_map(|text| book.expressions.get(text))
+            .filter_map(|id| book.expression(id).program().ok())
         {
             for line in program
                 .tally_reads()

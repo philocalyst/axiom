@@ -1,5 +1,7 @@
 Historical isolated spike. [Source archive](expression-binding-source.tar.gz), [measurements](expression-binding-results.json), and [arena change](expression-binding-arena.patch) preserve its evidence. Paths below record the actual experiment environment. To reproduce after the production expression API changes, point the archived manifest at baseline commit `c9ecb66` rather than the current kernel. This is not shipping kernel code.
 
+The ra-jit discussion below assessed a hypothetical DSL backend. The user intended a developer build/run accelerator; the subsequent [actual execution experiment](ra-jit-developer.md) measures that use and includes a portable source bundle.
+
 # Recommendation
 
 Keep the existing arena evaluator. Replace source-string expression references with `ExprId`, then bind names, property keys, functions and guaranteed local reads once. Do not add ra-jit or another VM to the kernel.

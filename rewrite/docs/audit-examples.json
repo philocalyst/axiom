@@ -88,19 +88,16 @@
     {
       "project": "examples/08-expat",
       "exit_code": 1,
-      "errors": 122,
+      "errors": 118,
       "diagnostics": {
-        "Assertion": 14,
-        "Insufficient": 26,
-        "Law": 74,
-        "UnitMismatch": 8
+        "Law": 118
       },
       "samples": [
-        "compound legs use different units; state an explicit exchange",
-        "cannot dispose of holdings that are not present",
-        "us-checking is 30259.17 USD; statement says 20759.17 (new difference -9500.00; total difference -9500.00)",
-        "girokonto is 0 EUR; statement says 4500.26 (new difference 4500.26; total difference 4500.26)",
-        "kaution is 0 EUR; statement says 3600.00 (new difference 3600.00; total difference 3600.00)"
+        "fbar-max: expected a number",
+        "fbar-max: expected a number",
+        "fbar-max: expected a number",
+        "fbar-max: expected a number",
+        "fbar-max: expected a number"
       ]
     },
     {
@@ -175,13 +172,14 @@
     {
       "project": "examples/explore-v5/02-family",
       "exit_code": 1,
-      "errors": 72,
+      "errors": 42,
       "diagnostics": {
-        "Assertion": 46,
+        "Assertion": 13,
         "Duplicate": 2,
+        "InvalidAmount": 3,
         "InvalidDate": 2,
         "Law": 1,
-        "Missed": 2,
+        "Missed": 1,
         "Syntax": 12,
         "UnknownName": 8,
         "Unsupported": 2
@@ -224,9 +222,8 @@
         "Duplicate": 9,
         "Insufficient": 22,
         "Missed": 11,
-        "MissingPrice": 50,
+        "MissingPrice": 52,
         "Syntax": 3,
-        "UnitMismatch": 2,
         "UnknownName": 5,
         "Unsupported": 2,
         "WrongKind": 1
@@ -246,11 +243,12 @@
       "diagnostics": {
         "Assertion": 1,
         "Duplicate": 12,
+        "Insufficient": 1,
         "InvalidAmount": 1,
         "Missed": 9,
         "MissingPrice": 1,
         "Syntax": 4,
-        "UnitMismatch": 7,
+        "UnitMismatch": 6,
         "UnknownName": 5,
         "Unsupported": 1
       },

@@ -171,9 +171,10 @@ impl Fold<'_> {
         index: usize,
         quantity: Quantity,
         rule: &Rule,
-        event: &Event,
+        day: Day,
+        cause: Anchor,
     ) -> Result<(), Fault> {
-        let requested = self.value(quantity, event.day)?;
+        let requested = self.value(quantity, day)?;
         if requested < Money::ZERO {
             return Err(Fault::new(
                 Code::InvalidAmount,
@@ -196,11 +197,11 @@ impl Fold<'_> {
                 .checked_sub(applied)
                 .ok_or_else(Fault::overflow)?;
             self.run.consumptions.push(Consumption {
-                day: event.day,
+                day,
                 part: index,
                 amount: Quantity::new(applied, self.book.base),
                 law: rule.anchor,
-                cause: event.anchor,
+                cause,
                 location: rule.location,
             });
         }

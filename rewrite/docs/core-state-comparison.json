@@ -1,0 +1,23 @@
+{
+  "scope": "complete Run Debug state before and after posting/context, lineage and component-occasion consolidation; not reference parity",
+  "comparisons": [
+    {
+      "input": "freelancer",
+      "bytes": 2271485,
+      "sha256": "744c9dc29a62eff0e78c3b91c6e31f73c5bfe288fe8d319b8e22ea9b03b4b16e",
+      "equal": true
+    },
+    {
+      "input": "asset-parts",
+      "bytes": 40059,
+      "sha256": "75a4bc316b8d94bea8a2cf98cca9f2349798f23d71cbd2f66550b81ca4e73218",
+      "equal": true
+    },
+    {
+      "input": "expat",
+      "bytes": 1611996,
+      "sha256": "4bf9533ac5568a0c3a06262e09ac8f1501fd8a561f0584e9602bd3c5daa5b601",
+      "equal": true
+    }
+  ]
+}

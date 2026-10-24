@@ -124,6 +124,43 @@ pub struct Program {
     nodes: Vec<Node>,
     root: u32,
 }
+/// Stable index into one book's compiled expressions; unrelated to audit anchors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct ExprId(pub(crate) u32);
+
+/// Parse failures remain deferred at runtime, with their original source available
+/// to compilation diagnostics. Successful programs own their source exactly once.
+#[derive(Clone, Debug)]
+pub enum Expression {
+    Program(Program),
+    Invalid { source: Box<str>, error: Error },
+}
+impl Expression {
+    pub(crate) fn compile(text: &str) -> Self {
+        match Program::compile(text) {
+            Ok(program) => Self::Program(program),
+            Err(error) => Self::Invalid {
+                source: text.into(),
+                error,
+            },
+        }
+    }
+    pub fn source(&self) -> &str {
+        match self {
+            Self::Program(program) => &program.source,
+            Self::Invalid { source, .. } => source,
+        }
+    }
+    pub fn program(&self) -> Result<&Program, &Error> {
+        match self {
+            Self::Program(program) => Ok(program),
+            Self::Invalid { error, .. } => Err(error),
+        }
+    }
+    pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
+        self.program().map_err(Clone::clone)?.evaluate(env)
+    }
+}
 impl Program {
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| {

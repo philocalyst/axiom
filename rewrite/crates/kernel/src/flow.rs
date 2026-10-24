@@ -44,12 +44,24 @@ pub struct Flow {
 pub struct Bound<'a> {
     pub part: Option<&'a Part>,
     pub quantity: Quantity,
+    pub received: Option<Quantity>,
     pub from: Sym,
     pub to: Sym,
 }
 impl Bound<'_> {
     pub fn event(self, header: &Event) -> Event {
         let mut event = self.part.map_or(header, |part| &part.event).clone();
+        event.received = if self.part.is_some() {
+            self.received
+        } else {
+            self.received.or(header.received)
+        };
+        if self.part.is_some() {
+            event.price = None;
+        }
+        if self.received.is_some() {
+            event.exchange = ExchangeKind::Direct;
+        }
         event.action = if event.price.is_some() || event.received.is_some() {
             Action::Exchange
         } else {
@@ -199,6 +211,7 @@ impl Flow {
         } else {
             header.quantity
         };
+        let has_total = quantity.is_some();
         let parts = &parts[self.parts.clone()];
         let unit = quantity
             .map(|q| q.unit)
@@ -214,6 +227,7 @@ impl Flow {
         let dynamic = self.has_targets;
         let mut bound = SmallVec::<[Bound<'a>; 8]>::new();
         let mut remainder = None;
+        let mut exchange = None;
         let mut legs = Money::ZERO;
         let mut carved = Money::ZERO;
         let mut discount = Money::ZERO;
@@ -244,11 +258,31 @@ impl Flow {
                 }
                 Amount::Remainder => unreachable!(),
             };
-            if quantity.unit != unit {
-                return Err(Error::UnitMismatch);
-            }
             if quantity.value < Money::ZERO {
                 return Err(Error::Imbalance);
+            }
+            let headed_exchange = header.received.is_some() || header.price.is_some();
+            if headed_exchange && !matches!(part.role, Role::Leg { .. } | Role::Discount) {
+                bound.push(Bound {
+                    part: Some(part),
+                    quantity,
+                    received: None,
+                    from: event.from,
+                    to: event.to,
+                });
+                continue;
+            }
+            if quantity.unit != unit {
+                if matches!(part.role, Role::Leg { .. })
+                    && matches!(part.amount, Amount::Exact(_))
+                    && has_total
+                {
+                    if exchange.replace((part, quantity)).is_some() {
+                        return Err(Error::MultipleRemainders);
+                    }
+                    continue;
+                }
+                return Err(Error::UnitMismatch);
             }
             let total = match part.role {
                 Role::Leg { .. } => &mut legs,
@@ -258,6 +292,7 @@ impl Flow {
                     bound.push(Bound {
                         part: Some(part),
                         quantity,
+                        received: None,
                         from: event.from,
                         to: event.to,
                     });
@@ -269,10 +304,19 @@ impl Flow {
                 bound.push(Bound {
                     part: Some(part),
                     quantity,
+                    received: None,
                     from: event.from,
                     to: event.to,
                 });
             }
+        }
+        if exchange.is_some() && remainder.is_some() {
+            return Err(Error::MultipleRemainders);
+        }
+        if exchange.is_some() && dynamic {
+            return Err(Error::Inference(
+                "a foreign-currency leg cannot share a balance target; state the exchange separately",
+            ));
         }
         if remainder.is_some() && quantity.is_none() {
             return Err(Error::MissingTotal);
@@ -288,7 +332,28 @@ impl Flow {
         if rest < Money::ZERO {
             return Err(Error::Imbalance);
         }
-        if has_legs && remainder.is_none() && !self.implicit_remainder {
+        if let Some((part, own)) = exchange {
+            if rest <= Money::ZERO {
+                return Err(Error::Imbalance);
+            }
+            let rest = Quantity::new(rest, unit);
+            let incoming = matches!(part.role, Role::Leg { incoming: true });
+            let item = Bound {
+                part: Some(part),
+                quantity: if incoming { own } else { rest },
+                received: Some(if incoming { rest } else { own }),
+                from: part.event.from,
+                to: part.event.to,
+            };
+            let at = bound
+                .iter()
+                .position(|b| {
+                    b.part.unwrap().event.location.span.start > part.event.location.span.start
+                })
+                .unwrap_or(bound.len());
+            bound.insert(at, item);
+        }
+        if has_legs && remainder.is_none() && exchange.is_none() && !self.implicit_remainder {
             if bound
                 .iter()
                 .any(|b| !matches!(b.part.unwrap().role, Role::Leg { .. }))
@@ -319,6 +384,7 @@ impl Flow {
             let value = Bound {
                 part: remainder,
                 quantity: Quantity::new(rest, unit),
+                received: None,
                 from,
                 to,
             };

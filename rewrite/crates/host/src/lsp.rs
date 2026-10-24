@@ -2,30 +2,44 @@
 //! for text positions; UTF-16 positions never become byte offsets by arithmetic.
 use super::project;
 use anyhow::{Context, Result};
-use axiom_kernel::{Anchor, Day, Location, Session, Severity, Snapshot, Sort, Sym};
+use axiom_kernel::{Anchor, Day, Location, Severity, Snapshot, Sort, Source, Sym};
 use axiom_syntax::{Document, Span};
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, ReqQueue, Request, Response};
 use lsp_types as lsp;
 use ropey::Rope;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
+#[derive(Clone)]
 struct Buffer {
     rope: Rope,
     version: i32,
     path: String,
 }
+#[derive(Clone)]
 struct Server {
     root: PathBuf,
-    session: Session,
+    sources: Vec<Source>,
+    at: Day,
+    versioned_edits: bool,
     buffers: BTreeMap<String, Buffer>,
-    published: BTreeSet<String>,
 }
 pub fn serve(root: &Path, at: Day) -> Result<()> {
     let (connection, threads) = Connection::stdio();
+    serve_connection(connection, root, at)?;
+    threads.join()?;
+    Ok(())
+}
+/// Run the protocol over a caller-owned transport, including Connection::memory.
+/// Compilation and evaluation use immutable inputs on one analysis worker.
+pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<()> {
     let capabilities = json!({
         "positionEncoding":"utf-16",
         "textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}},
@@ -40,6 +54,13 @@ pub fn serve(root: &Path, at: Day) -> Result<()> {
     });
     let (initialize_id, params) = connection.initialize_start()?;
     let params: lsp::InitializeParams = serde_json::from_value(params)?;
+    let versioned_edits = params
+        .capabilities
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.workspace_edit.as_ref())
+        .and_then(|edit| edit.document_changes)
+        .unwrap_or(false);
     #[allow(deprecated)] // LSP 3.17 clients still send rootUri without workspaceFolders.
     let root = params
         .workspace_folders
@@ -49,59 +70,226 @@ pub fn serve(root: &Path, at: Day) -> Result<()> {
         .and_then(|uri| uri_path(uri.as_str()).ok())
         .unwrap_or(root.to_path_buf());
     let sources = project::source_files(&root)?;
-    let mut server = Server {
+    let mut server = Arc::new(Server {
         root,
-        session: Session::new(sources, at),
+        sources,
+        at,
+        versioned_edits,
         buffers: BTreeMap::new(),
-        published: BTreeSet::new(),
-    };
+    });
     connection.initialize_finish(initialize_id,json!({"capabilities":capabilities,"serverInfo":{"name":"axiom","version":env!("CARGO_PKG_VERSION")}}))?;
-    for message in &connection.receiver {
-        match message {
-            Message::Request(request) => {
-                if connection.handle_shutdown(&request)? {
+    let (work_tx, work_rx) = crossbeam_channel::unbounded::<Work>();
+    let (done_tx, done_rx) = crossbeam_channel::unbounded::<Completed>();
+    let revision = Arc::new(AtomicU64::new(0));
+    let latest = Arc::clone(&revision);
+    // Diagnostics need only the newest inputs. Queue one wake-up instead of
+    // retaining a source snapshot for every keystroke behind a long analysis.
+    let diagnostic_inputs = Arc::new(Mutex::new(None::<(u64, Arc<Server>)>));
+    let pending_diagnostics = Arc::clone(&diagnostic_inputs);
+    // One analysis worker bounds CPU use. Its cache owns an immutable snapshot;
+    // protocol state never waits for compilation or financial evaluation.
+    std::thread::spawn(move || {
+        let mut cached = None::<(u64, Snapshot)>;
+        for work in work_rx {
+            let (revision, view, request) = match work {
+                Work::Request {
+                    revision,
+                    view,
+                    request,
+                } => (revision, view, Some(request)),
+                Work::Diagnose => {
+                    let (revision, view) = pending_diagnostics.lock().unwrap().take().unwrap();
+                    (revision, view, None)
+                }
+                Work::Stop(request) => {
+                    let _ = done_tx.send(Completed::Stop(request));
                     break;
                 }
-                let response = match server.request(&request) {
-                    Ok(value) => Response::new_ok(request.id, value),
-                    Err(error) => Response::new_err(
-                        request.id,
-                        if error.to_string().starts_with("method not supported:") {
-                            ErrorCode::MethodNotFound
-                        } else {
-                            ErrorCode::InvalidParams
-                        } as i32,
-                        error.to_string(),
-                    ),
-                };
-                connection.sender.send(Message::Response(response))?;
+            };
+            if request
+                .as_ref()
+                .is_some_and(|(_, canceled)| canceled.load(Ordering::Acquire))
+                || (request.is_none() && revision != latest.load(Ordering::Acquire))
+            {
+                continue;
             }
-            Message::Notification(notification) => {
+            if cached
+                .as_ref()
+                .is_none_or(|(cached, _)| *cached != revision)
+            {
+                cached = Some((revision, Snapshot::new(view.sources.clone(), view.at)));
+            }
+            let snapshot = &cached.as_ref().unwrap().1;
+            let result = match request {
+                Some((request, canceled)) => {
+                    if canceled.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    Analysis::Response(match view.request(&request, snapshot) {
+                        Ok(value) => Response::new_ok(request.id, value),
+                        Err(error) => Response::new_err(
+                            request.id,
+                            if error.to_string().starts_with("method not supported:") {
+                                ErrorCode::MethodNotFound
+                            } else {
+                                ErrorCode::InvalidParams
+                            } as i32,
+                            error.to_string(),
+                        ),
+                    })
+                }
+                None => Analysis::Diagnostics(view.diagnostics(snapshot)),
+            };
+            if done_tx
+                .send(Completed::Analysis { revision, result })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let mut requests = ReqQueue::<Arc<AtomicBool>, ()>::default();
+    let mut published = BTreeSet::new();
+    let mut shutting_down = false;
+    loop {
+        // Once shutdown is received, drain earlier requests before acknowledging
+        // it. handle_shutdown then owns the protocol's wait for exit.
+        let message = if shutting_down {
+            Err(done_rx.recv()?)
+        } else {
+            crossbeam_channel::select! {
+                recv(connection.receiver) -> message => Ok(message?),
+                recv(done_rx) -> done => Err(done?),
+            }
+        };
+        match message {
+            Err(Completed::Stop(request)) => {
+                connection.handle_shutdown(&request)?;
+                break;
+            }
+            Err(Completed::Analysis {
+                revision: completed,
+                result,
+            }) => match result {
+                Analysis::Response(response) => {
+                    if requests.incoming.complete(&response.id).is_some() {
+                        connection.sender.send(response.into())?;
+                    }
+                }
+                Analysis::Diagnostics(result) if completed == revision.load(Ordering::Acquire) => {
+                    let diagnostics = result?;
+                    let next = diagnostics
+                        .iter()
+                        .map(|n| n.params["uri"].as_str().unwrap().to_owned())
+                        .collect();
+                    for notification in diagnostics {
+                        connection.sender.send(notification.into())?;
+                    }
+                    for uri in published.difference(&next) {
+                        connection.sender.send(
+                            Notification::new(
+                                "textDocument/publishDiagnostics".into(),
+                                json!({"uri":uri,"diagnostics":[]}),
+                            )
+                            .into(),
+                        )?;
+                    }
+                    published = next;
+                }
+                Analysis::Diagnostics(_) => {}
+            },
+            Ok(Message::Request(request)) if request.method == "shutdown" => {
+                shutting_down = true;
+                work_tx.send(Work::Stop(request))?;
+            }
+            Ok(Message::Request(request)) => {
+                let canceled = Arc::new(AtomicBool::new(false));
+                requests
+                    .incoming
+                    .register(request.id.clone(), Arc::clone(&canceled));
+                work_tx.send(Work::Request {
+                    revision: revision.load(Ordering::Acquire),
+                    view: Arc::clone(&server),
+                    request: (request, canceled),
+                })?;
+            }
+            Ok(Message::Notification(notification)) => {
                 if notification.method == "exit" {
                     break;
                 }
-                match server.notification(&notification) {
-                    Ok(changed) => {
-                        if changed {
-                            server.publish(&connection)?;
+                if notification.method == "$/cancelRequest" {
+                    if let Ok(id) = serde_json::from_value::<lsp_server::RequestId>(
+                        notification.params["id"].clone(),
+                    ) && let Some(canceled) = requests.incoming.complete(&id)
+                    {
+                        canceled.store(true, Ordering::Release);
+                        connection.sender.send(
+                            Response::new_err(
+                                id,
+                                ErrorCode::RequestCanceled as i32,
+                                "canceled by client".into(),
+                            )
+                            .into(),
+                        )?;
+                    }
+                    continue;
+                }
+                match Arc::make_mut(&mut server).notification(&notification) {
+                    Ok(true) => {
+                        if notification.method == "textDocument/didClose" {
+                            let uri = &notification.params["textDocument"]["uri"];
+                            if let Some(uri) = uri.as_str().filter(|uri| !uri.starts_with("axiom:"))
+                            {
+                                published.remove(uri);
+                                connection.sender.send(
+                                    Notification::new(
+                                        "textDocument/publishDiagnostics".into(),
+                                        json!({"uri":uri,"diagnostics":[]}),
+                                    )
+                                    .into(),
+                                )?;
+                            }
+                        }
+                        let revision = revision.fetch_add(1, Ordering::AcqRel) + 1;
+                        let mut pending = diagnostic_inputs.lock().unwrap();
+                        if pending.replace((revision, Arc::clone(&server))).is_none() {
+                            work_tx.send(Work::Diagnose)?;
                         }
                     }
-                    Err(error) => {
-                        connection
-                            .sender
-                            .send(Message::Notification(Notification::new(
-                                "window/logMessage".into(),
-                                json!({"type":1,"message":error.to_string()}),
-                            )))?
-                    }
+                    Ok(false) => {}
+                    Err(error) => connection.sender.send(
+                        Notification::new(
+                            "window/logMessage".into(),
+                            json!({"type":1,"message":error.to_string()}),
+                        )
+                        .into(),
+                    )?,
                 }
             }
-            Message::Response(_) => {}
+            Ok(Message::Response(_)) => {}
         }
     }
-    drop(connection);
-    threads.join()?;
+    drop(work_tx);
     Ok(())
+}
+// Work captures the exact sources and UTF-16 buffer versions at dispatch. A
+// response stays internally consistent even when later edits are already queued.
+enum Work {
+    Request {
+        revision: u64,
+        view: Arc<Server>,
+        request: (Request, Arc<AtomicBool>),
+    },
+    Diagnose,
+    Stop(Request),
+}
+enum Completed {
+    Analysis { revision: u64, result: Analysis },
+    Stop(Request),
+}
+enum Analysis {
+    Response(Response),
+    Diagnostics(Result<Vec<Notification>>),
 }
 impl Server {
     fn path(&self, uri: &str) -> Result<String> {
@@ -125,7 +313,7 @@ impl Server {
                 }
                 let path = self.path(&uri)?;
                 let rope = Rope::from_str(&p.text_document.text);
-                self.session.replace_buffer(&path, p.text_document.text);
+                self.replace_buffer(&path, p.text_document.text);
                 self.buffers.insert(
                     uri,
                     Buffer {
@@ -169,8 +357,8 @@ impl Server {
                 }
                 buffer.rope = rope;
                 buffer.version = p.text_document.version;
-                self.session
-                    .replace_buffer(&buffer.path, buffer.rope.to_string());
+                let (path, text) = (buffer.path.clone(), buffer.rope.to_string());
+                self.replace_buffer(&path, text);
                 Ok(true)
             }
             "textDocument/didClose" => {
@@ -200,11 +388,17 @@ impl Server {
                 buffer.rope.to_string(),
             ));
         }
-        self.session.reload(sources);
+        self.sources = sources;
         Ok(())
     }
-    fn request(&self, r: &Request) -> Result<Value> {
-        let snapshot = self.session.snapshot();
+    fn replace_buffer(&mut self, path: &str, text: String) {
+        if let Some(source) = self.sources.iter_mut().find(|s| s.path == path) {
+            source.text = text.into();
+        } else {
+            self.sources.push(Source::new(path, text));
+        }
+    }
+    fn request(&self, r: &Request, snapshot: &Snapshot) -> Result<Value> {
         let book = &snapshot.book;
         match r.method.as_str() {
             "axiom/source" => {
@@ -234,28 +428,34 @@ impl Server {
                     .map(|d| {
                         json!({
                             "name": book.text(d.name), "kind": symbol_kind(d.sort),
-                            "location": self.location(&snapshot, d.location),
+                            "location": self.location(snapshot, d.location),
                         })
                     })
                     .collect();
                 return Ok(json!(symbols));
             }
-            "textDocument/completion" => {
-                let items: Vec<_> = book
-                    .definitions
-                    .values()
-                    .map(|d| {
-                        json!({
-                            "label": book.text(d.name), "kind": completion_kind(d.sort),
-                            "detail": format!("{:?} : {}", d.sort, book.text(d.kind)),
-                            "documentation": book.property(d.name, "name"),
-                        })
-                    })
-                    .collect();
-                return Ok(json!({"isIncomplete":false,"items":items}));
-            }
             _ => {}
         }
+        anyhow::ensure!(
+            matches!(
+                r.method.as_str(),
+                "textDocument/completion"
+                    | "textDocument/hover"
+                    | "textDocument/definition"
+                    | "textDocument/references"
+                    | "textDocument/prepareRename"
+                    | "textDocument/rename"
+                    | "textDocument/documentSymbol"
+                    | "textDocument/formatting"
+                    | "textDocument/foldingRange"
+                    | "textDocument/semanticTokens/full"
+                    | "textDocument/codeAction"
+                    | "textDocument/inlayHint"
+                    | "textDocument/codeLens"
+            ),
+            "method not supported: {}",
+            r.method
+        );
         let uri = r
             .params
             .pointer("/textDocument/uri")
@@ -276,9 +476,13 @@ impl Server {
             .cloned()
             .map(serde_json::from_value::<lsp::Position>)
             .transpose()?;
-        let token = position
-            .and_then(|pos| position_to_byte(rope, pos))
-            .and_then(|at| doc.token_at(at as u32));
+        let at = position
+            .map(|position| position_to_byte(rope, position).context("invalid UTF-16 position"))
+            .transpose()?;
+        if r.method == "textDocument/completion" {
+            at.context("completion needs position")?;
+        }
+        let token = at.and_then(|at| doc.token_at(at as u32));
         let name = token.and_then(|token| {
             book.references
                 .iter()
@@ -303,6 +507,20 @@ impl Server {
             return Ok(json!([]));
         }
         match r.method.as_str() {
+            "textDocument/completion" => {
+                let items: Vec<_> = book
+                    .definitions
+                    .values()
+                    .map(|d| {
+                        json!({
+                            "label": book.text(d.name), "kind": completion_kind(d.sort),
+                            "detail": format!("{:?} : {}", d.sort, book.text(d.kind)),
+                            "documentation": book.property(d.name, "name"),
+                        })
+                    })
+                    .collect();
+                Ok(json!({"isIncomplete":false,"items":items}))
+            }
             "textDocument/hover" => {
                 let Some(token) = token else {
                     return Ok(Value::Null);
@@ -311,7 +529,11 @@ impl Server {
                 if let Some(d) = definition {
                     text.push_str(&format!("\n\n{:?} : `{}`", d.sort, book.text(d.kind)));
                     for (key, property) in &d.properties {
-                        text.push_str(&format!("\n\n{} {}", book.text(*key), property.value));
+                        text.push_str(&format!(
+                            "\n\n{} {}",
+                            book.text(*key),
+                            book.expression_text(property.value)
+                        ));
                     }
                     let balances: Vec<_> = snapshot
                         .run()
@@ -335,7 +557,7 @@ impl Server {
             }
             "textDocument/definition" => Ok(definition
                 .filter(|d| d.anchor != Anchor::default())
-                .map_or(Value::Null, |d| self.location(&snapshot, d.location))),
+                .map_or(Value::Null, |d| self.location(snapshot, d.location))),
             "textDocument/references" => {
                 let params: lsp::ReferenceParams = serde_json::from_value(r.params.clone())?;
                 let references: Vec<_> = book
@@ -345,7 +567,7 @@ impl Server {
                         Some(r.name) == name
                             && (params.context.include_declaration || !r.declaration)
                     })
-                    .map(|r| self.location(&snapshot, r.location))
+                    .map(|r| self.location(snapshot, r.location))
                     .collect();
                 Ok(json!(references))
             }
@@ -396,7 +618,7 @@ impl Server {
                             "newText": format!("{prefix}{new}"),
                         }));
                 }
-                Ok(json!({"changes": changes}))
+                Ok(self.workspace_edit(changes))
             }
             "textDocument/documentSymbol" => {
                 let symbols: Vec<_> = book
@@ -445,24 +667,32 @@ impl Server {
                 let mut data = Vec::<u32>::new();
                 let (mut previous_line, mut previous_column) = (0, 0);
                 for token in &doc.tokens {
-                    let Some(pos) = byte_to_position(rope, token.span.start as usize) else {
-                        continue;
-                    };
-                    let delta_line = pos.line - previous_line;
-                    let delta_column = if delta_line == 0 {
-                        pos.character - previous_column
-                    } else {
-                        pos.character
-                    };
-                    data.extend([
-                        delta_line,
-                        delta_column,
-                        token.text.encode_utf16().count() as u32,
-                        semantic_kind(token),
-                        0,
-                    ]);
-                    previous_line = pos.line;
-                    previous_column = pos.character;
+                    let mut start = token.span.start as usize;
+                    // Ropey recognizes Unicode line separators as well as CRLF.
+                    // Every encoded token must fit within one UTF-16 line.
+                    for segment in token.text.split_inclusive(line_break) {
+                        let text = segment.trim_end_matches(line_break);
+                        if !text.is_empty() {
+                            let pos =
+                                byte_to_position(rope, start).context("invalid token position")?;
+                            let delta_line = pos.line - previous_line;
+                            let delta_column = if delta_line == 0 {
+                                pos.character - previous_column
+                            } else {
+                                pos.character
+                            };
+                            data.extend([
+                                delta_line,
+                                delta_column,
+                                text.encode_utf16().count() as u32,
+                                semantic_kind(token),
+                                0,
+                            ]);
+                            previous_line = pos.line;
+                            previous_column = pos.character;
+                        }
+                        start += segment.len();
+                    }
                 }
                 Ok(json!({"data": data}))
             }
@@ -494,7 +724,7 @@ impl Server {
                                 "range": span_range(&rope, edit.edit.span), "newText": edit.edit.text,
                             }));
                         }
-                        actions.push(json!({"title": fix.title, "kind": "quickfix", "edit": {"changes": changes}}));
+                        actions.push(json!({"title": fix.title, "kind": "quickfix", "edit": self.workspace_edit(changes)}));
                     }
                 }
                 Ok(json!(actions))
@@ -528,6 +758,19 @@ impl Server {
             _ => anyhow::bail!("method not supported: {}", r.method),
         }
     }
+    fn workspace_edit(&self, changes: BTreeMap<String, Vec<Value>>) -> Value {
+        if !self.versioned_edits {
+            return json!({"changes": changes});
+        }
+        let documents: Vec<_> = changes
+            .into_iter()
+            .map(|(uri, edits)| {
+                let version = self.buffers.get(&uri).map(|buffer| buffer.version);
+                json!({"textDocument":{"uri":uri,"version":version},"edits":edits})
+            })
+            .collect();
+        json!({"documentChanges":documents})
+    }
     fn uri(&self, path: &str) -> Result<String> {
         if let Some(module) = path.strip_prefix("@systems/") {
             return Ok(format!("axiom:/systems/{module}"));
@@ -546,12 +789,10 @@ impl Server {
         let rope = Rope::from_str(&source.text);
         json!({"uri":self.uri(&source.path).unwrap_or_default(),"range":span_range(&rope,location.span)})
     }
-    fn publish(&mut self, connection: &Connection) -> Result<()> {
-        let snapshot = self.session.snapshot();
-        let mut published = BTreeSet::new();
+    fn diagnostics(&self, snapshot: &Snapshot) -> Result<Vec<Notification>> {
+        let mut notifications = Vec::new();
         for (file, source) in snapshot.book.all_sources().enumerate() {
             let uri = self.uri(&source.path)?;
-            published.insert(uri.clone());
             let rope = Rope::from_str(&source.text);
             let diagnostics: Vec<_> = snapshot
                 .run()
@@ -560,7 +801,7 @@ impl Server {
                 .filter(|d| d.location.file as usize == file)
                 .map(|d| {
                     let related: Vec<_> = d.related.iter().map(|location| json!({
-                        "location": self.location(&snapshot, *location), "message": "defined here",
+                        "location": self.location(snapshot, *location), "message": "defined here",
                     })).collect();
                     let severity = match d.severity {
                         Severity::Error => 1,
@@ -575,23 +816,12 @@ impl Server {
                 })
                 .collect();
             let version = self.buffers.get(&uri).map(|b| b.version);
-            connection
-                .sender
-                .send(Message::Notification(Notification::new(
-                    "textDocument/publishDiagnostics".into(),
-                    json!({"uri":uri,"version":version,"diagnostics":diagnostics}),
-                )))?;
+            notifications.push(Notification::new(
+                "textDocument/publishDiagnostics".into(),
+                json!({"uri":uri,"version":version,"diagnostics":diagnostics}),
+            ));
         }
-        for uri in self.published.difference(&published) {
-            connection
-                .sender
-                .send(Message::Notification(Notification::new(
-                    "textDocument/publishDiagnostics".into(),
-                    json!({"uri":uri,"diagnostics":[]}),
-                )))?;
-        }
-        self.published = published;
-        Ok(())
+        Ok(notifications)
     }
 }
 fn uri_path(uri: &str) -> Result<PathBuf> {
@@ -608,7 +838,7 @@ pub fn position_to_byte(rope: &Rope, position: lsp::Position) -> Option<usize> {
         if utf16 == position.character {
             return Some(start + bytes);
         }
-        if ch == '\n' || ch == '\r' {
+        if line_break(ch) {
             break;
         }
         utf16 += ch.len_utf16() as u32;
@@ -662,6 +892,12 @@ fn completion_kind(sort: Sort) -> u32 {
 
 fn overlaps(a: lsp::Range, b: lsp::Range) -> bool {
     a.start <= b.end && b.start <= a.end
+}
+fn line_break(ch: char) -> bool {
+    matches!(
+        ch,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
 }
 fn semantic_kind(token: &axiom_syntax::Token<'_>) -> u32 {
     use axiom_syntax::Kind;

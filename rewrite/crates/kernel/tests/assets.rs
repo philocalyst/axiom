@@ -284,6 +284,54 @@ fn component_reports_keep_improvement_service_separate_and_disposal_aggregates_o
 }
 
 #[test]
+fn component_occasion_keeps_count_obligation_and_consumption_attribution_together() {
+    let source = DEPRECIATING.replace(
+        "consume 10 USD",
+        "count self.basis as depreciable\n    consume 10 USD\n    owe 1 USD to authority",
+    );
+    let snapshot = snapshot(
+        &format!("{source}2025-02-15 checking -> seller 120 USD #improvement of condo\n"),
+        "2025-02-28",
+    );
+    assert_eq!(
+        snapshot
+            .run()
+            .counted(snapshot.book.names.get("depreciable").unwrap(), 2025),
+        Some(money("2110"))
+    );
+    let causes: std::collections::BTreeSet<_> = snapshot
+        .run()
+        .consumptions
+        .iter()
+        .map(|c| c.cause)
+        .collect();
+    assert_eq!(causes.len(), 3);
+    let mut ids = std::collections::BTreeSet::new();
+    for cause in causes {
+        let effects: Vec<_> = snapshot
+            .run()
+            .effects
+            .iter()
+            .filter(|e| e.cause == Some(cause))
+            .collect();
+        assert_eq!(effects.len(), 2);
+        assert!(effects.iter().any(|e| e.kind == ledger::EffectKind::Count));
+        assert!(
+            effects
+                .iter()
+                .any(|e| e.kind == ledger::EffectKind::Owe && e.quantity.value == Money::ONE)
+        );
+        for effect in effects {
+            assert!(
+                ids.insert(effect.anchor),
+                "different component effects need distinct identities"
+            );
+        }
+    }
+    assert_eq!(ids.len(), 6);
+}
+
+#[test]
 fn direct_money_movements_cannot_create_unattributed_asset_inventory() {
     let snapshot = Snapshot::new(
         vec![Source::new(

@@ -48,7 +48,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             references: Vec::with_capacity(tokens),
             diagnostics: closure.diagnostics.clone(),
             relaxed: false,
-            expressions: BTreeMap::new(),
+            expressions: Vec::new(),
             taxonomy: BTreeMap::new(),
             loan_names: std::collections::BTreeSet::new(),
             owners: std::collections::BTreeSet::new(),
@@ -56,6 +56,8 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             governance: crate::governance::Index::default(),
             terms: BTreeMap::new(),
         },
+        expression_ids: HashMap::new(),
+        linked_expressions: std::collections::BTreeSet::new(),
         duplicates: HashMap::with_capacity(nodes),
         terms: BTreeMap::new(),
         calendar_checks: Vec::new(),
@@ -111,7 +113,9 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
     c.finish_terms();
-    crate::governance::order::sort(&mut c.book);
+    let mut linked: Vec<_> = c.linked_expressions.iter().copied().collect();
+    linked.sort_unstable_by(|a, b| c.book.expression_text(*a).cmp(c.book.expression_text(*b)));
+    crate::governance::order::sort(&mut c.book, &linked);
     let (governance, diagnostics) = crate::governance::Index::compile(&c.book);
     c.book.owners.extend(governance.households.iter().copied());
     c.book.governance = governance;
@@ -129,11 +133,22 @@ struct Compiler<'a> {
     libraries: &'a [&'static Source],
     active: &'a [bool],
     book: Book,
+    expression_ids: HashMap<String, ExprId>,
+    linked_expressions: std::collections::BTreeSet<ExprId>,
     duplicates: HashMap<[u8; 16], u32>,
     terms: BTreeMap<(Sym, Sym), Vec<crate::temporal::Layer<Term>>>,
     calendar_checks: Vec<(Sym, Anchor, Cadence, Location)>,
 }
 impl Compiler<'_> {
+    fn expression(&mut self, text: String) -> ExprId {
+        if let Some(&id) = self.expression_ids.get(&text) {
+            return id;
+        }
+        let id = self.book.compile_expression(&text);
+        self.expression_ids.insert(text, id);
+        id
+    }
+
     fn source(&self, file: u32) -> &Source {
         self.sources
             .get(file as usize)
@@ -409,7 +424,7 @@ impl Compiler<'_> {
             properties.insert(
                 key,
                 Property {
-                    value: purpose.into(),
+                    value: self.expression(purpose.into()),
                     location,
                 },
             );
@@ -423,7 +438,7 @@ impl Compiler<'_> {
             properties.insert(
                 key,
                 Property {
-                    value: at.text.into(),
+                    value: self.expression(at.text.into()),
                     location,
                 },
             );
@@ -493,7 +508,7 @@ impl Compiler<'_> {
                 continue;
             }
             let key = self.sym(words[0].text);
-            let value = joined(&words[1..]);
+            let value = self.expression(joined(&words[1..]));
             properties.insert(
                 key,
                 Property {
@@ -1136,7 +1151,7 @@ impl Compiler<'_> {
                     };
                     Term::Value(literal)
                 } else {
-                    Term::Expression(joined(values))
+                    Term::Expression(self.expression(joined(values)))
                 };
                 (self.sym(property.text), value)
             }
@@ -1197,16 +1212,12 @@ impl Compiler<'_> {
                     );
                     return false;
                 }
-                if let Term::Expression(text) = &layer.value {
-                    match crate::expr::Program::compile(text) {
-                        Ok(program) => {
-                            self.book.expressions.insert(text.clone(), program);
-                        }
-                        Err(error) => {
-                            self.error(Code::Syntax, layer.location, error.to_string());
-                            return false;
-                        }
+                if let Term::Expression(id) = layer.value {
+                    if let Err(error) = self.book.expression(id).program() {
+                        self.error(Code::Syntax, layer.location, error.to_string());
+                        return false;
                     }
+                    self.linked_expressions.insert(id);
                 }
                 true
             });
@@ -1277,6 +1288,45 @@ impl Compiler<'_> {
             }
         }
     }
+    /// Compound components consume their entire tail. Unsupported clauses must
+    /// not disappear when a newly supported quantity shape starts executing.
+    fn compound_tail(&mut self, event: &mut Event, tokens: &[Token<'_>]) -> bool {
+        let mut at = 0;
+        while let Some(token) = tokens.get(at) {
+            if token.text.starts_with('#')
+                || token.text.starts_with('^')
+                || token.kind == Kind::String
+            {
+                at += 1;
+                continue;
+            }
+            match token.text {
+                "planned" | "!" => at += 1,
+                "of" | "due" | "for" | "since" if tokens.get(at + 1).is_some() => at += 2,
+                "basis" => {
+                    let Some((_, used)) = self.amount(&tokens[at + 1..], event.location) else {
+                        self.error(
+                            Code::InvalidAmount,
+                            event.location,
+                            "basis needs an amount and unit",
+                        );
+                        return false;
+                    };
+                    at += used + 1;
+                }
+                _ => {
+                    self.error(
+                        Code::Unsupported,
+                        event.location,
+                        format!("unsupported compound component suffix `{}`", token.text),
+                    );
+                    return false;
+                }
+            }
+        }
+        self.tail(event, tokens);
+        true
+    }
     fn compound(
         &mut self,
         doc: &Document<'_>,
@@ -1297,6 +1347,14 @@ impl Compiler<'_> {
                 file,
                 span: doc.nodes[child].span,
             };
+            if doc.children(child).next().is_some() {
+                self.error(
+                    Code::Unsupported,
+                    location,
+                    "nested compound components need explicit semantics",
+                );
+                continue;
+            }
             let mut event = header.clone();
             event.location = location;
             event.anchor = self.anchor(file, words);
@@ -1358,17 +1416,22 @@ impl Compiler<'_> {
                     _ => Role::Carve,
                 }
             };
-            let amount = if words.get(at).is_some_and(|t| t.text == "...") {
-                Amount::Remainder
+            // Items have their own basis and acquisition clock; legs inherit
+            // the header tail. An item's written tail is applied below.
+            if !matches!(role, Role::Leg { .. }) {
+                event.basis = None;
+                event.acquired = None;
+            }
+            let (amount, used) = if words.get(at).is_some_and(|t| t.text == "...") {
+                (Amount::Remainder, 1)
             } else if words.get(at).is_some_and(|t| t.text == "all") {
-                Amount::All(
-                    words
-                        .get(at + 1)
-                        .filter(|t| is_unit(t.text))
-                        .map(|t| self.sym(t.text)),
-                )
+                let unit = words
+                    .get(at + 1)
+                    .filter(|t| is_unit(t.text))
+                    .map(|t| self.sym(t.text));
+                (Amount::All(unit), 1 + usize::from(unit.is_some()))
             } else if words.get(at).is_some_and(|t| t.text == "=") {
-                let Some((quantity, _)) = self.amount(&words[at + 1..], location) else {
+                let Some((quantity, used)) = self.amount(&words[at + 1..], location) else {
                     self.error(
                         Code::Syntax,
                         location,
@@ -1376,25 +1439,35 @@ impl Compiler<'_> {
                     );
                     continue;
                 };
-                Amount::Target(quantity)
+                (Amount::Target(quantity), used + 1)
             } else if let Some(ratio) = words
                 .get(at)
                 .filter(|t| t.text.ends_with('%'))
                 .and_then(|t| decimal(t.text).ok())
             {
-                let base = if words.get(at + 1).is_some_and(|t| t.text == "of")
+                let (base, used) = if words.get(at + 1).is_some_and(|t| t.text == "of")
                     && !words.get(at + 2).is_some_and(|t| t.text == "amount")
                 {
-                    self.amount(&words[at + 2..], location).map(|q| q.0)
+                    let Some((quantity, used)) = self.amount(&words[at + 2..], location) else {
+                        self.error(
+                            Code::InvalidAmount,
+                            location,
+                            "a percentage base needs an amount and unit",
+                        );
+                        continue;
+                    };
+                    (Some(quantity), used + 2)
+                } else if words.get(at + 1).is_some_and(|t| t.text == "of") {
+                    (None, 3)
                 } else {
-                    None
+                    (None, 1)
                 };
-                Amount::Share { ratio, of: base }
+                (Amount::Share { ratio, of: base }, used)
             } else if words.get(at).is_some_and(|t| t.text == "?") {
                 self.error(Code::Inference, location, "an unknown split leg needs a uniquely constraining balance; use a single explicit amount hole for now");
                 continue;
             } else {
-                let Some((quantity, _)) = self.amount(&words[at..], location) else {
+                let Some((quantity, used)) = self.amount(&words[at..], location) else {
                     self.error(
                         Code::Syntax,
                         location,
@@ -1402,9 +1475,11 @@ impl Compiler<'_> {
                     );
                     continue;
                 };
-                Amount::Exact(quantity)
+                (Amount::Exact(quantity), used)
             };
-            self.tail(&mut event, &words[at..]);
+            if !self.compound_tail(&mut event, &words[at + used..]) {
+                continue;
+            }
             has_targets |= matches!(amount, Amount::Target(_));
             has_legs |= matches!(role, Role::Leg { .. });
             self.book.parts.push(Part {
@@ -1880,7 +1955,7 @@ impl Compiler<'_> {
         {
             Term::Value(crate::expr::Value::Number(number, Sym(0)))
         } else {
-            Term::Expression(joined(tokens))
+            Term::Expression(self.expression(joined(tokens)))
         };
         Some(ParameterValue::Scalar(value))
     }
@@ -2023,7 +2098,7 @@ impl Compiler<'_> {
             steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
-                    test: joined(&words[1..end]),
+                    test: self.expression(joined(&words[1..end])),
                     message,
                     warning: words[0].text == "warn",
                     otherwise: start..start,
@@ -2062,17 +2137,17 @@ impl Compiler<'_> {
         let parsed = (|| {
             Some(match words.first()?.text {
                 "when" | "unless" => Instruction::When {
-                    test: joined(&words[1..]),
+                    test: self.expression(joined(&words[1..])),
                     unless: words[0].text == "unless",
                 },
                 "let" if words.get(2)?.text == "=" => Instruction::Let {
                     name: self.sym(words.get(1)?.text),
-                    expression: joined(&words[3..]),
+                    expression: self.expression(joined(&words[3..])),
                 },
                 "count" => {
                     let at = words.iter().position(|word| word.text == "as")?;
                     Instruction::Count {
-                        expression: joined(&words[1..at]),
+                        expression: self.expression(joined(&words[1..at])),
                         name: self.sym(words.get(at + 1)?.text.trim_start_matches('#')),
                     }
                 }
@@ -2085,7 +2160,7 @@ impl Compiler<'_> {
                         .map(|word| self.sym(word.text))
                         .unwrap_or(Sym(0));
                     Instruction::Owe {
-                        expression: joined(&words[1..at]),
+                        expression: self.expression(joined(&words[1..at])),
                         to: self.sym(words.get(at + 1)?.text),
                         purpose,
                         penalty: false,
@@ -2096,12 +2171,12 @@ impl Compiler<'_> {
                                 .skip(at + 1)
                                 .find(|(_, word)| word.text == "as")
                                 .map_or(words.len(), |(at, _)| at);
-                            joined(&words[at + 1..end])
+                            self.expression(joined(&words[at + 1..end]))
                         }),
                     }
                 }
                 "derive" => Instruction::Derive(self.derived(&words[1..], location)?),
-                "consume" => Instruction::Consume(joined(&words[1..])),
+                "consume" => Instruction::Consume(self.expression(joined(&words[1..]))),
                 "carry" => {
                     let to = words.iter().position(|word| word.text == "to")?;
                     let within = words.iter().position(|word| word.text == "within")?;
@@ -2109,8 +2184,8 @@ impl Compiler<'_> {
                         return None;
                     }
                     Instruction::Carry {
-                        expression: joined(&words[1..to]),
-                        unit: joined(&words[to + 1..within]),
+                        expression: self.expression(joined(&words[1..to])),
+                        unit: self.expression(joined(&words[to + 1..within])),
                         within: CalendarSpan::parse(words.get(within + 1)?.text)?,
                     }
                 }
@@ -2184,7 +2259,7 @@ impl Compiler<'_> {
         Some(DerivedFlow {
             from,
             to,
-            amount: joined(&words[arrow + 2..end]),
+            amount: self.expression(joined(&words[arrow + 2..end])),
             purpose,
             object,
             location,
@@ -2197,13 +2272,13 @@ impl Compiler<'_> {
                 expressions.extend(step.kind.expressions().map(|text| (text, step.location)));
             }
         }
-        for (text, location) in expressions {
-            if text.is_empty() {
+        for (id, location) in expressions {
+            if self.book.expression_text(id).is_empty() {
                 continue;
             }
-            match crate::expr::Program::compile(text) {
-                Ok(program) => {
-                    self.book.expressions.insert(text.to_string(), program);
+            match self.book.expression(id).program() {
+                Ok(_) => {
+                    self.linked_expressions.insert(id);
                 }
                 Err(error) => self.book.diagnostics.push(Diagnostic::error(
                     Code::Syntax,
@@ -2214,19 +2289,17 @@ impl Compiler<'_> {
         }
         for parameter in self.book.parameters.values() {
             for row in &parameter.rows {
-                if let ParameterValue::Scalar(Term::Expression(text)) = row
-                    && let Ok(program) = crate::expr::Program::compile(text)
+                if let ParameterValue::Scalar(Term::Expression(id)) = row
+                    && self.book.expression(*id).program().is_ok()
                 {
-                    self.book.expressions.insert(text.clone(), program);
+                    self.linked_expressions.insert(*id);
                 }
             }
         }
         for definition in self.book.definitions.values() {
             for property in definition.properties.values() {
-                if let Ok(program) = crate::expr::Program::compile(&property.value) {
-                    self.book
-                        .expressions
-                        .insert(property.value.clone(), program);
+                if self.book.expression(property.value).program().is_ok() {
+                    self.linked_expressions.insert(property.value);
                 }
             }
         }
@@ -2414,7 +2487,12 @@ impl Compiler<'_> {
                         e.purpose = self
                             .book
                             .names
-                            .get_in(Namespace::Purpose, value.value.trim_start_matches('#'))
+                            .get_in(
+                                Namespace::Purpose,
+                                self.book.expressions[value.value.0 as usize]
+                                    .source()
+                                    .trim_start_matches('#'),
+                            )
                             .unwrap_or(Sym(0));
                         break;
                     }
