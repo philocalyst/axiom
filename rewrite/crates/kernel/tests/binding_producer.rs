@@ -126,3 +126,21 @@ fn an_unbound_pattern_drops_the_law_before_a_following_effect() {
             .any(|rule| s.book().text(rule.name) == "inspect")
     );
 }
+
+#[test]
+fn qualified_contract_use_selects_its_leaf() {
+    let s = snapshot(
+        "account checking : bank\ncontract service/dues with vendor\n  1 USD monthly from checking\n  from 2026-01-01\n2026-01-01 service/dues\n",
+    );
+    let offset = s.book().sources[0].text().rfind("dues").unwrap() as u32;
+    let reference = s.book().reference_at(0, offset).unwrap();
+    assert_eq!(
+        s.book().sources[0]
+            .text()
+            .get(reference.location.span.range()),
+        Some("dues")
+    );
+    assert!(
+        matches!(reference.binding(),Some(Binding::Global(name)) if name.namespace() == Namespace::Contract)
+    );
+}

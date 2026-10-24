@@ -449,18 +449,8 @@ impl Compiler<'_> {
             context,
         });
     }
-    fn declaration_use(
-        &mut self,
-        name: Sym,
-        token: axiom_syntax::Token<'_>,
-        file: u32,
-        implicit: bool,
-    ) {
+    fn declaration_use(&mut self, name: Sym, token: axiom_syntax::Token<'_>, file: u32) {
         let leaf = token.text.rsplit('/').next().unwrap();
-        let full = Location {
-            file,
-            span: token.span,
-        };
         let location = Location {
             file,
             span: axiom_syntax::Span {
@@ -474,12 +464,6 @@ impl Compiler<'_> {
             ReferenceKind::Declaration,
             location,
         );
-        if token.text.contains('/') {
-            self.source_use(SourceKind::Qualifiers(name), full);
-        }
-        if implicit {
-            self.source_use(SourceKind::ImplicitKind(name), location);
-        }
     }
     fn reference(&mut self, space: Namespace, token: axiom_syntax::Token<'_>, file: u32) -> Sym {
         let purpose = space == Namespace::Purpose && token.text.starts_with('#');
@@ -816,12 +800,7 @@ impl Compiler<'_> {
         } else {
             self.in_space(parent_space, kind_text)
         };
-        self.declaration_use(
-            name,
-            name_token,
-            file,
-            sort == Sort::Account && !t.iter().any(|t| t.text == ":"),
-        );
+        self.declaration_use(name, name_token, file);
         if let Some(at) = t
             .iter()
             .position(|t| t.text == ":")
@@ -1671,7 +1650,20 @@ impl Compiler<'_> {
             e.from = name;
         }
         if e.from.namespace() == Namespace::Contract {
-            self.source_uses[subject_use].kind = SourceKind::Bound(e.from);
+            self.source_uses.remove(subject_use);
+            crate::references::add(
+                &mut self.book.references,
+                Some(e.from),
+                ReferenceKind::Use,
+                Location {
+                    file,
+                    span: axiom_syntax::Span {
+                        start: t.at(subject).span.end
+                            - t.at(subject).text.rsplit('/').next().unwrap().len() as u32,
+                        end: t.at(subject).span.end,
+                    },
+                },
+            );
         }
         if e.action == Action::Claim {
             if covers.is_some() {
@@ -3323,13 +3315,20 @@ impl Compiler<'_> {
             self.sym(&format!("{}::{}", self.book.text(scope), token.text))
         };
         self.book.parameter_scope.insert((scope, plain), Some(name));
-        self.source_use(
-            SourceKind::ParameterDeclaration(name),
-            Location {
+        if self.book.parameters.contains_key(&name) {
+            for reference in &mut self.book.references {
+                if reference.target == ReferenceTarget::ParameterDeclaration(name) {
+                    reference.target = ReferenceTarget::Literal;
+                }
+            }
+        }
+        self.book.references.push(Reference {
+            target: ReferenceTarget::ParameterDeclaration(name),
+            location: Location {
                 file,
                 span: token.span,
             },
-        );
+        });
         self.reference_context = SourceContext {
             site: crate::expr::EvaluationSite::CallerDependentTerm,
             ..Default::default()
@@ -4056,7 +4055,7 @@ impl Compiler<'_> {
                 }
             }
         }
-        for (_, doc) in docs
+        for (file, doc) in docs
             .iter()
             .enumerate()
             .filter(|(file, _)| self.active[*file])
@@ -4068,6 +4067,20 @@ impl Compiler<'_> {
                     && let Some(path) = words.get(1)
                 {
                     crate::addresses::infer_kind(&mut self.book, path.text);
+                    let name = self.book.names.get_in(Namespace::Value, path.text).unwrap();
+                    crate::references::add(
+                        &mut self.book.references,
+                        Some(self.book.definitions[&name].kind),
+                        ReferenceKind::ImplicitKind,
+                        Location {
+                            file: file as u32,
+                            span: axiom_syntax::Span {
+                                start: path.span.end
+                                    - path.text.rsplit('/').next().unwrap().len() as u32,
+                                end: path.span.end,
+                            },
+                        },
+                    );
                 }
             }
         }
@@ -4081,6 +4094,28 @@ impl Compiler<'_> {
             let mentions = address_mentions(&self.book);
             self.book.address_names = index.rebind(&self.book, mentions);
         }
+        let mut refs = std::mem::take(&mut self.book.references);
+        for index in 0..refs.len() {
+            let Reference {
+                target: ReferenceTarget::Declaration(name),
+                location,
+            } = refs[index]
+            else {
+                continue;
+            };
+            let text = self.book.text(name);
+            if text.contains('/') {
+                let full = Location {
+                    file: location.file,
+                    span: axiom_syntax::Span {
+                        start: location.span.end - text.len() as u32,
+                        end: location.span.end,
+                    },
+                };
+                crate::references::qualifiers(&self.book, &mut refs, name, full, text);
+            }
+        }
+        self.book.references = refs;
         let me = self.book.names.get_in(Namespace::Value, "me").unwrap();
         self.book.owners.insert(me);
         let mut declared_owners = Vec::new();

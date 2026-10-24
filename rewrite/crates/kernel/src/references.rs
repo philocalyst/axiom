@@ -57,11 +57,7 @@ pub(crate) enum SourceKind {
     Endpoint(PartyRole),
     Expression(ExprId),
     Property(ExprId, Sym),
-    Qualifiers(Sym),
-    ImplicitKind(Sym),
-    Bound(Sym),
     Term(Sym, Sym),
-    ParameterDeclaration(Sym),
     ParameterUse,
 }
 #[derive(Clone, Debug)]
@@ -126,11 +122,6 @@ pub(crate) fn resolve(
                 .flatten();
         }
         match kind {
-            SourceKind::Bound(name) => {
-                let raw = docs[location.file as usize].text(location.span);
-                let (_, _, leaf) = selected(raw, location);
-                add(&mut refs, Some(name), ReferenceKind::Use, leaf);
-            }
             SourceKind::Term(name, key) => {
                 let slot = context
                     .receiver
@@ -142,19 +133,6 @@ pub(crate) fn resolve(
                 };
                 add(&mut refs, Some(name), kind, location);
             }
-            SourceKind::ParameterDeclaration(name) => {
-                let valid = book.parameters.get(&name).is_some_and(|p| {
-                    p.location.file == location.file
-                        && p.location.span.start <= location.span.start
-                        && location.span.end <= p.location.span.end
-                });
-                let target = if valid {
-                    ReferenceTarget::ParameterDeclaration(name)
-                } else {
-                    ReferenceTarget::Literal
-                };
-                refs.push(Reference { target, location });
-            }
             SourceKind::ParameterUse => {
                 let text = docs[location.file as usize].text(location.span);
                 let target = parameter(
@@ -164,23 +142,6 @@ pub(crate) fn resolve(
                     EvaluationSite::OrdinarySource,
                 );
                 refs.push(Reference { target, location });
-            }
-            SourceKind::Qualifiers(name) => qualifiers(
-                book,
-                &mut refs,
-                name,
-                location,
-                docs[location.file as usize].text(location.span),
-            ),
-            SourceKind::ImplicitKind(name) => {
-                if let Some(d) = book.definitions.get(&name) {
-                    add(
-                        &mut refs,
-                        Some(d.kind),
-                        ReferenceKind::ImplicitKind,
-                        location,
-                    );
-                }
             }
             SourceKind::Endpoint(PartyRole::DefaultParty) => {
                 let raw = docs[location.file as usize].text(location.span);
