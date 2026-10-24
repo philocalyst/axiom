@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/HIPERFIT/contracts",
+  "commit": "dba6cb226b8f8dae7b375b8a0006217e7268dc53",
+  "paper": "Patrick Bahr, Jost Berthold, Martin Elsman. Certified Symbolic Management of Financial Multi-party Contracts. ICFP 2015. DOI10.1145/2784731.2784747.",
+  "accessed": "2026-10-24",
+  "inspection": "Paper sections2\u20134; Coq syntax, denotational transfer/trace definitions, executable reduction function, specialisation and causality definitions. Coq proofs were not rebuilt.",
+  "files": {
+    "doc/icfp2015.pdf": "cf9d0a69ffe6040000ab37111eb998522ce68772d3b2dc94852243cabe0d1244",
+    "Coq/Syntax.v": "fed9733d7ff9c315a9865c5a839b2702a04b90d1c06993255a4eef434255865c",
+    "Coq/Denotational.v": "7143d4a39955533528844091370170e9fa854b8084197bc68e68a2d17a6d5a84",
+    "Coq/Reduction.v": "cd2f419fd0ec308a093a85344605cb23a28c66838283836034ebb70f3bb1c5a6",
+    "Coq/Specialise.v": "a22c63fdfb3be2b69f7b67f94f46f64a439e07b0646df124b5b8d61cd8944ea9",
+    "Coq/Causality.v": "aa6af8b3b53935db9071b12d78b1b04ba8aa574d006e700d3b81c4b2aef4ebf9",
+    "Coq/TimedTyping.v": "2285a54e9fec8f6ae4196a39ffea3b1b24db0bcf451eac19e824b572933285be",
+    "Coq/README.md": "a4be8867c69f6d5402004db3d61c2d40d14969e7ed71a15b329588245f71e6a2"
+  }
+}
