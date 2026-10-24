@@ -876,6 +876,11 @@ fn validate(
             return Err(RenameError("rename changes a law's binding or trigger"));
         }
     }
+    let ancestors: Vec<_> = book
+        .definitions
+        .values()
+        .filter(|d| matches!(d.sort, Sort::Kind | Sort::Purpose))
+        .collect();
     for definition in book.definitions.values() {
         let (_, text, _) = mapped(book, names, definition.name);
         let new = next
@@ -995,11 +1000,7 @@ fn validate(
         }
         // Name-based membership shortcuts can otherwise change a relation even
         // when the explicit parent kind survives.
-        for ancestor in book
-            .definitions
-            .values()
-            .filter(|d| matches!(d.sort, Sort::Kind | Sort::Purpose))
-        {
+        for ancestor in &ancestors {
             let (_, new_ancestor, _) = mapped(book, names, ancestor.name);
             if book.is_a(definition.name, book.text(ancestor.name))
                 != next.is_a(new.name, new_ancestor)
