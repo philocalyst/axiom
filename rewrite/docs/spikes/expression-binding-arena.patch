@@ -1,0 +1,47 @@
+--- /tmp/axiom-sol-jit-spike/kernel-expr-original.rs	2026-10-24 04:15:32.312212998 +0000
++++ /tmp/axiom-sol-jit-spike/bench/src/expr.rs	2026-10-24 04:12:00.030944979 +0000
+@@ -54,6 +54,7 @@
+ }
+ pub trait Environment {
+     fn name(&self, text: &str) -> Result<Value, Error>;
++    fn slot(&self, _slot: u16) -> Result<Value, Error> { Err(Error::Type("unbound spike slot")) }
+     fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
+     fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
+         self.call(name, args)
+@@ -109,6 +110,7 @@
+         choices: smallvec::SmallVec<[u32; 4]>,
+     },
+     Name(Span),
++    BoundSlot(u16),
+     Supplied(Span),
+     Unary(Operator, u32),
+     Binary(Operator, u32, u32),
+@@ -160,6 +162,15 @@
+             root,
+         })
+     }
++    pub fn bind_slots(mut self, slot: impl Fn(&str) -> Option<u16>) -> Self {
++        for node in &mut self.nodes {
++            if let Node::Name(span) = node
++                && let Some(index) = slot(&self.source[span.range()]) {
++                *node = Node::BoundSlot(index);
++            }
++        }
++        self
++    }
+     pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
+         env.enter()?;
+         let value = self.node(self.root, env, 0);
+@@ -204,6 +215,7 @@
+                 Ok(Value::Bool(false))
+             }
+             Node::Name(s) => env.name(text(*s)),
++            Node::BoundSlot(index) => env.slot(*index),
+             Node::Supplied(span) => {
+                 let name = env
+                     .symbol(text(*span))
+@@ -564,3 +576,4 @@
+     .ok_or(Error::Arithmetic)?;
+     Ok(Value::Number(n, unit))
+ }
++include!("bound.rs");

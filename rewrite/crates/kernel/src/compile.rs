@@ -274,6 +274,9 @@ impl Compiler<'_> {
             "accrual-rounded",
             "gain",
             "balance",
+            "cost",
+            "in-service",
+            "mid-month",
             "at",
             "deferred",
             "basis",
@@ -514,12 +517,15 @@ impl Compiler<'_> {
                 slots,
             },
         );
-        if sort == Sort::Commodity {
-            let precision = self
-                .book
-                .property(name, "precision")
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(8);
+        if matches!(sort, Sort::Commodity | Sort::Asset) {
+            let precision = if sort == Sort::Asset {
+                0
+            } else {
+                self.book
+                    .property(name, "precision")
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(8)
+            };
             if precision > 28 {
                 self.error(
                     Code::InvalidAmount,
@@ -711,6 +717,13 @@ impl Compiler<'_> {
                 self.anchor(file, words),
             );
             event.to = self.sym(words[0].text);
+            if self.book.is_asset(event.to) && words.get(1).is_some_and(|word| word.text == "basis")
+            {
+                event.quantity = Some(Quantity::new(Money::ONE, event.to));
+                self.tail(&mut event, &words[1..]);
+                self.book.events.push(event);
+                continue;
+            }
             let Some((quantity, consumed)) = self.amount(&words[1..], location) else {
                 self.error(Code::Unsupported, location, "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented");
                 continue;

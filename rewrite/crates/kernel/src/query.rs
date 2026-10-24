@@ -24,6 +24,7 @@ pub enum View {
     Budget,
     Tax,
     Lots,
+    Parts,
     Gains,
     Claims,
     Agenda,
@@ -195,6 +196,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 | View::Flow
                 | View::Available
                 | View::Lots
+                | View::Parts
                 | View::Gains
                 | View::Timeline
                 | View::Tax
@@ -457,6 +459,42 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
+        View::Parts => {
+            let mut table = Table::new(
+                snapshot,
+                "Asset cost components",
+                &[
+                    "Asset",
+                    "Component",
+                    "Recorded",
+                    "Acquired",
+                    "Cost",
+                    "Basis",
+                ],
+            );
+            for part in &run.asset_parts {
+                if !matches(part.asset) || !belongs(part.asset) {
+                    continue;
+                }
+                table.push(
+                    [
+                        text(book, part.asset),
+                        match part.kind {
+                            crate::ledger::PartKind::Acquisition => "acquisition",
+                            crate::ledger::PartKind::Improvement => "improvement",
+                        }
+                        .into(),
+                        date(part.recorded),
+                        date(part.acquired),
+                        amount(book, Quantity::new(part.cost, book.base)),
+                        amount(book, Quantity::new(part.basis, book.base)),
+                    ],
+                    Some(part.source),
+                    Some(part.location),
+                );
+            }
+            table
+        }
         View::Gains => {
             let mut table = Table::new(
                 snapshot,
@@ -691,6 +729,22 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     ],
                     Some(adjustment.to),
                     Some(adjustment.location),
+                );
+            }
+            for consumption in &run.consumptions {
+                let part = &run.asset_parts[consumption.part];
+                if !matches(part.asset) || !belongs(part.asset) {
+                    continue;
+                }
+                table.push(
+                    [
+                        date(consumption.day),
+                        "component basis consumed".into(),
+                        amount(book, consumption.amount),
+                        part.source.to_string().into(),
+                    ],
+                    Some(part.source),
+                    Some(consumption.location),
                 );
             }
             for statement in &run.statements {

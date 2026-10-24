@@ -57,6 +57,9 @@ enum Command {
     Lots {
         target: Option<String>,
     },
+    Parts {
+        target: Option<String>,
+    },
     Claims,
     Agenda,
     Contracts,
@@ -247,6 +250,10 @@ fn run() -> Result<()> {
             View::Lots
         }
         Command::Claims => View::Claims,
+        Command::Parts { target } => {
+            query.target = target;
+            View::Parts
+        }
         Command::Agenda => View::Agenda,
         Command::Contracts => View::Contracts,
         Command::Streams => View::Streams,

@@ -33,13 +33,16 @@ fn cost_order(
     }
     (exact(a_basis) * exact(b_quantity)).cmp(&(exact(b_basis) * exact(a_quantity)))
 }
+mod assets;
 mod calendar;
+pub use assets::{AssetPart, Consumption, PartKind};
 mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
 mod holdings;
 mod laws;
 pub use holdings::{Holding, HoldingKind};
 mod pending;
+mod realization;
 mod reconciliation;
 pub use reconciliation::{Disposition, Statement};
 
@@ -531,6 +534,8 @@ pub struct Run {
     pub positions: Vec<Position>,
     pub index: BTreeMap<PositionKey, usize>,
     pub parcels: Parcels,
+    pub asset_parts: Vec<AssetPart>,
+    pub consumptions: Journal<Consumption>,
     pub postings: Journal<Posting>,
     pub statements: Journal<Statement>,
     pub realizations: Journal<Realization>,
@@ -706,6 +711,7 @@ enum Undo {
     Check(PositionKey, Option<reconciliation::LastCheck>),
     Carry(Anchor, Option<PendingCarry>),
     Promise(usize, Option<Day>),
+    AssetPart(usize, AssetPart),
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
@@ -725,6 +731,8 @@ struct Checkpoint {
     changes: usize,
     diagnostics: usize,
     kept: usize,
+    asset_parts: usize,
+    consumptions: usize,
 }
 #[derive(Clone)]
 struct Fold<'b> {
@@ -816,6 +824,8 @@ fn prepare<'b>(book: &'b Book, at: Day, additional: &[Event]) -> (Fold<'b>, Opti
             positions: Vec::new(),
             index: BTreeMap::new(),
             parcels: Parcels::with_capacity(capacity.min(65_536)),
+            asset_parts: Vec::new(),
+            consumptions: Journal::default(),
             postings: Journal::with_capacity(capacity),
             statements: Journal::default(),
             realizations: Journal::default(),
@@ -913,6 +923,7 @@ impl<'b> Continuation<'b> {
         fold.run.settlements.seal();
         fold.run.written_off.seal();
         fold.run.kept.seal();
+        fold.run.consumptions.seal();
         fold.changes.clear();
         fold.undo.clear();
         let mark = fold.checkpoint();
@@ -1010,6 +1021,8 @@ impl Fold<'_> {
             changes: self.changes.len(),
             diagnostics: self.run.diagnostics.len(),
             kept: self.run.kept.len(),
+            asset_parts: self.run.asset_parts.len(),
+            consumptions: self.run.consumptions.len(),
         }
     }
     fn rollback(&mut self, mark: Checkpoint) {
@@ -1040,6 +1053,7 @@ impl Fold<'_> {
                     }
                 }
                 Undo::Promise(index, value) => self.frontiers[index] = value,
+                Undo::AssetPart(index, value) => self.run.asset_parts[index] = value,
                 Undo::Tally(key, value) => {
                     if let Some(value) = value {
                         self.run.tallies.insert(key, value);
@@ -1078,6 +1092,8 @@ impl Fold<'_> {
         self.changes.truncate(mark.changes);
         self.run.diagnostics.truncate(mark.diagnostics);
         self.run.kept.truncate(mark.kept);
+        self.run.asset_parts.truncate(mark.asset_parts);
+        self.run.consumptions.truncate(mark.consumptions);
     }
     fn save_position(&mut self, i: usize) {
         self.undo
@@ -1265,16 +1281,10 @@ impl Fold<'_> {
         let quantity = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "opening needs a quantity"))?;
-        if !self.book.owned(e.to)
-            || self
-                .book
-                .definitions
-                .get(&e.to)
-                .is_some_and(|d| d.sort == Sort::Asset)
-        {
+        if !self.book.owned(e.to) {
             return Err(Fault::new(
                 Code::Unsupported,
-                "opening holdings need an account or owner; physical asset openings are not implemented",
+                "opening holdings need an account, asset or owner",
             ));
         }
         if quantity.rounded(self.book.precision(quantity.unit)) != quantity {
@@ -1346,6 +1356,15 @@ impl Fold<'_> {
                 .push(&mut self.run.positions, seed, &mut self.undo)?;
         }
         self.record(position, e.day, e.anchor);
+        if self.book.is_asset(e.to) {
+            if quantity.unit != e.to || quantity.value != Money::ONE {
+                return Err(Fault::new(
+                    Code::InvalidAmount,
+                    "an asset opening holds one unit in its own commodity",
+                ));
+            }
+            self.add_asset_part(e.to, e, basis, acquired, PartKind::Acquisition)?;
+        }
         Ok(())
     }
     fn relief(&mut self, p: usize, amount: Money, e: &Event) -> Result<SmallVec<[Take; 4]>, Fault> {
@@ -1512,6 +1531,29 @@ impl Fold<'_> {
         Ok(())
     }
     fn post_movement(&mut self, e: &Event) -> Result<Option<Movement>, Fault> {
+        let capital = self.capital_asset(e);
+        if let Some((asset, true)) = capital {
+            self.pre_disposal(asset, e.day)?;
+        }
+        let Some(mut movement) = self.move_inventory(e)? else {
+            return Ok(None);
+        };
+        if let Some((asset, incoming)) = capital {
+            if incoming {
+                self.sell_asset(asset, e, &mut movement)?;
+            } else {
+                self.capitalize_asset(asset, e)?;
+            }
+        }
+        Ok(Some(movement))
+    }
+    fn move_inventory(&mut self, e: &Event) -> Result<Option<Movement>, Fault> {
+        if self.book.is_asset(e.from) || self.book.is_asset(e.to) {
+            return Err(Fault::new(
+                Code::WrongKind,
+                "physical assets use a capital purpose `of ASSET`; their names are not cash accounts",
+            ));
+        }
         let authored = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "flow has no amount"))?;
@@ -1697,45 +1739,7 @@ impl Fold<'_> {
             ..Movement::default()
         };
         if realizes {
-            let mut shares = Shares::new(proceeds, out.value, self.book.precision(self.book.base))?;
-            for take in &takes {
-                let proceeds = shares.take(take.quantity)?;
-                if take.plain {
-                    continue;
-                }
-                let gain = proceeds
-                    .checked_sub(take.basis)
-                    .ok_or_else(Fault::overflow)?;
-                movement.gain = movement
-                    .gain
-                    .checked_add(gain)
-                    .ok_or_else(Fault::overflow)?;
-                let mut hash = blake3::Hasher::new();
-                hash.update(&e.anchor.0);
-                hash.update(&take.origin.0);
-                hash.update(
-                    &((movement.realizations.end - movement.realizations.start) as u64)
-                        .to_le_bytes(),
-                );
-                let mut anchor = Anchor::default();
-                anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-                self.run.realizations.push(Realization {
-                    day: e.day,
-                    from: e.from,
-                    to: e.to,
-                    quantity: Quantity::new(take.quantity, out.unit),
-                    basis: take.basis,
-                    proceeds,
-                    gain,
-                    acquired: take.acquired,
-                    held_since: take.held_since,
-                    origin: take.origin,
-                    anchor,
-                    cause: e.anchor,
-                    location: e.location,
-                });
-                movement.realizations.end += 1;
-            }
+            self.realize(e, out, proceeds, &takes, &mut movement)?;
         }
         if !stays {
             for take in &takes {
@@ -2338,6 +2342,12 @@ impl Fold<'_> {
         Ok(())
     }
     fn split(&mut self, e: &Event) -> Result<(), Fault> {
+        if self.book.is_asset(e.from) {
+            return Err(Fault::new(
+                Code::WrongKind,
+                "a unique physical asset cannot undergo a stock split",
+            ));
+        }
         let ratio = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "split needs a ratio"))?
@@ -2643,7 +2653,8 @@ mod continuation_tests {
         serde_json::json!({"balances":balances,"parcels":parcels,"postings":run.postings,
             "claims":run.claims,"settlements":run.settlements,"written_off":run.written_off,"effects":run.effects,"statements":run.statements,"realizations":run.realizations,"adjustments":run.adjustments,"carries":run.pending_carries.iter().collect::<Vec<_>>(),
             "diagnostics":run.diagnostics,"pending":pending,"rates":run.rates.iter().collect::<Vec<_>>(),
-            "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans})
+            "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans,
+            "parts":run.asset_parts,"consumptions":run.consumptions})
     }
     #[test]
     fn reused_branches_match_full_replay_after_success_and_nested_failure() {
@@ -2669,6 +2680,37 @@ mod continuation_tests {
             let expected = observable(&evaluate_events(&book, day("2026-03-31"), &branch, true));
             let actual = continuation.with_events(&branch, observable);
             assert_eq!(actual, expected, "path with income {amount}");
+        }
+    }
+
+    #[test]
+    fn component_cost_consumption_and_disposal_rewind_with_reused_forecast_branches() {
+        let mut book = crate::compile(vec![Source::new(
+            "axiom.ax",
+            include_str!("../tests/fixtures/asset-parts.ax"),
+        )]);
+        let split = book
+            .events
+            .partition_point(|event| event.day <= day("2025-01-31"));
+        let program: Vec<_> = book.events.drain(split..).collect();
+        let mut continuation =
+            Continuation::new(&book, day("2025-01-31"), day("2025-03-31"), &program);
+        for cost in [120, 60, 120, 240, 60] {
+            let mut branch = program.clone();
+            branch
+                .iter_mut()
+                .find(|event| event.day == day("2025-02-15"))
+                .unwrap()
+                .quantity
+                .as_mut()
+                .unwrap()
+                .value = Money::from(cost);
+            let expected = observable(&evaluate_events(&book, day("2025-03-31"), &branch, true));
+            assert_eq!(
+                continuation.with_events(&branch, observable),
+                expected,
+                "improvement cost {cost}"
+            );
         }
     }
 }

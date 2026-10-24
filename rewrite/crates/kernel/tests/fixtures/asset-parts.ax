@@ -1,0 +1,23 @@
+base USD
+use std
+kind depreciable-building : thing
+  has in-service date
+  law depreciation
+    each month
+    let amount = straight-line(self.cost, 12m, self.in-service, month, mid-month)
+    consume amount
+    count amount as depreciation
+purpose asset-purchase : capital
+  of asset
+purpose asset-improvement : improvement
+  of asset
+purpose asset-sale : capital
+  of asset
+account checking : bank
+asset condo : depreciable-building
+  in-service 2025-01-01
+opening 2025-01-01
+  checking 2000 USD
+2025-01-02 checking -> seller 1200 USD #asset-purchase of condo
+2025-02-15 checking -> seller 120 USD #asset-improvement of condo
+2025-03-15 checking <- buyer 1500 USD #asset-sale of condo

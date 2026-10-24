@@ -43,6 +43,9 @@ impl<T> Journal<T> {
     pub fn last(&self) -> Option<&T> {
         self.appended.last().or_else(|| self.prefix().last())
     }
+    pub(crate) fn last_mut(&mut self) -> Option<&mut T> {
+        self.appended.last_mut()
+    }
     pub fn iter(&self) -> Chain<slice::Iter<'_, T>, slice::Iter<'_, T>> {
         self.prefix().iter().chain(self.appended.iter())
     }

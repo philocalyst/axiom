@@ -2,7 +2,7 @@
   "at": "2026-12-31",
   "reference": "archived source; see PARITY.md for reference commit",
   "projects": 17,
-  "clean_checks": 4,
+  "clean_checks": 5,
   "results": [
     {
       "project": "examples/02-household",
@@ -36,19 +36,18 @@
     },
     {
       "project": "examples/05-family",
-      "exit_code": 1,
-      "errors": 2,
+      "exit_code": 0,
+      "errors": 0,
       "diagnostics": {
         "Law": 4,
-        "Missed": 8,
-        "Unsupported": 2
+        "Missed": 8
       },
       "samples": [
-        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
-        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
         "20.67 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
         "0.44 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
-        "10.29 USD owed to irs as nonqualified-529-penalty, due 2026-04-15"
+        "10.29 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "7.89 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "mortgage-payment has 12 missed occurrences since 2026-01-01"
       ]
     },
     {
@@ -71,20 +70,19 @@
     {
       "project": "examples/07-landlord",
       "exit_code": 1,
-      "errors": 65,
+      "errors": 40,
       "diagnostics": {
         "Assertion": 28,
         "Inference": 11,
         "InvalidDate": 1,
-        "Law": 25,
         "Missed": 3
       },
       "samples": [
         "contract occurrence is outside every schedule's grace window",
         "rental-bank is -272692.30 USD; statement says 6307.70 (new difference 279000.00; total difference 279000.00)",
         "home-loan is 0 USD; statement says 279000 (new difference 279000; total difference 279000)",
-        "depreciation: unknown value `self.cost`",
-        "depreciation: unknown value `self.cost`"
+        "loan needs an origination or a scheduled opening",
+        "home-loan is 0 USD; statement says 278759.79 (new difference -240.21; total difference 278759.79)"
       ]
     },
     {
@@ -137,19 +135,19 @@
     {
       "project": "examples/11-sam",
       "exit_code": 1,
-      "errors": 46,
+      "errors": 44,
       "diagnostics": {
         "Assertion": 3,
         "Insufficient": 4,
-        "Law": 36,
+        "Law": 35,
         "Missed": 8,
         "UnitMismatch": 1,
-        "Unsupported": 2
+        "Unsupported": 1
       },
       "samples": [
         "write a unit after every amount, for example `12 USD`",
-        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
         "amending a named change's interval is not implemented",
+        "business-costs: unknown value `owner.kind`",
         "business-costs: unknown value `owner.kind`",
         "business-costs: unknown value `owner.kind`"
       ]
@@ -177,7 +175,7 @@
     {
       "project": "examples/explore-v5/02-family",
       "exit_code": 1,
-      "errors": 74,
+      "errors": 72,
       "diagnostics": {
         "Assertion": 46,
         "Duplicate": 2,
@@ -186,7 +184,7 @@
         "Missed": 2,
         "Syntax": 12,
         "UnknownName": 8,
-        "Unsupported": 4
+        "Unsupported": 2
       },
       "samples": [
         "system `us/fsa` is neither shipped nor supplied by this project",
@@ -199,16 +197,15 @@
     {
       "project": "examples/explore-v5/03-triplex",
       "exit_code": 1,
-      "errors": 50,
+      "errors": 23,
       "diagnostics": {
         "Assertion": 11,
         "Duplicate": 4,
         "InvalidDate": 3,
-        "Law": 24,
         "Missed": 5,
         "Syntax": 1,
         "UnitMismatch": 3,
-        "Unsupported": 4
+        "Unsupported": 1
       },
       "samples": [
         "utilities is already declared",
@@ -268,20 +265,20 @@
     {
       "project": "examples/explore-v5/06-family-addresses",
       "exit_code": 1,
-      "errors": 19,
+      "errors": 17,
       "diagnostics": {
         "Assertion": 14,
         "Law": 4,
         "Missed": 8,
         "MissingRole": 1,
-        "Unsupported": 4
+        "Unsupported": 2
       },
       "samples": [
-        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
-        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
         "family/riley/529 needs `beneficiary` with range Kinds([Sym(1073741844)])",
-        "opening holdings need an account or owner; physical asset openings are not implemented",
-        "opening holdings need an account or owner; physical asset openings are not implemented"
+        "opening holdings need an account, asset or owner",
+        "opening holdings need an account, asset or owner",
+        "me/401k is 0 USD; statement says 148300.00 (new difference 148300.00; total difference 148300.00)",
+        "jordan/401k is 0 USD; statement says 96850.00 (new difference 96850.00; total difference 96850.00)"
       ]
     },
     {
@@ -298,15 +295,15 @@
     {
       "project": "examples/v4-sketch",
       "exit_code": 1,
-      "errors": 61,
+      "errors": 58,
       "diagnostics": {
         "Assertion": 3,
         "Duplicate": 27,
         "Insufficient": 4,
-        "Law": 24,
+        "Law": 22,
         "Missed": 8,
         "UnitMismatch": 1,
-        "Unsupported": 2
+        "Unsupported": 1
       },
       "samples": [
         "food is already declared",

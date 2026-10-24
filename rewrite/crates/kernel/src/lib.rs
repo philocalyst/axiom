@@ -3,6 +3,7 @@
 //! reachable from this crate; the same book runs natively and in a browser.
 pub mod allocation;
 pub mod compile;
+pub mod depreciation;
 pub mod expr;
 pub mod flow;
 pub mod forecast;

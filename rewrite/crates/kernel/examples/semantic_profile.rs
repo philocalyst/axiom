@@ -125,6 +125,27 @@ fn main() {
             );
         }
     });
+    let depreciation = depreciation::StraightLine::new(
+        Money::from(282000),
+        scalar::Span {
+            months: 330,
+            days: 0,
+        },
+        "2024-03-01".parse().unwrap(),
+        depreciation::Convention::MidMonth,
+        2,
+    )
+    .unwrap();
+    let first: Day = "2026-02-01".parse().unwrap();
+    let until: Day = "2026-02-15".parse().unwrap();
+    measure("100000_straight_line_windows", || {
+        for _ in 0..100_000 {
+            assert_eq!(
+                black_box(depreciation.over(black_box(first), black_box(until), true)),
+                Ok(scalar::decimal("427.28").unwrap())
+            );
+        }
+    });
     let claims = Snapshot::new(
         vec![Source::new(
             "claims.ax",

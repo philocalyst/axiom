@@ -32,10 +32,13 @@ fn main() {
     }
     let day: Day = "2026-01-31".parse().unwrap();
     #[cfg(feature = "parallel")]
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(4)
-        .build_global()
-        .unwrap();
+    {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build_global()
+            .unwrap();
+        rayon::broadcast(|_| ());
+    }
     let doc = measure("parse", || axiom_syntax::Document::parse(&text));
     assert!(doc.issues.is_empty());
     drop(doc);

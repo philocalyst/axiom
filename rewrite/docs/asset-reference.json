@@ -1,0 +1,94 @@
+{
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "fixture": "crates/kernel/tests/fixtures/asset-parts.ax",
+  "sha256": "c84413db35e7686eabfb5a0419c8fdede888a59850c9ea1d5cc8c3496e81f3e2",
+  "at": "2025-03-31",
+  "reference_exit": 0,
+  "rewrite_exit": 0,
+  "reference_cells": [
+    {
+      "type": "day",
+      "value": "2025-03-15"
+    },
+    {
+      "type": "day",
+      "value": "2025-01-02"
+    },
+    {
+      "type": "amount",
+      "value": "1 condo",
+      "unit": "condo"
+    },
+    {
+      "type": "text",
+      "value": "condo"
+    },
+    {
+      "type": "amount",
+      "value": "1,500.00 USD",
+      "unit": "USD"
+    },
+    {
+      "type": "amount",
+      "value": "1,110.00 USD",
+      "unit": "USD"
+    },
+    {
+      "type": "amount",
+      "value": "390.00 USD",
+      "unit": "USD"
+    },
+    {
+      "type": "text",
+      "value": "short"
+    }
+  ],
+  "rewrite_cells": [
+    {
+      "type": "date",
+      "value": "2025-03-15"
+    },
+    {
+      "type": "text",
+      "value": "condo"
+    },
+    {
+      "type": "amount",
+      "value": {
+        "value": "1",
+        "unit": "condo"
+      }
+    },
+    {
+      "type": "date",
+      "value": "2025-01-02"
+    },
+    {
+      "type": "amount",
+      "value": {
+        "value": "1110",
+        "unit": "USD"
+      }
+    },
+    {
+      "type": "amount",
+      "value": {
+        "value": "1500",
+        "unit": "USD"
+      }
+    },
+    {
+      "type": "amount",
+      "value": {
+        "value": "390",
+        "unit": "USD"
+      }
+    }
+  ],
+  "expected": {
+    "proceeds": "1500.00",
+    "basis": "1110.00",
+    "gain": "390.00"
+  },
+  "scope": "Actual CLI outputs for the identical fixture, including a separately serviced improvement and terminal mid-month consumption; not complete asset parity."
+}

@@ -1022,6 +1022,11 @@ impl Book {
             || self.loan_names.contains(&name)
             || self.owners.contains(&name)
     }
+    pub fn is_asset(&self, name: Sym) -> bool {
+        self.definitions
+            .get(&name)
+            .is_some_and(|definition| definition.sort == Sort::Asset)
+    }
     pub fn revision(&self) -> String {
         let mut hash = blake3::Hasher::new();
         for source in &self.sources {

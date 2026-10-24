@@ -1,0 +1,268 @@
+[
+  {
+    "expression": "(amount - deduction) * 0.24",
+    "actual": false,
+    "measurements": [
+      {
+        "label": "current arena direct",
+        "median_ns": 50.09,
+        "min_ns": 49.16,
+        "max_ns": 56.93,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "current book string lookup",
+        "median_ns": 64.83,
+        "min_ns": 63.09,
+        "max_ns": 67.5,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot arena",
+        "median_ns": 30.5,
+        "min_ns": 29.95,
+        "max_ns": 31.19,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot bytecode",
+        "median_ns": 43.97,
+        "min_ns": 42.09,
+        "max_ns": 46.25,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "amount > limit and years > 1",
+    "actual": false,
+    "measurements": [
+      {
+        "label": "current arena direct",
+        "median_ns": 74.05,
+        "min_ns": 71.92,
+        "max_ns": 79.9,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "current book string lookup",
+        "median_ns": 150.18,
+        "min_ns": 147.75,
+        "max_ns": 156.9,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot arena",
+        "median_ns": 52.27,
+        "min_ns": 47.71,
+        "max_ns": 54.78,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot bytecode",
+        "median_ns": 72.98,
+        "min_ns": 69.75,
+        "max_ns": 74.8,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "if amount > limit then (amount - deduction) * 0.24 else amount * 0.1",
+    "actual": false,
+    "measurements": [
+      {
+        "label": "current arena direct",
+        "median_ns": 96.46,
+        "min_ns": 93.02,
+        "max_ns": 98.81,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "current book string lookup",
+        "median_ns": 162.61,
+        "min_ns": 159.01,
+        "max_ns": 183.05,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot arena",
+        "median_ns": 58.43,
+        "min_ns": 57.74,
+        "max_ns": 65.45,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "bound slot bytecode",
+        "median_ns": 71.04,
+        "min_ns": 66.9,
+        "max_ns": 74.94,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "ordinary-tax + tax-through-gains - tax-below-gains",
+    "actual": true,
+    "measurements": [
+      {
+        "label": "actual kernel book string lookup",
+        "median_ns": 86.79,
+        "min_ns": 85.83,
+        "max_ns": 94.96,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual kernel direct arena",
+        "median_ns": 70.6,
+        "min_ns": 68.85,
+        "max_ns": 76.33,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound slot arena",
+        "median_ns": 40.89,
+        "min_ns": 40.26,
+        "max_ns": 46.91,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound bytecode",
+        "median_ns": 45.5,
+        "min_ns": 43.05,
+        "max_ns": 48.93,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "short-loss - short-used",
+    "actual": true,
+    "measurements": [
+      {
+        "label": "actual kernel book string lookup",
+        "median_ns": 76.59,
+        "min_ns": 73.67,
+        "max_ns": 80.88,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual kernel direct arena",
+        "median_ns": 38.21,
+        "min_ns": 37.4,
+        "max_ns": 77.46,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound slot arena",
+        "median_ns": 17.38,
+        "min_ns": 17.3,
+        "max_ns": 18.68,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound bytecode",
+        "median_ns": 29.88,
+        "min_ns": 29.04,
+        "max_ns": 31.12,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "long-loss - ( loss - short-used )",
+    "actual": true,
+    "measurements": [
+      {
+        "label": "actual kernel book string lookup",
+        "median_ns": 100.79,
+        "min_ns": 100.03,
+        "max_ns": 104.25,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual kernel direct arena",
+        "median_ns": 76.87,
+        "min_ns": 74.91,
+        "max_ns": 82.62,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound slot arena",
+        "median_ns": 44.83,
+        "min_ns": 43.7,
+        "max_ns": 46.07,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound bytecode",
+        "median_ns": 45.58,
+        "min_ns": 43.45,
+        "max_ns": 49.78,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  },
+  {
+    "expression": "short-net + long-net",
+    "actual": true,
+    "measurements": [
+      {
+        "label": "actual kernel book string lookup",
+        "median_ns": 52.96,
+        "min_ns": 52.32,
+        "max_ns": 65.99,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual kernel direct arena",
+        "median_ns": 38.88,
+        "min_ns": 36.83,
+        "max_ns": 44.34,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound slot arena",
+        "median_ns": 18.31,
+        "min_ns": 17.76,
+        "max_ns": 29.18,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      },
+      {
+        "label": "actual bound bytecode",
+        "median_ns": 31.79,
+        "min_ns": 29.46,
+        "max_ns": 32.65,
+        "allocations_per_100k": 0,
+        "reallocations_per_100k": 0
+      }
+    ]
+  }
+]

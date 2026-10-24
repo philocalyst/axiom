@@ -3,6 +3,22 @@
 use super::*;
 use crate::governance::Binding;
 
+pub(super) fn occasion(book: &Book, binding: Binding, window: (Day, Day), day: Day) -> Event {
+    let rule = &book.rules[binding.rule];
+    let mut hash = blake3::Hasher::new();
+    hash.update(&rule.anchor.0);
+    hash.update(book.text(binding.subject).as_bytes());
+    hash.update(&window.0.epoch_days().to_le_bytes());
+    hash.update(&window.1.epoch_days().to_le_bytes());
+    let mut anchor = Anchor::default();
+    anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+    let mut event = Event::at(day, binding.subject, Action::Keep, rule.location, anchor);
+    event.period_end = true;
+    event.covers = Some(window);
+    event.owner = book.owner(binding.subject);
+    event
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Deadline {
     pub day: Day,
@@ -73,6 +89,20 @@ impl Agenda {
         let mut diagnostics = Vec::new();
         for &binding in &book.governance.timed {
             let rule = &book.rules[binding.rule];
+            let from = if book.is_asset(binding.subject) {
+                book.events
+                    .iter()
+                    .chain(additional)
+                    .filter(|event| {
+                        event.action == Action::Opening && event.to == binding.subject
+                            || event.object == binding.subject
+                    })
+                    .map(|event| event.day)
+                    .chain(from)
+                    .min()
+            } else {
+                from
+            };
             let mut emit = |day: Day, window: (Day, Day)| {
                 if day <= at && binding.overlaps(window.0, window.1) {
                     due.push(Deadline {
@@ -193,24 +223,7 @@ impl Fold<'_> {
                     continue;
                 }
             };
-            let rule = &self.book.rules[binding.rule];
-            let mut hash = blake3::Hasher::new();
-            hash.update(&rule.anchor.0);
-            hash.update(self.book.text(binding.subject).as_bytes());
-            hash.update(&window.0.epoch_days().to_le_bytes());
-            hash.update(&window.1.epoch_days().to_le_bytes());
-            let mut anchor = Anchor::default();
-            anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-            let mut event = Event::at(
-                deadline.day,
-                binding.subject,
-                Action::Keep,
-                rule.location,
-                anchor,
-            );
-            event.period_end = true;
-            event.covers = Some(window);
-            event.owner = self.book.owner(binding.subject);
+            let event = occasion(self.book, binding, window, deadline.day);
             let mark = self.checkpoint();
             if let Err(fault) = self.deadline(&event, binding) {
                 self.rollback(mark);

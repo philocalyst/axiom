@@ -12,7 +12,9 @@ Legal programs preserve source order. Their dependency graph, dated residence an
 
 Statements retain their reconciliation windows. An ordinary discrepancy carries forward; `!` or `via` authorizes a real adjustment. Known pending payments elaborate through the same settlement transition for posting and inference. Inventory and residual claims share sparse dated histories and one allocation-free economic projection used by reports, laws and forecast wealth. Cash availability stays scoped to inventory. Legal judgments remain typed effects; an `owe` result does not invent a book liability.
 
-Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings. Physical asset components and the remaining compatibility work are still unfinished.
+Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings.
+
+Physical assets retain one parcel and flat attributable cost components. Improvements change basis without adding quantity. Depreciation shares the existing exact cumulative allocator, and a sale closes its terminal service period before one aggregate gain. `parts` exposes original cost, remaining basis and provenance through the CLI and browser. Full asset, tax and language compatibility remains unfinished.
 
 ## Run
 

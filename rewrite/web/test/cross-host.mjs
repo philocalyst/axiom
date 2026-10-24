@@ -89,13 +89,23 @@ try {
     ['realization', '2026-03-31'],
     ['wash-sale', '2026-02-28'],
     ['claims', '2026-01-15'],
+    ['asset-parts', '2025-03-31'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
     ledger.free();
     ledger = new Ledger(at);
     ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
-    for (const view of ['balance', 'lots', 'gains', 'tax', 'claims', 'timeline', 'available']) {
+    for (const view of [
+      'balance',
+      'lots',
+      'parts',
+      'gains',
+      'tax',
+      'claims',
+      'timeline',
+      'available',
+    ]) {
       assert.deepEqual(
         JSON.parse(ledger.query(JSON.stringify({ view }))),
         native(view),
