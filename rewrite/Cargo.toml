@@ -9,6 +9,7 @@ rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+axiom-input = { path = "crates/input" }
 axiom-syntax = { path = "crates/syntax" }
 axiom-kernel = { path = "crates/kernel", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }

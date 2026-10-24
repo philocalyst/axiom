@@ -95,24 +95,38 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "ariadne",
+ "axiom-input",
  "axiom-kernel",
  "axiom-syntax",
  "blake3",
  "clap",
  "crossbeam-channel",
- "csv",
  "git2",
+ "globset",
  "ignore",
  "lsp-server",
  "lsp-types",
- "regex",
  "ropey",
- "rust_decimal",
  "serde",
  "serde_json",
+ "stats_alloc",
  "tempfile",
- "time",
  "url",
+]
+
+[[package]]
+name = "axiom-input"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axiom-kernel",
+ "axiom-syntax",
+ "blake3",
+ "csv",
+ "serde",
+ "serde_json",
+ "time",
+ "xmlparser",
 ]
 
 [[package]]
@@ -152,6 +166,7 @@ dependencies = [
 name = "axiom-web"
 version = "0.6.0"
 dependencies = [
+ "axiom-input",
  "axiom-kernel",
  "serde",
  "serde_json",
@@ -1093,18 +1108,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "regex"
-version = "1.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
-dependencies = [
- "aho-corasick",
- "memchr",
- "regex-automata",
- "regex-syntax",
-]
-
-[[package]]
 name = "regex-automata"
 version = "0.4.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1633,6 +1636,12 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xmlparser"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 
 [[package]]
 name = "yansi"

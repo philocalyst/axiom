@@ -41,6 +41,8 @@ npm --prefix web run dev
 
 Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with preview and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
 
+Import statement opens CSV, OFX or CAMT files as observations. Review normalized rows and proposed source, choose an authored destination, then add entries as one revision-checked undo step. Identical bank identities deduplicate; changed monetary facts fail for reconciliation. Save/export or Git persistence remains explicit. Native import exposes the same proposal with `import statement.ofx --account checking`; `--write journal.ax` appends it. Broader matching against independently authored payments remains unfinished.
+
 The timeline uses one continuous zoom control, spanning days, **weeks**, months and years. There are no separate calendar-view modes. Native forecasts parallelize independent paths; the browser runs its serial WASM kernel off the UI thread. Browser multithreaded WASM is not implemented.
 
 The LSP isolates multiple workspace folders, including nested projects, and preserves open buffers when folders change. It also supports a single `.ax` root and registers source-file watching when the client supports it. Imported shipped modules are inspectable and read-only. LSP definitions use `axiom:/systems/…`; clients can register a content provider that calls `axiom/source` with `{ "uri": "axiom:/systems/std.ax" }`, returning `{ "text", "languageId", "readOnly" }`. The server advertises this extension in its experimental capabilities. Plain LSP clients need that content provider to open virtual definitions; hover and ordinary project navigation use standard LSP methods.
@@ -60,11 +62,14 @@ let balances = book.query(&Query::default());
 
 `Snapshot` owns immutable Sources with shared lazy span syntax, protects its cached inputs behind `book()`, `at()` and `revision()` accessors, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Source access uses `path()`, `text()` and `document()`; unchanged clones and editor reloads share parsed arrays. Cached arrays live as long as retained source versions. Symbol IDs belong to one compiled book and must not be reused after recompilation.
 
+`axiom_input::import_statement(&snapshot, text, "csv", Some("checking"))` returns typed observations and a compile-checked source proposal without executing or persisting it. It needs no filesystem or Git dependency and runs in native hosts and WASM. `read_statement` exposes borrowed tagged text; `into_owned` explicitly detaches observations from their input buffer. Import account bindings use the same dated resolver as the kernel, including partial account addresses.
+
 ## Structure and evidence
 
 - [`axiom-syntax`](crates/syntax/src/lib.rs): borrowed Winnow tokens and a flat indentation tree; original bytes preserve comments and trivia.
 - [`axiom-kernel`](crates/kernel/src/lib.rs): declarations, compiled expressions, events, parcels, claims, rules, queries and forecasts.
-- [`axiom`](crates/host/src/lib.rs): filesystem projects, CSV, real libgit2 synchronization, CLI and stdio LSP.
+- [`axiom-input`](crates/input/src/lib.rs): CSV/OFX/CAMT parsing, authored adapters, typed observations, identity checks and source proposals.
+- [`axiom`](crates/host/src/lib.rs): filesystem projects, declared input globs, real libgit2 synchronization, CLI and stdio LSP.
 - [`axiom-web`](crates/web/src/lib.rs): wasm-bindgen adapter; [`web/`](web/) supplies the worker, interface and browser Git transport.
 
 Read [the design](docs/DESIGN.md), [financial foundations](docs/RESEARCH.md), [verification and allocation measurements](docs/VALIDATION.md), and [remaining compatibility work](docs/PARITY.md).

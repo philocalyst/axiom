@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>batch-proof</MsgId><CreDtTm>2026-01-31T12:00:00Z</CreDtTm></GrpHdr>
+    <Stmt><Id>statement-batch</Id><CreDtTm>2026-01-31T12:00:00Z</CreDtTm>
+      <Acct><Id><IBAN>DE89370400440532013000</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Ntry><NtryRef>before-batch</NtryRef><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-01-04</Dt></BookgDt><AddtlNtryInf>Earlier single entry</AddtlNtryInf>
+      </Ntry>
+      <Ntry><NtryRef>batch-entry</NtryRef><Amt Ccy="EUR">30.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-01-05</Dt></BookgDt><AddtlNtryInf>Batch payment</AddtlNtryInf>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs><TtlAmt Ccy="EUR">30.00</TtlAmt><CdtDbtInd>DBIT</CdtDbtInd></Btch>
+          <TxDtls><Refs><EndToEndId>invoice-a</EndToEndId></Refs><AmtDtls><TxAmt><Amt Ccy="EUR">10.00</Amt></TxAmt></AmtDtls>
+            <RltdPties><Cdtr><Nm>First Supplier</Nm></Cdtr></RltdPties><RmtInf><Ustrd>Invoice A</Ustrd></RmtInf>
+          </TxDtls>
+          <TxDtls><Refs><EndToEndId>invoice-b</EndToEndId></Refs><AmtDtls><TxAmt><Amt Ccy="EUR">20.00</Amt></TxAmt></AmtDtls>
+            <RltdPties><Cdtr><Nm>Second Supplier</Nm></Cdtr></RltdPties><RmtInf><Ustrd>Invoice B</Ustrd></RmtInf>
+          </TxDtls>
+        </NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

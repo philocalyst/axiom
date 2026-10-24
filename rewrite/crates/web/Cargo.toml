@@ -6,6 +6,7 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 [dependencies]
+axiom-input.workspace = true
 axiom-kernel.workspace = true
 serde.workspace = true
 serde_json.workspace = true

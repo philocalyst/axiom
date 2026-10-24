@@ -43,3 +43,19 @@ export function escapeHtml(text) {
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
   );
 }
+export function sourcePath(text) {
+  const path = text.trim().replaceAll('\\', '/');
+  if (
+    !path.endsWith('.ax') ||
+    path.startsWith('/') ||
+    /^[a-z]:/i.test(path) ||
+    path.split('/').some((part) => !part || ['.', '..', '.git'].includes(part))
+  )
+    throw new Error('Choose a relative .ax file inside this book.');
+  return path;
+}
+export function appendSource(before, addition) {
+  const newline = before.includes('\r\n') ? '\r\n' : '\n';
+  const separator = before && !before.endsWith('\n') ? newline : '';
+  return before + separator + addition.replace(/\r?\n/g, newline);
+}

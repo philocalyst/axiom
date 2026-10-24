@@ -1137,7 +1137,7 @@ fn register<'a>(
         snapshot,
         "Register",
         &[
-            "Date", "From", "To", "Amount", "Balance", "Account", "Purpose", "Gain",
+            "Date", "From", "To", "Amount", "Balance", "Account", "Purpose", "Gain", "Note",
         ],
     );
     table.rows.reserve(rows);
@@ -1175,16 +1175,15 @@ fn register<'a>(
         let location = post
             .map(|p| p.location)
             .or_else(|| source.map(RegisterSource::location));
+        let (from, to, purpose, note) = post
+            .map(|p| (p.from, p.to, p.purpose, p.description))
+            .or_else(|| event.map(|e| (e.from, e.to, e.purpose, e.description)))
+            .unwrap_or_default();
         let from = if event.is_some_and(|e| e.action == Action::Opening) {
             "opening".into()
         } else {
-            text(
-                book,
-                post.map_or_else(|| event.map_or(Sym(0), |e| e.from), |p| p.from),
-            )
+            text(book, from)
         };
-        let to = post.map_or_else(|| event.map_or(Sym(0), |e| e.to), |p| p.to);
-        let purpose = post.map_or_else(|| event.map_or(Sym(0), |e| e.purpose), |p| p.purpose);
         let gain = post
             .filter(|p| p.from == key.account || p.object == key.account && delta < Money::ZERO)
             .map_or(Money::ZERO, |p| p.gain);
@@ -1203,6 +1202,7 @@ fn register<'a>(
                 text(book, key.account),
                 text(book, purpose),
                 amount(book, Quantity::new(gain, book.base)),
+                text(book, note),
             ],
             Some(anchor),
             location,

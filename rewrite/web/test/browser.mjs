@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { checkStatementImport } from './browser-import.mjs';
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   headless: true,
@@ -49,10 +50,11 @@ try {
   await page.locator('#notice').filter({ hasText: '4 simulated paths' }).waitFor();
   assert.ok((await page.locator('#results tbody tr').count()) > 0);
   assert.equal(await page.locator('#views button.active').textContent(), 'Horizon');
+  await checkStatementImport(page);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/tmp/axiom-web.png', fullPage: true });
   console.log(
-    'Browser smoke passed: WASM worker, positions, read-only system navigation, source editing, zoom, register, recognition, forecast.',
+    'Browser smoke passed: WASM worker, source editing, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.',
   );
 } finally {
   await browser.close();

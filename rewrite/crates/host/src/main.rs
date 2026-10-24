@@ -105,7 +105,13 @@ enum Command {
     },
     /// Preview statement additions; --write appends validated source to a file.
     Import {
-        csv: PathBuf,
+        input: Option<PathBuf>,
+        #[arg(long)]
+        format: Option<String>,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long, conflicts_with_all = ["format", "account"])]
+        source: Option<String>,
         #[arg(long)]
         write: Option<PathBuf>,
     },
@@ -162,10 +168,42 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
-    if let Command::Import { csv, write } = cli.command {
-        let result = sync::import_csv(&snapshot, std::fs::File::open(csv)?)?;
+    if let Command::Import {
+        input,
+        format,
+        account,
+        source,
+        write,
+    } = cli.command
+    {
+        let result = if let Some(source) = source {
+            sync::import_source(&snapshot, &cli.project, &source, input.as_deref())?
+        } else {
+            let input = input
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("import needs a file or --source"))?;
+            let inferred = match input.extension().and_then(|s| s.to_str()) {
+                Some("ofx" | "qfx") => "ofx",
+                Some("xml") => "camt053",
+                _ => "csv",
+            };
+            let mut imported = sync::import_statement(
+                &snapshot,
+                &std::fs::read_to_string(input)?,
+                format.as_deref().unwrap_or(inferred),
+                account.as_deref(),
+            )?;
+            for metadata in &mut imported.inputs {
+                metadata.path = Some(input.display().to_string());
+            }
+            imported
+        };
         if let Some(path) = write {
-            let before = std::fs::read_to_string(&path).unwrap_or_default();
+            let before = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(error.into()),
+            };
             project::write_checked(
                 &path,
                 &before,

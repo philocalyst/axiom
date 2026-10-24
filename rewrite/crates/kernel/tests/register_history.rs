@@ -304,3 +304,26 @@ fn derived_changes_link_to_their_actual_posting_and_keep_source_provenance() {
         );
     }
 }
+
+#[test]
+fn register_borrows_the_effective_posted_note_through_settlement() {
+    let s = snap(
+        "account checking : bank\nopening 2025-01-01\n  checking 100 USD\n2025-01-02 checking -> vendor 10 USD \"invoice\"\n2025-01-03 checking -> vendor (5 USD) \"card pending\" ^payment\n2025-01-04 ^payment settled\n",
+    );
+    let report = s.query(&Query {
+        view: View::Register,
+        target: Some("checking".into()),
+        ..Default::default()
+    });
+    assert_eq!(report.columns.last().unwrap(), "Note");
+    assert_eq!(report.rows.len(), 3);
+    for (row, note) in [(1, "invoice"), (2, "card pending")] {
+        assert!(
+            matches!(&report.row(row).unwrap()[8], Cell::Text(std::borrow::Cow::Borrowed(value)) if *value == note)
+        );
+    }
+    assert_eq!(
+        s.book().text(s.run().postings[1].description),
+        "card pending"
+    );
+}

@@ -1,19 +1,19 @@
 # Verification checkpoint
 
-Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 and system Chromium. Lockfiles pin dependencies. The table records baseline `89089b2`; the newer address integration is recorded below. This is an intermediate rewrite checkpoint; it does not establish complete financial or language parity.
+Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 and system Chromium. Lockfiles pin dependencies. This is an intermediate rewrite checkpoint; it does not establish complete financial or language parity.
 
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 250 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 228 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 288 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 242 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
-| JavaScript and actual WASM tests | 6 passed |
-| Native/WASM comparison | 101 complete query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs equal |
-| Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition and forecasting exercised |
-| Unchanged example checks | Rewrite **6 of 17 clean**; actual reference **7 of 17 clean**, five shared; this is not output parity |
+| JavaScript and actual WASM tests | 9 passed; six complete pure/native/WASM statement previews equal |
+| Native/WASM comparison | 101 standard plus 22 addressed-family complete query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs equal |
+| Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
+| Unchanged example checks | Rewrite **7 of 17 clean**; actual reference **7 of 17 clean**, six shared; this is not output parity |
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
 
@@ -43,6 +43,8 @@ The [multi-root LSP iteration](spikes/lsp-multiroot.md) preserves independent sn
 
 ## Allocations and size
 
+The [pure input iteration](spikes/bank-input-boundary.md) moves CSV/OFX/CAMT normalization and proposals out of native transport. Full JSON equality covers 10,000 CSV rows, OFX1/2, namespaced CAMT, repeated memo leaves and an authored adapter. Native path provenance is checked before explicitly normalizing that one field. Main also resolves imported account abbreviations with the dated kernel resolver, with canonical identity equality and ambiguity tests. Actual Chromium review applies a proposed source as one undo step and rejects malformed amounts, conflicting identities and escaping destinations. Its first run exposed missing register notes; retaining the effective description symbol corrected that report gap. The original failed assertion and the later passing log remain in the working environment.
+
 The merged [address iteration](spikes/address-roles.md) passes **263 workspace tests, 241 serial kernel tests, strict Clippy and formatting** in main. Its repeated unchanged-input check records **7 of 17 clean projects**, six shared with the reference. The isolated financial proof matches all 13 family holdings and all 508 checking-register rows; its actual regenerated WASM additionally matches 22 complete addressed-family tables. The matching primitive is checked against 5,000 independent exhaustive small graphs and has no fixed word/slot mask limit. It adds functionality and retained name bindings; it is not a line-count or universal timing reduction. Its source/proof archive includes parameterized reproduction copies and preserves original measurement outputs.
 
 The allocation artifact measures the shared source syntax, compact nodes and monotone progress checkpoint. This transfer fixture contains no contracts; it therefore does not measure expected schedules or progress state. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
@@ -56,7 +58,9 @@ The allocation artifact measures the shared source syntax, compact nodes and mon
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **18,796 physical / 18,366 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+Register notes increase each Posting from 136 to 140 bytes. The matched 10,000-transfer probe retains the same 19 fold allocation calls and zero reallocations, while requested bytes rise from 3,375,633 to 3,415,637; [the paired artifact](spikes/register-notes-allocations.json) records this information cost. The allocation table above predates that metadata addition. Notes borrow the interned source text, including after settlement, rather than joining or reparsing events.
+
+`source-size.json` measures production Rust at **21,471 physical / 20,976 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,367 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 

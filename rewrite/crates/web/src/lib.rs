@@ -76,6 +76,26 @@ impl Ledger {
         let snapshot = self.session.snapshot().preview(path, text);
         serde_json::to_string(&serde_json::json!({"revision":snapshot.revision(),"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
     }
+    /// Declared account names and available adapters for an import dialog.
+    pub fn import_options(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&axiom_input::import_options(&self.session.snapshot())).map_err(error)
+    }
+    /// Return a compile-checked bank-file proposal without executing or persisting it.
+    pub fn import_preview(
+        &self,
+        text: &str,
+        format: &str,
+        account: Option<String>,
+    ) -> Result<String, JsValue> {
+        let imported = axiom_input::import_statement(
+            &self.session.snapshot(),
+            text,
+            format,
+            account.as_deref(),
+        )
+        .map_err(|problem| error(format!("{problem:#}")))?;
+        serde_json::to_string(&imported).map_err(error)
+    }
     pub fn forecast(&self, spec: &str) -> Result<String, JsValue> {
         let spec: Spec = serde_json::from_str(spec).map_err(error)?;
         serde_json::to_string(&forecast(

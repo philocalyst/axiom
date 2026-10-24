@@ -1,0 +1,46 @@
+{
+  "comparisons": [
+    {
+      "filename": "ten-thousand.csv",
+      "records": 10000,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "c94c4b419e08dad089a9540baf7fbadd65f253ebf2c9b91e0addc25fb4d51f4c"
+    },
+    {
+      "filename": "bank.ofx",
+      "records": 2,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "283e7e0f569062902de91681aad6e11dda793b2b181b13ca391c815a54fe8766"
+    },
+    {
+      "filename": "bank.xml",
+      "records": 2,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "283e7e0f569062902de91681aad6e11dda793b2b181b13ca391c815a54fe8766"
+    },
+    {
+      "filename": "camt053.xml",
+      "records": 1,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "b7de098ca11a58f494cf288c7fe0d78dd5159dc00fc3eb019d7faf4775ca8275"
+    },
+    {
+      "filename": "camt053-memo-lines.xml",
+      "records": 1,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "3482c9834994188cf80dafda13750f80b42cd03303c7e5b3e42c928ef3e40184"
+    },
+    {
+      "filename": "custom.csv",
+      "records": 1,
+      "completeJSONEqual": true,
+      "nativePathChecked": true,
+      "normalizedJSONSha256": "32dda7b2a5e6513375241c279726e62a391f37911f168b8e00ed443afab43aa6"
+    }
+  ]
+}

@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomDays, dayNumber, dateText, cellText, tableRows, escapeHtml } from '../src/model.js';
+import {
+  zoomDays,
+  dayNumber,
+  dateText,
+  cellText,
+  tableRows,
+  escapeHtml,
+  sourcePath,
+  appendSource,
+} from '../src/model.js';
 test('zoom is monotonic and continuously spans weeks', () => {
   let previous = 0;
   let week = false;
@@ -28,5 +37,26 @@ test('flat table rows reconstruct the correct cells', () => {
   assert.deepEqual(
     tableRows({ rows: [{ cells: { start: 1, end: 3 } }], cells: [1, 2, 3, 4] })[0].cells,
     [2, 3],
+  );
+});
+test('import destinations stay inside the source book', () => {
+  assert.equal(sourcePath(' imports\\bank.ax '), 'imports/bank.ax');
+  for (const path of [
+    '../bank.ax',
+    '/bank.ax',
+    'C:\\bank.ax',
+    '.git/bank.ax',
+    'bank.csv',
+    'a//bank.ax',
+  ])
+    assert.throws(() => sourcePath(path));
+});
+test('statement additions preserve existing content and line endings', () => {
+  const addition = '2026-01-02 checking -> vendor 10 USD\n';
+  assert.equal(appendSource('', addition), addition);
+  assert.equal(appendSource('base USD', addition), `base USD\n${addition}`);
+  assert.equal(
+    appendSource('base USD\r\n', addition),
+    `base USD\r\n${addition.replaceAll('\n', '\r\n')}`,
   );
 });

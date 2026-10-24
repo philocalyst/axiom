@@ -13,6 +13,7 @@
         <nav id="views"></nav>
         <div class="aside-bottom">
           <button id="open">Open files</button><button id="directory">Open folder</button
+          ><button id="bank-open">Import statement</button
           ><button id="git-open">Git repository</button><button id="save">Save / export</button>
           <p id="identity">Local files · exact amounts</p>
         </div>
@@ -110,6 +111,33 @@
           <p id="git-state"></p>
         </div>
       </dialog>
+      <dialog id="bank-dialog">
+        <form method="dialog">
+          <h2>Review a bank statement.</h2>
+          <button class="close" aria-label="Close statement import">×</button>
+        </form>
+        <p id="bank-name"></p>
+        <div class="editor-tools bank-options">
+          <label
+            >Format
+            <select id="bank-format"></select
+          ></label>
+          <label
+            >Default account
+            <select id="bank-account"></select
+          ></label>
+          <button id="bank-refresh">Refresh preview</button>
+        </div>
+        <p id="bank-summary" role="status" aria-live="polite"></p>
+        <div id="bank-records"></div>
+        <label for="bank-source">Source entries to add</label>
+        <textarea id="bank-source" readonly spellcheck="false"></textarea>
+        <div class="editor-tools bank-options">
+          <label>Destination <input id="bank-destination" list="bank-destinations" /></label>
+          <datalist id="bank-destinations"></datalist>
+          <button id="bank-apply" disabled>Add entries</button>
+        </div>
+      </dialog>
       <dialog id="forecast-dialog">
         <form id="forecast-form">
           <h2>What your promises imply.</h2>
@@ -120,6 +148,7 @@
         </form>
       </dialog>
       <input id="files" type="file" accept=".ax,text/plain" multiple hidden />
+      <input id="bank-file" type="file" accept=".csv,.ofx,.qfx,.xml" hidden />
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

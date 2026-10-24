@@ -1,0 +1,15 @@
+[package]
+name = "axiom-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+axiom-kernel = { workspace = true, default-features = false }
+axiom-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+blake3.workspace = true
+csv = "1.4"
+xmlparser = "0.13.6"
+anyhow = "1"

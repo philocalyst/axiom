@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<c:Document xmlns:c="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <c:BkToCstmrStmt><c:GrpHdr><c:MsgId>msg-20260131</c:MsgId><c:CreDtTm>2026-01-31T12:00:00Z</c:CreDtTm></c:GrpHdr>
+    <c:Stmt><c:Id>statement-1</c:Id><c:CreDtTm>2026-01-31T12:00:00Z</c:CreDtTm>
+      <c:Acct><c:Id><c:IBAN>DE89370400440532013000</c:IBAN></c:Id><c:Ccy>EUR</c:Ccy></c:Acct>
+      <c:Ntry><c:NtryRef>bank-1</c:NtryRef><c:Amt Ccy="EUR">12.34</c:Amt><c:CdtDbtInd>DBIT</c:CdtDbtInd><c:Sts>BOOK</c:Sts>
+        <c:BookgDt><c:Dt>2026-01-05</c:Dt></c:BookgDt>
+        <c:BkTxCd><c:Prtry><c:Cd>TRANSFER</c:Cd></c:Prtry></c:BkTxCd>
+        <c:AddtlNtryInf>Card &amp; cafe</c:AddtlNtryInf>
+        <c:NtryDtls><c:TxDtls><c:RltdPties><c:Cdtr><c:Nm>B &amp; C</c:Nm></c:Cdtr></c:RltdPties>
+          <c:RmtInf><c:Ustrd>Invoice <![CDATA[<2026>]]> &#x31;</c:Ustrd></c:RmtInf>
+        </c:TxDtls></c:NtryDtls>
+      </c:Ntry>
+    </c:Stmt>
+  </c:BkToCstmrStmt>
+</c:Document>

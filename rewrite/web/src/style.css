@@ -383,6 +383,26 @@ textarea {
   max-height: 20vh;
   overflow: auto;
 }
+.bank-options {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.bank-options label {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+}
+#bank-records {
+  max-height: 25vh;
+  overflow: auto;
+  margin-bottom: 18px;
+}
+#bank-source {
+  height: 25vh;
+}
+#bank-summary.error {
+  color: #a23d2c;
+}
 .dark {
   --paper: #242922;
   --muted: #a1aa9a;

@@ -7,6 +7,8 @@ import {
   dayNumber,
   cellText,
   tableRows,
+  sourcePath,
+  appendSource,
   escapeHtml as esc,
 } from './model.js';
 import * as repository from './git.js';
@@ -23,6 +25,7 @@ let worker,
   center,
   revision = '',
   editTimer,
+  bank = null,
   refreshGeneration = 0;
 const today = new Date().toLocaleDateString('en-CA');
 $('#today').value = today;
@@ -286,6 +289,140 @@ $('#directory').onclick = action(async () => {
   gitMode = false;
   localStorage.removeItem('axiomLastProject');
   await load(await readDirectory(directory));
+});
+$('#bank-open').onclick = () => $('#bank-file').click();
+$('#bank-file').onchange = action(async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const [text, optionsText] = await Promise.all([file.text(), call('import_options')]);
+  const options = JSON.parse(optionsText);
+  bank = { text, generation: 0, draft: null };
+  $('#bank-name').textContent = file.name;
+  $('#bank-format').innerHTML = options.formats
+    .map((format) => `<option value="${esc(format)}">${esc(format)}</option>`)
+    .join('');
+  const extension = file.name.split('.').at(-1).toLowerCase();
+  $('#bank-format').value = ['ofx', 'qfx'].includes(extension)
+    ? 'ofx'
+    : extension === 'xml'
+      ? 'camt053'
+      : 'csv';
+  $('#bank-account').innerHTML =
+    '<option value="">Use the file’s account column</option>' +
+    options.accounts
+      .map((account) => `<option value="${esc(account)}">${esc(account)}</option>`)
+      .join('');
+  if (options.accounts.length === 1) $('#bank-account').value = options.accounts[0];
+  $('#bank-destination').value =
+    `imports/${file.name.replace(/\.[^.]*$/, '').replace(/[\\/]/g, '-')}.ax`;
+  $('#bank-dialog').showModal();
+  event.target.value = '';
+  await previewStatement();
+});
+async function previewStatement() {
+  const state = bank;
+  if (!state) return;
+  const generation = ++state.generation;
+  state.draft = null;
+  $('#bank-apply').disabled = true;
+  $('#bank-source').value = '';
+  $('#bank-records').innerHTML = '';
+  $('#bank-summary').textContent = 'Reading the statement…';
+  $('#bank-summary').classList.remove('error');
+  try {
+    const before = await call('revision');
+    const [resultText, sourceText] = await Promise.all([
+      call(
+        'import_preview',
+        state.text,
+        $('#bank-format').value,
+        $('#bank-account').value || undefined,
+      ),
+      call('sources'),
+    ]);
+    const after = await call('revision');
+    if (state !== bank || generation !== state.generation) return;
+    if (before !== after)
+      throw new Error('The book changed. Refresh the preview before adding entries.');
+    const result = JSON.parse(resultText);
+    const files = JSON.parse(sourceText);
+    state.draft = { result, files, revision: before };
+    $('#bank-summary').textContent =
+      `${result.added} new ${result.added === 1 ? 'entry' : 'entries'} · ${result.duplicates} already recorded`;
+    $('#bank-source').value = result.text;
+    $('#bank-destinations').innerHTML = files
+      .map((file) => `<option value="${esc(file.path)}"></option>`)
+      .join('');
+    $('#bank-records').innerHTML =
+      `<table><thead><tr><th>Date</th><th>Amount supplied</th><th>Counterparty</th><th>Memo</th></tr></thead><tbody>${result.records
+        .slice(0, 100)
+        .map(
+          (record) =>
+            `<tr><td>${dateText(record.date)}</td><td class="numeric">${esc(record.amount)} ${esc(record.unit || '')}</td><td>${esc(record.party || 'Unknown')}</td><td>${esc(record.memo)}</td></tr>`,
+        )
+        .join(
+          '',
+        )}</tbody></table>${result.records.length > 100 ? '<p>Showing the first 100 observations. All source entries appear below.</p>' : ''}`;
+    $('#bank-apply').disabled = result.added === 0;
+  } catch (error) {
+    if (state !== bank || generation !== state.generation) return;
+    $('#bank-summary').textContent = error.message || String(error);
+    $('#bank-summary').classList.add('error');
+  }
+}
+$('#bank-format').onchange =
+  $('#bank-account').onchange =
+  $('#bank-refresh').onclick =
+    previewStatement;
+$('#bank-dialog').onclose = () => {
+  bank = null;
+};
+$('#bank-dialog').oncancel = (event) => {
+  if (bank?.applying) event.preventDefault();
+};
+$('#bank-apply').onclick = action(async () => {
+  const state = bank;
+  const draft = state?.draft;
+  if (!draft?.result.added || state.applying) return;
+  state.applying = true;
+  const controls = $('#bank-dialog').querySelectorAll('button, input, select');
+  for (const control of controls) control.disabled = true;
+  try {
+    const path = sourcePath($('#bank-destination').value);
+    const previous = draft.files.find((file) => file.path === path)?.text || '';
+    const change = JSON.parse(
+      await call(
+        'replace_checked',
+        draft.revision,
+        path,
+        appendSource(previous, draft.result.text),
+      ),
+    );
+    revision = change.after;
+    sources = JSON.parse(await call('sources'));
+    view = 'register';
+    $('#filter').value = '';
+    const last = draft.result.records.at(-1);
+    if (last) center = last.date;
+    $('#bank-dialog').close();
+    await refresh();
+    notice(
+      `${draft.result.added} ${draft.result.added === 1 ? 'entry' : 'entries'} added. Save or export to persist.`,
+    );
+  } catch (error) {
+    const current = await call('revision').catch(() => '');
+    if (state !== bank) throw error;
+    if (current !== draft.revision) state.draft = null;
+    $('#bank-summary').textContent =
+      current && current !== draft.revision
+        ? 'The book changed. Refresh the preview before adding entries.'
+        : error.message || String(error);
+    $('#bank-summary').classList.add('error');
+  } finally {
+    state.applying = false;
+    for (const control of controls) control.disabled = false;
+    $('#bank-apply').disabled = !bank?.draft?.result.added;
+  }
 });
 $('#save').onclick = action(save);
 $('#theme').onclick = () => document.documentElement.classList.toggle('dark');

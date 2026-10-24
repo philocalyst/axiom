@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>memo-lines-proof</MsgId><CreDtTm>2026-01-31T12:00:00Z</CreDtTm></GrpHdr>
+    <Stmt><Id>statement-memo-lines</Id><CreDtTm>2026-01-31T12:00:00Z</CreDtTm>
+      <Acct><Id><IBAN>DE89370400440532013000</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Ntry><NtryRef>memo-lines</NtryRef><Amt Ccy="EUR">12.34</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-01-05</Dt></BookgDt><AddtlNtryInf>Card &amp; cafe</AddtlNtryInf>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>invoice-multiline</EndToEndId></Refs>
+          <RltdPties><Cdtr><Nm>Client</Nm></Cdtr></RltdPties>
+          <RmtInf><Ustrd>First <![CDATA[<2026>]]> &#x31;</Ustrd><Ustrd>Sec<!-- split text -->ond &amp; tea</Ustrd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>
