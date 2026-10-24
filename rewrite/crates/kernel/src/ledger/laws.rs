@@ -1289,10 +1289,15 @@ impl<'a> Context<'a> {
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         let p = self.book.parameter_in(self.scope(), name)?;
         let sym = p.name;
-        let year = if let Some(value) = args.first() {
-            i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?
-        } else {
-            self.year()
+        let day = match args.first() {
+            Some(Value::Date(day)) => *day,
+            Some(value) => Day::ymd(
+                i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?,
+                1,
+                1,
+            )
+            .ok_or(expr::Error::Arithmetic)?,
+            None => self.event.covers.map_or(self.event.day, |window| window.0),
         };
         let keys: SmallVec<[Sym; 2]> = args
             .iter()
@@ -1302,14 +1307,9 @@ impl<'a> Context<'a> {
                 _ => Err(expr::Error::Type("parameter keys must be names")),
             })
             .collect::<Result<_, _>>()?;
-        let selected = p.variants.get(keys.as_slice()).and_then(|versions| {
-            versions
-                .partition_point(|version| version.0 <= year)
-                .checked_sub(1)
-                .map(|index| versions[index].1)
-        });
-        let row = selected.ok_or_else(|| expr::Error::Unknown(format!("{name}[{year}]")))?;
-        let value = &p.rows[row as usize];
+        let (row, value) = p
+            .row_at(day, &keys)
+            .ok_or_else(|| expr::Error::Unknown(format!("{name}[{day}]")))?;
         let value = match value {
             ParameterValue::Schedule(_) => Ok(Value::Schedule {
                 parameter: sym,

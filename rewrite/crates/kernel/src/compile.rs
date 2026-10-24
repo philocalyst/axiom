@@ -121,6 +121,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         c.items(&docs[file], file as u32);
     }
     c.parameter_scopes();
+    c.loan_indexes();
     c.link(&docs);
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
     c.book
@@ -1710,6 +1711,7 @@ impl Compiler<'_> {
             .and_then(|i| t.get(i + 1))
             .map(|t| self.sym(t.text))
             .unwrap_or_else(|| self.sym(t.at(1).text));
+        let mut loan_term = None;
         let mut p = Promise {
             name,
             party,
@@ -1803,7 +1805,11 @@ impl Compiler<'_> {
                     if let (Some((principal, _)), Some(day), Some(rate), Some(span)) =
                         (principal, day, rate, span)
                     {
-                        if principal.value <= Money::ZERO || rate < Money::ZERO || span.months <= 0
+                        if principal.value <= Money::ZERO
+                            || rate < Money::ZERO
+                            || span.months < 0
+                            || span.days < 0
+                            || span.months == 0 && span.days == 0
                         {
                             self.error(
                                 Code::InvalidAmount,
@@ -1812,15 +1818,22 @@ impl Compiler<'_> {
                             );
                             continue;
                         }
+                        if p.loan.is_some() {
+                            self.error(Code::Duplicate, loc, "a contract has only one loan");
+                            continue;
+                        }
+                        loan_term = Some(span);
                         p.amount = Quantity::new(Money::ZERO, principal.unit);
                         p.start = day;
-                        p.loan = Some(Loan {
+                        p.loan = Some(Box::new(Loan {
                             principal: principal.value,
                             annual_rate: rate,
-                            payments: span.months as u32,
+                            payments: 0,
                             originated: day,
                             recast: false,
-                        });
+                            reset: None,
+                        }));
+                        self.loan_options(doc, file, child, p.loan.as_mut().unwrap());
                     } else {
                         self.error(
                             Code::Syntax,
@@ -1830,10 +1843,8 @@ impl Compiler<'_> {
                     }
                     continue;
                 }
-                "prepay" => {
-                    if let Some(loan) = &mut p.loan {
-                        loan.recast = w.get(1).is_some_and(|t| t.text == "recasts");
-                    }
+                "prepay" | "resets" => {
+                    self.error(Code::Syntax, loc, "loan options belong under the loan line");
                     continue;
                 }
                 "about" => w = w.slice(1..),
@@ -1943,7 +1954,152 @@ impl Compiler<'_> {
         if !valid {
             self.error(Code::Unsupported, p.location, "use month days with a monthly cadence, month-day dates with a yearly cadence, or one weekday with whole-week intervals");
         }
+        if let Some(loan) = &mut p.loan {
+            match Loan::payment_count(loan_term.unwrap(), p.cadence) {
+                Some(payments) => loan.payments = payments,
+                None => self.error(
+                    Code::InvalidAmount,
+                    location,
+                    "loan term and cadence need between one and 100000 payments",
+                ),
+            }
+        }
         self.book.promises.push(p);
+    }
+    fn loan_options(&mut self, doc: &Document<'_>, file: u32, node: usize, loan: &mut Loan) {
+        let (mut prepay, mut resets) = (false, false);
+        for child in doc.children(node) {
+            let words = doc.words(child);
+            let location = Location {
+                file,
+                span: doc.nodes[child].span,
+            };
+            if doc.children(child).next().is_some() {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "loan options cannot contain nested properties",
+                );
+            }
+            match words.at(0).text {
+                "prepay" if prepay => self.error(
+                    Code::Duplicate,
+                    location,
+                    "a loan has only one prepayment rule",
+                ),
+                "prepay" => {
+                    prepay = true;
+                    match (words.len(), words.at(1).text) {
+                        (2, "shortens") => loan.recast = false,
+                        (2, "recasts") => loan.recast = true,
+                        _ => self.error(
+                            Code::Syntax,
+                            location,
+                            "write `prepay shortens` or `prepay recasts`",
+                        ),
+                    }
+                }
+                "resets" if resets => {
+                    self.error(Code::Duplicate, location, "a loan has only one reset rule")
+                }
+                "resets" => {
+                    resets = true;
+                    loan.reset = self.loan_reset(words, location, loan.originated);
+                }
+                _ => self.error(
+                    Code::Unsupported,
+                    location,
+                    "only prepay and resets are supported under a loan",
+                ),
+            }
+        }
+    }
+    fn loan_reset(
+        &mut self,
+        words: Tokens<'_, '_>,
+        location: Location,
+        originated: Day,
+    ) -> Option<LoanReset> {
+        let parsed = (|| {
+            let every = CalendarSpan::parse(words.at(1).text)?;
+            let from = words.at(3).text.parse::<Day>().ok()?;
+            let margin = decimal(words.at(7).text).ok()?;
+            if words.len() < 8
+                || words.at(2).text != "from"
+                || words.at(4).text != "to"
+                || words.at(6).text != "+"
+                || !words.at(7).text.ends_with('%')
+                || every.months < 0
+                || every.days < 0
+                || every.months == 0 && every.days == 0
+                || from < originated
+                || margin < Money::ZERO
+            {
+                return None;
+            }
+            let mut reset = LoanReset {
+                every,
+                from,
+                index: self.sym(words.at(5).text),
+                margin,
+                cap: None,
+                life: None,
+            };
+            let mut at = 8;
+            while at < words.len() {
+                let limit = match words.at(at).text {
+                    "cap" => &mut reset.cap,
+                    "life" => &mut reset.life,
+                    _ => return None,
+                };
+                let value = decimal(words.at(at + 1).text).ok()?;
+                if !words.at(at + 1).text.ends_with('%')
+                    || !(Money::ZERO..=Money::ONE).contains(&value)
+                    || limit.replace(value).is_some()
+                {
+                    return None;
+                }
+                at += 2;
+            }
+            Some(reset)
+        })();
+        if parsed.is_none() {
+            self.error(Code::InvalidAmount, location, "write `resets SPAN from DATE to PARAM + PERCENT [cap PERCENT] [life PERCENT]`, with a positive interval and a date on or after origination");
+        }
+        parsed
+    }
+    fn loan_indexes(&mut self) {
+        let book = &mut self.book;
+        for (index, location) in book.promises.reset_indexes_mut() {
+            let scope = book.scopes[location.file as usize];
+            let parameter = match book.parameter_scope.get(&(scope, *index)) {
+                Some(Some(index)) => Some(*index),
+                Some(None) => None,
+                None => Some(*index),
+            };
+            let error = match parameter.and_then(|parameter| book.parameters.get(&parameter)) {
+                Some(parameter)
+                    if parameter
+                        .dimension
+                        .is_none_or(|dim| dim == crate::dimension::Dim::Number) =>
+                {
+                    *index = parameter.name;
+                    None
+                }
+                Some(_) => Some((
+                    Code::UnitMismatch,
+                    "a loan reset index needs a dimensionless parameter",
+                )),
+                None => Some((
+                    Code::UnknownName,
+                    "loan reset index is missing or ambiguous in this scope",
+                )),
+            };
+            if let Some((code, message)) = error {
+                book.diagnostics
+                    .push(Diagnostic::error(code, location, message));
+            }
+        }
     }
     fn budget(&mut self, t: Tokens<'_, '_>, location: Location) {
         if t.len() < 4 {
@@ -2078,7 +2234,7 @@ impl Compiler<'_> {
         };
         self.book.parameter_scope.insert((scope, plain), Some(name));
         let mut rows = Vec::new();
-        let mut variants = BTreeMap::<Box<[Sym]>, Vec<(i32, u32)>>::new();
+        let mut variants = BTreeMap::<Box<[Sym]>, Vec<(Day, u32)>>::new();
         for child in doc.children(node) {
             let w = doc.words(child);
             let row_location = Location {
@@ -2097,18 +2253,25 @@ impl Compiler<'_> {
                 continue;
             }
             let split = parameter_value_start(w);
-            let Ok(year) = w.at(0).text.parse::<i32>() else {
+            let day = w.at(0).text.parse::<Day>().ok().or_else(|| {
+                w.at(0)
+                    .text
+                    .parse()
+                    .ok()
+                    .and_then(|year| Day::ymd(year, 1, 1))
+            });
+            let Some(day) = day else {
                 self.error(
                     Code::Syntax,
                     row_location,
-                    "a parameter row begins with a year",
+                    "a parameter row begins with a valid year or date",
                 );
                 continue;
             };
             if let Some(value) = self.parameter_value(w.slice(split..), row_location, dimension) {
                 let keys: SmallVec<[Sym; 2]> =
                     w.slice(1..split).iter().map(|t| self.sym(t.text)).collect();
-                let version = (year, rows.len() as u32);
+                let version = (day, rows.len() as u32);
                 if let Some(versions) = variants.get_mut(keys.as_slice()) {
                     versions.push(version);
                 } else {
@@ -3017,6 +3180,7 @@ fn deadline(text: &str, from: Day) -> Option<Day> {
 pub(crate) fn parameter_value_start(words: Tokens<'_, '_>) -> usize {
     let mut split = 1;
     while split + 1 < words.len()
+        && words.at(split).kind == Kind::Word
         && decimal(words.at(split).text).is_err()
         && !is_unit(words.at(split).text)
     {

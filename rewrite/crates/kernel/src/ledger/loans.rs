@@ -69,6 +69,7 @@ pub enum LoanEntryKind {
     Pay(u32),
     Prepay,
     Rate,
+    Halt { index: Sym },
 }
 #[derive(Clone, Copy, Debug)]
 pub struct LoanEntry {
@@ -121,6 +122,25 @@ impl<'book> LoanSchedule<'book> {
             .iter()
             .find(|entry| matches!(entry.kind, LoanEntryKind::Pay(_)))
     }
+    pub fn halt(self) -> Option<(Day, Sym)> {
+        let entry = self.entries.last()?;
+        match entry.kind {
+            LoanEntryKind::Halt { index } => Some((entry.day, index)),
+            _ => None,
+        }
+    }
+    pub(super) fn check(self, book: &Book, day: Day) -> Result<(), Fault> {
+        match self.halt().filter(|(halt, _)| *halt <= day) {
+            Some((halt, index)) => Err(Fault::new(
+                Code::InvalidAmount,
+                format!(
+                    "loan reset index {} has no positive constant rate on {halt}",
+                    book.text(index)
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
     pub(super) fn before(
         &self,
         book: &Book,
@@ -134,7 +154,7 @@ impl<'book> LoanSchedule<'book> {
                 let loan = promise.loan.as_ref().unwrap();
                 Ok((
                     loan.principal,
-                    LoanState::initial(loan, book.precision(promise.amount.unit))?,
+                    LoanState::initial(loan, promise.cadence, book.precision(promise.amount.unit))?,
                 ))
             }
         }
@@ -142,6 +162,7 @@ impl<'book> LoanSchedule<'book> {
 }
 #[derive(Clone, Copy)]
 enum LoanInput {
+    Reset,
     Written(Money),
     Pay(u32),
     Prepay(Money),
@@ -150,10 +171,11 @@ enum LoanInput {
 impl LoanInput {
     fn rank(self) -> u8 {
         match self {
-            Self::Rate(_) => 0,
-            Self::Written(_) => 1,
-            Self::Pay(_) => 2,
-            Self::Prepay(_) => 3,
+            Self::Reset => 0,
+            Self::Rate(_) => 1,
+            Self::Written(_) => 2,
+            Self::Pay(_) => 3,
+            Self::Prepay(_) => 4,
         }
     }
 }
@@ -261,6 +283,7 @@ fn prepay(
     remaining: &mut Money,
     limit: &mut u32,
     loan: &Loan,
+    cadence: Cadence,
     precision: u32,
     amount: Money,
 ) -> Result<Money, Fault> {
@@ -270,11 +293,11 @@ fn prepay(
         .ok_or_else(Fault::overflow)?;
     if *remaining > Money::ZERO {
         if loan.recast {
-            *state = state.reprice(*remaining, state.rate, precision, *limit)?;
+            *state = state.reprice(*remaining, state.rate, cadence, precision, *limit)?;
         } else {
             let (mut cursor, mut balance) = (*state, *remaining);
             while balance > Money::ZERO && cursor.payments < *limit {
-                let (next, _, paid) = cursor.advance(balance, precision, *limit)?;
+                let (next, _, paid) = cursor.advance(balance, cadence, precision, *limit)?;
                 balance = balance.checked_sub(paid).ok_or_else(Fault::overflow)?;
                 cursor = next;
             }
@@ -292,6 +315,18 @@ fn schedule(
     let loan = promise.loan.as_ref().unwrap();
     let precision = book.precision(promise.amount.unit);
     let after = loan.originated.add_days(1).unwrap_or(Day::MAX);
+    let last = loan.reset.as_ref().and_then(|_| {
+        book.scheduled_days(promise, after, promise.end)
+            .take(loan.payments as usize)
+            .last()
+    });
+    let mut resets = loan
+        .reset
+        .into_iter()
+        .flat_map(LoanReset::days)
+        .take_while(|day| last.is_some_and(|last| *day <= last))
+        .map(|day| (day, LoanInput::Reset))
+        .peekable();
     let mut payments = book
         .scheduled_days(promise, after, promise.end)
         .take(loan.payments as usize)
@@ -313,18 +348,24 @@ fn schedule(
         .map(|input| (input.day, input.input))
         .peekable();
     let mut written = None;
-    let mut state = LoanState::initial(loan, precision)?;
+    let mut state = LoanState::initial(loan, promise.cadence, precision)?;
     let mut remaining = loan.principal;
     let mut limit = loan.payments;
-    while let Some((stream, (day, input))) = [rates.peek(), payments.peek(), authored.peek()]
-        .into_iter()
-        .enumerate()
-        .filter_map(|(stream, input)| input.copied().map(|input| (stream, input)))
-        .min_by_key(|(_, (day, input))| (*day, input.rank()))
+    while let Some((stream, (day, input))) = [
+        resets.peek(),
+        rates.peek(),
+        payments.peek(),
+        authored.peek(),
+    ]
+    .into_iter()
+    .enumerate()
+    .filter_map(|(stream, input)| input.copied().map(|input| (stream, input)))
+    .min_by_key(|(_, (day, input))| (*day, input.rank()))
     {
         match stream {
-            0 => rates.next(),
-            1 => payments.next(),
+            0 => resets.next(),
+            1 => rates.next(),
+            2 => payments.next(),
             _ => authored.next(),
         };
         if day < loan.originated {
@@ -334,6 +375,36 @@ fn schedule(
             break;
         }
         let (kind, interest, principal) = match input {
+            LoanInput::Reset => {
+                let reset = loan.reset.unwrap();
+                let rate = book
+                    .parameters
+                    .get(&reset.index)
+                    .and_then(|parameter| parameter.row_at(day, &[]))
+                    .and_then(|(_, value)| match value {
+                        ParameterValue::Scalar(Term::Value(value)) => Some(*value),
+                        ParameterValue::Scalar(Term::Expression(_))
+                        | ParameterValue::Schedule(_) => None,
+                    })
+                    .filter(|value| matches!(value, crate::expr::Value::Scalar(_)))
+                    .and_then(|value| value.decimal().ok())
+                    .filter(|value| *value > Money::ZERO)
+                    .and_then(|index| reset.rate(loan.annual_rate, state.rate, index))
+                    .map(|rate| rate.clamp(Money::ZERO, Money::ONE));
+                let Some(rate) = rate else {
+                    entries.push(LoanEntry {
+                        day,
+                        kind: LoanEntryKind::Halt { index: reset.index },
+                        interest: Money::ZERO,
+                        principal: Money::ZERO,
+                        remaining,
+                        state,
+                    });
+                    break;
+                };
+                state = state.reprice(remaining, rate, promise.cadence, precision, limit)?;
+                (LoanEntryKind::Rate, Money::ZERO, Money::ZERO)
+            }
             LoanInput::Written(amount) => {
                 if written.is_none_or(|(due, _)| due != day) {
                     written = Some((day, amount));
@@ -341,7 +412,7 @@ fn schedule(
                 continue;
             }
             LoanInput::Rate(rate) => {
-                state = state.reprice(remaining, rate, precision, limit)?;
+                state = state.reprice(remaining, rate, promise.cadence, precision, limit)?;
                 (LoanEntryKind::Rate, Money::ZERO, Money::ZERO)
             }
             LoanInput::Prepay(amount) => {
@@ -350,13 +421,15 @@ fn schedule(
                     &mut remaining,
                     &mut limit,
                     loan,
+                    promise.cadence,
                     precision,
                     amount,
                 )?;
                 (LoanEntryKind::Prepay, Money::ZERO, principal)
             }
             LoanInput::Pay(ordinal) => {
-                let (next, interest, principal) = state.advance(remaining, precision, limit)?;
+                let (next, interest, principal) =
+                    state.advance(remaining, promise.cadence, precision, limit)?;
                 state = next;
                 remaining = remaining
                     .checked_sub(principal)
@@ -388,6 +461,7 @@ fn schedule(
                     &mut remaining,
                     &mut limit,
                     loan,
+                    promise.cadence,
                     precision,
                     extra,
                 )?;
@@ -500,7 +574,11 @@ impl Fold<'_> {
                 event.quantity = Some(Quantity::new(loan.principal, promise.amount.unit));
                 (
                     event,
-                    LoanState::initial(loan, self.book.precision(promise.amount.unit))?,
+                    LoanState::initial(
+                        loan,
+                        promise.cadence,
+                        self.book.precision(promise.amount.unit),
+                    )?,
                 )
             }
         };
@@ -590,6 +668,31 @@ mod tests {
             });
             assert!(continuation.fold.run.loans.is_empty());
             assert!(continuation.fold.run.positions.is_empty());
+        }
+    }
+    #[test]
+    fn reset_state_rewinds_with_a_reused_continuation() {
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            include_str!("../../tests/fixtures/loan-terms/loan-reset.ax"),
+        )]);
+        let name = book.names.get_in(Namespace::Contract, "home-loan").unwrap();
+        let mut branch = Continuation::new(&book, day("2026-07-01"), day("2026-08-01"), &[]);
+        for _ in 0..3 {
+            branch.with_events(&[], |run| {
+                assert!(!run.has_errors(), "{:?}", run.diagnostics);
+                assert_eq!(run.loans[&name].rate, crate::scalar::decimal("7%").unwrap());
+                assert_eq!(run.loans[&name].payments, 7);
+                assert_eq!(
+                    run.balance(name, book.base, day("2026-08-01")),
+                    crate::scalar::decimal("-98361.18").unwrap()
+                );
+            });
+            assert_eq!(
+                branch.fold.run.loans[&name].rate,
+                crate::scalar::decimal("6%").unwrap()
+            );
+            assert_eq!(branch.fold.run.loans[&name].payments, 6);
         }
     }
 }

@@ -608,6 +608,29 @@ fn validate(
         {
             return Err(RenameError("rename changes a contract binding or schedule"));
         }
+        if let (Some(old), Some(new)) = (&old.loan, &new.loan) {
+            let same_reset = match (&old.reset, &new.reset) {
+                (None, None) => true,
+                (Some(old), Some(new)) => {
+                    mapped(book, names, old.index) == key(next, new.index)
+                        && old.every == new.every
+                        && old.from == new.from
+                        && old.margin == new.margin
+                        && old.cap == new.cap
+                        && old.life == new.life
+                }
+                _ => false,
+            };
+            if old.principal != new.principal
+                || old.annual_rate != new.annual_rate
+                || old.payments != new.payments
+                || old.originated != new.originated
+                || old.recast != new.recast
+                || !same_reset
+            {
+                return Err(RenameError("rename changes loan terms or reset bindings"));
+            }
+        }
     }
     if book.budgets.len() != next.budgets.len()
         || book.code_rules.len() != next.code_rules.len()

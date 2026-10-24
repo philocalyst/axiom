@@ -482,7 +482,7 @@ pub struct Promise {
     pub location: Location,
     pub anchor: Anchor,
     pub template: Option<u32>,
-    pub loan: Option<Loan>,
+    pub loan: Option<Box<Loan>>,
     pub rising: Money,
 }
 impl Promise {
@@ -641,8 +641,66 @@ pub struct Loan {
     pub payments: u32,
     pub originated: Day,
     pub recast: bool,
+    pub reset: Option<LoanReset>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoanReset {
+    pub every: CalendarSpan,
+    pub from: Day,
+    pub index: Sym,
+    pub margin: Money,
+    pub cap: Option<Money>,
+    pub life: Option<Money>,
+}
+impl LoanReset {
+    pub fn days(self) -> impl Iterator<Item = Day> {
+        (0_i32..).map_while(move |number| {
+            CalendarSpan {
+                months: self.every.months.checked_mul(number)?,
+                days: self.every.days.checked_mul(number)?,
+            }
+            .after(self.from)
+        })
+    }
+    pub fn rate(self, initial: Money, previous: Money, index: Money) -> Option<Money> {
+        let hold = |rate: Money, center: Money, limit: Option<Money>| {
+            Some(match limit {
+                Some(limit) => rate.clamp(center.checked_sub(limit)?, center.checked_add(limit)?),
+                None => rate,
+            })
+        };
+        hold(
+            hold(index.checked_add(self.margin)?, previous, self.cap)?,
+            initial,
+            self.life,
+        )
+    }
 }
 impl Loan {
+    pub(crate) fn period_rate(annual: Money, cadence: Cadence) -> Option<Money> {
+        let (numerator, denominator) = match cadence {
+            Cadence::Months(months) => (months, 12),
+            Cadence::Days(days) => (days, 365),
+            Cadence::TwiceMonthly => (1, 24),
+        };
+        annual
+            .checked_mul(Money::from(numerator))?
+            .checked_div(Money::from(denominator))
+    }
+    pub(crate) fn payment_count(term: CalendarSpan, cadence: Cadence) -> Option<u32> {
+        let count = match cadence {
+            Cadence::Months(months) => u32::try_from(term.months)
+                .ok()?
+                .checked_add(months.checked_sub(1)?)?
+                .checked_div(months)?,
+            Cadence::Days(days) => u32::try_from(term.days)
+                .ok()?
+                .checked_add(days.checked_sub(1)?)?
+                .checked_div(days)?,
+            Cadence::TwiceMonthly => u32::try_from(term.months).ok()?.checked_mul(2)?,
+        };
+        (1..=100_000).contains(&count).then_some(count)
+    }
     pub fn rate_at(&self, book: &Book, name: Sym, day: Day) -> Money {
         match book.property_at(name, "at", day) {
             Some(PropertyRef::Value(value @ crate::expr::Value::Scalar(_))) => {
@@ -778,10 +836,20 @@ pub struct Parameter {
     pub name: Sym,
     pub dimension: Option<crate::dimension::Dim<Sym>>,
     pub rows: Vec<ParameterValue>,
-    /// Exact non-year keys select a year-sorted version run. Equal years retain
+    /// Exact name keys select a day-sorted version run. Equal days retain
     /// source order, so a later restatement replaces the earlier value.
-    pub variants: BTreeMap<Box<[Sym]>, Vec<(i32, u32)>>,
+    pub variants: BTreeMap<Box<[Sym]>, Vec<(Day, u32)>>,
     pub location: Location,
+}
+impl Parameter {
+    pub fn row_at(&self, day: Day, keys: &[Sym]) -> Option<(u32, &ParameterValue)> {
+        let versions = self.variants.get(keys)?;
+        let selected = versions
+            .partition_point(|version| version.0 <= day)
+            .checked_sub(1)?;
+        let row = versions[selected].1;
+        Some((row, &self.rows[row as usize]))
+    }
 }
 #[derive(Clone, Debug)]
 pub enum ParameterValue {

@@ -36,6 +36,16 @@ impl Contracts {
             .iter_mut()
             .map(|promise| (&mut promise.holding, &mut promise.party, promise.location))
     }
+    pub(crate) fn reset_indexes_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (&mut Sym, super::Location)> {
+        self.rows.iter_mut().filter_map(|promise| {
+            Some((
+                &mut promise.loan.as_mut()?.reset.as_mut()?.index,
+                promise.location,
+            ))
+        })
+    }
     pub(crate) fn push(&mut self, promise: Promise) {
         assert_eq!(promise.name.namespace(), Namespace::Contract);
         let row = u32::try_from(self.rows.len() + 1).expect("contract table exhausted");

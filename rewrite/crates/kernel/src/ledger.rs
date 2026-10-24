@@ -730,11 +730,8 @@ pub struct LoanState {
     pub payment: Money,
 }
 impl LoanState {
-    fn initial(loan: &Loan, precision: u32) -> Result<Self, Fault> {
-        let rate = loan
-            .annual_rate
-            .checked_div(Money::from(12))
-            .ok_or_else(Fault::overflow)?;
+    fn initial(loan: &Loan, cadence: Cadence, precision: u32) -> Result<Self, Fault> {
+        let rate = Loan::period_rate(loan.annual_rate, cadence).ok_or_else(Fault::overflow)?;
         let payment = annuity(loan.principal, rate, loan.payments)
             .ok_or_else(Fault::overflow)?
             .round_dp(precision);
@@ -748,12 +745,11 @@ impl LoanState {
         mut self,
         owed: Money,
         annual_rate: Money,
+        cadence: Cadence,
         precision: u32,
         limit: u32,
     ) -> Result<Self, Fault> {
-        let rate = annual_rate
-            .checked_div(Money::from(12))
-            .ok_or_else(Fault::overflow)?;
+        let rate = Loan::period_rate(annual_rate, cadence).ok_or_else(Fault::overflow)?;
         self.payment = annuity(owed, rate, limit.saturating_sub(self.payments).max(1))
             .ok_or_else(Fault::overflow)?
             .round_dp(precision);
@@ -764,13 +760,11 @@ impl LoanState {
     fn advance(
         mut self,
         owed: Money,
+        cadence: Cadence,
         precision: u32,
         limit: u32,
     ) -> Result<(Self, Money, Money), Fault> {
-        let rate = self
-            .rate
-            .checked_div(Money::from(12))
-            .ok_or_else(Fault::overflow)?;
+        let rate = Loan::period_rate(self.rate, cadence).ok_or_else(Fault::overflow)?;
         let interest = owed
             .checked_mul(rate)
             .ok_or_else(Fault::overflow)?
@@ -3009,6 +3003,9 @@ impl Fold<'_> {
             loans::ContractAction::Installment(due) => due,
         };
         let schedule = self.book.loan_schedule(p.name);
+        if let Some(schedule) = schedule {
+            schedule.check(self.book, due)?;
+        }
         if schedule.is_some_and(|schedule| schedule.payment(due).is_none()) {
             return Ok(()); // An exhausted stream cannot post another installment.
         }

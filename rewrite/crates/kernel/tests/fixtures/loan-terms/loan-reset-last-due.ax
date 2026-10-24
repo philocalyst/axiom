@@ -1,0 +1,51 @@
+param late
+  2026-01-01 5.5%
+  2029-01-01 3%
+base USD
+asset condo : property
+entity bank
+account checking : asset
+opening 2026-01-01
+  checking 900_000 USD
+contract home-loan with bank
+  loan 120_000 USD on 2026-01-15 at 6% over 3y for condo
+    resets 1y from 2027-01-01 to late + 2.5%
+  monthly on 1 from checking
+  from 2026-02-01
+2026-01-15 home-loan
+2026-02-01 home-loan
+2026-03-01 home-loan
+2026-04-01 home-loan
+2026-05-01 home-loan
+2026-06-01 home-loan
+2026-07-01 home-loan
+2026-08-01 home-loan
+2026-09-01 home-loan
+2026-10-01 home-loan
+2026-11-01 home-loan
+2026-12-01 home-loan
+2027-01-01 home-loan
+2027-02-01 home-loan
+2027-03-01 home-loan
+2027-04-01 home-loan
+2027-05-01 home-loan
+2027-06-01 home-loan
+2027-07-01 home-loan
+2027-08-01 home-loan
+2027-09-01 home-loan
+2027-10-01 home-loan
+2027-11-01 home-loan
+2027-12-01 home-loan
+2028-01-01 home-loan
+2028-02-01 home-loan
+2028-03-01 home-loan
+2028-04-01 home-loan
+2028-05-01 home-loan
+2028-06-01 home-loan
+2028-07-01 home-loan
+2028-08-01 home-loan
+2028-09-01 home-loan
+2028-10-01 home-loan
+2028-11-01 home-loan
+2028-12-01 home-loan
+2029-01-01 home-loan
