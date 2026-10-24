@@ -187,6 +187,7 @@ function selectDocument() {
   $('#source').value = source?.text || '';
   $('#source').readOnly = Boolean(source?.readOnly);
   $('#apply').disabled = !source || source.readOnly;
+  $('#format-source').disabled = !source || source.readOnly;
   $('#preview').textContent = source?.readOnly ? 'Shipped system module · read-only' : '';
 }
 async function save() {
@@ -445,6 +446,16 @@ $('#source').oninput = () => {
     250,
   );
 };
+$('#format-source').onclick = action(async () => {
+  const source = documents[Number($('#source-file').value)];
+  if (!source || source.readOnly) return;
+  const text = $('#source').value;
+  const formatted = await call('format', source.path, text);
+  if (source !== documents[Number($('#source-file').value)] || text !== $('#source').value) return;
+  $('#source').value = formatted;
+  $('#source').oninput();
+  $('#source').focus();
+});
 $('#apply').onclick = action(async () => {
   const file = Number($('#source-file').value);
   const source = documents[file];

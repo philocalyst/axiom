@@ -41,3 +41,19 @@ test('system documents can be inspected while exports and edits stay authored', 
   assert.equal(ledger.revision(), revision);
   ledger.free();
 });
+test('draft formatting shares syntax without changing revision or source', () => {
+  const ledger = new Ledger('2026-01-31');
+  const text = 'use std\naccount checking : bank\n2026-01-05   checking ->   market 5 USD\n';
+  const source = { path: 'axiom.ax', text };
+  const revision = ledger.load(JSON.stringify([source]));
+  const formatted = ledger.format(source.path, text);
+  assert.equal(formatted, text.replace('   checking ->   market', ' checking -> market'));
+  assert.equal(ledger.format(source.path, formatted), formatted);
+  const invalid = '2026-01-05   checking -> market 5 USD "unfinished';
+  assert.equal(ledger.format(source.path, invalid), invalid);
+  assert.equal(ledger.revision(), revision);
+  assert.deepEqual(JSON.parse(ledger.sources()), [source]);
+  assert.throws(() => ledger.format('@systems/std.ax', text));
+  assert.throws(() => ledger.format('missing.ax', text));
+  ledger.free();
+});

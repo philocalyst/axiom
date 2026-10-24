@@ -147,11 +147,11 @@ fn run() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&state)?);
         return Ok(());
     }
-    let snapshot = Snapshot::new(project::load(&cli.project)?, today);
+    let sources = project::load(&cli.project)?;
     if let Command::Fmt { check } = cli.command {
         let mut changed = 0;
-        for source in &snapshot.book().sources {
-            let formatted = project::format(source.text());
+        for source in &sources {
+            let formatted = source.document().format();
             if formatted != source.text() {
                 changed += 1;
                 if !check {
@@ -168,6 +168,7 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+    let snapshot = Snapshot::new(sources, today);
     if let Command::Import {
         input,
         format,

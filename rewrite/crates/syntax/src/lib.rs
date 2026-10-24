@@ -12,6 +12,8 @@ use std::{
 };
 use winnow::{ModalResult, Parser, combinator::alt, token::take_while};
 
+mod style;
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Span {
     pub start: u32,
@@ -181,6 +183,15 @@ impl<'s> Document<'s> {
     }
     pub fn text(&self, span: Span) -> &'s str {
         &self.source[span.range()]
+    }
+    /// Lay out familiar journal rows using this document's cached tokens.
+    /// Declarations and unknown rows remain exact. Token spellings, clause order,
+    /// indentation, comment text and each line ending (including a missing final
+    /// newline) are retained. Any syntax issue returns the original bytes.
+    /// This layout pass does not validate calendar dates or other semantics.
+    /// Unchanged output borrows the source without allocating a string.
+    pub fn format(&self) -> Cow<'s, str> {
+        style::format(self)
     }
     pub fn token_at(&self, offset: u32) -> Option<Token<'s>> {
         let at = self.lexemes.partition_point(|t| t.span.end <= offset);

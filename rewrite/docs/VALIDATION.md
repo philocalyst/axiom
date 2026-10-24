@@ -5,14 +5,14 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 373 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | Envelope checkpoint: 296 passed; combined dimension run pending |
+| Rewrite `cargo test --workspace --all-targets --locked` | 382 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 307 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
-| Release SIMD WASM, wasm-bindgen and Vite | Passed at the scalar checkpoint; combined envelope rebuild pending |
-| JavaScript and actual WASM tests | Scalar checkpoint: 9 passed; six complete pure/native/WASM statement previews equal |
-| Native/WASM comparison | Scalar checkpoint: 101 standard plus 22 addressed-family tables and forecasts; separately 94 numeric/loan/book cases with 470 tables, 94 forecasts and diagnostics equal |
-| Chromium | Scalar checkpoint: WASM worker, read-only modules, editing, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
+| Release SIMD WASM, wasm-bindgen and Vite | Passed |
+| JavaScript and actual WASM tests | 10 passed; six complete pure/native/WASM statement previews equal |
+| Native/WASM comparison | 101 standard plus 22 addressed-family tables and forecasts; 118 dimension/loan/book cases with 590 tables, 118 forecasts and diagnostic sets equal |
+| Chromium | WASM worker, read-only modules, editing and draft formatting, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
 | Unchanged example checks | Rewrite **8 of 17 clean**; actual reference **7 of 17 clean**, all seven shared; this is not output parity |
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
@@ -51,16 +51,16 @@ The allocation artifact measures the current integrated kernel. This transfer fi
 
 | Stage | Allocations | Reallocations | Bytes allocated | Elapsed µs |
 |---|---:|---:|---:|---:|
-| parse | 3 | 0 | 1,240,560 | 9,245 |
-| compile | 124 | 58 | 6,157,277 | 21,171 |
-| fold | 19 | 0 | 3,415,637 | 14,911 |
-| balance_query | 4 | 0 | 1,400 | 14 |
+| parse | 3 | 0 | 1,240,560 | 8,745 |
+| compile | 124 | 58 | 6,157,277 | 23,499 |
+| fold | 19 | 0 | 3,415,637 | 22,108 |
+| balance_query | 4 | 0 | 1,400 | 18 |
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
 Register notes increase each Posting from 136 to 140 bytes. The matched 10,000-transfer probe retains the same 19 fold allocation calls and zero reallocations, while requested bytes rise from 3,375,633 to 3,415,637; [the paired artifact](spikes/register-notes-allocations.json) records this information cost. Notes borrow the interned source text, including after settlement, rather than joining or reparsing events.
 
-`source-size.json` measures production Rust at **22,305 physical / 21,788 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,367 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **24,154 physical / 23,541 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,378 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. The merged [closed dimensional algebra](spikes/dimensions.md) adds exact prices, period rates, Any receiver identity and typed parameters in the existing interpreter. It grows Value from 24 to 32 bytes and has measurable interpreter overhead; full compile-time contextual checking remains unfinished. The merged [envelope iteration](spikes/envelope-sources.md) matches all budgeter balance checkpoints and shares the fold for known-prefix inventory. Generic inference through an unknown earlier prefix remains unfinished.
 
@@ -103,3 +103,5 @@ Luna compiled isolated release artifacts and inspected actual optimized code. Po
 For weighted allocation, the first measured ordinary path used runtime i128 division helpers. The guarded i64-coefficient path now emits hardware idivq/divl; checked i128 helpers and the cold BigInt section remain. The 100,000 three-way probe measured 26,392 µs before, then 13,614 and 15,488 µs after, with zero allocations in each. That indicative comparison has only one baseline sample. The exact rational-oracle tests independently validate rounding and extreme fallback arithmetic.
 
 Luna also checked carry grouping, partial splits and rollback. Equal-day groups now use stable date sorting; precise reference traversal-order parity for every same-day acquisition remains an edge to verify. The review is targeted evidence, not a complete financial audit.
+
+The shared [formatter](spikes/formatter-borrowed.md) returns borrowed canonical text and uses source ranges plus aggregate column statistics instead of a row vector. The frozen 140-file comparison has 114 allocation-free outputs and 26 owned outputs, with a measured CPU tradeoff. Main routes cached syntax through CLI/LSP and a browser draft-formatting API; actual WASM tests prove revision/source immutability and read-only guards. Chromium verifies formatting a changed draft before its ordinary explicit apply. Formatting does not construct a semantic Snapshot.

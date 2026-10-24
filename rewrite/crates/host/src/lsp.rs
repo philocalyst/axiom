@@ -970,7 +970,7 @@ impl Server {
                 Ok(json!(symbols))
             }
             "textDocument/formatting" => {
-                let formatted = project::format(source.text());
+                let formatted = doc.format();
                 if formatted == source.text() {
                     return Ok(json!([]));
                 }

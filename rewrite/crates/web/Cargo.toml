@@ -8,6 +8,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 axiom-input.workspace = true
 axiom-kernel.workspace = true
+axiom-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "0.2"

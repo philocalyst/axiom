@@ -140,15 +140,5 @@ pub fn write_checked(path: &Path, before: &str, after: &str) -> Result<()> {
     result
 }
 pub fn format(source: &str) -> String {
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let mut out = String::with_capacity(source.len() + 1);
-    for line in source.lines() {
-        out.push_str(line.trim_end());
-        out.push_str(newline);
-    }
-    out
+    axiom_syntax::Document::parse(source).format().into_owned()
 }

@@ -1,41 +1,41 @@
 {
   "rust_production": {
     "host": {
-      "physical": 2249,
-      "nonblank_noncomment": 2190
+      "physical": 2240,
+      "nonblank_noncomment": 2181
     },
     "input": {
-      "physical": 1637,
-      "nonblank_noncomment": 1607
+      "physical": 1836,
+      "nonblank_noncomment": 1796
     },
     "kernel": {
-      "physical": 17841,
-      "nonblank_noncomment": 17449
+      "physical": 18887,
+      "nonblank_noncomment": 18466
     },
     "syntax": {
-      "physical": 464,
-      "nonblank_noncomment": 433
+      "physical": 1062,
+      "nonblank_noncomment": 975
     },
     "web": {
-      "physical": 114,
-      "nonblank_noncomment": 109
+      "physical": 129,
+      "nonblank_noncomment": 123
     }
   },
   "rust_production_total": {
-    "physical": 22305,
-    "nonblank_noncomment": 21788
+    "physical": 24154,
+    "nonblank_noncomment": 23541
   },
   "rust_tests": {
-    "physical": 8474,
-    "nonblank_noncomment": 8240
+    "physical": 10109,
+    "nonblank_noncomment": 9846
   },
   "fixture_sources": {
-    "physical": 652,
-    "nonblank_noncomment": 613
+    "physical": 814,
+    "nonblank_noncomment": 775
   },
   "browser_sources": {
-    "physical": 1367,
-    "nonblank_noncomment": 1365
+    "physical": 1378,
+    "nonblank_noncomment": 1376
   },
   "bundled_system_sources": {
     "physical": 1437,

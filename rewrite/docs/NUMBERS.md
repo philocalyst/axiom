@@ -30,4 +30,4 @@ The Environment trait has no new methods. Unit name resolution now returns `Valu
 
 `Value::money()` reads an amount; `Value::integer()` requires an exact integral scalar. `Value::quantity(fallback_unit, precision)` is an explicit financial boundary for a bare numeric result. Min/max, abs, floor/ceil, comparisons and `up to` retain scalar values rather than converting them through Money. Money.scale is not used as a substitute for commodity precision.
 
-Compound dimensions such as USD/MI and temporal rates are a separate concern. This change does not add runtime unit interning or an unrestricted unit algebra.
+The closed [dimension algebra](DIMENSIONS.md) carries exact prices (`Per`), period rates and dynamic amounts (`Any`) in the same interpreter. `Value::per`, `rate`, `dynamic`, `in_dimension` and `dimension` expose their checked boundary. Written `empty` is neutral; a missing value remains an error at monetary consumers. No runtime unit interning or unrestricted product algebra is needed.

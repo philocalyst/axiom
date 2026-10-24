@@ -20,6 +20,44 @@ fn message(value: serde_json::Value) -> String {
     format!("Content-Length: {}\r\n\r\n{text}", text.len())
 }
 #[test]
+fn formatting_uses_the_shared_layout_and_preserves_editor_line_endings() {
+    let source = "// café\r\n2026-01-05   a -> b  5 USD";
+    let canonical = "// café\r\n2026-01-05 a -> b 5 USD";
+    for (source, expected) in [
+        (source, Some(canonical)),
+        (canonical, None),
+        ("2026-01-05   a -> b 5 USD \"oops", None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("axiom.ax");
+        std::fs::write(&path, source).unwrap();
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        let root = url::Url::from_directory_path(dir.path())
+            .unwrap()
+            .to_string();
+        let responses = exchange(vec![
+            serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"workspaceFolders":[{"uri":root,"name":"test"}]}}),
+            serde_json::json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":source}}}),
+            serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri},"options":{"tabSize":2,"insertSpaces":true}}}),
+            serde_json::json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+            serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}),
+        ]);
+        let edits = responses.iter().find(|v| v["id"] == 2).unwrap()["result"]
+            .as_array()
+            .unwrap();
+        if let Some(expected) = expected {
+            assert_eq!(edits.len(), 1);
+            assert_eq!(edits[0]["newText"], expected);
+            let end = byte_to_position(&Rope::from_str(source), source.len()).unwrap();
+            assert_eq!(edits[0]["range"]["end"], serde_json::to_value(end).unwrap());
+        } else {
+            assert!(edits.is_empty());
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    }
+}
+#[test]
 fn real_stdio_lsp_initializes_diagnoses_hovers_renames_and_shuts_down() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("axiom.ax");

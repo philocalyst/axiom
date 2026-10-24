@@ -8,7 +8,7 @@ The reference is `claude/great-wozniak-pnqn7x-v5` at `fed4762467258d6f8be8957c4f
 
 The core compiles temporary terms into interval functions, binds compound flows through one conserved program, and compiles progressive schedules into quantized piecewise integrals. Varying forecasts fold history once, share immutable records, and reuse transactional branches. Expiry reveals the prior term; arbitrary rounded reporting windows conserve cents; identical forecast paths carry a count. See [the semantic example](examples/temporal.ax), [design](docs/DESIGN.md) and measured evidence below.
 
-Dimensionless expressions use exact bounded rationals; posted amounts retain Decimal's 96-bit capacity. Scaling and allocation share one checked quantizer, with explicit commodity precision. [Numbers and embedding](docs/NUMBERS.md) specifies the constructors, rounding and remaining dimension limits.
+Dimensionless expressions use exact bounded rationals; posted amounts retain Decimal's 96-bit capacity. Scaling and allocation share one checked quantizer, with explicit commodity precision. A closed dimensional algebra represents prices and period rates directly and preserves dynamic currency identity. [Numbers and embedding](docs/NUMBERS.md) specifies the constructors, rounding and remaining dimension limits.
 
 Legal programs preserve source order. Their dependency graph, dated residence and household bindings, and actual closing-date agenda compile before execution. A deriving law finishes with the other laws of its cause before offspring post. Grant permissions run the same interpreter inside a checkpoint and rewind it. Realization retains individual disposed parcels; law-directed wash-sale matching adjusts those same parcels, including partial replacements and holding-period tacking.
 
@@ -41,7 +41,7 @@ scripts/build-web.sh
 npm --prefix web run dev
 ```
 
-Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with preview and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
+Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with preview, draft formatting and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
 
 Import statement opens CSV, OFX or CAMT files as observations. Review normalized rows and proposed source, choose an authored destination, then add entries as one revision-checked undo step. Identical bank identities deduplicate; changed monetary facts fail for reconciliation. Save/export or Git persistence remains explicit. Native import exposes the same proposal with `import statement.ofx --account checking`; `--write journal.ax` appends it. Broader matching against independently authored payments remains unfinished.
 
@@ -68,7 +68,7 @@ let balances = book.query(&Query::default());
 
 ## Structure and evidence
 
-- [`axiom-syntax`](crates/syntax/src/lib.rs): borrowed Winnow tokens and a flat indentation tree; original bytes preserve comments and trivia.
+- [`axiom-syntax`](crates/syntax/src/lib.rs): borrowed Winnow tokens, a flat indentation tree and source-range formatting; canonical output borrows the original bytes.
 - [`axiom-kernel`](crates/kernel/src/lib.rs): declarations, compiled expressions, events, parcels, claims, rules, queries and forecasts.
 - [`axiom-input`](crates/input/src/lib.rs): CSV/OFX/CAMT parsing, authored adapters, typed observations, identity checks and source proposals.
 - [`axiom`](crates/host/src/lib.rs): filesystem projects, declared input globs, real libgit2 synchronization, CLI and stdio LSP.

@@ -76,6 +76,21 @@ impl Ledger {
         let snapshot = self.session.snapshot().preview(path, text);
         serde_json::to_string(&serde_json::json!({"revision":snapshot.revision(),"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
     }
+    /// Format a draft without changing the session or evaluating its finances.
+    pub fn format(&self, path: &str, text: &str) -> Result<String, JsValue> {
+        let snapshot = self.session.snapshot();
+        let source = snapshot
+            .book()
+            .sources
+            .iter()
+            .find(|source| source.path() == path)
+            .ok_or_else(|| error("formatting needs an authored document"))?;
+        Ok(if source.text() == text {
+            source.document().format().into_owned()
+        } else {
+            axiom_syntax::Document::parse(text).format().into_owned()
+        })
+    }
     /// Declared account names and available adapters for an import dialog.
     pub fn import_options(&self) -> Result<String, JsValue> {
         serde_json::to_string(&axiom_input::import_options(&self.session.snapshot())).map_err(error)

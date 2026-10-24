@@ -1,0 +1,10 @@
+{
+  "cases": 118,
+  "tables": 590,
+  "forecasts": 118,
+  "diagnostic_sets": 118,
+  "complete_objects_equal": true,
+  "native_sha256": "ceff63653345eecc626de6f1570ddfbf90f397511237f587f7d07d08aa9d6530",
+  "wasm_sha256": "4007114c63181ddeada73643853d49d0e85fbe74c323b4ac46423e169ff3c80d",
+  "scope": "Actual combined main native Ledger and regenerated simd128 WASM; requests archived in dimensions-source.tar.gz inputs/web-requests.json"
+}

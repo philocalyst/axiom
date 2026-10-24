@@ -1,6 +1,28 @@
 use axiom::{project, sync};
 use axiom_kernel::{Snapshot, Source};
 use git2::{Repository, Signature};
+#[test]
+fn cli_format_checks_and_writes_the_shared_layout_idempotently() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axiom.ax");
+    let source = "account  checking : bank\r\n2026-01-05   checking -> b  5 USD";
+    let expected = "account  checking : bank\r\n2026-01-05 checking -> b 5 USD";
+    std::fs::write(&path, source).unwrap();
+    let run = |check| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_axiom"));
+        command.arg("--project").arg(&path).arg("fmt");
+        if check {
+            command.arg("--check");
+        }
+        command.output().unwrap()
+    };
+    assert!(!run(true).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert!(run(false).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+    assert!(run(true).status.success());
+    assert_eq!(project::format(source), expected);
+}
 fn commit(repo: &Repository, text: &str, message: &str) -> git2::Oid {
     let path = repo.workdir().unwrap().join("axiom.ax");
     std::fs::write(path, text).unwrap();

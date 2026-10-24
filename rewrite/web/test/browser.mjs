@@ -24,11 +24,19 @@ try {
   await page.locator('#source-file').selectOption(library);
   assert.equal(await page.locator('#source').getAttribute('readonly'), '');
   assert.equal(await page.locator('#apply').isDisabled(), true);
+  assert.equal(await page.locator('#format-source').isDisabled(), true);
   assert.ok((await page.locator('#source').inputValue()).includes('system std'));
   await page.locator('#source-file').selectOption('0');
   assert.equal(await page.locator('#apply').isEnabled(), true);
+  assert.equal(await page.locator('#format-source').isEnabled(), true);
   const today = await page.locator('#today').inputValue();
-  await page.locator('#source').fill(`${source}${today} checking -> market 1 USD\n`);
+  await page.locator('#source').fill(`${source}\n${today}   checking ->   market 1 USD\n`);
+  await page.getByRole('button', { name: 'Format draft', exact: true }).click();
+  await page.waitForFunction(
+    (day) => document.querySelector('#source').value.endsWith(`${day} checking -> market 1 USD\n`),
+    today,
+  );
+  assert.equal(await page.locator('#results tbody tr').count(), 2);
   await page.getByRole('button', { name: 'Apply edit', exact: true }).click();
   await page.locator('#notice').filter({ hasText: 'Edit applied' }).waitFor();
   await page.getByRole('button', { name: 'Close editor', exact: true }).click();
@@ -54,7 +62,7 @@ try {
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/tmp/axiom-web.png', fullPage: true });
   console.log(
-    'Browser smoke passed: WASM worker, source editing, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.',
+    'Browser smoke passed: WASM worker, draft formatting and editing, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.',
   );
 } finally {
   await browser.close();

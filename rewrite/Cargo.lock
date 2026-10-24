@@ -168,6 +168,7 @@ version = "0.6.0"
 dependencies = [
  "axiom-input",
  "axiom-kernel",
+ "axiom-syntax",
  "serde",
  "serde_json",
  "wasm-bindgen",

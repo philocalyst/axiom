@@ -128,7 +128,7 @@
       "errors": 20,
       "diagnostics": {
         "Assertion": 3,
-        "Insufficient": 4,
+        "InvalidAmount": 4,
         "Law": 11,
         "Missed": 8,
         "UnitMismatch": 1,
@@ -137,9 +137,9 @@
       "samples": [
         "write a unit after every amount, for example `12 USD`",
         "amending a named change's interval is not implemented",
-        "cannot dispose of holdings that are not present",
+        "flow quantities must be positive and fit commodity precision",
         "checking is 11499.05 USD; statement says 8828.85 (new difference -2670.20; total difference -2670.20)",
-        "fidelity-brokerage has 0 VTI, needs 1.620"
+        "flow quantities must be positive and fit commodity precision"
       ]
     },
     {
