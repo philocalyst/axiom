@@ -1,0 +1,9 @@
+use std
+account checking : bank
+  holds USD
+  law dimensions
+    on in
+    require amount == 100 USD
+    require amount / 1 USD == 100
+    count amount as received
+2026-01-02 checking <- customer 100 USD

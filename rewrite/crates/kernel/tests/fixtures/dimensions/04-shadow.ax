@@ -1,0 +1,10 @@
+use std
+kind dimension-bank : bank
+  law dimensions
+    on in
+    let USD = 7
+    require USD == USD
+    count 1 USD as literal
+    count value(2 USD, USD) as named
+account checking : dimension-bank
+2026-01-02 checking <- customer 100 USD

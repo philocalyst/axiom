@@ -2,6 +2,7 @@
 //! expression nodes, and boolean operators short circuit before their RHS.
 use crate::{
     Quantity,
+    dimension::{Dim, Period},
     model::Sym,
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
@@ -12,18 +13,69 @@ pub use number::Scalar;
 pub enum Value {
     Number(Money, Sym, u8),
     Scalar(Scalar),
+    Per(Scalar, Sym, Sym, u8, u8),
+    Rate(Scalar, Sym, Period, u8),
+    Any(Money, Sym, u8),
     Unit(Sym, u8),
     Bool(bool),
     Name(Sym),
+    Subject(Sym),
     Date(Day),
     Duration(CalendarSpan),
     Age { born: Day, at: Day },
     Schedule { parameter: Sym, row: u32 },
     Empty,
+    Zero,
 }
 impl Value {
     pub const fn amount(quantity: Quantity, precision: u8) -> Self {
         Self::Number(quantity.value, quantity.unit, precision)
+    }
+    pub const fn per(value: Scalar, unit: (Sym, u8), per: (Sym, u8)) -> Self {
+        Self::Per(value, unit.0, per.0, unit.1, per.1)
+    }
+    pub const fn rate(value: Scalar, unit: Sym, period: Period, precision: u8) -> Self {
+        Self::Rate(value, unit, period, precision)
+    }
+    pub const fn dynamic(quantity: Quantity, precision: u8) -> Self {
+        Self::Any(quantity.value, quantity.unit, precision)
+    }
+    pub fn dimension(self) -> Option<Dim<Sym>> {
+        Some(match self {
+            Self::Scalar(_) => Dim::Number,
+            Self::Number(_, unit, _) => Dim::Of(unit),
+            Self::Per(_, unit, per, _, _) => Dim::Per(unit, per),
+            Self::Rate(_, unit, period, _) => Dim::Rate(unit, period),
+            Self::Any(..) => Dim::Any,
+            _ => return None,
+        })
+    }
+    fn factor(self) -> Option<Scalar> {
+        match self {
+            Self::Scalar(value) | Self::Per(value, ..) | Self::Rate(value, ..) => Some(value),
+            _ => None,
+        }
+    }
+    fn with_factor(self, value: Scalar) -> Self {
+        match self {
+            Self::Per(_, unit, per, a, b) => Self::Per(value, unit, per, a, b),
+            Self::Rate(_, unit, period, precision) => Self::Rate(value, unit, period, precision),
+            _ => Self::Scalar(value),
+        }
+    }
+    fn precision(self, commodity: Sym) -> Option<u8> {
+        match self {
+            Self::Number(_, unit, precision)
+            | Self::Any(_, unit, precision)
+            | Self::Rate(_, unit, _, precision)
+                if unit == commodity =>
+            {
+                Some(precision)
+            }
+            Self::Per(_, unit, _, precision, _) if unit == commodity => Some(precision),
+            Self::Per(_, _, per, _, precision) if per == commodity => Some(precision),
+            _ => None,
+        }
     }
     pub fn scalar_decimal(value: Money) -> Result<Self, Error> {
         number::from_money(value)
@@ -39,6 +91,43 @@ impl Value {
     pub const fn unit_value(unit: Sym, precision: u8) -> Self {
         Self::Unit(unit, precision)
     }
+    pub fn in_dimension(self, dim: Dim<(Sym, u8)>) -> Result<Self, Error> {
+        if matches!(self, Self::Zero) {
+            return if matches!(dim, Dim::Any) {
+                Ok(self)
+            } else {
+                Self::scalar(0).in_dimension(dim)
+            };
+        }
+        if let (Self::Number(value, unit, precision), Dim::Any) = (self, dim) {
+            return Ok(Self::Any(value, unit, precision));
+        }
+        if let Self::Scalar(value) = self {
+            return Ok(match dim {
+                Dim::Number => self,
+                Dim::Of((unit, precision)) => Self::Number(
+                    number::scale(Money::ONE, value, precision).ok_or(Error::Arithmetic)?,
+                    unit,
+                    precision,
+                ),
+                Dim::Per(unit, per) => Self::per(value, unit, per),
+                Dim::Rate((unit, precision), period) => Self::rate(value, unit, period, precision),
+                _ => return Err(Error::Type("a dynamic amount needs a concrete commodity")),
+            });
+        }
+        let expected = match dim {
+            Dim::Number => Dim::Number,
+            Dim::Of((unit, _)) => Dim::Of(unit),
+            Dim::Per((unit, _), (per, _)) => Dim::Per(unit, per),
+            Dim::Rate((unit, _), period) => Dim::Rate(unit, period),
+            Dim::Any => Dim::Any,
+        };
+        if self.dimension() == Some(expected) {
+            Ok(self)
+        } else {
+            Err(Error::Type("value does not have the declared dimension"))
+        }
+    }
     pub fn integer(self) -> Result<i64, Error> {
         match self {
             Self::Scalar(value) if value.is_integer() => Ok(*value.numer()),
@@ -47,13 +136,32 @@ impl Value {
     }
     pub fn money(self) -> Result<Money, Error> {
         match self {
-            Self::Number(value, _, _) => Ok(value),
+            Self::Number(value, _, _) | Self::Any(value, _, _) => Ok(value),
             _ => Err(Error::Type("expected an amount")),
         }
     }
+    pub fn quantized(self) -> Result<Self, Error> {
+        let (Self::Number(value, unit, precision) | Self::Any(value, unit, precision)) = self
+        else {
+            return Err(Error::Type("expected an amount"));
+        };
+        if u32::from(precision) >= value.scale() && precision <= 28 {
+            return Ok(self);
+        }
+        let value =
+            number::scale(value, Scalar::from_integer(1), precision).ok_or(Error::Arithmetic)?;
+        Ok(if matches!(self, Self::Any(..)) {
+            Self::Any(value, unit, precision)
+        } else {
+            Self::Number(value, unit, precision)
+        })
+    }
     pub fn quantity(self, unit: Sym, precision: u8) -> Result<Quantity, Error> {
         match self {
-            Self::Number(value, unit, _) => Ok(Quantity::new(value, unit)),
+            Self::Zero => Ok(Quantity::new(Money::ZERO, unit)),
+            Self::Number(value, unit, _) | Self::Any(value, unit, _) => {
+                Ok(Quantity::new(value, unit))
+            }
             Self::Scalar(value) => number::scale(Money::ONE, value, precision)
                 .map(|value| Quantity::new(value, unit))
                 .ok_or(Error::Arithmetic),
@@ -62,8 +170,9 @@ impl Value {
     }
     pub fn is_zero(self) -> bool {
         match self {
-            Self::Scalar(value) => value.is_zero(),
-            Self::Number(value, _, _) => value.is_zero(),
+            Self::Zero => true,
+            Self::Scalar(value) | Self::Per(value, ..) | Self::Rate(value, ..) => value.is_zero(),
+            Self::Number(value, _, _) | Self::Any(value, _, _) => value.is_zero(),
             _ => false,
         }
     }
@@ -74,39 +183,58 @@ impl Value {
         }
     }
     pub fn negate(self) -> Result<Self, Error> {
+        if let Some(value) = self.factor() {
+            return number::sub(Scalar::from_integer(0), value)
+                .map(|value| self.with_factor(value))
+                .ok_or(Error::Arithmetic);
+        }
         match self {
-            Self::Scalar(value) => number::sub(Scalar::from_integer(0), value)
-                .map(Self::Scalar)
-                .ok_or(Error::Arithmetic),
+            Self::Zero => Ok(self),
             Self::Number(value, unit, precision) => Ok(Self::Number(-value, unit, precision)),
+            Self::Any(value, unit, precision) => Ok(Self::Any(-value, unit, precision)),
             _ => Err(Error::Type("expected a number or amount")),
         }
     }
     pub fn abs(self) -> Result<Self, Error> {
+        if matches!(self, Self::Zero) {
+            return Ok(self);
+        }
+        if let Some(value) = self.factor() {
+            return if value.is_negative() {
+                self.negate()
+            } else {
+                Ok(self)
+            };
+        }
         match self {
-            Self::Scalar(value) if value.is_negative() => self.negate(),
-            Self::Scalar(_) => Ok(self),
             Self::Number(value, unit, precision) => Ok(Self::Number(value.abs(), unit, precision)),
+            Self::Any(value, unit, precision) => Ok(Self::Any(value.abs(), unit, precision)),
             _ => Err(Error::Type("expected a number or amount")),
         }
     }
     pub fn floor(self) -> Result<Self, Error> {
-        match self {
-            Self::Scalar(value) => number::floor(value)
-                .map(Self::Scalar)
-                .ok_or(Error::Arithmetic),
-            Self::Number(value, unit, precision) => {
-                Ok(Self::Number(value.floor(), unit, precision))
-            }
-            _ => Err(Error::Type("expected a number or amount")),
-        }
+        self.integral(false)
     }
     pub fn ceil(self) -> Result<Self, Error> {
+        self.integral(true)
+    }
+    fn integral(self, ceil: bool) -> Result<Self, Error> {
+        if matches!(self, Self::Zero) {
+            return Ok(self);
+        }
+        if let Some(value) = self.factor() {
+            return (if ceil {
+                number::ceil(value)
+            } else {
+                number::floor(value)
+            })
+            .map(|value| self.with_factor(value))
+            .ok_or(Error::Arithmetic);
+        }
+        let round = |value: Money| if ceil { value.ceil() } else { value.floor() };
         match self {
-            Self::Scalar(value) => number::ceil(value)
-                .map(Self::Scalar)
-                .ok_or(Error::Arithmetic),
-            Self::Number(value, unit, precision) => Ok(Self::Number(value.ceil(), unit, precision)),
+            Self::Number(value, unit, precision) => Ok(Self::Number(round(value), unit, precision)),
+            Self::Any(value, unit, precision) => Ok(Self::Any(round(value), unit, precision)),
             _ => Err(Error::Type("expected a number or amount")),
         }
     }
@@ -117,8 +245,23 @@ impl Value {
             Err(Error::Type("expected a condition"))
         }
     }
+    fn money_in(self, target: Self, env: &impl Environment) -> Result<Money, Error> {
+        if self.unit() == target.unit() {
+            return self.money();
+        }
+        let precision = target
+            .precision(target.unit())
+            .ok_or(Error::Type("expected a commodity precision"))?;
+        let value = env.call("value", &[self, Self::unit_value(target.unit(), precision)])?;
+        if value.unit() != target.unit() {
+            return Err(Error::Type("conversion returned another commodity"));
+        }
+        Self::amount(Quantity::new(value.money()?, target.unit()), precision)
+            .quantized()?
+            .money()
+    }
     pub fn unit(self) -> Sym {
-        if let Self::Number(_, u, _) = self {
+        if let Self::Number(_, u, _) | Self::Any(_, u, _) = self {
             u
         } else {
             Sym(0)
@@ -183,6 +326,7 @@ enum Operator {
 }
 #[derive(Clone, Debug)]
 enum Node {
+    Zero,
     Number(Money, Span),
     Scalar(Scalar),
     Bool(bool),
@@ -304,6 +448,7 @@ impl Program {
         }
         let text = |s: Span| &self.source[s.range()];
         match &self.nodes[index as usize] {
+            Node::Zero => Ok(Value::Zero),
             Node::Scalar(value) => Ok(Value::Scalar(*value)),
             Node::Number(n, unit) => match env.name(text(*unit))? {
                 Value::Unit(unit, precision) => {
@@ -514,7 +659,7 @@ impl<'s> Pratt<'_, 's> {
             }
             "true" => return Ok(self.push(Node::Bool(true))),
             "false" => return Ok(self.push(Node::Bool(false))),
-            "empty" => return Ok(self.push(Node::Scalar(Scalar::from_integer(0)))),
+            "empty" => return Ok(self.push(Node::Zero)),
             _ => {}
         }
         if token.text.len() == 10
@@ -650,124 +795,216 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
     }
     if matches!(op, Is) {
         return match (a, b) {
-            (Value::Name(a) | Value::Unit(a, _), Value::Name(b) | Value::Unit(b, _)) => {
-                Ok(Value::Bool(env.is_a(a, b)))
-            }
+            (
+                Value::Name(a) | Value::Subject(a) | Value::Unit(a, _),
+                Value::Name(b) | Value::Subject(b) | Value::Unit(b, _),
+            ) => Ok(Value::Bool(env.is_a(a, b))),
             _ => Err(Error::Type("`is` compares a thing with a kind")),
         };
     }
+    if matches!(a, Value::Zero) || matches!(b, Value::Zero) {
+        if matches!((a, b), (Value::Zero, Value::Zero)) {
+            return match op {
+                Add | Sub | UpTo => Ok(Value::Zero),
+                Eq | Le | Ge => Ok(Value::Bool(true)),
+                Ne | Lt | Gt => Ok(Value::Bool(false)),
+                _ => Err(Error::Type("empty needs an amount or a scalar multiplier")),
+            };
+        }
+        if matches!(op, Mul | Div) {
+            return match (op, a, b) {
+                (Mul, Value::Zero, Value::Scalar(_))
+                | (Mul, Value::Scalar(_), Value::Zero)
+                | (Div, Value::Zero, Value::Scalar(_)) => Ok(Value::Zero),
+                _ => Err(Error::Type("empty needs a scalar multiplier")),
+            };
+        }
+        let (a, b) = neutral(a, b)?;
+        return numeric(op, a, b, env);
+    }
+    if a.dimension().is_some() && b.dimension().is_some() {
+        return numeric(op, a, b, env);
+    }
     if matches!(op, Eq | Ne) {
-        let equal = match (a, b) {
-            (Value::Scalar(a), Value::Scalar(b)) => a == b,
-            (Value::Number(a, au, _), Value::Number(b, bu, _)) => {
-                if au != bu {
-                    return Err(Error::Type("cannot compare different units"));
-                }
-                a == b
-            }
-            (Value::Scalar(zero), Value::Number(amount, _, _))
-            | (Value::Number(amount, _, _), Value::Scalar(zero))
-                if zero.is_zero() =>
-            {
-                amount.is_zero()
-            }
-            (Value::Scalar(_), Value::Number(_, _, _))
-            | (Value::Number(_, _, _), Value::Scalar(_)) => {
-                return Err(Error::Type(
-                    "cannot compare a nonzero scalar with an amount",
-                ));
-            }
-            _ => a == b,
+        let identity = |value| match value {
+            Value::Subject(name) => Value::Name(name),
+            other => other,
         };
+        let equal = identity(a) == identity(b);
         return Ok(Value::Bool(if matches!(op, Eq) { equal } else { !equal }));
     }
-    match (a, b) {
-        (Value::Scalar(left), Value::Scalar(right)) => {
-            let value = match op {
-                Add => number::add(left, right),
-                Sub => number::sub(left, right),
-                Mul => number::mul(left, right),
-                Div => number::div(left, right),
-                UpTo => Some(left.min(right)),
-                Lt => return Ok(Value::Bool(left < right)),
-                Le => return Ok(Value::Bool(left <= right)),
-                Gt => return Ok(Value::Bool(left > right)),
-                Ge => return Ok(Value::Bool(left >= right)),
-                _ => return Err(Error::Syntax("unknown operator")),
-            }
-            .ok_or(Error::Arithmetic)?;
-            Ok(Value::Scalar(value))
-        }
-        (Value::Number(left, unit, precision), Value::Scalar(right)) if matches!(op, Mul | Div) => {
-            let value = if matches!(op, Div) {
-                number::divide(left, right, precision)
-            } else {
-                number::scale(left, right, precision)
-            }
-            .ok_or(Error::Arithmetic)?;
-            Ok(Value::Number(value, unit, precision))
-        }
-        (Value::Scalar(left), Value::Number(right, unit, precision)) if matches!(op, Mul) => {
-            Ok(Value::Number(
-                number::scale(right, left, precision).ok_or(Error::Arithmetic)?,
-                unit,
-                precision,
-            ))
-        }
-        (Value::Scalar(zero), amount @ Value::Number(_, unit, precision))
-            if zero.is_zero() && !matches!(op, Div) =>
-        {
-            binary(op, Value::Number(Money::ZERO, unit, precision), amount, env)
-        }
-        (amount @ Value::Number(_, unit, precision), Value::Scalar(zero))
-            if zero.is_zero() && !matches!(op, Div) =>
-        {
-            binary(op, amount, Value::Number(Money::ZERO, unit, precision), env)
-        }
-        (Value::Number(left, au, precision), Value::Number(right, bu, _)) => {
-            if au != bu {
-                return Err(Error::Type("units differ; convert explicitly"));
-            }
-            if matches!(op, Div) {
-                return number::quotient(left, right)
-                    .map(Value::Scalar)
-                    .ok_or(Error::Arithmetic);
-            }
-            let value = match op {
-                Add => left.checked_add(right),
-                Sub => left.checked_sub(right),
-                UpTo => Some(left.min(right)),
-                Lt => return Ok(Value::Bool(left < right)),
-                Le => return Ok(Value::Bool(left <= right)),
-                Gt => return Ok(Value::Bool(left > right)),
-                Ge => return Ok(Value::Bool(left >= right)),
-                _ => {
-                    return Err(Error::Type(
-                        "multiplication needs a scalar or declared rate",
-                    ));
-                }
-            }
-            .ok_or(Error::Arithmetic)?;
-            Ok(Value::Number(value, au, precision))
-        }
-        _ => Err(Error::Type("expected a number")),
-    }
+    Err(Error::Type("expected a number"))
 }
 
-pub(crate) fn minimum(left: Value, right: Value, maximum: bool) -> Result<Value, Error> {
-    match (left, right) {
-        (Value::Scalar(a), Value::Scalar(b)) => Ok(if (a < b) == maximum { right } else { left }),
-        (Value::Number(a, au, _), Value::Number(b, bu, _)) if au == bu => {
-            Ok(if (a < b) == maximum { right } else { left })
+fn neutral(a: Value, b: Value) -> Result<(Value, Value), Error> {
+    let zero = |other: Value| match other {
+        Value::Number(_, unit, precision) => Ok(Value::Number(Money::ZERO, unit, precision)),
+        Value::Any(_, unit, precision) => Ok(Value::Any(Money::ZERO, unit, precision)),
+        value @ (Value::Per(..) | Value::Rate(..)) => {
+            Ok(value.with_factor(Scalar::from_integer(0)))
         }
-        (Value::Scalar(zero), Value::Number(_, unit, precision)) if zero.is_zero() => {
-            minimum(Value::Number(Money::ZERO, unit, precision), right, maximum)
+        _ => Err(Error::Type("empty is the zero of an amount")),
+    };
+    Ok((
+        if matches!(a, Value::Zero) {
+            zero(b)?
+        } else {
+            a
+        },
+        if matches!(b, Value::Zero) {
+            zero(a)?
+        } else {
+            b
+        },
+    ))
+}
+
+fn numeric(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Value, Error> {
+    use Operator::*;
+    let (Some(ad), Some(bd)) = (a.dimension(), b.dimension()) else {
+        return Err(Error::Type("expected a numeric dimension"));
+    };
+    // Retain the existing neutral-zero compatibility for a concrete amount.
+    match (a, b) {
+        (Value::Scalar(zero), Value::Number(_, unit, precision))
+            if zero.is_zero() && !matches!(op, Mul | Div) =>
+        {
+            return numeric(op, Value::Number(Money::ZERO, unit, precision), b, env);
         }
-        (Value::Number(_, unit, precision), Value::Scalar(zero)) if zero.is_zero() => {
-            minimum(left, Value::Number(Money::ZERO, unit, precision), maximum)
+        (Value::Number(_, unit, precision), Value::Scalar(zero))
+            if zero.is_zero() && !matches!(op, Mul | Div) =>
+        {
+            return numeric(op, a, Value::Number(Money::ZERO, unit, precision), env);
         }
-        _ => Err(Error::Type(
-            "min/max needs matching numbers or amount units",
-        )),
+        _ => {}
     }
+    let dim = match op {
+        Mul => ad.times(bd),
+        Div => ad.over(bd),
+        _ => ad.plus(bd),
+    }
+    .ok_or(Error::Type("units differ; convert explicitly"))?;
+    if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | UpTo) {
+        let order = if let (Some(a), Some(b)) = (a.factor(), b.factor()) {
+            a.cmp(&b)
+        } else {
+            a.money_in(b, env)?.cmp(&b.money()?)
+        };
+        return Ok(match op {
+            UpTo => {
+                if order.is_gt() {
+                    b
+                } else {
+                    a
+                }
+            }
+            _ => Value::Bool(match op {
+                Eq => order.is_eq(),
+                Ne => !order.is_eq(),
+                Lt => order.is_lt(),
+                Le => !order.is_gt(),
+                Gt => order.is_gt(),
+                _ => !order.is_lt(),
+            }),
+        });
+    }
+    if let (Some(left), Some(right)) = (a.factor(), b.factor()) {
+        let value = match op {
+            Add => number::add(left, right),
+            Sub => number::sub(left, right),
+            Mul => number::mul(left, right),
+            Div => number::div(left, right),
+            _ => None,
+        }
+        .ok_or(Error::Arithmetic)?;
+        return Ok(if dim == Dim::Number {
+            Value::Scalar(value)
+        } else if ad == dim {
+            a.with_factor(value)
+        } else {
+            b.with_factor(value)
+        });
+    }
+    if matches!(op, Mul | Div) {
+        if let (Some(factor), amount) = (b.factor(), a) {
+            let (unit, precision) = match dim {
+                Dim::Of(unit) => (
+                    unit,
+                    a.precision(unit)
+                        .or_else(|| b.precision(unit))
+                        .ok_or(Error::Type("result commodity has no precision"))?,
+                ),
+                Dim::Any => (
+                    amount.unit(),
+                    amount
+                        .precision(amount.unit())
+                        .ok_or(Error::Type("amount has no precision"))?,
+                ),
+                _ => return Err(Error::Type("expected an amount dimension")),
+            };
+            let value = if matches!(op, Div) {
+                number::divide(amount.money()?, factor, precision)
+            } else {
+                number::scale(amount.money()?, factor, precision)
+            }
+            .ok_or(Error::Arithmetic)?;
+            return Ok(if dim == Dim::Any {
+                Value::Any(value, unit, precision)
+            } else {
+                Value::Number(value, unit, precision)
+            });
+        }
+        if matches!(op, Mul) && a.factor().is_some() {
+            return numeric(op, b, a, env);
+        }
+        let value = number::quotient(a.money()?, b.money()?).ok_or(Error::Arithmetic)?;
+        return Ok(match dim {
+            Dim::Number => Value::Scalar(value),
+            Dim::Per(unit, per) => Value::Per(
+                value,
+                unit,
+                per,
+                a.precision(unit)
+                    .ok_or(Error::Type("amount has no precision"))?,
+                b.precision(per)
+                    .ok_or(Error::Type("amount has no precision"))?,
+            ),
+            _ => return Err(Error::Type("division has no supported dimension")),
+        });
+    }
+    let left = a.money()?;
+    let right = b.money_in(a, env)?;
+    let value = match op {
+        Add => left.checked_add(right),
+        Sub => left.checked_sub(right),
+        _ => None,
+    }
+    .ok_or(Error::Arithmetic)?;
+    let precision = a
+        .precision(a.unit())
+        .ok_or(Error::Type("amount has no precision"))?;
+    Ok(if dim == Dim::Any {
+        Value::Any(value, a.unit(), precision)
+    } else {
+        Value::Number(value, a.unit(), precision)
+    })
+}
+
+pub(crate) fn minimum(
+    left: Value,
+    right: Value,
+    maximum: bool,
+    env: &impl Environment,
+) -> Result<Value, Error> {
+    if matches!((left, right), (Value::Zero, Value::Zero)) {
+        return Ok(Value::Zero);
+    }
+    let (left, right) = neutral(left, right)?;
+    if left.dimension().is_none() || right.dimension().is_none() {
+        return Err(Error::Type("min/max needs numeric arguments"));
+    }
+    let Value::Bool(less) = numeric(Operator::Lt, left, right, env)? else {
+        unreachable!()
+    };
+    Ok(if less == maximum { right } else { left })
 }

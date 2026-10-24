@@ -1,0 +1,9 @@
+use std
+kind dimension-bank : bank
+  has price USD/MI
+  price 0.70
+  law dimensions
+    on in
+    count self.price * 44 MI as property
+account checking : dimension-bank
+2026-01-02 checking <- customer 100 USD

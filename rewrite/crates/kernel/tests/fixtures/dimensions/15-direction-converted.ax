@@ -1,0 +1,15 @@
+use std
+account cash : bank
+  law leaving
+    on out
+    require value(amount, USD) == 100 USD
+    count value(amount, USD) as paid
+account broker : brokerage
+  law arriving
+    on in
+    require value(amount, ABC) == 10 ABC
+    count value(amount, USD) as shares
+commodity ABC : security
+opening 2026-01-01
+  cash 100 USD
+2026-01-02 cash -> broker 10 ABC @ 10 USD

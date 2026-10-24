@@ -1,0 +1,18 @@
+use std
+kind dimension-bank : bank
+  has left amount
+  has right amount
+  left 0.51 USD
+  right 1 JPY
+  law dimensions
+    on in
+    let low = self.left
+    let high = self.right
+    require low == high
+    require not (low < high)
+    count low + high as sum
+    count low up to high as capped
+    count max(low, high) as maximal
+account checking : dimension-bank
+2026-01-01 JPY = 1 USD
+2026-01-02 checking <- customer 100 USD

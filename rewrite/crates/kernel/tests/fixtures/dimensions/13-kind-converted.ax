@@ -1,0 +1,13 @@
+use std
+entity client
+kind bounded : bank
+  law check
+    on in
+    when value(self.balance, USD) > 50 USD
+    when value(amount, USD) > 10 USD
+    warn value(self.balance, USD) <= 100 USD "account limit reached"
+account one : bounded
+account two : bounded
+2026-01-01 one <- client 40 USD
+2026-01-02 two <- client 120 USD
+2026-01-03 one <- client 5 USD

@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 362 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 296 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 373 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | Envelope checkpoint: 296 passed; combined dimension run pending |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed at the scalar checkpoint; combined envelope rebuild pending |
@@ -62,7 +62,7 @@ Register notes increase each Posting from 136 to 140 bytes. The matched 10,000-t
 
 `source-size.json` measures production Rust at **22,305 physical / 21,788 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,367 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
-The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. Full compound/rate/Any typing remains unfinished at this checkpoint. The merged [envelope iteration](spikes/envelope-sources.md) matches all budgeter balance checkpoints and shares the fold for known-prefix inventory. Generic inference through an unknown earlier prefix remains unfinished.
+The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. The merged [closed dimensional algebra](spikes/dimensions.md) adds exact prices, period rates, Any receiver identity and typed parameters in the existing interpreter. It grows Value from 24 to 32 bytes and has measurable interpreter overhead; full compile-time contextual checking remains unfinished. The merged [envelope iteration](spikes/envelope-sources.md) matches all budgeter balance checkpoints and shares the fold for known-prefix inventory. Generic inference through an unknown earlier prefix remains unfinished.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 

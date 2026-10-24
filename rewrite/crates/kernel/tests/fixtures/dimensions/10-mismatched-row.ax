@@ -1,0 +1,10 @@
+use std
+param price USD/MI
+  2026 0.70 USD/MI
+  2027 0.80 USD/KWH
+kind dimension-bank : bank
+  law dimensions
+    on in
+    count price[2027] * 44 MI as preserved
+account checking : dimension-bank
+2026-01-02 checking <- customer 100 USD

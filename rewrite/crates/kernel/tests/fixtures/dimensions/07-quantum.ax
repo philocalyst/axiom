@@ -1,0 +1,26 @@
+use std
+commodity TOK : measure
+  precision 3
+param tiny USD/MI
+  2026 0.015 USD/MI
+param cash USD
+  2026 5840/100
+param raw USD/MI
+  2026 0.70
+kind dimension-bank : bank
+  law dimensions
+    on in
+    let price = tiny[year]
+    require raw[year] * 44 MI == 30.80 USD
+    require cash[year] == 58.40 USD
+    require (1 USD / 0.008 TOK) * 0.004 TOK == 0.50 USD
+    require 0.50 USD / (1 USD / 0.008 TOK) == 0.004 TOK
+    require 0.03 USD / (2 USD / 3 MI) == 0 MI
+    count price * 1 MI as tie
+    count price * 2 MI as exact
+    count -price * 1 MI as negative
+    count (1 USD / 3 MI) * 3 MI as cancellation
+    count (1 JPY / 2 MI) * 3 MI as yen
+account checking : dimension-bank
+2026-01-01 JPY = 1 USD
+2026-01-02 checking <- customer 100 USD

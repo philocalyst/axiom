@@ -1,0 +1,7 @@
+use std
+entity authority
+account checking : bank
+law charge
+  on in
+  require value(amount, USD) <= 50 USD else owe 10% * amount to authority by date(year + 1, 4, 15) as extra "above the limit"
+2026-01-01 checking <- donor 100 USD

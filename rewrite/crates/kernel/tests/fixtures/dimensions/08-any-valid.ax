@@ -1,0 +1,14 @@
+use std
+kind dimension-bank : bank
+  law dimensions
+    on in
+    require amount == amount
+    require amount + empty == amount
+    require empty + amount == amount
+    let twice = amount * 2
+    require twice / 2 == amount
+    require value(amount, USD) > 0 USD
+    count amount as received
+    count max(amount, empty) as capped
+account checking : dimension-bank
+2026-01-02 checking <- customer 100 USD

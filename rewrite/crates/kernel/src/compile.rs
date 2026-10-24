@@ -547,7 +547,12 @@ impl Compiler<'_> {
                 self.book
                     .property(name, "precision")
                     .and_then(|p| p.parse().ok())
-                    .unwrap_or(8)
+                    .unwrap_or_else(|| {
+                        self.book
+                            .commodities
+                            .get(&name)
+                            .map_or(0, |unit| unit.precision)
+                    })
             };
             if precision > 28 {
                 self.error(
@@ -782,6 +787,14 @@ impl Compiler<'_> {
             );
             return None;
         };
+        if unit.text.contains('/') {
+            self.error(
+                Code::UnitMismatch,
+                location,
+                "a posted amount needs one commodity; apply a compound price to a quantity first",
+            );
+            return None;
+        }
         let unit = self.sym(unit.text);
         self.book.commodities.entry(unit).or_insert(Commodity {
             name: unit,
@@ -1841,7 +1854,10 @@ impl Compiler<'_> {
                     .map(|t| self.sym(t.text))
                     .collect(),
             ),
-            unit if is_unit(unit) => Range::Amount(Some(self.sym(unit))),
+            unit if is_unit(unit) => match self.parameter_dimension(unit, location, false)? {
+                crate::dimension::Dim::Of(unit) => Range::Amount(Some(unit)),
+                dim => Range::Dimension(dim),
+            },
             _ => Range::Kinds(
                 t.slice(2..)
                     .iter()
@@ -1868,6 +1884,42 @@ impl Compiler<'_> {
             location,
         })
     }
+    fn parameter_dimension(
+        &mut self,
+        text: &str,
+        location: Location,
+        known: bool,
+    ) -> Option<crate::dimension::Dim<Sym>> {
+        use crate::dimension::Dim;
+        let mut unit = |text: &str| {
+            if !is_unit(text) {
+                return None;
+            }
+            if known {
+                self.book
+                    .names
+                    .get(text)
+                    .filter(|symbol| self.book.commodities.contains_key(symbol))
+            } else {
+                Some(self.sym(text))
+            }
+        };
+        let dim = match text.split_once('/') {
+            Some((top, bottom)) if !bottom.contains('/') => unit(top)
+                .zip(unit(bottom))
+                .map(|(top, bottom)| Dim::Per(top, bottom)),
+            Some(_) => None,
+            None => unit(text).map(Dim::Of),
+        };
+        if dim.is_none() {
+            self.error(
+                Code::InvalidAmount,
+                location,
+                "a parameter dimension needs known commodities: UNIT or UNIT/UNIT",
+            );
+        }
+        dim
+    }
     fn parameter(&mut self, doc: &Document<'_>, file: u32, node: usize) {
         let t = doc.words(node);
         let location = Location {
@@ -1875,6 +1927,14 @@ impl Compiler<'_> {
             span: doc.nodes[node].span,
         };
         let Some(token) = t.get(1) else { return };
+        let dimension = if let Some(unit) = t.get(2) {
+            let Some(dim) = self.parameter_dimension(unit.text, location, true) else {
+                return;
+            };
+            Some(dim)
+        } else {
+            None
+        };
         let plain = self.sym(token.text);
         let scope = self.book.scopes[file as usize];
         let name = if scope == Sym(0) {
@@ -1917,7 +1977,7 @@ impl Compiler<'_> {
                 );
                 continue;
             };
-            if let Some(value) = self.parameter_value(w.slice(split..), row_location) {
+            if let Some(value) = self.parameter_value(w.slice(split..), row_location, dimension) {
                 let keys: SmallVec<[Sym; 2]> =
                     w.slice(1..split).iter().map(|t| self.sym(t.text)).collect();
                 let version = (year, rows.len() as u32);
@@ -1936,6 +1996,7 @@ impl Compiler<'_> {
             name,
             Parameter {
                 name,
+                dimension,
                 rows,
                 variants,
                 location,
@@ -1946,6 +2007,7 @@ impl Compiler<'_> {
         &mut self,
         tokens: Tokens<'_, '_>,
         location: Location,
+        dimension: Option<crate::dimension::Dim<Sym>>,
     ) -> Option<ParameterValue> {
         if tokens.iter().any(|token| token.text == "|")
             || tokens.len() == 3 && tokens.at(2).text.ends_with('%')
@@ -1978,6 +2040,14 @@ impl Compiler<'_> {
                 brackets.push(bracket);
             }
             let unit = unit?;
+            if dimension.is_some_and(|dim| dim != crate::dimension::Dim::Of(unit)) {
+                self.error(
+                    Code::InvalidAmount,
+                    location,
+                    "a schedule needs its declared commodity dimension",
+                );
+                return None;
+            }
             return match Schedule::new(unit, self.book.precision(unit), brackets) {
                 Ok(schedule) => Some(ParameterValue::Schedule(schedule)),
                 Err(error) => {
@@ -1986,7 +2056,24 @@ impl Compiler<'_> {
                 }
             };
         }
-        let value = if tokens.len() == 2 && is_unit(tokens.at(1).text) {
+        let value = if tokens.len() == 2 && tokens.at(1).text.contains('/') {
+            let found = self.parameter_dimension(tokens.at(1).text, location, true)?;
+            if dimension != Some(found) {
+                self.error(
+                    Code::InvalidAmount,
+                    location,
+                    "a compound row needs its declared parameter dimension",
+                );
+                return None;
+            }
+            match crate::expr::Value::parse_scalar(tokens.at(0).text) {
+                Ok(value) => Term::Value(value),
+                Err(error) => {
+                    self.error(Code::Overflow, location, error.to_string());
+                    return None;
+                }
+            }
+        } else if tokens.len() == 2 && is_unit(tokens.at(1).text) {
             let (amount, _) = self.amount(tokens, location)?;
             Term::Value(crate::expr::Value::amount(
                 amount,
@@ -2003,6 +2090,18 @@ impl Compiler<'_> {
             Term::Value(value)
         } else {
             Term::Expression(self.expression(joined(tokens)))
+        };
+        let value = if let (Some(dimension), Term::Value(value)) = (dimension, &value) {
+            match value.in_dimension(dimension.map(|unit| (unit, self.book.precision(unit) as u8)))
+            {
+                Ok(value) => Term::Value(value),
+                Err(error) => {
+                    self.error(Code::InvalidAmount, location, error.to_string());
+                    return None;
+                }
+            }
+        } else {
+            value
         };
         Some(ParameterValue::Scalar(value))
     }
@@ -2188,10 +2287,20 @@ impl Compiler<'_> {
                     test: self.expression(joined(words.slice(1..))),
                     unless: words.at(0).text == "unless",
                 },
-                "let" if words.get(2)?.text == "=" => Instruction::Let {
-                    name: self.sym(words.get(1)?.text),
-                    expression: self.expression(joined(words.slice(3..))),
-                },
+                "let" if words.get(2)?.text == "=" => {
+                    if is_unit(words.get(1)?.text) {
+                        self.error(
+                            Code::Syntax,
+                            location,
+                            "a commodity symbol cannot name a local",
+                        );
+                        return None;
+                    }
+                    Instruction::Let {
+                        name: self.sym(words.get(1)?.text),
+                        expression: self.expression(joined(words.slice(3..))),
+                    }
+                }
                 "count" => {
                     let at = words.iter().position(|word| word.text == "as")?;
                     Instruction::Count {

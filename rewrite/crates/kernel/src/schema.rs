@@ -11,6 +11,7 @@ pub enum Range {
     Number,
     Percent,
     Amount(Option<Sym>),
+    Dimension(crate::dimension::Dim<Sym>),
     Date,
     Span,
     Text,
@@ -21,6 +22,18 @@ pub enum Range {
     Unit,
     Purpose,
     Kind,
+}
+impl Range {
+    pub fn dimension(&self) -> Option<crate::dimension::Dim<Sym>> {
+        use crate::dimension::Dim;
+        match self {
+            Self::Number | Self::Percent => Some(Dim::Number),
+            Self::Amount(Some(unit)) => Some(Dim::Of(*unit)),
+            Self::Amount(None) => Some(Dim::Any),
+            Self::Dimension(dim) => Some(*dim),
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Slot {
@@ -40,6 +53,22 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
         .values()
         .filter(|d| d.anchor != Anchor::default())
     {
+        for slot in &definition.slots {
+            use crate::dimension::Dim;
+            let known = |unit| book.commodities.contains_key(&unit);
+            let valid = match slot.range.dimension() {
+                Some(Dim::Of(unit) | Dim::Rate(unit, _)) => known(unit),
+                Some(Dim::Per(unit, per)) => known(unit) && known(per),
+                _ => true,
+            };
+            if !valid {
+                diagnostics.push(Diagnostic::error(
+                    Code::UnitMismatch,
+                    slot.location,
+                    "a slot dimension needs declared commodities",
+                ));
+            }
+        }
         if matches!(definition.sort, Sort::Account | Sort::Asset) {
             let allowed: Vec<_> = book
                 .property(definition.kind, "owner")
@@ -175,6 +204,7 @@ fn narrows(book: &Book, child: &Slot, parent: &Slot) -> bool {
 }
 fn accepts(book: &Book, range: &Range, value: &str) -> bool {
     match range {
+        Range::Dimension(_) => crate::expr::Value::parse_scalar(value).is_ok(),
         Range::Number => decimal(value).is_ok(),
         Range::Percent => value.ends_with('%') && decimal(value).is_ok(),
         Range::Date => value.parse::<Day>().is_ok(),
@@ -182,6 +212,9 @@ fn accepts(book: &Book, range: &Range, value: &str) -> bool {
         Range::Text => serde_json::from_str::<String>(value).is_ok(),
         Range::Bool => matches!(value, "true" | "false"),
         Range::Amount(unit) => {
+            if unit.is_some() && crate::expr::Value::parse_scalar(value).is_ok() {
+                return true;
+            }
             let mut words = value.split_whitespace();
             let number = words.next().is_some_and(|v| decimal(v).is_ok());
             let found = words.next().and_then(|s| book.names.get(s));
@@ -232,7 +265,10 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
     use crate::expr::Value;
     match term {
         Term::Expression(id) => accepts(book, range, book.expression_text(*id)),
-        Term::Value(Value::Scalar(_)) => matches!(range, Range::Number | Range::Percent),
+        Term::Value(Value::Scalar(_)) => matches!(
+            range,
+            Range::Number | Range::Percent | Range::Amount(Some(_)) | Range::Dimension(_)
+        ),
         Term::Value(Value::Number(_, unit, _)) => match range {
             Range::Amount(expected) => {
                 book.commodities.contains_key(unit)
@@ -243,10 +279,17 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
         Term::Value(Value::Date(_)) => matches!(range, Range::Date),
         Term::Value(Value::Bool(_)) => matches!(range, Range::Bool),
         Term::Value(Value::Duration(_)) => matches!(range, Range::Span),
-        Term::Value(Value::Age { .. } | Value::Schedule { .. }) => false,
-        Term::Value(Value::Name(name) | Value::Unit(name, _)) => {
+        Term::Value(
+            Value::Age { .. }
+            | Value::Schedule { .. }
+            | Value::Per(..)
+            | Value::Rate(..)
+            | Value::Any(..),
+        ) => false,
+        Term::Value(Value::Name(name) | Value::Subject(name) | Value::Unit(name, _)) => {
             accepts(book, range, book.text(*name))
         }
+        Term::Value(Value::Zero) => matches!(range, Range::Amount(_) | Range::Dimension(_)),
         Term::Value(Value::Empty) => false,
     }
 }

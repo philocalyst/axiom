@@ -1,0 +1,21 @@
+use std
+param mileage USD/MI
+  2026 0.70 USD/MI
+kind dimension-bank : bank
+  law dimensions
+    on in
+    let rate = mileage[year]
+    let distance = 44 MI
+    require rate * distance == 30.80 USD
+    require distance * rate == 30.80 USD
+    require 30.80 USD / rate == distance
+    require 30.80 USD / 44 MI == rate
+    require (rate + rate) * 1 MI == 1.40 USD
+    require min(rate, rate * 2) * distance == 30.80 USD
+    require abs(-rate) * distance == 30.80 USD
+    require (rate up to rate * 2) * distance == 30.80 USD
+    count rate * distance as forward
+    count distance * rate as reverse
+    count (30.80 USD / 44 MI) * 44 MI as natural
+account checking : dimension-bank
+2026-01-02 checking <- customer 100 USD

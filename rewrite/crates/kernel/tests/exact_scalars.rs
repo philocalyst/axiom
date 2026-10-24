@@ -129,5 +129,5 @@ fn public_scalars_are_canonical_checked_and_stack_resident() {
         assert!(Scalar::new(numerator, denominator).is_none());
     }
     assert_eq!(size_of::<Scalar>(), 16);
-    assert_eq!(size_of::<expr::Value>(), 24);
+    assert_eq!(size_of::<expr::Value>(), 32);
 }

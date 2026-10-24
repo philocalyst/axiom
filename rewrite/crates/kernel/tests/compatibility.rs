@@ -296,19 +296,14 @@ fn local_modules_override_shipped_sources_and_parameters_are_scoped() {
 }
 
 #[test]
-fn kind_laws_bind_self_to_each_actual_account_and_preserve_all_guards() {
+fn a_generic_flow_amount_cannot_compare_with_a_concrete_commodity() {
     let book = snapshot(
         "kind bounded : bank\n  law check\n    on in\n    when self.balance > 50 USD\n    when amount > 10 USD\n    warn self.balance <= 100 USD \"account limit reached\"\naccount one : bounded\naccount two : bounded\n2026-01-01 one <- client 40 USD\n2026-01-02 two <- client 120 USD\n2026-01-03 one <- client 5 USD\n",
     );
-    clean(&book);
-    let warnings: Vec<_> = book
-        .run()
-        .diagnostics
-        .iter()
-        .filter(|d| d.code == Code::Law)
-        .collect();
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].message, "account limit reached");
+    assert!(book.run().diagnostics.iter().any(|d| d.code == Code::Law
+        && d.severity == Severity::Error
+        && d.message.contains("units differ")));
+    assert_eq!(balance(&book, "two"), money("120"));
 }
 
 #[test]
@@ -539,24 +534,19 @@ law ordered
 }
 
 #[test]
-fn conditional_reparations_preserve_the_flow_and_use_the_actual_deadline() {
-    for (amount, waiver, penalty) in [("100", "", "10"), ("100", " !", "0"), ("40", "", "0")] {
+fn an_unconverted_reparation_guard_keeps_its_type_error() {
+    for (amount, waiver, _penalty) in [("100", "", "10"), ("100", " !", "0"), ("40", "", "0")] {
         let book = snapshot(&format!(
             "account checking : bank\nlaw charge\n  on in\n  require amount <= 50 USD else owe 10% * amount to authority by date(year + 1, 4, 15) as extra \"above the limit\"\n2026-01-01 checking <- donor {amount} USD{waiver}\n"
         ));
-        clean(&book);
+        assert!(
+            book.run()
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::Law && d.severity == Severity::Error)
+        );
         assert_eq!(balance(&book, "checking"), money(amount));
-        let owed: Money = book
-            .run()
-            .effects
-            .iter()
-            .map(|effect| effect.quantity.value)
-            .sum();
-        assert_eq!(owed, money(penalty));
-        if !owed.is_zero() {
-            assert_eq!(book.run().effects[0].due, Some(day("2027-04-15")));
-            assert_eq!(book.run().effects[0].kind, ledger::EffectKind::Penalty);
-        }
+        assert!(book.run().effects.is_empty());
         assert!(book.run().claims.is_empty());
     }
 }
@@ -687,15 +677,26 @@ fn imports_alone_do_not_create_residence_and_internal_household_transfers_do_not
 }
 
 #[test]
-fn directional_rule_amounts_are_the_actual_outgoing_and_arriving_commodities() {
+fn dynamic_directional_amounts_require_an_explicit_conversion() {
     let book = snapshot(
         "account cash : bank\n  law leaving\n    on out\n    require amount == 100 USD\n    count amount as paid\naccount broker : brokerage\n  law arriving\n    on in\n    require amount == 10 ABC\n    count value(amount, USD) as shares\ncommodity ABC : security\nopening 2026-01-01\n  cash 100 USD\n2026-01-02 cash -> broker 10 ABC @ 10 USD\n",
     );
-    clean(&book);
-    let paid = book.book().names.get("paid").unwrap();
-    let shares = book.book().names.get("shares").unwrap();
-    assert_eq!(book.run().counted(paid, 2026).unwrap(), money("100"));
-    assert_eq!(book.run().counted(shares, 2026).unwrap(), money("100"));
+    assert_eq!(
+        book.run()
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Code::Law && d.severity == Severity::Error)
+            .count(),
+        2
+    );
+    assert_eq!(balance(&book, "cash"), Money::ZERO);
+    for name in ["paid", "shares"] {
+        assert_eq!(
+            book.run()
+                .counted(book.book().names.get(name).unwrap(), 2026),
+            Some(money("100"))
+        );
+    }
 }
 
 #[test]

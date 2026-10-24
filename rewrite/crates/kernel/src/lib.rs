@@ -5,6 +5,7 @@ mod addresses;
 pub mod allocation;
 pub mod compile;
 pub mod depreciation;
+pub mod dimension;
 pub mod expr;
 pub mod flow;
 pub mod forecast;

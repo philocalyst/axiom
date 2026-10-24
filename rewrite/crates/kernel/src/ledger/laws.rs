@@ -1019,7 +1019,7 @@ impl<'a> Context<'a> {
                 ),
             };
             match value {
-                Value::Name(name) => name,
+                Value::Name(name) | Value::Subject(name) => name,
                 _ => {
                     return Err(expr::Error::Type(
                         "a flow endpoint must name a party or holding",
@@ -1079,19 +1079,41 @@ impl<'a> Context<'a> {
             if part.is_some_and(|part| part.kind == PartKind::Improvement) {
                 let kind = self.book.definitions[&subject].kind;
                 return match self.book.property_at(kind, name, self.event.day) {
-                    Some(PropertyRef::Value(value)) => Ok(value),
-                    Some(PropertyRef::Expression(id)) => self.book.expression(id).evaluate(self),
+                    Some(PropertyRef::Value(value)) => self.typed_property(subject, name, value),
+                    Some(PropertyRef::Expression(id)) => self
+                        .book
+                        .expression(id)
+                        .evaluate(self)
+                        .and_then(|value| self.typed_property(subject, name, value)),
                     None => Ok(Value::Empty),
                 };
             }
         }
         match self.book.property_at(subject, name, self.event.day) {
-            Some(PropertyRef::Value(value)) => Ok(value),
-            Some(PropertyRef::Expression(id)) => self.book.expression(id).evaluate(self),
+            Some(PropertyRef::Value(value)) => self.typed_property(subject, name, value),
+            Some(PropertyRef::Expression(id)) => self
+                .book
+                .expression(id)
+                .evaluate(self)
+                .and_then(|value| self.typed_property(subject, name, value)),
             None => Err(expr::Error::Unknown(format!(
                 "{}.{name}",
                 self.book.text(subject)
             ))),
+        }
+    }
+    fn typed_property(&self, subject: Sym, name: &str, value: Value) -> Result<Value, expr::Error> {
+        match self
+            .book
+            .names
+            .get(name)
+            .and_then(|name| crate::schema::slot(self.book, subject, name))
+            .and_then(|slot| slot.range.dimension())
+        {
+            Some(dim) => {
+                value.in_dimension(dim.map(|unit| (unit, self.book.precision(unit) as u8)))
+            }
+            None => Ok(value),
         }
     }
     fn amount(&self, value: Money, unit: Sym) -> Value {
@@ -1099,16 +1121,32 @@ impl<'a> Context<'a> {
     }
     /// Fields project values, so a local alias has the same fields as its value.
     /// User properties share the dated lookup used by ordinary rule expressions.
+    fn receiver(&self, name: Sym) -> Value {
+        let declared = self.book.rules[self.frame.binding.rule].subject;
+        if self
+            .book
+            .definitions
+            .get(&declared)
+            .is_none_or(|definition| matches!(definition.sort, Sort::Kind | Sort::Purpose))
+        {
+            Value::Subject(name)
+        } else {
+            Value::Name(name)
+        }
+    }
     fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
+        let dynamic = matches!(value, Value::Subject(_));
         match (value, field) {
-            (Value::Number(_, unit, precision), "unit") => Ok(Value::unit_value(unit, precision)),
-            (Value::Empty, "unit") => Ok(Value::unit_value(
+            (Value::Number(_, unit, precision) | Value::Any(_, unit, precision), "unit") => {
+                Ok(Value::unit_value(unit, precision))
+            }
+            (Value::Empty | Value::Zero, "unit") => Ok(Value::unit_value(
                 self.book.base,
                 self.book.precision(self.book.base) as u8,
             )),
             (Value::Date(day), "year") => Ok(Value::scalar(i64::from(day.year()))),
             (Value::Date(day), "month") => Ok(Value::scalar(i64::from(day.month()))),
-            (Value::Name(target) | Value::Unit(target, _), field) => {
+            (Value::Name(target) | Value::Subject(target) | Value::Unit(target, _), field) => {
                 let sort = self.book.definitions.get(&target).map(|d| d.sort);
                 let place =
                     matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
@@ -1125,14 +1163,25 @@ impl<'a> Context<'a> {
                             )
                             .map_err(|_| expr::Error::Arithmetic)?;
                         let debt = place && (self.book.is_debt(target));
-                        Ok(self.amount(if debt { -value } else { value }, self.book.base))
+                        let quantity =
+                            Quantity::new(if debt { -value } else { value }, self.book.base);
+                        Ok(if dynamic {
+                            Value::dynamic(quantity, self.book.precision(self.book.base) as u8)
+                        } else {
+                            Value::amount(quantity, self.book.precision(self.book.base) as u8)
+                        })
                     }
                     "owner" if place || sort == Some(Sort::Entity) => {
-                        Ok(Value::Name(if sort == Some(Sort::Entity) {
+                        let owner = if sort == Some(Sort::Entity) {
                             target
                         } else {
                             self.book.owner(target)
-                        }))
+                        };
+                        Ok(if dynamic {
+                            Value::Subject(owner)
+                        } else {
+                            Value::Name(owner)
+                        })
                     }
                     "kind"
                         if matches!(
@@ -1161,7 +1210,13 @@ impl<'a> Context<'a> {
                         i64::try_from(self.run.parts(target).count())
                             .map_err(|_| expr::Error::Arithmetic)?,
                     )),
-                    _ => self.property(target, field),
+                    _ => self.property(target, field).and_then(|value| {
+                        if dynamic && matches!(field, "cost" | "basis") {
+                            value.in_dimension(crate::dimension::Dim::Any)
+                        } else {
+                            Ok(value)
+                        }
+                    }),
                 }
             }
             _ => Err(expr::Error::Type("field is not available on this value")),
@@ -1209,7 +1264,7 @@ impl<'a> Context<'a> {
             .iter()
             .skip(1)
             .map(|value| match value {
-                Value::Name(name) | Value::Unit(name, _) => Ok(*name),
+                Value::Name(name) | Value::Subject(name) | Value::Unit(name, _) => Ok(*name),
                 _ => Err(expr::Error::Type("parameter keys must be names")),
             })
             .collect::<Result<_, _>>()?;
@@ -1221,7 +1276,7 @@ impl<'a> Context<'a> {
         });
         let row = selected.ok_or_else(|| expr::Error::Unknown(format!("{name}[{year}]")))?;
         let value = &p.rows[row as usize];
-        match value {
+        let value = match value {
             ParameterValue::Schedule(_) => Ok(Value::Schedule {
                 parameter: sym,
                 row,
@@ -1230,6 +1285,12 @@ impl<'a> Context<'a> {
             ParameterValue::Scalar(Term::Expression(id)) => {
                 self.book.expression(*id).evaluate(self)
             }
+        }?;
+        match p.dimension {
+            Some(dimension) if !matches!(value, Value::Schedule { .. }) => {
+                value.in_dimension(dimension.map(|unit| (unit, self.book.precision(unit) as u8)))
+            }
+            _ => Ok(value),
         }
     }
     fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
@@ -1270,7 +1331,7 @@ impl<'a> Context<'a> {
                 .filter(|_| self.event.period_end)
                 .map_or(self.event.day, |window| window.1),
         );
-        let target = if let Value::Name(s) = target {
+        let target = if let Value::Name(s) | Value::Subject(s) = target {
             s
         } else {
             self.subject()
@@ -1404,7 +1465,30 @@ impl Environment for Context<'_> {
         match text {
             "amount" => {
                 let q = self.quantity();
-                return Ok(self.amount(q.value, q.unit));
+                let subject = self.book.rules[self.frame.binding.rule].subject;
+                let unit = self
+                    .book
+                    .promises
+                    .get(subject)
+                    .map(|promise| promise.amount.unit)
+                    .or_else(|| {
+                        self.book
+                            .definitions
+                            .get(&subject)
+                            .filter(|definition| definition.sort == Sort::Account)
+                            .and_then(|_| self.book.property(subject, "holds"))
+                            .and_then(|text| self.book.names.get(text))
+                            .filter(|unit| self.book.commodities.contains_key(unit))
+                    });
+                if let Some(unit) = unit {
+                    if q.unit != unit {
+                        return Err(expr::Error::Type(
+                            "flow amount differs from its declared commodity",
+                        ));
+                    }
+                    return Ok(self.amount(q.value, unit));
+                }
+                return Ok(Value::dynamic(q, self.book.precision(q.unit) as u8));
             }
             "gain" => return Ok(self.amount(self.frame.input.gain, self.book.base)),
             "basis" | "proceeds" => {
@@ -1462,12 +1546,12 @@ impl Environment for Context<'_> {
             }
             "year" => return Ok(Value::scalar(i64::from(self.year()))),
             "balance" if self.book.rules[self.frame.binding.rule].trigger == Trigger::Always => {
-                return self.field(Value::Name(self.subject()), "balance");
+                return self.field(self.receiver(self.subject()), "balance");
             }
-            "from" => return Ok(Value::Name(self.event.from)),
-            "to" => return Ok(Value::Name(self.event.to)),
-            "self" => return Ok(Value::Name(self.subject())),
-            "owner" => return Ok(Value::Name(self.owner())),
+            "from" => return Ok(Value::Subject(self.event.from)),
+            "to" => return Ok(Value::Subject(self.event.to)),
+            "self" => return Ok(self.receiver(self.subject())),
+            "owner" => return Ok(self.receiver(self.owner())),
             "purpose" => return Ok(Value::Name(self.event.purpose)),
             "date" | "day" | "today" => return Ok(Value::Date(self.event.day)),
             _ => {}
@@ -1531,7 +1615,7 @@ impl Environment for Context<'_> {
             "straight-line" => {
                 use crate::depreciation::{Convention, StraightLine};
                 let [
-                    Value::Number(cost, unit, _),
+                    Value::Number(cost, unit, _) | Value::Any(cost, unit, _),
                     Value::Duration(life),
                     Value::Date(service),
                     Value::Name(period),
@@ -1565,7 +1649,12 @@ impl Environment for Context<'_> {
                 let amount = schedule
                     .over(window.0, window.1, self.frame.terminal)
                     .map_err(|_| expr::Error::Arithmetic)?;
-                Ok(self.amount(amount, *unit))
+                let value = self.amount(amount, *unit);
+                if matches!(args[0], Value::Any(..)) {
+                    value.in_dimension(crate::dimension::Dim::Any)
+                } else {
+                    Ok(value)
+                }
             }
             "total" => self.total(args),
             "tally" => {
@@ -1603,11 +1692,11 @@ impl Environment for Context<'_> {
                 let mut out = *args
                     .first()
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
-                if !matches!(out, Value::Scalar(_) | Value::Number(_, _, _)) {
+                if out.dimension().is_none() && !matches!(out, Value::Zero) {
                     return Err(expr::Error::Type("min/max needs numeric arguments"));
                 }
                 for &arg in &args[1..] {
-                    out = expr::minimum(out, arg, name == "max")?;
+                    out = expr::minimum(out, arg, name == "max", self)?;
                 }
                 Ok(out)
             }
@@ -1628,14 +1717,16 @@ impl Environment for Context<'_> {
                 let Some(Value::Unit(unit, _)) = args.get(1) else {
                     return Err(expr::Error::Type("value needs a target unit"));
                 };
-                let value = if n.unit() == Sym(0) && n.is_zero() {
+                let value = if matches!(n, Value::Zero)
+                    || matches!(n,Value::Scalar(value) if value.is_zero())
+                {
                     Money::ZERO
                 } else {
                     self.run
                         .convert(Quantity::new(n.money()?, n.unit()), *unit, self.event.day)
                         .ok_or(expr::Error::Type("no price connects these units"))?
                 };
-                Ok(self.amount(value, *unit))
+                self.amount(value, *unit).quantized()
             }
             "progressive" => {
                 let Some(Value::Schedule { parameter, row }) = args.first() else {
@@ -1654,7 +1745,9 @@ impl Environment for Context<'_> {
                         _ => None,
                     })
                     .ok_or(expr::Error::Type("invalid schedule row"))?;
-                let income = if amount.unit() == Sym(0) && amount.is_zero() {
+                let income = if matches!(amount, Value::Zero)
+                    || matches!(amount,Value::Scalar(value) if value.is_zero())
+                {
                     Money::ZERO
                 } else {
                     self.run

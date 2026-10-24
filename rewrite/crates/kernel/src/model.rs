@@ -764,6 +764,7 @@ pub struct DerivedFlow {
 #[derive(Clone, Debug)]
 pub struct Parameter {
     pub name: Sym,
+    pub dimension: Option<crate::dimension::Dim<Sym>>,
     pub rows: Vec<ParameterValue>,
     /// Exact non-year keys select a year-sorted version run. Equal years retain
     /// source order, so a later restatement replaces the earlier value.
@@ -817,9 +818,11 @@ impl PropertyRef {
     pub fn text(self, book: &Book) -> Option<&str> {
         match self {
             Self::Expression(id) => Some(book.expression_text(id)),
-            Self::Value(crate::expr::Value::Name(name) | crate::expr::Value::Unit(name, _)) => {
-                Some(book.text(name))
-            }
+            Self::Value(
+                crate::expr::Value::Name(name)
+                | crate::expr::Value::Subject(name)
+                | crate::expr::Value::Unit(name, _),
+            ) => Some(book.text(name)),
             _ => None,
         }
     }
