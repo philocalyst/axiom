@@ -1682,3 +1682,51 @@ fn memory_parameter_help_uses_the_laws_scoped_table_and_real_variant_keys() {
     send(serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}));
     worker.join().unwrap().unwrap();
 }
+
+#[test]
+fn stdio_dotted_local_navigation_and_rename_use_the_entire_binding() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let text = "use std\r\naccount river : bank\r\n  law inspect\r\n    on in\r\n    let river.balance = 1 USD\r\n    count river.balance as observed\r\n2026-01-01 river <- client 10 USD\r\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    let cursor = byte_to_position(
+        &Rope::from_str(text),
+        text.find("river.balance as").unwrap() + 8,
+    )
+    .unwrap();
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":cursor}}));
+    let target: lsp_types::Location =
+        serde_json::from_value(client.response(2)["result"].clone()).unwrap();
+    assert_eq!(service_text(text, target.range), "river.balance");
+    assert_eq!(target.range.start.line, 4);
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":uri},"position":cursor}}));
+    let highlights: Vec<lsp_types::DocumentHighlight> =
+        serde_json::from_value(client.response(3)["result"].clone()).unwrap();
+    assert_eq!(highlights.len(), 2);
+    for highlight in highlights {
+        assert_eq!(service_text(text, highlight.range), "river.balance");
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":uri},"position":cursor}}));
+    assert_eq!(client.response(4)["result"]["placeholder"], "river.balance");
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":cursor,"newName":"seed"}}));
+    let edits: Vec<lsp_types::TextEdit> =
+        serde_json::from_value(client.response(5)["result"]["changes"][&uri].clone()).unwrap();
+    assert_eq!(edits.len(), 2);
+    for edit in edits {
+        assert_eq!(service_text(text, edit.range), "river.balance");
+        assert_eq!(edit.new_text, "seed");
+    }
+    let global =
+        byte_to_position(&Rope::from_str(text), text.find("river : bank").unwrap()).unwrap();
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":global,"newName":"harbor"}}));
+    let edits: Vec<lsp_types::TextEdit> =
+        serde_json::from_value(client.response(6)["result"]["changes"][&uri].clone()).unwrap();
+    assert_eq!(edits.len(), 2);
+    for edit in edits {
+        assert_eq!(service_text(text, edit.range), "river");
+        assert!(edit.range.start.line == 1 || edit.range.start.line == 6);
+    }
+    client.finish();
+}

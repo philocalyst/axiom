@@ -8,6 +8,8 @@ use crate::{
 };
 use axiom_syntax::{Document, Span, Token, Tokens};
 mod builtin;
+mod context;
+pub(crate) use context::{Availability, ContextName, EvaluationSite};
 mod number;
 pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
@@ -22,6 +24,7 @@ pub enum Value {
     Bool(bool),
     Name(Sym),
     Subject(Sym),
+    Flow,
     Date(Day),
     Duration(CalendarSpan),
     Age { born: Day, at: Day },
@@ -278,6 +281,8 @@ pub enum Error {
     Type(&'static str),
     #[error("unknown value `{0}`")]
     Unknown(String),
+    #[error("`{0}` is not available in this context")]
+    Unavailable(String),
     #[error("exact scalar exceeds signed 64-bit numerator or denominator capacity")]
     ScalarCapacity,
     #[error("arithmetic overflow or division by zero")]

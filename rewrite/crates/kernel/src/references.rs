@@ -1,6 +1,11 @@
 //! One source reference tape serves navigation and semantic edits. Its spans
 //! select the bound component, rather than replacing an entire address token.
-use crate::{Day, Span, expr::NameHint, model::*, schema::Range};
+use crate::{
+    Day, Span,
+    expr::{Availability, ContextName, EvaluationSite, NameHint},
+    model::*,
+    schema::Range,
+};
 use axiom_syntax::{Document, Kind, Tokens};
 use smallvec::SmallVec;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,26 +27,6 @@ fn subject(book: &Book, doc: &Document<'_>, mut node: usize) -> Option<Sym> {
         }
         node = doc.nodes[node].parent_index()?;
     }
-}
-fn reserved(name: &str, balance: bool) -> bool {
-    matches!(
-        name,
-        "amount"
-            | "gain"
-            | "basis"
-            | "proceeds"
-            | "held"
-            | "remaining"
-            | "from"
-            | "to"
-            | "self"
-            | "owner"
-            | "purpose"
-            | "date"
-            | "day"
-            | "today"
-            | "year"
-    ) || balance && name == "balance"
 }
 fn property_binding(book: &Book, receiver: Option<Sym>, field: &str) -> Option<ReferenceKind> {
     let receiver = receiver?;
@@ -229,7 +214,6 @@ pub(crate) fn compile(
     for (file, doc) in docs.iter().enumerate().filter(|(file, _)| active[*file]) {
         let mut compound: Option<(usize, Day)> = None;
         let mut law_end = 0;
-        let mut bare_balance = false;
         let mut locals: SmallVec<[(Sym, u32); 8]> = SmallVec::new();
         let mut rule = None::<&Rule>;
         let mut step = 0;
@@ -248,7 +232,6 @@ pub(crate) fn compile(
                         && rule.location.span.start == doc.nodes[node].span.start
                 });
                 step = 0;
-                bare_balance = rule.is_some_and(|rule| rule.trigger == Trigger::Always);
             }
             let in_law = node < law_end && first != "law";
             let steps = rule.map_or(&[][..], |rule| rule.steps.as_slice());
@@ -331,7 +314,9 @@ pub(crate) fn compile(
                         && parent.is_some_and(|parent| parent.at(0).text == "code")
                     || first == "has" && index >= 2 && words.at(2).text != "one";
                 let local_decl = in_law && first == "let" && index == 1 && local.is_some();
-                let mut local_origin = local.filter(|_| local_decl).map(|(_, start)| start);
+                let mut local_origin = local
+                    .filter(|_| local_decl)
+                    .map(|(_, start)| (start, token.span));
                 let metadata_key = property && index == 0
                     || first == "has" && index == 1
                     || now.is_some_and(|now| index == now + 1);
@@ -459,11 +444,31 @@ pub(crate) fn compile(
                     && !direct_endpoint
                     && !purpose_label
                 {
-                    let Some((_, _, hint)) = parsed else { continue };
-                    let bound = book
-                        .names
-                        .get_in(Namespace::Value, text)
-                        .and_then(|name| locals.iter().rev().find(|(local, _)| *local == name));
+                    let Some(&(parsed_span, parsed_name, hint)) = parsed else {
+                        continue;
+                    };
+                    let bound = [(parsed_name, parsed_span), (text, whole.span)]
+                        .into_iter()
+                        .find_map(|(text, span)| {
+                            let name = book.names.get_in(Namespace::Value, text)?;
+                            let &(name, start) =
+                                locals.iter().rev().find(|(local, _)| *local == name)?;
+                            Some((name, start, span))
+                        });
+                    let evaluation_site = if in_law {
+                        rule.map_or(EvaluationSite::CallerDependentTerm, |rule| {
+                            EvaluationSite::Law(rule.trigger)
+                        })
+                    } else if property
+                        || change.is_some()
+                        || parent.is_some_and(|parent| parent.at(0).text == "param")
+                    {
+                        EvaluationSite::CallerDependentTerm
+                    } else {
+                        EvaluationSite::OrdinarySource
+                    };
+                    let context =
+                        ContextName::lookup(text).map(|name| name.availability(evaluation_site));
                     if matches!(hint, NameHint::Lookup) {
                         kind = ReferenceKind::Literal;
                     } else if space == Namespace::Purpose
@@ -471,17 +476,21 @@ pub(crate) fn compile(
                     {
                     } else if matches!(text, "empty" | "true" | "false") {
                         kind = ReferenceKind::Literal
-                    } else if let Some(&(bound, start)) = bound {
+                    } else if let Some((bound, start, span)) = bound {
                         kind = ReferenceKind::Local;
                         name = Some(bound);
-                        local_origin = Some(start);
+                        local_origin = Some((start, span));
+                    } else if let Some(availability) = context {
+                        kind = match availability {
+                            Availability::CallerDependent => ReferenceKind::LateBound,
+                            Availability::Available | Availability::Unavailable => ReferenceKind::Literal,
+                        };
                     } else if (property || change.is_some() || parent.is_some_and(|parent| parent.at(0).text == "param"))
-                        && (reserved(text, true) || name.is_some_and(|name| local_names.contains(&name)))
+                        && name.is_some_and(|name| local_names.contains(&name))
                         && !matches!(hint, NameHint::Unit | NameHint::Endpoint)
                     {
                         kind = ReferenceKind::LateBound;
-                    } else if reserved(text,bare_balance)
-                        || match hint {
+                    } else if match hint {
                             NameHint::Literal => true,
                             NameHint::Compare {
                                 other,
@@ -540,20 +549,16 @@ pub(crate) fn compile(
                 if name.is_none() && !expression && kind != ReferenceKind::Literal {
                     continue;
                 }
-                if let Some(origin) = local_origin {
+                if let Some((origin, span)) = local_origin {
                     refs.push(Reference {
                         target: if local_decl {
                             ReferenceTarget::LocalDeclaration(origin)
                         } else {
                             ReferenceTarget::LocalUse(origin)
                         },
-                        location: if local_decl {
-                            Location {
-                                file: file as u32,
-                                span: token.span,
-                            }
-                        } else {
-                            location
+                        location: Location {
+                            file: file as u32,
+                            span,
                         },
                     });
                 } else {

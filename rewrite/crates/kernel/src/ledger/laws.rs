@@ -1185,6 +1185,7 @@ impl<'a> Context<'a> {
     fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
         let dynamic = matches!(value, Value::Subject(_));
         match (value, field) {
+            (Value::Flow, _) => Err(expr::Error::Type("a flow has no fields")),
             (Value::Number(_, unit, precision) | Value::Any(_, unit, precision), "unit") => {
                 Ok(Value::unit_value(unit, precision))
             }
@@ -1486,113 +1487,132 @@ impl Environment for Context<'_> {
         {
             return Ok(*value);
         }
-        match text {
-            "amount" => {
-                if self.frame.is_none() && self.event.quantity.is_none() {
-                    return Err(expr::Error::Type(
-                        "an amount operand cannot read its own unresolved value",
-                    ));
-                }
-                let q = self.quantity();
-                let subject = self.declared_subject();
-                let unit = self
-                    .book
-                    .promises
-                    .get(subject)
-                    .map(|promise| promise.amount.unit)
-                    .or_else(|| {
-                        self.book
-                            .definitions
-                            .get(&subject)
-                            .filter(|definition| definition.sort == Sort::Account)
-                            .and_then(|_| self.book.property(subject, "holds"))
-                            .and_then(|text| self.book.names.get(text))
-                            .filter(|unit| self.book.commodities.contains_key(unit))
-                    });
-                if let Some(unit) = unit {
-                    if q.unit != unit {
+        if let Some(name) = expr::ContextName::lookup(text) {
+            let site = self
+                .rule()
+                .map_or(expr::EvaluationSite::OrdinarySource, |rule| {
+                    expr::EvaluationSite::Law(rule.trigger)
+                });
+            if name.availability(site) == expr::Availability::Unavailable {
+                return Err(expr::Error::Unavailable(text.into()));
+            }
+            use expr::ContextName::*;
+            match name {
+                Amount => {
+                    if self.frame.is_none() && self.event.quantity.is_none() {
                         return Err(expr::Error::Type(
-                            "flow amount differs from its declared commodity",
+                            "an amount operand cannot read its own unresolved value",
                         ));
                     }
-                    return Ok(self.amount(q.value, unit));
+                    let q = self.quantity();
+                    let subject = self.declared_subject();
+                    let unit = self
+                        .book
+                        .promises
+                        .get(subject)
+                        .map(|promise| promise.amount.unit)
+                        .or_else(|| {
+                            self.book
+                                .definitions
+                                .get(&subject)
+                                .filter(|definition| definition.sort == Sort::Account)
+                                .and_then(|_| self.book.property(subject, "holds"))
+                                .and_then(|text| self.book.names.get(text))
+                                .filter(|unit| self.book.commodities.contains_key(unit))
+                        });
+                    if let Some(unit) = unit {
+                        if q.unit != unit {
+                            return Err(expr::Error::Type(
+                                "flow amount differs from its declared commodity",
+                            ));
+                        }
+                        return Ok(self.amount(q.value, unit));
+                    }
+                    return Ok(Value::dynamic(q, self.book.precision(q.unit) as u8));
                 }
-                return Ok(Value::dynamic(q, self.book.precision(q.unit) as u8));
-            }
-            "gain" => {
-                return Ok(self.amount(
-                    self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
-                    self.book.base,
-                ));
-            }
-            "basis" | "proceeds" => {
-                if text == "basis"
-                    && self.realized().is_none()
-                    && self.book.is_asset(self.subject())
-                {
-                    return self.property(self.subject(), text);
-                }
-                return Ok(self.realized().map_or(Value::Empty, |slice| {
-                    self.amount(
-                        if text == "basis" {
-                            slice.basis
-                        } else {
-                            slice.proceeds
-                        },
+                Gain => {
+                    return Ok(self.amount(
+                        self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
                         self.book.base,
-                    )
-                }));
-            }
-            "held" => {
-                return self.realized().map_or(Ok(Value::Empty), |slice| {
-                    self.event
-                        .day
-                        .since(slice.held_since)
-                        .map(Value::Duration)
-                        .ok_or(expr::Error::Arithmetic)
-                });
-            }
-            "remaining" => {
-                if self
-                    .book
-                    .definitions
-                    .get(&self.subject())
-                    .is_none_or(|definition| definition.sort != Sort::Entity)
-                {
-                    return Ok(Value::Empty);
+                    ));
                 }
-                let total = self
-                    .run
-                    .parcels
-                    .live()
-                    .filter(|&index| self.run.parcels.tie[index] == self.subject())
-                    .try_fold(Money::ZERO, |sum, index| {
-                        let position =
-                            &self.run.positions[self.run.parcels.position[index] as usize];
-                        sum.checked_add(self.run.convert(
-                            Quantity::new(self.run.parcels.quantity[index], position.key.unit),
+                Basis | Proceeds => {
+                    if text == "basis"
+                        && self.realized().is_none()
+                        && self.book.is_asset(self.subject())
+                    {
+                        return self.property(self.subject(), text);
+                    }
+                    return Ok(self.realized().map_or(Value::Empty, |slice| {
+                        self.amount(
+                            if text == "basis" {
+                                slice.basis
+                            } else {
+                                slice.proceeds
+                            },
                             self.book.base,
-                            self.event.day,
-                        )?)
-                    })
-                    .ok_or(expr::Error::Arithmetic)?;
-                return Ok(self.amount(total, self.book.base));
+                        )
+                    }));
+                }
+                Held => {
+                    return self.realized().map_or(Ok(Value::Empty), |slice| {
+                        self.event
+                            .day
+                            .since(slice.held_since)
+                            .map(Value::Duration)
+                            .ok_or(expr::Error::Arithmetic)
+                    });
+                }
+                Remaining => {
+                    if self
+                        .book
+                        .definitions
+                        .get(&self.subject())
+                        .is_none_or(|definition| definition.sort != Sort::Entity)
+                    {
+                        return Ok(Value::Empty);
+                    }
+                    let total = self
+                        .run
+                        .parcels
+                        .live()
+                        .filter(|&index| self.run.parcels.tie[index] == self.subject())
+                        .try_fold(Money::ZERO, |sum, index| {
+                            let position =
+                                &self.run.positions[self.run.parcels.position[index] as usize];
+                            sum.checked_add(self.run.convert(
+                                Quantity::new(self.run.parcels.quantity[index], position.key.unit),
+                                self.book.base,
+                                self.event.day,
+                            )?)
+                        })
+                        .ok_or(expr::Error::Arithmetic)?;
+                    return Ok(self.amount(total, self.book.base));
+                }
+                Year => return Ok(Value::scalar(i64::from(self.year()))),
+                Balance => {
+                    return self.field(self.receiver(self.subject()), "balance");
+                }
+                From => return Ok(Value::Subject(self.event.from)),
+                To => return Ok(Value::Subject(self.event.to)),
+                Subject => {
+                    return Ok(
+                        if self.frame.is_none()
+                            && matches!(
+                                self.event.action,
+                                Action::Transfer | Action::Exchange | Action::Compound(_)
+                            )
+                        {
+                            Value::Flow
+                        } else {
+                            self.receiver(self.subject())
+                        },
+                    );
+                }
+                Owner => return Ok(self.receiver(self.owner())),
+                Purpose => return Ok(Value::Name(self.event.purpose)),
+                Date => return Ok(Value::Date(self.event.day)),
             }
-            "year" => return Ok(Value::scalar(i64::from(self.year()))),
-            "balance"
-                if self
-                    .rule()
-                    .is_none_or(|rule| rule.trigger == Trigger::Always) =>
-            {
-                return self.field(self.receiver(self.subject()), "balance");
-            }
-            "from" => return Ok(Value::Subject(self.event.from)),
-            "to" => return Ok(Value::Subject(self.event.to)),
-            "self" => return Ok(self.receiver(self.subject())),
-            "owner" => return Ok(self.receiver(self.owner())),
-            "purpose" => return Ok(Value::Name(self.event.purpose)),
-            "date" | "day" | "today" => return Ok(Value::Date(self.event.day)),
-            _ => {}
         }
         if let Some((head, fields)) = text.split_once('.') {
             return fields

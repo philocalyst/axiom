@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 459 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 474 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 363 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -133,3 +133,5 @@ The [computed-quantity checkpoint](spikes/computed-amounts.md) shares exact expr
 The [Lots index iteration](spikes/lots-index.md) first completes the visible decimal-representation sort key, then sorts borrowed parcel indices instead of copying Lots. Main's focused 21-row regression and strict kernel Clippy/formatting pass. Its frozen proof preserves all 1,539 complete tables, full Runs and tracked metadata across 81 books. The 10,000-lot complete query allocates 983,040 fewer bytes; final paired timings improve while the rejected eager comparator's regressions remain recorded. Combined main checks follow the loan/claim integrations.
 
 The [loan terms port](spikes/loan-terms.md) shares one dated parameter lookup and one schedule transition for nested recast/reset options and cadence-derived payment rates/counts. Its merged focused loan/computed/local-binding checks and strict workspace Clippy/formatting pass. The frozen proof compares 161 actual-reference amortization rows and 242 complete native/WASM tables. Boxed immutable loan configuration shrinks Promise from 200 to 168 bytes, adding one cold allocation per actual loan. Dynamic ledger-dependent prepayments and broader ACTUS conventions remain outside this port; combined financial/browser checks follow the remaining integrations.
+
+The [source-context correction](spikes/source-context.md) shares one contextual-name availability policy between execution and reference binding. Journal self is an opaque Flow; assertions retain their holding receiver. Unavailable names cannot bind unrelated globals. Exact dotted locals are resolved before receiver decomposition, closing a demonstrated rename that changed a 1 USD tally to 10 USD. Combined main passes 474 workspace tests, all 21 protocol cases, strict Clippy and formatting. The serial count above remains the earlier pinned checkpoint; final combined serial/WASM checks follow the remaining integrations.
