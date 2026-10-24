@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 434 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 341 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 436 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 343 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Sampling checkpoint passed; combined sparse rebuild pending |
@@ -119,3 +119,7 @@ The merged [global reference/rename checkpoint](spikes/semantic-rename.md) passe
 The merged [LSP service iteration](spikes/lsp-services.md) shares builtin names/signatures/docs with evaluation, adds multi-motion fact-code navigation, structural selections and global highlights, and preserves captured UTF-16 requests across edits/cancellation. Main has 428 workspace tests and 17 focused protocol cases. The nonfunctional empty-command CodeLens was removed; balance hover already covers all units. Local binding rename/navigation and scoped parameter help remain in progress.
 
 The merged [adaptive cash storage](spikes/adaptive-cash.md) passes 434 workspace and 341 serial tests with strict Clippy/formatting. Its separate source-backed report/split prerequisites remove plain cash from Lots and preserve base-cash face basis. The isolated exact proof compares 77 books and 1,232 complete tables against that corrected baseline, retaining held-since/wash metadata and all non-storage Run fields. Pure cash avoids eleven allocation calls in the 10,000-transfer probe; the larger Position and ordinary decimal-representation compatibility byte are explicit costs. A combined main release/WASM check remains pending.
+
+The merged [sampled-program grouping](spikes/forecast-program-groups.md) folds each distinct finite sampled program once, then presents its results to the existing summaries in original path order. Main passes 436 workspace and 343 serial tests, strict Clippy, formatting and a release build. The frozen final proof compares 122 complete native forecasts and 119 actual-WASM forecasts exactly. Mid-flight cancellation intentionally counts all paths represented by a completed group, rather than individual evaluated paths. No timing result from the earlier candidate is attributed to this final source.
+
+The independent [runtime audit](spikes/runtime-parity-audit.md) preserves 29 authored probes and 168 actual CLI calls. It identifies remaining implemented-reference gaps in loan terms, computed assertions/exchanges, weighted ownership, withdrawal costs and forecast policies. It also separates reference features that are only stored or proposed from those actually executed. Its pinned executable predates later main integrations; this is evidence of specific gaps, not a claim of complete current parity.

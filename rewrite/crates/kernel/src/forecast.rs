@@ -126,6 +126,57 @@ struct Planned {
     event: Event,
     draw: Option<(usize, u64)>,
 }
+// Each digit is a raw sample index, so keys also preserve decimal scale.
+// Bound the dense table to half the requested paths to repay its planning work.
+struct PathGroups {
+    representatives: Vec<u32>,
+    members: Vec<usize>,
+}
+fn path_groups(
+    program: &[Planned],
+    streams: &[Stream],
+    paths: u32,
+    seed: u64,
+) -> Option<PathGroups> {
+    let varying: Vec<_> = streams
+        .iter()
+        .map(|stream| {
+            !stream
+                .samples
+                .iter()
+                .all(|s| s.serialize() == stream.samples[0].serialize())
+        })
+        .collect();
+    let draws = || {
+        program.iter().filter_map(|plan| {
+            let (stream, ordinal) = plan.draw?;
+            varying[stream].then_some((stream, ordinal, streams[stream].samples.len()))
+        })
+    };
+    let support = draws().try_fold(1usize, |support, (_, _, radix)| {
+        support
+            .checked_mul(radix)
+            .filter(|&n| n <= paths as usize / 2)
+    })?;
+    let draws: Vec<_> = draws().collect();
+    let mut indices = vec![usize::MAX; support];
+    let mut groups = PathGroups {
+        representatives: Vec::new(),
+        members: Vec::with_capacity(paths as usize),
+    };
+    for path in 0..paths {
+        let key = draws.iter().fold(0, |key, &(stream, ordinal, radix)| {
+            let random = mix(seed ^ mix(path as u64) ^ mix(stream as u64) ^ mix(ordinal));
+            key * radix + (random % radix as u64) as usize
+        });
+        if indices[key] == usize::MAX {
+            indices[key] = groups.representatives.len();
+            groups.representatives.push(path);
+        }
+        groups.members.push(indices[key]);
+    }
+    Some(groups)
+}
 fn contract_program(book: &Book, after: Day, until: Day) -> Vec<Planned> {
     let kept: std::collections::BTreeSet<_> = book
         .events
@@ -245,7 +296,17 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     } else {
         1
     };
-    let path_count = paths / multiplicity;
+    let groups = (paths > 1 && multiplicity == 1 && !cancel.load(Ordering::Relaxed))
+        .then(|| path_groups(&program, &inferred, paths, spec.seed))
+        .flatten();
+    let path_count = groups
+        .as_ref()
+        .map_or(paths / multiplicity, |g| g.representatives.len() as u32);
+    let representative = |path: usize| {
+        groups
+            .as_ref()
+            .map_or(path as u32, |g| g.representatives[path])
+    };
     let continuation = (path_count > 1).then(|| {
         let additional: Vec<_> = program.iter().map(|plan| plan.event.clone()).collect();
         Continuation::new(book, snapshot.at(), until, &additional)
@@ -299,7 +360,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             .for_each(|(index, output)| {
                 let mut branch = continuation.clone();
                 for (offset, value) in output.iter_mut().enumerate() {
-                    *value = sample(&mut branch, (index * batch + offset) as u32);
+                    *value = sample(&mut branch, representative(index * batch + offset));
                 }
             });
     }
@@ -307,31 +368,49 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     {
         let mut branch = continuation;
         for (path, value) in samples.iter_mut().enumerate() {
-            *value = sample(&mut branch, path as u32);
+            *value = sample(&mut branch, representative(path));
         }
     }
-    let mut completed = Vec::new();
+    let mut completed = if groups.is_some() {
+        Vec::with_capacity(samples.len())
+    } else {
+        Vec::new()
+    };
     let mut diagnostics = Vec::new();
-    for (index, sample) in samples.into_iter().flatten().enumerate() {
-        if index == 0 {
-            diagnostics = sample.1;
-        }
-        if let Some(totals) = sample.0 {
+    let mut first = true;
+    for sample in samples {
+        let totals = sample.and_then(|(totals, messages)| {
+            if first {
+                diagnostics = messages;
+                first = false;
+            }
+            if totals.is_none() && !diagnostics.iter().any(|d| d.code == Code::MissingPrice) {
+                diagnostics.push(Diagnostic::error(
+                    Code::MissingPrice,
+                    Location::default(),
+                    "forecast valuation is unavailable: a price is missing or arithmetic exceeds decimal capacity",
+                ));
+            }
+            totals
+        });
+        if groups.is_some() || totals.is_some() {
             completed.push(totals);
-        } else if !diagnostics.iter().any(|d| d.code == Code::MissingPrice) {
-            diagnostics.push(Diagnostic::error(
-                Code::MissingPrice,
-                Location::default(),
-                "forecast valuation is unavailable: a price is missing or arithmetic exceeds decimal capacity",
-            ));
         }
     }
+    // Expand only the current summary column, in original path order. The
+    // existing sort and SIMD moments therefore see precisely the same inputs.
+    let outcomes = || {
+        (0..groups.as_ref().map_or(completed.len(), |g| g.members.len())).filter_map(|path| {
+            completed[groups.as_ref().map_or(path, |g| g.members[path])].as_ref()
+        })
+    };
+    let completed_paths = outcomes().count();
     let mut bands = Vec::with_capacity(dates.len());
-    let mut values = Vec::with_capacity(completed.len());
-    let mut floats = Vec::with_capacity(completed.len());
+    let mut values = Vec::with_capacity(completed_paths);
+    let mut floats = Vec::with_capacity(completed_paths);
     for (i, &day) in dates.iter().enumerate() {
         values.clear();
-        values.extend(completed.iter().map(|p| p[i]));
+        values.extend(outcomes().map(|p| p[i]));
         values.sort_unstable();
         if values.is_empty() {
             break;
@@ -351,7 +430,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     Forecast {
         revision: snapshot.revision().to_owned(),
         unit: book.text(book.base).into(),
-        paths: completed.len() as u32 * multiplicity,
+        paths: completed_paths as u32 * multiplicity,
         bands,
         diagnostics,
         cancelled: cancel.load(Ordering::Relaxed),
@@ -553,6 +632,74 @@ mod planned_order_tests {
                 .map(|p| book.text(p.from))
                 .collect::<Vec<_>>(),
             vec!["client", "checking"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod grouping_tests {
+    use super::*;
+
+    fn fixture(amounts: &[&str], draws: usize) -> (Vec<Planned>, Vec<Stream>) {
+        let event = Event::at(
+            Day::EPOCH,
+            Sym(1),
+            Action::Transfer,
+            Location::default(),
+            Anchor([7; 16]),
+        );
+        let stream = Stream {
+            anchor: event.anchor,
+            from: event.from,
+            to: Sym(2),
+            unit: Sym(3),
+            interval: 1,
+            median: amounts[0].parse().unwrap(),
+            samples: amounts.iter().map(|s| s.parse().unwrap()).collect(),
+            last: Day::EPOCH,
+        };
+        (
+            (0..draws)
+                .map(|ordinal| Planned {
+                    event: event.clone(),
+                    draw: Some((0, ordinal as u64)),
+                })
+                .collect(),
+            vec![stream],
+        )
+    }
+
+    #[test]
+    fn equal_numeric_amounts_with_distinct_scales_keep_distinct_programs() {
+        let (program, streams) = fixture(&["1", "1.00", "1.0"], 1);
+        let groups = path_groups(&program, &streams, 4096, 19).unwrap();
+        assert_eq!(groups.representatives.len(), 3);
+        assert!(groups.representatives.windows(2).all(|p| p[0] < p[1]));
+        for (path, &group) in groups.members.iter().enumerate() {
+            let amount = |path| {
+                let index = mix(19 ^ mix(path) ^ mix(0) ^ mix(0)) % 3;
+                streams[0].samples[index as usize].serialize()
+            };
+            assert_eq!(
+                amount(path as u64),
+                amount(groups.representatives[group] as u64)
+            );
+        }
+    }
+
+    #[test]
+    fn support_bound_falls_back_before_large_or_overflowing_products() {
+        let (program, streams) = fixture(&["1", "2", "4"], 8);
+        assert!(path_groups(&program, &streams, 4096, 19).is_none());
+        let (program, streams) = fixture(&["1", "2", "4"], 100);
+        assert!(path_groups(&program, &streams, 4096, 19).is_none());
+        let (program, streams) = fixture(&["1", "2", "4"], 2);
+        assert_eq!(
+            path_groups(&program, &streams, 4096, 19)
+                .unwrap()
+                .representatives
+                .len(),
+            9
         );
     }
 }
