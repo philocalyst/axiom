@@ -1,0 +1,7 @@
+{"allocations":0,"bytes_allocated":0,"elapsed_us":1391,"reallocations":0,"stage":"100000_temporal_reads"}
+{"allocations":0,"bytes_allocated":0,"elapsed_us":4778,"reallocations":0,"stage":"100000_quantum_projections"}
+{"allocations":0,"bytes_allocated":0,"elapsed_us":13733,"reallocations":0,"stage":"100000_three_way_allocations"}
+{"allocations":0,"bytes_allocated":0,"elapsed_us":2380,"reallocations":0,"stage":"100000_multicode_event_clones"}
+{"allocations":0,"bytes_allocated":0,"elapsed_us":5783,"reallocations":0,"stage":"100000_compiled_schedule_reads"}
+{"allocations":0,"bytes_allocated":0,"elapsed_us":6977,"reallocations":0,"stage":"100000_conserved_flow_bindings"}
+{"allocations":28,"bytes_allocated":3777024,"elapsed_us":10204,"reallocations":4,"stage":"4096_identical_forecast_paths"}

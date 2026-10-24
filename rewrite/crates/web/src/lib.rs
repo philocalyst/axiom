@@ -1,0 +1,80 @@
+//! Small JSON boundary: money is serialized as decimal text, never JS Number.
+use axiom_kernel::{
+    Day, FileEdit, Session, Source,
+    forecast::{Spec, forecast},
+    query::Query,
+};
+use std::sync::atomic::AtomicBool;
+use wasm_bindgen::prelude::*;
+#[wasm_bindgen]
+pub struct Ledger {
+    session: Session,
+    at: Day,
+}
+fn error(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}
+#[wasm_bindgen]
+impl Ledger {
+    #[wasm_bindgen(constructor)]
+    pub fn new(today: &str) -> Result<Ledger, JsValue> {
+        let at = today.parse().map_err(error)?;
+        Ok(Self {
+            session: Session::new(Vec::new(), at),
+            at,
+        })
+    }
+    pub fn load(&mut self, sources: &str) -> Result<String, JsValue> {
+        let sources: Vec<Source> = serde_json::from_str(sources).map_err(error)?;
+        self.session = Session::new(sources, self.at);
+        Ok(self.session.snapshot().revision.clone())
+    }
+    pub fn replace(&mut self, path: &str, text: &str) -> String {
+        self.session.replace(path, text).after
+    }
+    pub fn revision(&self) -> String {
+        self.session.snapshot().revision.clone()
+    }
+    pub fn sources(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.session.snapshot().book.sources).map_err(error)
+    }
+    /// Includes immutable system modules for navigation. Export and persistence
+    /// use `sources`, which contains only the user's authored documents.
+    pub fn documents(&self) -> Result<String, JsValue> {
+        let snapshot = self.session.snapshot();
+        let documents: Vec<_> = snapshot.book.all_sources().enumerate().map(|(file, source)| {
+            serde_json::json!({"file":file,"path":source.path,"text":source.text,"readOnly":file >= snapshot.book.sources.len()})
+        }).collect();
+        serde_json::to_string(&documents).map_err(error)
+    }
+    pub fn query(&self, query: &str) -> Result<String, JsValue> {
+        let query: Query = serde_json::from_str(query).map_err(error)?;
+        serde_json::to_string(&self.session.snapshot().query(&query)).map_err(error)
+    }
+    pub fn diagnostics(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.session.snapshot().run().diagnostics).map_err(error)
+    }
+    pub fn apply(&mut self, expected: &str, edits: &str) -> Result<String, JsValue> {
+        let edits: Vec<FileEdit> = serde_json::from_str(edits).map_err(error)?;
+        serde_json::to_string(&self.session.apply(expected, &edits).map_err(error)?).map_err(error)
+    }
+    pub fn preview(&self, path: &str, text: &str) -> Result<String, JsValue> {
+        let snapshot = self.session.snapshot().preview(path, text);
+        serde_json::to_string(&serde_json::json!({"revision":snapshot.revision,"diagnostics":snapshot.run().diagnostics,"balance":snapshot.query(&Query::default())})).map_err(error)
+    }
+    pub fn forecast(&self, spec: &str) -> Result<String, JsValue> {
+        let spec: Spec = serde_json::from_str(spec).map_err(error)?;
+        serde_json::to_string(&forecast(
+            &self.session.snapshot(),
+            &spec,
+            &AtomicBool::new(false),
+        ))
+        .map_err(error)
+    }
+    pub fn undo(&mut self) -> bool {
+        self.session.undo()
+    }
+    pub fn redo(&mut self) -> bool {
+        self.session.redo()
+    }
+}

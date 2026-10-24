@@ -1,0 +1,39 @@
+base USD
+use std
+
+entity market : grocer
+entity acme : employer
+entity landlord
+account checking : bank
+account savings : bank
+account visa : credit-card
+account brokerage : brokerage
+commodity VTI : security
+  precision 4
+
+opening 2026-01-01
+  checking 10_000 USD
+  savings 2_000 USD
+
+budget groceries 400 USD monthly
+
+contract rent with landlord
+  1_500 USD monthly on 1 from checking
+  from 2026-01-01
+  until 2026-12-31
+  #rent
+
+law salary
+  on in
+  when from is employer
+  count amount as wages
+
+2026-01-01 rent
+2026-01-10 checking <- acme 3_000 USD #wages
+2026-01-12 checking -> market 120.40 USD ^groceries-1
+2026-01-15 checking -> savings 500 USD
+2026-01-20 checking -> brokerage 7 VTI @ 200 USD ^buy-vti
+2026-01-25 checking -> landlord (80 USD) ^check-1
+2026-01-26 ^check-1 settled
+2026-01-30 VTI = 220 USD
+2026-01-31 checking = 9_399.60 USD

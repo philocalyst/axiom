@@ -1,0 +1,41 @@
+{
+  "rust_production": {
+    "host": {
+      "physical": 1414,
+      "nonblank_noncomment": 1393
+    },
+    "kernel": {
+      "physical": 13078,
+      "nonblank_noncomment": 12850
+    },
+    "syntax": {
+      "physical": 312,
+      "nonblank_noncomment": 298
+    },
+    "web": {
+      "physical": 80,
+      "nonblank_noncomment": 77
+    }
+  },
+  "rust_production_total": {
+    "physical": 14884,
+    "nonblank_noncomment": 14618
+  },
+  "rust_tests": {
+    "physical": 3586,
+    "nonblank_noncomment": 3488
+  },
+  "fixture_sources": {
+    "physical": 132,
+    "nonblank_noncomment": 93
+  },
+  "browser_sources": {
+    "physical": 1164,
+    "nonblank_noncomment": 1162
+  },
+  "bundled_system_sources": {
+    "physical": 1437,
+    "nonblank_noncomment": 657
+  },
+  "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; the inline continuation test module is conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included."
+}

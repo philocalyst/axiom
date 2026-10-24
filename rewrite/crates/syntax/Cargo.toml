@@ -1,0 +1,10 @@
+[package]
+name = "axiom-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+winnow.workspace = true
+memchr.workspace = true
+serde.workspace = true
+thiserror.workspace = true

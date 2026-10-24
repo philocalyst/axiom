@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Axiom · Folio</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside>
+        <a class="brand" href="#">Axiom<span>FOLIO</span></a>
+        <p class="eyebrow">YOUR BOOK</p>
+        <nav id="views"></nav>
+        <div class="aside-bottom">
+          <button id="open">Open files</button><button id="directory">Open folder</button
+          ><button id="git-open">Git repository</button><button id="save">Save / export</button>
+          <p id="identity">Local files · exact amounts</p>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <p class="eyebrow">A LITTLE CLARITY</p>
+            <h1 id="title">Your money, in context.</h1>
+          </div>
+          <div class="toolbar">
+            <label>As of <input id="today" type="date" /></label
+            ><button id="edit-open">Edit source</button
+            ><button id="theme" aria-label="Toggle dark theme">◐</button>
+          </div>
+        </header>
+        <section class="spine">
+          <div>
+            <span class="eyebrow">TIME FLOWS</span>
+            <p id="range-label"></p>
+          </div>
+          <label class="zoom"
+            >Zoom
+            <input
+              id="zoom"
+              type="range"
+              min="0"
+              max="1000"
+              value="450"
+              aria-label="Timeline zoom" /></label
+          ><button id="earlier" aria-label="Earlier">←</button
+          ><button id="later" aria-label="Later">→</button>
+        </section>
+        <section id="chart" aria-label="Financial timeline"></section>
+        <section id="notice" role="status" aria-live="polite"></section>
+        <section class="paper">
+          <div class="paper-title">
+            <h2 id="view-title"></h2>
+            <label id="recognition-control" hidden
+              >Recognize
+              <select id="recognition">
+                <option value="cash">When paid</option>
+                <option value="accrual" selected>Across covered dates</option>
+                <option value="accrual-rounded">Across dates, currency rounded</option>
+              </select>
+            </label>
+            <label
+              >Find <input id="filter" type="search" placeholder="An account or purpose"
+            /></label>
+          </div>
+          <div id="results"></div>
+        </section>
+        <section id="attention"></section>
+        <footer>
+          <span id="revision"></span
+          ><span>Source files are the record. Everything else is a view.</span>
+        </footer>
+      </main>
+      <dialog id="editor">
+        <form method="dialog">
+          <h2>The source, with its consequences.</h2>
+          <button class="close" aria-label="Close editor">×</button>
+        </form>
+        <div class="editor-tools">
+          <select id="source-file" aria-label="Source file"></select
+          ><button id="undo">Undo</button><button id="redo">Redo</button
+          ><button id="apply">Apply edit</button>
+        </div>
+        <textarea id="source" spellcheck="false" aria-label="Axiom source"></textarea>
+        <div id="preview"></div>
+      </dialog>
+      <dialog id="git-dialog">
+        <form id="git-form">
+          <h2>A real repository, kept locally.</h2>
+          <p>
+            Clone over HTTPS into this browser. The remote must allow CORS, or use your own CORS
+            proxy.
+          </p>
+          <label
+            >Repository URL<input
+              name="url"
+              type="url"
+              required
+              placeholder="https://…/book.git" /></label
+          ><label>CORS proxy, if needed<input name="proxy" type="url" /></label
+          ><label>Username<input name="username" autocomplete="username" /></label
+          ><label>Token, if needed<input name="token" type="password" autocomplete="off" /></label
+          ><button type="submit">Clone</button><button id="git-close" type="button">Cancel</button>
+        </form>
+        <div id="git-sync" hidden>
+          <label>Commit author<input id="author" placeholder="Your name" /></label
+          ><label>Email<input id="email" type="email" /></label
+          ><button id="commit">Commit edits</button><button id="pull">Fetch & fast-forward</button
+          ><button id="push">Push commits</button>
+          <p id="git-state"></p>
+        </div>
+      </dialog>
+      <dialog id="forecast-dialog">
+        <form id="forecast-form">
+          <h2>What your promises imply.</h2>
+          <label>Until<input id="forecast-until" type="date" required /></label
+          ><label>Paths<input id="paths" type="number" min="1" max="4096" value="128" /></label
+          ><button type="submit">Project</button
+          ><button id="cancel-forecast" type="button">Cancel</button>
+        </form>
+      </dialog>
+      <input id="files" type="file" accept=".ax,text/plain" multiple hidden />
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

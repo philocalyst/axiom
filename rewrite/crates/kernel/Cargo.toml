@@ -1,0 +1,27 @@
+[package]
+name = "axiom-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+[dependencies]
+axiom-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+time.workspace = true
+memchr.workspace = true
+rayon = { workspace = true, optional = true }
+thiserror.workspace = true
+blake3.workspace = true
+smallvec.workspace = true
+string-interner.workspace = true
+wide = "0.7"
+num-rational = "0.4"
+num-bigint = "0.4"
+num-traits = "0.2"
+[dev-dependencies]
+proptest = "1.9"
+stats_alloc = "0.1"

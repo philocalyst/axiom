@@ -1,0 +1,326 @@
+use anyhow::{Result, bail};
+use axiom::{project, sync};
+use axiom_kernel::{
+    Day, Severity, Snapshot,
+    forecast::{Spec, forecast},
+    query::{Cell, Query, Table, View},
+};
+use clap::{Parser, Subcommand};
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+    sync::atomic::AtomicBool,
+};
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Axiom: exact economic events, promises and consequences"
+)]
+struct Cli {
+    #[arg(short = 'C', long, global = true, default_value = ".")]
+    project: PathBuf,
+    #[arg(long, global = true)]
+    today: Option<Day>,
+    #[arg(long, global = true)]
+    json: bool,
+    /// Recognition of covered amounts in flow and budget reports.
+    #[arg(long, global = true, default_value = "accrual", value_parser = ["cash", "accrual", "accrual-rounded"])]
+    recognition: String,
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    Check,
+    Balance {
+        target: Option<String>,
+        #[arg(long)]
+        at: Option<Day>,
+        #[arg(long)]
+        value: bool,
+    },
+    Register {
+        target: Option<String>,
+        #[arg(long)]
+        from: Option<Day>,
+        #[arg(long)]
+        until: Option<Day>,
+    },
+    Flow {
+        target: Option<String>,
+        #[arg(long)]
+        from: Option<Day>,
+        #[arg(long)]
+        until: Option<Day>,
+    },
+    Available,
+    Lots {
+        target: Option<String>,
+    },
+    Claims,
+    Agenda,
+    Contracts,
+    Streams,
+    Budget,
+    Tax {
+        year: Option<i32>,
+    },
+    Gains {
+        year: Option<i32>,
+    },
+    Why {
+        target: String,
+    },
+    Timeline {
+        #[arg(long)]
+        from: Option<Day>,
+        #[arg(long)]
+        until: Option<Day>,
+        #[arg(long, default_value_t = 1000)]
+        pixels: u32,
+    },
+    Forecast {
+        #[arg(long)]
+        until: Day,
+        #[arg(long, default_value_t = 128)]
+        paths: u32,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long)]
+        no_infer: bool,
+    },
+    Fmt {
+        #[arg(long)]
+        check: bool,
+    },
+    /// Inspect repository state, or explicitly fetch and fast-forward.
+    Sync {
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, requires = "apply")]
+        push: bool,
+    },
+    /// Preview statement additions; --write appends validated source to a file.
+    Import {
+        csv: PathBuf,
+        #[arg(long)]
+        write: Option<PathBuf>,
+    },
+    Lsp,
+}
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error:#}");
+        std::process::exit(2);
+    }
+}
+fn run() -> Result<()> {
+    let cli = Cli::parse();
+    let today = cli.today.unwrap_or_else(|| {
+        Day::from_epoch_days(
+            (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+                / 86400) as i32,
+        )
+        .unwrap_or(Day::MAX)
+    });
+    if matches!(cli.command, Command::Lsp) {
+        return axiom::lsp::serve(&cli.project, today);
+    }
+    if let Command::Sync { apply, push } = cli.command {
+        let state = if apply {
+            sync::synchronize(&cli.project, push)?
+        } else {
+            sync::status(&cli.project)?
+        };
+        println!("{}", serde_json::to_string_pretty(&state)?);
+        return Ok(());
+    }
+    let snapshot = Snapshot::new(project::load(&cli.project)?, today);
+    if let Command::Fmt { check } = cli.command {
+        let mut changed = 0;
+        for source in &snapshot.book.sources {
+            let formatted = project::format(&source.text);
+            if formatted != source.text.as_ref() {
+                changed += 1;
+                if !check {
+                    project::write_checked(
+                        &project::source_path(&cli.project, &source.path),
+                        &source.text,
+                        &formatted,
+                    )?;
+                }
+            }
+        }
+        if check && changed > 0 {
+            bail!("{changed} files need formatting");
+        }
+        return Ok(());
+    }
+    if let Command::Import { csv, write } = cli.command {
+        let result = sync::import_csv(&snapshot, std::fs::File::open(csv)?)?;
+        if let Some(path) = write {
+            let before = std::fs::read_to_string(&path).unwrap_or_default();
+            project::write_checked(
+                &path,
+                &before,
+                &format!(
+                    "{before}{}{}",
+                    if before.ends_with('\n') || before.is_empty() {
+                        ""
+                    } else {
+                        "\n"
+                    },
+                    result.text
+                ),
+            )?;
+        }
+        if cli.json {
+            println!("{}", serde_json::to_string(&result)?);
+        } else {
+            print!("{}", result.text);
+            eprintln!(
+                "{} additions, {} duplicates",
+                result.added, result.duplicates
+            );
+        }
+        return Ok(());
+    }
+    if let Command::Forecast {
+        until,
+        paths,
+        seed,
+        no_infer,
+    } = cli.command
+    {
+        let result = forecast(
+            &snapshot,
+            &Spec {
+                until,
+                paths,
+                seed,
+                infer: !no_infer,
+                scenarios: Vec::new(),
+            },
+            &AtomicBool::new(false),
+        );
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    let mut query = Query {
+        recognition: cli.recognition.parse().map_err(anyhow::Error::msg)?,
+        ..Query::default()
+    };
+    query.view = match cli.command {
+        Command::Check => View::Diagnostics,
+        Command::Balance { target, at, value } => {
+            query.target = target;
+            query.at = at;
+            query.value = value;
+            View::Balance
+        }
+        Command::Register {
+            target,
+            from,
+            until,
+        } => {
+            query.target = target;
+            query.from = from;
+            query.until = until;
+            View::Register
+        }
+        Command::Flow {
+            target,
+            from,
+            until,
+        } => {
+            query.target = target;
+            query.from = from;
+            query.until = until;
+            View::Flow
+        }
+        Command::Available => View::Available,
+        Command::Lots { target } => {
+            query.target = target;
+            View::Lots
+        }
+        Command::Claims => View::Claims,
+        Command::Agenda => View::Agenda,
+        Command::Contracts => View::Contracts,
+        Command::Streams => View::Streams,
+        Command::Budget => View::Budget,
+        Command::Tax { year } => {
+            if let Some(year) = year {
+                query.from = Day::ymd(year, 1, 1);
+                query.until = Day::ymd(year, 12, 31);
+            }
+            View::Tax
+        }
+        Command::Gains { year } => {
+            if let Some(year) = year {
+                query.from = Day::ymd(year, 1, 1);
+                query.until = Day::ymd(year, 12, 31);
+            }
+            View::Gains
+        }
+        Command::Why { target } => {
+            query.target = Some(target);
+            View::Why
+        }
+        Command::Timeline {
+            from,
+            until,
+            pixels,
+        } => {
+            query.from = from;
+            query.until = until;
+            query.pixels = Some(pixels);
+            View::Timeline
+        }
+        _ => unreachable!(),
+    };
+    let table = snapshot.query(&query);
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&table)?);
+    } else {
+        if query.view != View::Diagnostics {
+            print_table(&table);
+        }
+        project::render_diagnostics(
+            &snapshot,
+            &snapshot.run().diagnostics,
+            io::stderr().is_terminal(),
+        );
+        project::render_diagnostics(&snapshot, &table.diagnostics, io::stderr().is_terminal());
+    }
+    if snapshot.run().has_errors()
+        || table
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
+    {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+fn print_table(table: &Table) {
+    println!("{}", table.title);
+    println!("{}", table.columns.join("\t"));
+    for i in 0..table.rows.len() {
+        let cells = table.row(i).unwrap();
+        for (i, cell) in cells.iter().enumerate() {
+            if i > 0 {
+                print!("\t");
+            }
+            match cell {
+                Cell::Text(s) | Cell::Date(s) => print!("{s}"),
+                Cell::Amount { value, unit } => print!("{value} {unit}"),
+                Cell::Number(n) => print!("{n}"),
+                Cell::Empty => {}
+            }
+        }
+        println!();
+    }
+}

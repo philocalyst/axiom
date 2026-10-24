@@ -1,0 +1,926 @@
+use crate::scalar::{Day, Money, Quantity, Span as CalendarSpan};
+use axiom_syntax::Span;
+use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+use string_interner::{DefaultStringInterner, Symbol, symbol::SymbolU32};
+
+#[derive(
+    Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize,
+)]
+pub struct Sym(pub u32);
+/// The tag is part of identity: a party, purpose, kind and promise may share
+/// their spelling without aliasing one another. Each namespace owns one packed
+/// string arena; looking up a symbol allocates nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Namespace {
+    Value = 0,
+    Kind = 1,
+    Purpose = 2,
+    Contract = 3,
+}
+impl Sym {
+    pub const fn namespace(self) -> Namespace {
+        match self.0 >> 30 {
+            0 => Namespace::Value,
+            1 => Namespace::Kind,
+            2 => Namespace::Purpose,
+            _ => Namespace::Contract,
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub struct Names {
+    spaces: [DefaultStringInterner; 4],
+}
+impl Default for Names {
+    fn default() -> Self {
+        let mut names = Self {
+            spaces: std::array::from_fn(|_| DefaultStringInterner::default()),
+        };
+        names.intern("");
+        names
+    }
+}
+impl Names {
+    pub fn intern(&mut self, text: &str) -> Sym {
+        self.intern_in(Namespace::Value, text)
+    }
+    pub fn intern_in(&mut self, namespace: Namespace, text: &str) -> Sym {
+        let index = self.spaces[namespace as usize]
+            .get_or_intern(text)
+            .to_usize();
+        assert!(index < (1 << 30), "symbol arena exhausted");
+        Sym((namespace as u32) << 30 | index as u32)
+    }
+    pub fn get_in(&self, namespace: Namespace, text: &str) -> Option<Sym> {
+        self.spaces[namespace as usize]
+            .get(text)
+            .map(|s| Sym((namespace as u32) << 30 | s.to_usize() as u32))
+    }
+    pub fn get(&self, text: &str) -> Option<Sym> {
+        [
+            Namespace::Value,
+            Namespace::Kind,
+            Namespace::Purpose,
+            Namespace::Contract,
+        ]
+        .into_iter()
+        .find_map(|namespace| self.get_in(namespace, text))
+    }
+    pub fn text(&self, sym: Sym) -> &str {
+        self.spaces[(sym.0 >> 30) as usize]
+            .resolve(SymbolU32::try_from_usize((sym.0 & 0x3fffffff) as usize).unwrap())
+            .unwrap_or("")
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (Sym, &str)> {
+        self.spaces
+            .iter()
+            .enumerate()
+            .flat_map(|(namespace, space)| {
+                space
+                    .iter()
+                    .map(move |(s, t)| (Sym((namespace as u32) << 30 | s.to_usize() as u32), t))
+            })
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Source {
+    pub path: String,
+    pub text: Arc<str>,
+}
+impl Source {
+    pub fn new(path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
+        Self {
+            path: path.into(),
+            text: text.into(),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct Location {
+    pub file: u32,
+    pub span: Span,
+}
+#[derive(
+    Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize,
+)]
+pub struct Anchor(pub [u8; 16]);
+impl std::fmt::Display for Anchor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for b in self.0 {
+            write!(f, "{b:02x}")?;
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Error,
+    Warning,
+    Information,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Code {
+    Syntax,
+    Duplicate,
+    UnknownName,
+    AmbiguousName,
+    UnknownProperty,
+    InvalidDate,
+    InvalidAmount,
+    UnitMismatch,
+    MissingPrice,
+    Overflow,
+    Insufficient,
+    AmbiguousLot,
+    Assertion,
+    Inference,
+    Law,
+    Cycle,
+    Missed,
+    OverBudget,
+    Restricted,
+    StaleEdit,
+    Unsupported,
+    WrongKind,
+    MissingRole,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Fix {
+    pub title: String,
+    pub edits: Vec<FileEdit>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileEdit {
+    pub file: u32,
+    #[serde(flatten)]
+    pub edit: axiom_syntax::Edit,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub code: Code,
+    pub severity: Severity,
+    pub message: String,
+    pub location: Location,
+    pub related: Vec<Location>,
+    pub fixes: Vec<Fix>,
+}
+impl Diagnostic {
+    pub fn error(code: Code, location: Location, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+            location,
+            related: Vec::new(),
+            fixes: Vec::new(),
+        }
+    }
+    pub fn warning(mut self) -> Self {
+        self.severity = Severity::Warning;
+        self
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Sort {
+    Account,
+    Entity,
+    Asset,
+    Commodity,
+    Measure,
+    Purpose,
+    Kind,
+    Contract,
+    Gauge,
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Relief {
+    #[default]
+    Fifo,
+    Lifo,
+    Hifo,
+    ProRata,
+    Exact,
+}
+#[derive(Clone, Debug)]
+pub struct Definition {
+    pub name: Sym,
+    pub kind: Sym,
+    pub sort: Sort,
+    pub location: Location,
+    pub anchor: Anchor,
+    pub properties: BTreeMap<Sym, Property>,
+    pub slots: Vec<crate::schema::Slot>,
+}
+#[derive(Clone, Debug)]
+pub struct Property {
+    pub value: String,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub struct Commodity {
+    pub name: Sym,
+    pub precision: u32,
+    pub measure: bool,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Mode {
+    Posted,
+    Pending,
+    Planned,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum Action {
+    Opening,
+    Transfer,
+    Compound(u32),
+    Exchange,
+    Assert,
+    Price,
+    Measure,
+    Claim,
+    Settle,
+    Void,
+    Returned,
+    Split,
+    Keep,
+    Change,
+    End,
+    Waive,
+    Filed,
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ExchangeKind {
+    #[default]
+    Sell,
+    Buy,
+    Direct,
+}
+/// What a statement authorizes when the observed balance differs from the book.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Gap {
+    #[default]
+    Refused,
+    Unexplained,
+    Via(Sym),
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub enum Codes {
+    #[default]
+    None,
+    One(Sym),
+    Many(Arc<[Sym]>),
+}
+impl Codes {
+    pub fn push(&mut self, code: Sym) {
+        *self = match self {
+            Self::None => Self::One(code),
+            Self::One(first) => Self::Many(Arc::from([*first, code])),
+            Self::Many(codes) => Self::Many(codes.iter().copied().chain([code]).collect()),
+        };
+    }
+}
+impl std::ops::Deref for Codes {
+    type Target = [Sym];
+    fn deref(&self) -> &[Sym] {
+        match self {
+            Self::None => &[],
+            Self::One(code) => std::slice::from_ref(code),
+            Self::Many(codes) => codes,
+        }
+    }
+}
+/// Codes are built by the compiler and shared by every occurrence. The usual
+/// zero/one case owns no allocation; cloning even a long list only shares it.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub day: Day,
+    pub action: Action,
+    pub from: Sym,
+    pub to: Sym,
+    pub quantity: Option<Quantity>,
+    pub received: Option<Quantity>,
+    pub price: Option<Quantity>,
+    pub basis: Option<Quantity>,
+    pub acquired: Option<Day>,
+    pub purpose: Sym,
+    pub object: Sym,
+    pub owner: Sym,
+    pub tie: Sym,
+    pub codes: Codes,
+    pub description: Sym,
+    pub mode: Mode,
+    pub due: Option<Day>,
+    pub covers: Option<(Day, Day)>,
+    pub selector: Sym,
+    pub location: Location,
+    pub anchor: Anchor,
+    pub cause: Option<Anchor>,
+    pub exchange: ExchangeKind,
+    pub gap: Gap,
+    pub unknown: bool,
+    pub reversal: bool,
+    pub waived: bool,
+    pub period_end: bool,
+}
+impl Event {
+    pub fn at(day: Day, from: Sym, action: Action, location: Location, anchor: Anchor) -> Self {
+        Self {
+            day,
+            action,
+            from,
+            to: Sym(0),
+            quantity: None,
+            received: None,
+            price: None,
+            basis: None,
+            acquired: None,
+            purpose: Sym(0),
+            object: Sym(0),
+            owner: Sym(0),
+            tie: Sym(0),
+            codes: Codes::default(),
+            description: Sym(0),
+            mode: Mode::Posted,
+            due: None,
+            covers: None,
+            selector: Sym(0),
+            location,
+            anchor,
+            cause: None,
+            exchange: ExchangeKind::Sell,
+            gap: Gap::Refused,
+            unknown: false,
+            reversal: false,
+            waived: false,
+            period_end: false,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Cadence {
+    Days(u32),
+    Months(u32),
+    TwiceMonthly,
+}
+#[derive(Clone, Debug)]
+pub struct Promise {
+    pub name: Sym,
+    pub party: Sym,
+    pub holding: Sym,
+    pub amount: Quantity,
+    pub incoming: bool,
+    pub cadence: Cadence,
+    pub days: SmallVec<[u8; 2]>,
+    pub start: Day,
+    pub end: Day,
+    pub purpose: Sym,
+    pub grace: CalendarSpan,
+    pub location: Location,
+    pub anchor: Anchor,
+    pub template: Option<u32>,
+    pub loan: Option<Loan>,
+    pub rising: Money,
+}
+impl Promise {
+    /// Iterate from an arithmetic index into the schedule. Neither a long time
+    /// span nor a forecast allocates a vector of calendar occurrences.
+    pub fn due_days(&self, from: Day, until: Day) -> Occurrences<'_> {
+        Occurrences::new(self, from, until)
+    }
+}
+pub struct Occurrences<'a> {
+    promise: &'a Promise,
+    from: Day,
+    until: Day,
+    next: Option<Day>,
+    month: i32,
+    slot: usize,
+    last: Option<Day>,
+}
+impl<'a> Occurrences<'a> {
+    fn new(promise: &'a Promise, from: Day, until: Day) -> Self {
+        let from = from.max(promise.start);
+        let until = until.min(promise.end);
+        let next = if let Cadence::Days(step) = promise.cadence {
+            if step == 0 {
+                None
+            } else {
+                let elapsed = (from.0 as i64 - promise.start.0 as i64).max(0);
+                let count = (elapsed + step as i64 - 1) / step as i64;
+                promise.start.add_days(count * step as i64)
+            }
+        } else {
+            None
+        };
+        let step = match promise.cadence {
+            Cadence::Months(step) => step.max(1) as i32,
+            _ => 1,
+        };
+        let delta = (from.year() - promise.start.year()) * 12 + from.month() as i32
+            - promise.start.month() as i32;
+        Self {
+            promise,
+            from,
+            until,
+            next,
+            month: delta.max(0) / step * step,
+            slot: 0,
+            last: None,
+        }
+    }
+}
+impl Iterator for Occurrences<'_> {
+    type Item = Day;
+    fn next(&mut self) -> Option<Day> {
+        if self.from > self.until {
+            return None;
+        }
+        if let Cadence::Days(step) = self.promise.cadence {
+            let day = self.next.filter(|d| *d <= self.until)?;
+            self.next = day.add_days(step as i64);
+            return Some(day);
+        }
+        let step = match self.promise.cadence {
+            Cadence::Months(step) => step.max(1) as i32,
+            _ => 1,
+        };
+        if self.promise.days.is_empty() {
+            return None;
+        }
+        loop {
+            let base = self.promise.start.month_start().add_months(self.month)?;
+            if base > self.until {
+                return None;
+            }
+            let last = base
+                .add_months(1)
+                .and_then(|d| d.add_days(-1))
+                .unwrap_or(Day::MAX)
+                .day();
+            let raw = self.promise.days[self.slot];
+            let day = Day::ymd(
+                base.year(),
+                base.month(),
+                if raw == 0 { last } else { raw.min(last) },
+            )?;
+            self.slot += 1;
+            if self.slot == self.promise.days.len() {
+                self.slot = 0;
+                self.month = self.month.checked_add(step)?;
+            }
+            if day >= self.from && day <= self.until && self.last != Some(day) {
+                self.last = Some(day);
+                return Some(day);
+            }
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Loan {
+    pub principal: Money,
+    pub annual_rate: Money,
+    pub payments: u32,
+    pub originated: Day,
+    pub recast: bool,
+}
+impl Loan {
+    pub fn rate_at(&self, book: &Book, name: Sym, day: Day) -> Money {
+        match book.property_at(name, "at", day) {
+            Some(PropertyRef::Value(crate::expr::Value::Number(rate, Sym(0)))) => rate,
+            _ => self.annual_rate,
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Budget {
+    pub purpose: Sym,
+    pub limit: Quantity,
+    pub yearly: bool,
+    pub carries: bool,
+    pub location: Location,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Trigger {
+    In,
+    Out,
+    Gain,
+    Spend,
+    Post,
+    Month,
+    Year,
+    Always,
+    Date(Day),
+    By(Sym),
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Closing {
+    month: u8,
+    day: u8,
+}
+impl Closing {
+    pub fn parse(text: &str) -> Option<Self> {
+        let (month, day) = text.split_once('-')?;
+        let closing = Self {
+            month: month.parse().ok()?,
+            day: day.parse().ok()?,
+        };
+        Day::ymd(2000, closing.month, closing.day)?;
+        Some(closing)
+    }
+    pub fn after_year(self, year: i32) -> Option<Day> {
+        let year = year.checked_add(1)?;
+        Day::ymd(year, self.month, self.day).or_else(|| Day::ymd(year, self.month, 28))
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Rule {
+    pub scope: Sym,
+    pub anchor: Anchor,
+    pub name: Sym,
+    pub subject: Sym,
+    pub trigger: Trigger,
+    pub closing: Option<Closing>,
+    pub steps: Vec<RuleStep>,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub struct RuleStep {
+    pub kind: Instruction,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub enum Instruction {
+    When {
+        test: String,
+        unless: bool,
+    },
+    Let {
+        name: Sym,
+        expression: String,
+    },
+    Check {
+        test: String,
+        message: Option<Sym>,
+        warning: bool,
+        otherwise: std::ops::Range<usize>,
+    },
+    Count {
+        expression: String,
+        name: Sym,
+    },
+    Owe {
+        expression: String,
+        to: Sym,
+        purpose: Sym,
+        due: Option<String>,
+        penalty: bool,
+    },
+    Derive(DerivedFlow),
+    Consume(String),
+    Carry {
+        expression: String,
+        unit: String,
+        within: CalendarSpan,
+    },
+}
+impl Instruction {
+    /// One expression traversal serves compilation and legal dependency order.
+    pub fn expressions(&self) -> impl Iterator<Item = &str> {
+        match self {
+            Self::When { test, .. } | Self::Check { test, .. } => [Some(test.as_str()), None],
+            Self::Let { expression, .. }
+            | Self::Count { expression, .. }
+            | Self::Consume(expression) => [Some(expression.as_str()), None],
+            Self::Owe {
+                expression, due, ..
+            } => [Some(expression.as_str()), due.as_deref()],
+            Self::Derive(flow) => [Some(flow.amount.as_str()), None],
+            Self::Carry {
+                expression, unit, ..
+            } => [Some(expression.as_str()), Some(unit.as_str())],
+        }
+        .into_iter()
+        .flatten()
+    }
+}
+#[derive(Clone, Debug)]
+pub struct DerivedFlow {
+    pub from: Option<Sym>,
+    pub to: Option<Sym>,
+    pub amount: String,
+    pub purpose: Sym,
+    pub object: Sym,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub struct Parameter {
+    pub name: Sym,
+    pub rows: Vec<ParameterValue>,
+    /// Exact non-year keys select a year-sorted version run. Equal years retain
+    /// source order, so a later restatement replaces the earlier value.
+    pub variants: BTreeMap<Box<[Sym]>, Vec<(i32, u32)>>,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub enum ParameterValue {
+    Scalar(Term),
+    Schedule(Schedule),
+}
+pub use crate::schedule::Schedule;
+#[derive(Clone, Debug)]
+pub struct SourceFormat {
+    pub name: Sym,
+    pub fields: BTreeMap<String, String>,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub struct CodeRule {
+    pub patterns: Vec<String>,
+    pub on: Sym,
+    pub location: Location,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Reference {
+    pub name: Sym,
+    pub declaration: bool,
+    pub location: Location,
+}
+/// A changed term is elaborated once; ordinary numeric/date/name terms are Copy
+/// values, while compound property expressions retain their compiled source key.
+#[derive(Clone, Debug)]
+pub enum Term {
+    Value(crate::expr::Value),
+    Expression(String),
+}
+#[derive(Clone, Copy, Debug)]
+pub enum PropertyRef<'a> {
+    Value(crate::expr::Value),
+    Expression(&'a str),
+}
+impl<'a> PropertyRef<'a> {
+    fn inactive(self) -> bool {
+        matches!(
+            self,
+            Self::Value(crate::expr::Value::Bool(false)) | Self::Expression("false")
+        )
+    }
+    pub fn text(self, names: &'a Names) -> Option<&'a str> {
+        match self {
+            Self::Expression(text) => Some(text),
+            Self::Value(crate::expr::Value::Name(name)) => Some(names.text(name)),
+            _ => None,
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub struct Book {
+    pub sources: Vec<Source>,
+    pub libraries: Vec<&'static Source>,
+    pub scopes: Vec<Sym>,
+    pub imports: BTreeMap<Sym, Vec<Sym>>,
+    pub parameter_scope: BTreeMap<(Sym, Sym), Option<Sym>>,
+    pub formats: BTreeMap<Sym, SourceFormat>,
+    pub source_specs: BTreeMap<Sym, SourceFormat>,
+    pub code_rules: Vec<CodeRule>,
+    pub names: Names,
+    pub base: Sym,
+    pub definitions: BTreeMap<Sym, Definition>,
+    pub commodities: BTreeMap<Sym, Commodity>,
+    pub events: Vec<Event>,
+    pub flows: Vec<crate::flow::Flow>,
+    pub parts: Vec<crate::flow::Part>,
+    pub promises: Vec<Promise>,
+    pub budgets: Vec<Budget>,
+    pub rules: Vec<Rule>,
+    pub parameters: BTreeMap<Sym, Parameter>,
+    pub references: Vec<Reference>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub relaxed: bool,
+    pub expressions: BTreeMap<String, crate::expr::Program>,
+    pub taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
+    pub loan_names: BTreeSet<Sym>,
+    pub owners: BTreeSet<Sym>,
+    pub residences: Vec<crate::governance::Residence>,
+    pub governance: crate::governance::Index,
+    pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
+}
+impl Book {
+    pub fn source(&self, file: u32) -> Option<&Source> {
+        let file = file as usize;
+        self.sources.get(file).or_else(|| {
+            self.libraries
+                .get(file.checked_sub(self.sources.len())?)
+                .copied()
+        })
+    }
+    pub fn all_sources(&self) -> impl Iterator<Item = &Source> {
+        self.sources.iter().chain(self.libraries.iter().copied())
+    }
+    pub fn text(&self, name: Sym) -> &str {
+        self.names.text(name)
+    }
+    pub fn property(&self, name: Sym, key: &str) -> Option<&str> {
+        let key = self.names.get(key)?;
+        let mut current = name;
+        for _ in 0..=self.definitions.len() {
+            let def = self.definitions.get(&current)?;
+            if let Some(value) = def.properties.get(&key) {
+                return Some(&value.value);
+            }
+            if def.kind == current || def.kind == Sym(0) {
+                break;
+            }
+            current = def.kind;
+        }
+        None
+    }
+    pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef<'_>> {
+        self.property_run(name, self.names.get(key), day).1
+    }
+    fn property_run(
+        &self,
+        name: Sym,
+        key: Option<Sym>,
+        day: Day,
+    ) -> (Day, Option<PropertyRef<'_>>) {
+        let Some(key) = key else {
+            return (Day::MAX, None);
+        };
+        let mut through = Day::MAX;
+        let mut current = name;
+        for _ in 0..=self.definitions.len() {
+            if let Some(field) = self.terms.get(&(current, key)) {
+                let (end, value) = field.run_at(day);
+                through = through.min(end);
+                if let Some(layer) = value {
+                    return (
+                        through,
+                        Some(match &layer.value {
+                            Term::Value(value) => PropertyRef::Value(*value),
+                            Term::Expression(text) => PropertyRef::Expression(text),
+                        }),
+                    );
+                }
+            }
+            let Some(definition) = self.definitions.get(&current) else {
+                break;
+            };
+            if let Some(property) = definition.properties.get(&key) {
+                return (through, Some(PropertyRef::Expression(&property.value)));
+            }
+            if definition.kind == current || definition.kind == Sym(0) {
+                break;
+            }
+            current = definition.kind;
+        }
+        (through, None)
+    }
+    /// Effective constant runs across inherited and local terms. Hidden parent
+    /// changes do not split a run; a future local override still bounds a gap.
+    pub fn property_segments<'a>(
+        &'a self,
+        name: Sym,
+        key: &str,
+        from: Day,
+        until: Day,
+    ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef<'a>>)> + 'a {
+        let key = self.names.get(key);
+        let mut next = Some(from).filter(|day| *day <= until);
+        std::iter::from_fn(move || {
+            let from = next?;
+            let (through, value) = self.property_run(name, key, from);
+            let through = through.min(until);
+            next = through.add_days(1).filter(|day| *day <= until);
+            Some((from, through, value))
+        })
+    }
+    pub fn active_at(&self, subject: Sym, day: Day) -> bool {
+        !self
+            .property_at(subject, "active", day)
+            .is_some_and(PropertyRef::inactive)
+    }
+    pub fn scheduled_days<'a>(
+        &'a self,
+        promise: &'a Promise,
+        from: Day,
+        until: Day,
+    ) -> impl Iterator<Item = Day> + 'a {
+        self.property_segments(promise.name, "active", from, until)
+            .filter(|(_, _, value)| !value.is_some_and(PropertyRef::inactive))
+            .flat_map(move |(from, until, _)| promise.due_days(from, until))
+    }
+    /// Temporal control facts do not establish the journal's observation window.
+    pub fn observation_start(&self) -> Option<Day> {
+        self.events
+            .iter()
+            .find(|event| {
+                matches!(
+                    event.action,
+                    Action::Opening
+                        | Action::Transfer
+                        | Action::Compound(_)
+                        | Action::Exchange
+                        | Action::Assert
+                        | Action::Keep
+                        | Action::Claim
+                )
+            })
+            .map(|event| event.day)
+    }
+    pub fn promise_amount(&self, promise: &Promise, day: Day) -> Result<Quantity, Code> {
+        let mut amount = match self.property_at(promise.name, "amount", day) {
+            Some(PropertyRef::Value(crate::expr::Value::Number(value, unit))) => {
+                Quantity::new(value, unit)
+            }
+            _ => promise.amount,
+        };
+        if promise.rising > Money::ZERO && promise.start != Day::MIN {
+            let years = (day.year()
+                - promise.start.year()
+                - i32::from(
+                    (day.month(), day.day()) < (promise.start.month(), promise.start.day()),
+                ))
+            .max(0);
+            let factor = Money::ONE
+                .checked_add(promise.rising)
+                .ok_or(Code::Overflow)?;
+            for _ in 0..years {
+                amount.value = amount.value.checked_mul(factor).ok_or(Code::Overflow)?;
+            }
+            amount = amount.rounded(self.precision(amount.unit));
+        }
+        Ok(amount)
+    }
+    pub fn is_a(&self, name: Sym, ancestor: &str) -> bool {
+        if self.text(name) == ancestor {
+            return true;
+        }
+        let space = if name.namespace() == Namespace::Purpose {
+            Namespace::Purpose
+        } else {
+            Namespace::Kind
+        };
+        let target = self
+            .names
+            .get_in(space, ancestor)
+            .or_else(|| self.names.get_in(Namespace::Kind, ancestor));
+        let Some(target) = target.and_then(|s| self.taxonomy.get(&s)) else {
+            return false;
+        };
+        let kind = self.definitions.get(&name).map(|d| {
+            if matches!(d.sort, Sort::Kind | Sort::Purpose) {
+                name
+            } else {
+                d.kind
+            }
+        });
+        kind.and_then(|k| self.taxonomy.get(&k))
+            .is_some_and(|r| target.contains(&r.start))
+    }
+    pub fn precision(&self, unit: Sym) -> u32 {
+        self.commodities.get(&unit).map_or(2, |u| u.precision)
+    }
+    pub fn relief(&self, name: Sym) -> Relief {
+        match self.property(name, "select") {
+            Some("lifo") => Relief::Lifo,
+            Some("hifo") => Relief::Hifo,
+            Some("prorata") => Relief::ProRata,
+            Some("exact") => Relief::Exact,
+            _ => Relief::Fifo,
+        }
+    }
+    pub fn owner(&self, name: Sym) -> Sym {
+        if self.owners.contains(&name) {
+            return name;
+        }
+        self.property(name, "owner")
+            .and_then(|value| value.split_whitespace().next())
+            .and_then(|name| self.names.get_in(Namespace::Value, name))
+            .unwrap_or_else(|| self.names.get_in(Namespace::Value, "me").unwrap())
+    }
+    pub fn owned(&self, name: Sym) -> bool {
+        self.definitions
+            .get(&name)
+            .is_some_and(|d| matches!(d.sort, Sort::Account | Sort::Asset | Sort::Gauge))
+            || self.loan_names.contains(&name)
+            || self.owners.contains(&name)
+    }
+    pub fn revision(&self) -> String {
+        let mut hash = blake3::Hasher::new();
+        for source in &self.sources {
+            hash.update(&(source.path.len() as u64).to_le_bytes());
+            hash.update(source.path.as_bytes());
+            hash.update(&(source.text.len() as u64).to_le_bytes());
+            hash.update(source.text.as_bytes());
+        }
+        hash.finalize().to_hex().to_string()
+    }
+}

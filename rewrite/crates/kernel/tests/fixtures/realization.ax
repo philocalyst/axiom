@@ -1,0 +1,23 @@
+use std
+commodity ABC : security
+  precision 0
+account broker : brokerage
+  law observed
+    on gain
+    count proceeds as fetched
+    count basis as cost
+    count 1 USD as slices
+  law long
+    on gain
+    when held > 1y
+    count gain as long
+  law short
+    on gain
+    when held <= 1y
+    count gain as short
+account checking : bank
+opening 2026-01-01
+  broker 1 ABC basis 1 USD since 2024-01-01
+  broker 1 ABC basis 1 USD since 2025-01-01
+  broker 1 ABC basis 1 USD since 2026-01-01
+2026-02-01 broker 3 ABC -> checking 10 USD

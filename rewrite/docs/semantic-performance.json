@@ -1,0 +1,39 @@
+{
+  "workers": 4,
+  "repetitions": 3,
+  "includes": "process startup, source loading, compilation and forecast",
+  "cases": [
+    {
+      "case": "identical",
+      "paths": 4096,
+      "results_identical": true,
+      "baseline_seconds": [
+        6.7545827619997,
+        6.62027430299986,
+        8.948089473999971
+      ],
+      "candidate_seconds": [
+        0.03152745000079449,
+        0.028248403000361577,
+        0.028806586999962747
+      ],
+      "median_speedup": 234.48049440943612
+    },
+    {
+      "case": "varying",
+      "paths": 17,
+      "results_identical": true,
+      "baseline_seconds": [
+        0.004765589000271575,
+        0.00467796900011308,
+        0.004118036000363645
+      ],
+      "candidate_seconds": [
+        0.003725020999809203,
+        0.004331353999987186,
+        0.004086749000634882
+      ],
+      "median_speedup": 1.1446675583419368
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+[package]
+name = "axiom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+axiom-kernel = { workspace = true, features = ["parallel"] }
+axiom-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+rust_decimal.workspace = true
+blake3.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+lsp-server = "0.7"
+lsp-types = "0.97"
+ropey = "1.6"
+ignore = "0.4"
+git2 = { version = "0.20", default-features = false, features = ["https"] }
+csv = "1.4"
+regex = "1.12"
+anyhow = "1"
+ariadne = "0.5"
+url = "2"
+[dev-dependencies]
+tempfile = "3"
+[[bin]]
+name = "axiom"
+path = "src/main.rs"

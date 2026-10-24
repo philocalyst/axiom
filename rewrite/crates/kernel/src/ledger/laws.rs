@@ -1,0 +1,1515 @@
+//! Law occasions, compiled expression bindings and stack-safe derived effects.
+//! The parent fold alone owns parcel and balance mutations.
+use super::*;
+use crate::{
+    expr::{self, Environment, Value},
+    governance::Binding,
+};
+use rust_decimal::prelude::ToPrimitive;
+
+#[derive(Clone)]
+struct Occurrence {
+    holding: Sym,
+    supplied: std::ops::Range<usize>,
+}
+#[derive(Clone, Copy)]
+struct Occasion {
+    event: usize,
+    gain: Money,
+    realized: Option<usize>,
+    amount: Quantity,
+    depth: u16,
+}
+#[derive(Clone)]
+struct RuleFrame {
+    binding: Binding,
+    input: Occasion,
+    occurrence: Option<Occurrence>,
+}
+impl RuleFrame {
+    fn new(binding: Binding, input: Occasion, occurrence: Option<Occurrence>) -> Self {
+        Self {
+            binding,
+            input,
+            occurrence,
+        }
+    }
+}
+#[derive(Clone)]
+enum RuleTask {
+    Flush,
+    Law(RuleFrame),
+    Post { event: usize, depth: u16 },
+}
+#[derive(Clone, Default)]
+pub(super) struct RuleMachine {
+    tasks: Vec<RuleTask>,
+    events: Vec<Event>,
+    locals: Vec<(Sym, Value)>,
+    made: Vec<Event>,
+    fresh: Vec<(usize, u16)>,
+    parents: Vec<Option<(usize, usize)>>,
+}
+enum Selection {
+    Flow(Movement),
+    Contract(Sym, Occurrence),
+    Timed(Binding),
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Evaluation {
+    Commit,
+    Probe,
+}
+impl Fold<'_> {
+    pub(super) fn contract_rules(
+        &mut self,
+        promise: &Promise,
+        event: &Event,
+        supplied_from: usize,
+    ) -> Result<(), Fault> {
+        let occurrence = Occurrence {
+            holding: promise.holding,
+            supplied: supplied_from..self.run.postings.len(),
+        };
+        self.fire(
+            event,
+            Money::ZERO,
+            Selection::Contract(promise.name, occurrence),
+        )
+    }
+    pub(super) fn deadline(&mut self, event: &Event, binding: Binding) -> Result<(), Fault> {
+        self.fire(event, Money::ZERO, Selection::Timed(binding))
+    }
+    pub(super) fn rules(&mut self, event: &Event, movement: Movement) -> Result<(), Fault> {
+        self.fire(event, movement.gain, Selection::Flow(movement))
+    }
+    /// A permission is the same program, run in a nested transaction and
+    /// rewound. No second expression evaluator or grant-specific policy exists.
+    pub(super) fn permits_spend(&mut self, subject: Sym, event: &Event) -> Result<bool, Fault> {
+        let book = self.book;
+        let bindings = book.governance.places.get(&(Trigger::Spend, subject));
+        let mut locals = std::mem::take(&mut self.machine.locals);
+        let mut made = std::mem::take(&mut self.machine.made);
+        let mark = self.checkpoint();
+        let result = (|| {
+            for &binding in bindings
+                .into_iter()
+                .flatten()
+                .filter(|binding| binding.active(event.day))
+            {
+                let input = Occasion {
+                    event: 0,
+                    gain: Money::ZERO,
+                    realized: None,
+                    amount: event
+                        .quantity
+                        .unwrap_or(Quantity::new(Money::ZERO, book.base)),
+                    depth: 0,
+                };
+                self.apply_rule(
+                    &RuleFrame::new(binding, input, None),
+                    event,
+                    &mut locals,
+                    &mut made,
+                    Evaluation::Probe,
+                )?;
+            }
+            Ok(!self.run.diagnostics[mark.diagnostics..]
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error)
+                && !self
+                    .run
+                    .effects
+                    .since(mark.effects)
+                    .any(|effect| effect.kind == EffectKind::Penalty))
+        })();
+        self.rollback(mark);
+        locals.clear();
+        made.clear();
+        self.machine.locals = locals;
+        self.machine.made = made;
+        result
+    }
+    /// A law finishes before its cause's derived flows post. A flush barrier
+    /// collects offspring in source order, then visits descendants before
+    /// siblings. Reused arenas keep both ordering and lineage off the call stack.
+    fn fire(&mut self, event: &Event, gain: Money, selection: Selection) -> Result<(), Fault> {
+        if self.book.rules.is_empty() {
+            return Ok(());
+        }
+        let mut machine = std::mem::take(&mut self.machine);
+        machine.events.push(event.clone());
+        machine.parents.push(None);
+        machine.tasks.push(RuleTask::Flush);
+        match selection {
+            Selection::Contract(subject, occurrence) => {
+                for &binding in self
+                    .book
+                    .governance
+                    .contracts
+                    .get(&subject)
+                    .into_iter()
+                    .flatten()
+                    .rev()
+                {
+                    if self.book.rules[binding.rule].trigger == Trigger::Post
+                        && binding.active(event.day)
+                    {
+                        let input = Occasion {
+                            event: 0,
+                            gain,
+                            realized: None,
+                            amount: event
+                                .quantity
+                                .unwrap_or(Quantity::new(Money::ZERO, self.book.base)),
+                            depth: 0,
+                        };
+                        machine.tasks.push(RuleTask::Law(RuleFrame::new(
+                            binding,
+                            input,
+                            Some(occurrence.clone()),
+                        )));
+                    }
+                }
+            }
+            Selection::Flow(movement) => {
+                self.queue_rules(&mut machine.tasks, 0, event, &movement, 0)
+            }
+            Selection::Timed(binding) => {
+                let input = Occasion {
+                    event: 0,
+                    gain,
+                    realized: None,
+                    amount: Quantity::new(Money::ZERO, self.book.base),
+                    depth: 0,
+                };
+                machine
+                    .tasks
+                    .push(RuleTask::Law(RuleFrame::new(binding, input, None)));
+            }
+        }
+        let result = (|| {
+            while let Some(task) = machine.tasks.pop() {
+                match task {
+                    RuleTask::Law(frame) => {
+                        let parent = frame.input.event;
+                        self.apply_rule(
+                            &frame,
+                            &machine.events[parent],
+                            &mut machine.locals,
+                            &mut machine.made,
+                            Evaluation::Commit,
+                        )?;
+                        for derived in machine.made.drain(..) {
+                            let law = frame.binding.rule;
+                            if machine.parents[parent].is_some_and(|(_, previous)| previous == law)
+                            {
+                                continue; // A law does not derive from its own offspring.
+                            }
+                            let mut ancestor = machine.parents[parent];
+                            let mut cycle = false;
+                            while let Some((parent, previous)) = ancestor {
+                                if previous == law {
+                                    cycle = true;
+                                    break;
+                                }
+                                ancestor = machine.parents[parent];
+                            }
+                            if cycle || frame.input.depth >= 8 {
+                                self.run.diagnostics.push(Diagnostic::error(Code::Cycle, derived.location,
+                                    "derived flow lineage repeats a law or exceeds eight generations"));
+                                continue;
+                            }
+                            let event = machine.events.len();
+                            machine.events.push(derived);
+                            machine.parents.push(Some((parent, law)));
+                            machine.fresh.push((event, frame.input.depth + 1));
+                        }
+                    }
+                    RuleTask::Flush => {
+                        machine.tasks.extend(
+                            machine
+                                .fresh
+                                .drain(..)
+                                .rev()
+                                .map(|(event, depth)| RuleTask::Post { event, depth }),
+                        );
+                    }
+                    RuleTask::Post { event, depth } => {
+                        if let std::borrow::Cow::Owned(oriented) = oriented(&machine.events[event])?
+                        {
+                            machine.events[event] = oriented;
+                        }
+                        if let Some(movement) = self.post_movement(&machine.events[event])? {
+                            machine.tasks.push(RuleTask::Flush);
+                            self.queue_rules(
+                                &mut machine.tasks,
+                                event,
+                                &machine.events[event],
+                                &movement,
+                                depth,
+                            );
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        machine.tasks.clear();
+        machine.events.clear();
+        machine.locals.clear();
+        machine.made.clear();
+        machine.fresh.clear();
+        machine.parents.clear();
+        self.machine = machine;
+        result
+    }
+    fn queue_rules(
+        &self,
+        tasks: &mut Vec<RuleTask>,
+        event_index: usize,
+        event: &Event,
+        movement: &Movement,
+        depth: u16,
+    ) {
+        let quantity = event
+            .quantity
+            .unwrap_or(Quantity::new(Money::ZERO, self.book.base));
+        let input = Occasion {
+            event: event_index,
+            gain: movement.gain,
+            realized: None,
+            amount: quantity,
+            depth,
+        };
+        let (out, incoming) = if event.action == Action::Exchange {
+            event
+                .quantities(|unit| self.book.precision(unit))
+                .expect("validated posting")
+        } else {
+            (quantity, quantity)
+        };
+        // Reversed stack order: leave, realize each slice, arrive, touch, spend,
+        // invariants, then the flush barrier lets offspring post.
+        for trigger in [
+            Trigger::Always,
+            Trigger::Spend,
+            Trigger::Post,
+            Trigger::In,
+            Trigger::Gain,
+            Trigger::Out,
+        ] {
+            if trigger == Trigger::Gain {
+                for realized in movement.realizations.clone().rev() {
+                    let slice = &self.run.realizations[realized];
+                    self.queue_trigger(
+                        tasks,
+                        event,
+                        Occasion {
+                            gain: slice.gain,
+                            amount: slice.quantity,
+                            realized: Some(realized),
+                            ..input
+                        },
+                        trigger,
+                    );
+                }
+            } else if trigger == Trigger::Spend {
+                let start = tasks.len();
+                for &(subject, amount) in &movement.spent {
+                    for &binding in self
+                        .book
+                        .governance
+                        .places
+                        .get(&(trigger, subject))
+                        .into_iter()
+                        .flatten()
+                    {
+                        self.queue_binding(
+                            tasks,
+                            binding,
+                            Occasion { amount, ..input },
+                            event,
+                            trigger,
+                        );
+                    }
+                }
+                sort_tasks(&mut tasks[start..]);
+            } else {
+                self.queue_trigger(
+                    tasks,
+                    event,
+                    Occasion {
+                        amount: if trigger == Trigger::In {
+                            incoming
+                        } else {
+                            out
+                        },
+                        ..input
+                    },
+                    trigger,
+                );
+            }
+        }
+    }
+    fn queue_trigger(
+        &self,
+        tasks: &mut Vec<RuleTask>,
+        event: &Event,
+        input: Occasion,
+        trigger: Trigger,
+    ) {
+        let book = self.book;
+        let start = tasks.len();
+        let endpoints = match trigger {
+            Trigger::In => [event.to, Sym(0), Sym(0), Sym(0)],
+            Trigger::Out | Trigger::Gain => [event.from, Sym(0), Sym(0), Sym(0)],
+            Trigger::Post => [event.from, event.to, event.purpose, event.object],
+            _ => [event.from, event.to, Sym(0), Sym(0)],
+        };
+        for (slot, endpoint) in endpoints.into_iter().enumerate() {
+            if endpoint == Sym(0) || endpoints[..slot].contains(&endpoint) {
+                continue;
+            }
+            for &binding in book
+                .governance
+                .places
+                .get(&(trigger, endpoint))
+                .into_iter()
+                .flatten()
+            {
+                self.queue_binding(tasks, binding, input, event, trigger);
+            }
+        }
+        let source = if book.owned(event.from) {
+            book.owner(event.from)
+        } else {
+            event.owner
+        };
+        let target = if book.owned(event.to) {
+            book.owner(event.to)
+        } else {
+            event.owner
+        };
+        let owners = match trigger {
+            Trigger::In => [target, Sym(0)],
+            Trigger::Out | Trigger::Gain => [source, Sym(0)],
+            _ => [source, target],
+        };
+        for (slot, owner) in owners.into_iter().enumerate() {
+            if owner == Sym(0) || owners[..slot].contains(&owner) {
+                continue;
+            }
+            for &binding in book
+                .governance
+                .owners
+                .get(&(trigger, owner))
+                .into_iter()
+                .flatten()
+            {
+                self.queue_binding(tasks, binding, input, event, trigger);
+            }
+        }
+        sort_tasks(&mut tasks[start..]);
+        let mut write = start;
+        for read in start..tasks.len() {
+            let duplicate = write > start
+                && matches!((&tasks[write - 1], &tasks[read]),
+                (RuleTask::Law(a), RuleTask::Law(b)) if a.binding.rule == b.binding.rule && a.binding.subject == b.binding.subject);
+            if !duplicate {
+                tasks.swap(write, read);
+                write += 1;
+            }
+        }
+        tasks.truncate(write);
+    }
+    fn queue_binding(
+        &self,
+        tasks: &mut Vec<RuleTask>,
+        mut binding: Binding,
+        input: Occasion,
+        event: &Event,
+        trigger: Trigger,
+    ) {
+        let window = event.covers.unwrap_or((event.day, event.day));
+        if !binding.overlaps(window.0, window.1) {
+            return;
+        }
+        if binding.subject == Sym(0) {
+            binding.subject = self.book.governance.household(event.owner, event.day);
+        }
+        if matches!(trigger, Trigger::In | Trigger::Out)
+            && self.book.contains(binding.subject, event.from, event.day)
+            && self.book.contains(binding.subject, event.to, event.day)
+        {
+            return;
+        }
+        tasks.push(RuleTask::Law(RuleFrame::new(binding, input, None)));
+    }
+    fn apply_rule(
+        &mut self,
+        frame: &RuleFrame,
+        event: &Event,
+        locals: &mut Vec<(Sym, Value)>,
+        made: &mut Vec<Event>,
+        evaluation: Evaluation,
+    ) -> Result<(), Fault> {
+        let book = self.book;
+        let rule = &book.rules[frame.binding.rule];
+        let (gain, subject, occurrence) = (
+            frame.input.gain,
+            frame.binding.subject,
+            frame.occurrence.as_ref(),
+        );
+        locals.clear();
+        let evaluate = |text: &str, locals: &[(Sym, Value)], run: &Run| {
+            expr::evaluate(
+                text,
+                &Context {
+                    book,
+                    run,
+                    realized: frame
+                        .input
+                        .realized
+                        .and_then(|index| run.realizations.get(index)),
+                    event,
+                    gain,
+                    subject,
+                    amount: frame.input.amount,
+                    occurrence,
+                    scope: rule.scope,
+                    locals,
+                    depth: std::cell::Cell::new(0),
+                },
+            )
+        };
+        let mut next = 0;
+        while next < rule.steps.len() {
+            let step = next;
+            next += 1;
+            let instruction = &rule.steps[step];
+            match &instruction.kind {
+                Instruction::When { test, unless } => {
+                    match evaluate(test, locals, &self.run).and_then(Value::truth) {
+                        Ok(value) if value != *unless => {}
+                        Ok(_) => break,
+                        Err(error) => {
+                            self.rule_error(rule, error.to_string());
+                            break;
+                        }
+                    }
+                }
+                Instruction::Let { name, expression } => {
+                    match evaluate(expression, locals, &self.run) {
+                        Ok(value) => locals.push((*name, value)),
+                        Err(error) => {
+                            self.rule_error(rule, error.to_string());
+                            break;
+                        }
+                    }
+                }
+                Instruction::Check {
+                    test,
+                    otherwise,
+                    warning,
+                    message,
+                } => match evaluate(test, locals, &self.run).and_then(Value::truth) {
+                    Ok(true) => next = otherwise.end,
+                    Ok(false) => {
+                        if !otherwise.is_empty() {
+                            continue;
+                        }
+                        let quantity = event.quantity.map_or(Money::ZERO, |q| q.value);
+                        let message = message
+                            .map(|name| book.text(name).to_owned())
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "{}: {test} is false (amount {quantity}, gain {gain})",
+                                    book.text(rule.name)
+                                )
+                            });
+                        let mut diagnostic = Diagnostic::error(Code::Law, event.location, message);
+                        diagnostic.related.push(instruction.location);
+                        if *warning
+                            || evaluation == Evaluation::Commit && (book.relaxed || event.waived)
+                        {
+                            diagnostic = diagnostic.warning();
+                        }
+                        self.run.diagnostics.push(diagnostic);
+                    }
+                    Err(error) => {
+                        next = otherwise.end;
+                        self.rule_error(rule, error.to_string());
+                    }
+                },
+                Instruction::Count { expression, name } => {
+                    match evaluate(expression, locals, &self.run) {
+                        Ok(Value::Number(value, unit)) => {
+                            let unit = if unit == Sym(0) { book.base } else { unit };
+                            let mark = self.checkpoint();
+                            if let Err(fault) = self.count(
+                                rule,
+                                event,
+                                subject,
+                                step,
+                                *name,
+                                Quantity::new(value, unit),
+                            ) {
+                                self.rollback(mark);
+                                self.run.diagnostics.push(Diagnostic::error(
+                                    fault.code,
+                                    rule.location,
+                                    fault.message,
+                                ));
+                            }
+                        }
+                        Ok(_) => {
+                            self.rule_error(rule, "count requires a numeric expression".into())
+                        }
+                        Err(error) => self.rule_error(rule, error.to_string()),
+                    }
+                }
+                Instruction::Owe {
+                    expression,
+                    to,
+                    purpose,
+                    due,
+                    penalty,
+                } => match evaluate(expression, locals, &self.run) {
+                    Ok(Value::Number(value, unit)) => {
+                        let unit = if unit == Sym(0) { book.base } else { unit };
+                        let quantity = Quantity::new(value, unit).rounded(book.precision(unit));
+                        let purpose = if *purpose == Sym(0) {
+                            rule.name
+                        } else {
+                            *purpose
+                        };
+                        if quantity.value.is_zero() {
+                            continue;
+                        }
+                        let due = match due {
+                            Some(text) => match evaluate(text, locals, &self.run) {
+                                Ok(Value::Date(day)) => day,
+                                Ok(_) => {
+                                    self.rule_error(
+                                        rule,
+                                        "an obligation deadline must be a date".into(),
+                                    );
+                                    continue;
+                                }
+                                Err(error) => {
+                                    self.rule_error(rule, error.to_string());
+                                    continue;
+                                }
+                            },
+                            None => event.day,
+                        };
+                        if *penalty {
+                            let mut note = Diagnostic::error(
+                                Code::Law,
+                                event.location,
+                                format!(
+                                    "{} {} {} to {} as {}, due {due}",
+                                    quantity.value,
+                                    book.text(unit),
+                                    if event.waived {
+                                        "would be owed"
+                                    } else {
+                                        "owed"
+                                    },
+                                    book.text(*to),
+                                    book.text(purpose)
+                                ),
+                            );
+                            note.severity = Severity::Information;
+                            note.related.push(instruction.location);
+                            self.run.diagnostics.push(note);
+                            if event.waived && evaluation == Evaluation::Commit {
+                                continue;
+                            }
+                        }
+                        let mut hash = blake3::Hasher::new();
+                        hash.update(&rule.anchor.0);
+                        hash.update(&event.anchor.0);
+                        hash.update(book.text(subject).as_bytes());
+                        hash.update(&[subject.namespace() as u8]);
+                        hash.update(&(step as u64).to_le_bytes());
+                        hash.update(&event.day.0.to_le_bytes());
+                        let mut id = [0; 16];
+                        id.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+                        let anchor = Anchor(id);
+                        let owner = binding_owner(book, event, subject);
+                        let recognized = event.covers.map_or(event.day, |window| window.0);
+                        self.run.effects.push(Effect {
+                            anchor,
+                            cause: Some(event.anchor),
+                            day: recognized,
+                            occurred: event.day,
+                            year: recognized.year(),
+                            owner,
+                            scope: rule.scope,
+                            kind: if *penalty {
+                                EffectKind::Penalty
+                            } else {
+                                EffectKind::Owe
+                            },
+                            law: rule.anchor,
+                            step: step as u32,
+                            rule: rule.name,
+                            quantity,
+                            to: *to,
+                            purpose,
+                            location: rule.location,
+                        });
+                        let (debtor, creditor) = if value < Money::ZERO {
+                            (*to, owner)
+                        } else {
+                            (owner, *to)
+                        };
+                        self.run.claims.push(Claim {
+                            anchor,
+                            debtor,
+                            creditor,
+                            amount: Quantity::new(quantity.value.abs(), unit),
+                            remaining: quantity.value.abs(),
+                            due,
+                            made: event.day,
+                            purpose,
+                            codes: Codes::One(rule.name),
+                            location: rule.location,
+                        });
+                    }
+                    Ok(_) => self.rule_error(rule, "owe requires an amount".into()),
+                    Err(error) => self.rule_error(rule, error.to_string()),
+                },
+                Instruction::Derive(flow) => {
+                    let derived = {
+                        let context = Context {
+                            book,
+                            run: &self.run,
+                            realized: frame
+                                .input
+                                .realized
+                                .and_then(|index| self.run.realizations.get(index)),
+                            event,
+                            gain,
+                            subject,
+                            amount: frame.input.amount,
+                            occurrence,
+                            scope: rule.scope,
+                            locals,
+                            depth: std::cell::Cell::new(0),
+                        };
+                        (|| {
+                            let from = context.endpoint(flow.from)?;
+                            let to = context.endpoint(flow.to)?;
+                            if !book.owned(from) && !book.owned(to) {
+                                return Ok(None);
+                            }
+                            let amount = expr::evaluate(&flow.amount, &context)?;
+                            let unit = if amount.unit() == Sym(0) {
+                                book.base
+                            } else {
+                                amount.unit()
+                            };
+                            let mut hash = blake3::Hasher::new();
+                            hash.update(&rule.anchor.0);
+                            hash.update(&event.anchor.0);
+                            hash.update(&(step as u64).to_le_bytes());
+                            let mut anchor = Anchor::default();
+                            anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+                            let mut derived =
+                                Event::at(event.day, from, Action::Transfer, flow.location, anchor);
+                            derived.to = to;
+                            derived.quantity = Some(
+                                Quantity::new(amount.number()?, unit).rounded(book.precision(unit)),
+                            );
+                            derived.purpose = if flow.purpose == Sym(0) {
+                                event.purpose
+                            } else {
+                                flow.purpose
+                            };
+                            derived.object = if flow.object == Sym(0) {
+                                event.object
+                            } else {
+                                flow.object
+                            };
+                            derived.owner = context.owner();
+                            derived.cause = Some(event.anchor);
+                            Ok::<_, expr::Error>(Some(derived))
+                        })()
+                    };
+                    match derived {
+                        Ok(Some(derived)) => made.push(derived),
+                        Ok(None) => {}
+                        Err(error) => self.rule_error(rule, error.to_string()),
+                    }
+                }
+                Instruction::Consume(_) => {
+                    self.run.diagnostics.push(Diagnostic::error(
+                        Code::Unsupported,
+                        rule.location,
+                        "asset consumption is not implemented in this revision",
+                    ));
+                }
+                Instruction::Carry {
+                    expression,
+                    unit,
+                    within,
+                } => {
+                    let request = (|| {
+                        let amount = evaluate(expression, locals, &self.run)?;
+                        let Value::Name(unit) = evaluate(unit, locals, &self.run)? else {
+                            return Err(expr::Error::Type("carry needs a commodity"));
+                        };
+                        let realized = frame
+                            .input
+                            .realized
+                            .ok_or(expr::Error::Type("carry needs a realized parcel loss"))?;
+                        Ok((
+                            realized,
+                            Quantity::new(
+                                amount.number()?,
+                                if amount.unit() == Sym(0) {
+                                    book.base
+                                } else {
+                                    amount.unit()
+                                },
+                            ),
+                            unit,
+                        ))
+                    })();
+                    match request {
+                        Ok((realized, amount, unit)) => {
+                            let mark = self.checkpoint();
+                            if let Err(fault) = self.carry_loss(
+                                rule,
+                                event,
+                                step,
+                                super::carry::Loss {
+                                    realized,
+                                    amount,
+                                    unit,
+                                    within: *within,
+                                },
+                            ) {
+                                self.rollback(mark);
+                                self.run.diagnostics.push(Diagnostic::error(
+                                    fault.code,
+                                    instruction.location,
+                                    fault.message,
+                                ));
+                            }
+                        }
+                        Err(error) => self.rule_error(rule, error.to_string()),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    fn rule_error(&mut self, rule: &Rule, message: String) {
+        self.run.diagnostics.push(Diagnostic::error(
+            Code::Law,
+            rule.location,
+            format!("{}: {message}", self.book.text(rule.name)),
+        ));
+    }
+    fn count(
+        &mut self,
+        rule: &Rule,
+        event: &Event,
+        subject: Sym,
+        step: usize,
+        line: Sym,
+        quantity: Quantity,
+    ) -> Result<(), Fault> {
+        use crate::recognition::{Measure, Recognition};
+        if quantity.value.is_zero() {
+            return Ok(());
+        }
+        let owner = binding_owner(self.book, event, subject);
+        let base = self.value(quantity, event.day)?;
+        let measure =
+            Measure::covered(event.day, Quantity::new(base, self.book.base), event.covers);
+        let (from, until) = event.covers.unwrap_or((event.day, event.day));
+        if from > until {
+            return Err(Fault::new(
+                Code::InvalidDate,
+                "count recognition ends before it starts",
+            ));
+        }
+        for year in from.year()..=until.year() {
+            let first = Day::ymd(year, 1, 1).unwrap();
+            let last = Day::ymd(year, 12, 31).unwrap();
+            let value = measure
+                .recognize(
+                    first,
+                    last,
+                    Recognition::AccrualRounded,
+                    self.book.precision(self.book.base),
+                    |quantity, _| Some(quantity.value),
+                )
+                .map_err(|code| Fault::new(code, "count allocation failed"))?;
+            if value.is_zero() {
+                continue;
+            }
+            self.add_tally(
+                TallyKey {
+                    owner,
+                    year,
+                    line,
+                    scope: rule.scope,
+                },
+                value,
+            )?;
+            if self
+                .book
+                .definitions
+                .get(&subject)
+                .is_some_and(|definition| {
+                    matches!(definition.sort, Sort::Account | Sort::Asset | Sort::Gauge)
+                })
+                && let Some(household) = self.book.governance.member(owner, event.day)
+            {
+                self.add_tally(
+                    TallyKey {
+                        owner: household,
+                        year,
+                        line,
+                        scope: rule.scope,
+                    },
+                    value,
+                )?;
+            }
+            let mut hash = blake3::Hasher::new();
+            hash.update(&rule.anchor.0);
+            hash.update(&event.anchor.0);
+            hash.update(self.book.text(subject).as_bytes());
+            hash.update(&[subject.namespace() as u8]);
+            hash.update(&(step as u64).to_le_bytes());
+            hash.update(&year.to_le_bytes());
+            let mut anchor = Anchor::default();
+            anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+            self.run.effects.push(Effect {
+                anchor,
+                cause: Some(event.anchor),
+                day: from.max(first),
+                occurred: event.day,
+                owner,
+                year,
+                scope: rule.scope,
+                kind: EffectKind::Count,
+                law: rule.anchor,
+                step: step as u32,
+                rule: rule.name,
+                quantity: Quantity::new(value, self.book.base),
+                to: Sym(0),
+                purpose: line,
+                location: rule.location,
+            });
+        }
+        Ok(())
+    }
+    fn add_tally(&mut self, key: TallyKey, value: Money) -> Result<(), Fault> {
+        let previous = self.run.tallies.get(&key).copied();
+        let next = previous
+            .unwrap_or_default()
+            .checked_add(value)
+            .ok_or_else(Fault::overflow)?;
+        self.undo.push(Undo::Tally(key, previous));
+        self.run.tallies.insert(key, next);
+        Ok(())
+    }
+}
+
+struct Context<'a> {
+    book: &'a Book,
+    run: &'a Run,
+    realized: Option<&'a Realization>,
+    event: &'a Event,
+    gain: Money,
+    subject: Sym,
+    amount: Quantity,
+    occurrence: Option<&'a Occurrence>,
+    locals: &'a [(Sym, Value)],
+    scope: Sym,
+    depth: std::cell::Cell<u16>,
+}
+impl Context<'_> {
+    fn endpoint(&self, name: Option<Sym>) -> Result<Sym, expr::Error> {
+        let endpoint = if let Some(name) = name {
+            let text = self.book.text(name);
+            let value = match text {
+                "self" => Value::Name(self.subject),
+                "owner" => Value::Name(self.owner()),
+                "from" => Value::Name(self.event.from),
+                "to" => Value::Name(self.event.to),
+                _ if self
+                    .book
+                    .property_at(self.subject, text, self.event.day)
+                    .is_some() =>
+                {
+                    self.property(self.subject, text)?
+                }
+                _ => Value::Name(name),
+            };
+            match value {
+                Value::Name(name) => name,
+                _ => {
+                    return Err(expr::Error::Type(
+                        "a flow endpoint must name a party or holding",
+                    ));
+                }
+            }
+        } else {
+            self.occurrence
+                .map_or(self.subject, |occurrence| occurrence.holding)
+        };
+        if let Some(occurrence) = self.occurrence
+            && (endpoint == self.owner() || endpoint == self.subject)
+        {
+            return Ok(occurrence.holding);
+        }
+        Ok(endpoint)
+    }
+    fn owner(&self) -> Sym {
+        binding_owner(self.book, self.event, self.subject)
+    }
+    fn property(&self, subject: Sym, name: &str) -> Result<Value, expr::Error> {
+        match self.book.property_at(subject, name, self.event.day) {
+            Some(PropertyRef::Value(value)) => Ok(value),
+            Some(PropertyRef::Expression(text)) => expr::evaluate(text, self),
+            None => Err(expr::Error::Unknown(format!(
+                "{}.{name}",
+                self.book.text(subject)
+            ))),
+        }
+    }
+    fn quantity(&self) -> Quantity {
+        self.amount
+    }
+    fn year(&self) -> i32 {
+        self.event
+            .covers
+            .map_or(self.event.day, |window| window.0)
+            .year()
+    }
+    fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        let plain = self
+            .book
+            .names
+            .get(name)
+            .ok_or_else(|| expr::Error::Unknown(name.into()))?;
+        let sym = match self.book.parameter_scope.get(&(self.scope, plain)) {
+            Some(Some(name)) => *name,
+            Some(None) => {
+                return Err(expr::Error::Type(
+                    "parameter name is ambiguous between imported systems",
+                ));
+            }
+            None => plain,
+        };
+        let p = self
+            .book
+            .parameters
+            .get(&sym)
+            .ok_or_else(|| expr::Error::Unknown(name.into()))?;
+        let year = if let Some(value) = args.first() {
+            let number = value.number()?;
+            if value.unit() != Sym(0) || !number.fract().is_zero() {
+                return Err(expr::Error::Type("parameter year must be an integer"));
+            }
+            number.to_i32().ok_or(expr::Error::Arithmetic)?
+        } else {
+            self.year()
+        };
+        let keys: SmallVec<[Sym; 2]> = args
+            .iter()
+            .skip(1)
+            .map(|value| match value {
+                Value::Name(name) => Ok(*name),
+                _ => Err(expr::Error::Type("parameter keys must be names")),
+            })
+            .collect::<Result<_, _>>()?;
+        let selected = p.variants.get(keys.as_slice()).and_then(|versions| {
+            versions
+                .partition_point(|version| version.0 <= year)
+                .checked_sub(1)
+                .map(|index| versions[index].1)
+        });
+        let row = selected.ok_or_else(|| expr::Error::Unknown(format!("{name}[{year}]")))?;
+        let value = &p.rows[row as usize];
+        match value {
+            ParameterValue::Schedule(_) => Ok(Value::Schedule {
+                parameter: sym,
+                row,
+            }),
+            ParameterValue::Scalar(Term::Value(value)) => Ok(*value),
+            ParameterValue::Scalar(Term::Expression(text)) => expr::evaluate(text, self),
+        }
+    }
+    fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
+        let target = args.first().copied().unwrap_or(Value::Name(self.subject));
+        let window = args
+            .get(1)
+            .and_then(|v| {
+                if let Value::Name(s) = v {
+                    Some(self.book.text(*s))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or("ever");
+        let anchor = if self.event.period_end {
+            self.event.covers.map_or(self.event.day, |window| window.0)
+        } else {
+            self.event.day
+        };
+        let start = match window {
+            "month" => anchor.month_start(),
+            "year" => anchor.year_start(),
+            "week" => anchor.week_start(),
+            _ => Day::MIN,
+        };
+        let boundary = match window {
+            "month" => start
+                .add_months(1)
+                .and_then(|day| day.add_days(-1))
+                .unwrap_or(Day::MAX),
+            "year" => Day::ymd(anchor.year(), 12, 31).unwrap(),
+            "week" => start.add_days(6).unwrap_or(Day::MAX),
+            _ => Day::MAX,
+        };
+        let day = boundary.min(
+            self.event
+                .covers
+                .filter(|_| self.event.period_end)
+                .map_or(self.event.day, |window| window.1),
+        );
+        let target = if let Value::Name(s) = target {
+            s
+        } else {
+            self.subject
+        };
+        let name = self.book.text(target);
+        let policy = args
+            .get(2)
+            .map(|value| match value {
+                Value::Name(name) => self.book.text(*name).parse(),
+                _ => Err("recognition policy must be a name"),
+            })
+            .transpose()
+            .map_err(expr::Error::Type)?
+            .unwrap_or_default();
+        let mut sum = Money::ZERO;
+        for p in &self.run.postings {
+            let matches = match name {
+                "in" => {
+                    self.book.contains(self.subject, p.to, p.day)
+                        && !self.book.contains(self.subject, p.from, p.day)
+                }
+                "out" => {
+                    self.book.contains(self.subject, p.from, p.day)
+                        && !self.book.contains(self.subject, p.to, p.day)
+                }
+                "gain" => true,
+                _ => p.purpose == target || self.book.is_a(p.purpose, name),
+            };
+            if !matches {
+                continue;
+            }
+            let measure = if name == "gain" {
+                crate::recognition::Measure::impulse(p.day, Quantity::new(p.gain, self.book.base))
+            } else {
+                p.measure()
+            };
+            let mut value = measure
+                .recognize(
+                    start,
+                    day,
+                    policy,
+                    self.book.precision(self.book.base),
+                    |quantity, date| self.run.convert(quantity, self.book.base, date),
+                )
+                .map_err(|code| match code {
+                    Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
+                    Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
+                    _ => expr::Error::Arithmetic,
+                })?;
+            if self.book.is_a(target, "spending")
+                && self.book.owned(p.to)
+                && !self.book.owned(p.from)
+                || self.book.is_a(target, "income")
+                    && self.book.owned(p.from)
+                    && !self.book.owned(p.to)
+            {
+                value = -value;
+            }
+            sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
+        }
+        Ok(Value::Number(sum, self.book.base))
+    }
+}
+impl Environment for Context<'_> {
+    fn supplied(&self, target: Sym) -> Result<Value, expr::Error> {
+        let occurrence = self.occurrence.ok_or(expr::Error::Type(
+            "supplied amounts need a contract occurrence",
+        ))?;
+        let mut sum = Money::ZERO;
+        for post in self
+            .run
+            .postings
+            .since(occurrence.supplied.start)
+            .take(occurrence.supplied.len())
+            .filter(|post| post.to == target)
+        {
+            let value = self
+                .run
+                .convert(post.quantity, self.quantity().unit, self.event.day)
+                .ok_or(expr::Error::Type(
+                    "supplied amounts need compatible commodities",
+                ))?;
+            sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
+        }
+        Ok(Value::Number(sum, self.quantity().unit))
+    }
+    fn literal_argument(&self, function: &str, index: usize, name: &str) -> Option<Value> {
+        if function == "tally" && index == 0 {
+            return self.book.names.get(name).map(Value::Name);
+        }
+        if function == "total"
+            && (index == 0 && matches!(name, "in" | "out" | "gain")
+                || index == 1 && matches!(name, "week" | "month" | "year" | "ever")
+                || index == 2 && matches!(name, "cash" | "accrual" | "accrual-rounded"))
+        {
+            return self
+                .book
+                .names
+                .get_in(Namespace::Value, name)
+                .map(Value::Name);
+        }
+        None
+    }
+    fn program(&self, text: &str) -> Option<&expr::Program> {
+        self.book.expressions.get(text)
+    }
+    fn enter(&self) -> Result<(), expr::Error> {
+        let depth = self.depth.get();
+        if depth >= 128 {
+            return Err(expr::Error::Depth);
+        }
+        self.depth.set(depth + 1);
+        Ok(())
+    }
+    fn leave(&self) {
+        self.depth.set(self.depth.get().saturating_sub(1));
+    }
+    fn name(&self, text: &str) -> Result<Value, expr::Error> {
+        let purpose = text.starts_with('#');
+        let text = text.trim_start_matches('#');
+        if purpose {
+            return self
+                .book
+                .names
+                .get_in(Namespace::Purpose, text)
+                .map(Value::Name)
+                .ok_or_else(|| expr::Error::Unknown(text.into()));
+        }
+        if let Some(sym) = self.book.names.get(text)
+            && let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| *s == sym)
+        {
+            return Ok(*value);
+        }
+        match text {
+            "amount" => {
+                let q = self.quantity();
+                return Ok(Value::Number(q.value, q.unit));
+            }
+            "gain" => return Ok(Value::Number(self.gain, self.book.base)),
+            "basis" | "proceeds" => {
+                return Ok(self.realized.map_or(Value::Empty, |slice| {
+                    Value::Number(
+                        if text == "basis" {
+                            slice.basis
+                        } else {
+                            slice.proceeds
+                        },
+                        self.book.base,
+                    )
+                }));
+            }
+            "held" => {
+                return self.realized.map_or(Ok(Value::Empty), |slice| {
+                    self.event
+                        .day
+                        .since(slice.held_since)
+                        .map(Value::Duration)
+                        .ok_or(expr::Error::Arithmetic)
+                });
+            }
+            "remaining" => {
+                if self
+                    .book
+                    .definitions
+                    .get(&self.subject)
+                    .is_none_or(|definition| definition.sort != Sort::Entity)
+                {
+                    return Ok(Value::Empty);
+                }
+                let total = self
+                    .run
+                    .parcels
+                    .live()
+                    .filter(|&index| self.run.parcels.tie[index] == self.subject)
+                    .try_fold(Money::ZERO, |sum, index| {
+                        let position =
+                            &self.run.positions[self.run.parcels.position[index] as usize];
+                        sum.checked_add(self.run.convert(
+                            Quantity::new(self.run.parcels.quantity[index], position.key.unit),
+                            self.book.base,
+                            self.event.day,
+                        )?)
+                    })
+                    .ok_or(expr::Error::Arithmetic)?;
+                return Ok(Value::Number(total, self.book.base));
+            }
+            "year" => return Ok(Value::Number(Money::from(self.year()), Sym(0))),
+            "from" => return Ok(Value::Name(self.event.from)),
+            "to" => return Ok(Value::Name(self.event.to)),
+            "self" => return Ok(Value::Name(self.subject)),
+            "owner" => return Ok(Value::Name(self.owner())),
+            "purpose" => return Ok(Value::Name(self.event.purpose)),
+            "amount.unit" => return Ok(Value::Name(self.quantity().unit)),
+            "day" | "today" => return Ok(Value::Date(self.event.day)),
+            _ => {}
+        }
+        if let Some((head, property)) = text.rsplit_once('.') {
+            let target = match head {
+                "self" => self.subject,
+                "owner" => self.owner(),
+                "from" => self.event.from,
+                "to" => self.event.to,
+                _ => self
+                    .book
+                    .names
+                    .get(head)
+                    .ok_or_else(|| expr::Error::Unknown(head.into()))?,
+            };
+            if property == "age" {
+                let Value::Date(born) = self.property(target, "born")? else {
+                    return Err(expr::Error::Type("age needs a birth date"));
+                };
+                return Ok(Value::Age {
+                    born,
+                    at: self.event.day,
+                });
+            }
+            if property == "balance" {
+                let sum = self
+                    .run
+                    .positions
+                    .iter()
+                    .filter(|p| self.book.contains(target, p.key.account, self.event.day))
+                    .try_fold(Money::ZERO, |sum, p| {
+                        sum.checked_add(self.run.convert(
+                            Quantity::new(p.balance, p.key.unit),
+                            self.book.base,
+                            self.event.day,
+                        )?)
+                    })
+                    .ok_or(expr::Error::Arithmetic)?;
+                return Ok(Value::Number(sum, self.book.base));
+            }
+            if let Some(value) = self.book.property_at(target, property, self.event.day) {
+                return match value {
+                    PropertyRef::Value(value) => Ok(value),
+                    PropertyRef::Expression(text) => expr::evaluate(text, self),
+                };
+            }
+        }
+        if self
+            .book
+            .property_at(self.subject, text, self.event.day)
+            .is_some()
+        {
+            return self.property(self.subject, text);
+        }
+        if let Some(name) = self.book.names.get(text) {
+            let mut counted = self
+                .run
+                .tally_values(self.owner(), name, self.year())
+                .peekable();
+            if counted.peek().is_some() {
+                let value = counted
+                    .try_fold(Money::ZERO, |sum, value| sum.checked_add(*value))
+                    .ok_or(expr::Error::Arithmetic)?;
+                return Ok(Value::Number(value, self.book.base));
+            }
+            return Ok(Value::Name(name));
+        }
+        Err(expr::Error::Unknown(text.into()))
+    }
+    fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        match name {
+            "total" => self.total(args),
+            "tally" => {
+                let Some(Value::Name(name)) = args.first() else {
+                    return Err(expr::Error::Type("tally needs a line name"));
+                };
+                let year = if let Some(value) = args.get(1) {
+                    let number = value.number()?;
+                    if !number.fract().is_zero() {
+                        return Err(expr::Error::Type("tally year must be an integer"));
+                    }
+                    number.to_i32().ok_or(expr::Error::Arithmetic)?
+                } else {
+                    self.year()
+                };
+                let amount = self
+                    .run
+                    .tally(self.owner(), *name, year)
+                    .ok_or(expr::Error::Arithmetic)?;
+                Ok(Value::Number(amount, self.book.base))
+            }
+            "date" => {
+                let [year, month, day] = args else {
+                    return Err(expr::Error::Syntax("date needs year, month and day"));
+                };
+                let integer = |value: Value| {
+                    let number = value.number()?;
+                    if value.unit() != Sym(0) || !number.fract().is_zero() {
+                        return Err(expr::Error::Type("date components must be integers"));
+                    }
+                    number.to_i32().ok_or(expr::Error::Arithmetic)
+                };
+                let year = integer(*year)?;
+                let month = u8::try_from(integer(*month)?)
+                    .map_err(|_| expr::Error::Type("invalid month"))?;
+                let day =
+                    u8::try_from(integer(*day)?).map_err(|_| expr::Error::Type("invalid day"))?;
+                Day::ymd(year, month, day)
+                    .map(Value::Date)
+                    .ok_or(expr::Error::Type("invalid calendar date"))
+            }
+            "min" | "max" => {
+                let first = *args
+                    .first()
+                    .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
+                let unit = args
+                    .iter()
+                    .find(|arg| arg.unit() != Sym(0))
+                    .map_or(Sym(0), |arg| arg.unit());
+                let mut out = first.number()?;
+                for &arg in args {
+                    if arg.unit() != unit && !(arg.unit() == Sym(0) && arg.number()?.is_zero()) {
+                        return Err(expr::Error::Type("min/max units differ"));
+                    }
+                    let n = arg.number()?;
+                    out = if name == "min" {
+                        out.min(n)
+                    } else {
+                        out.max(n)
+                    };
+                }
+                Ok(Value::Number(out, unit))
+            }
+            "abs" | "floor" | "ceil" => {
+                let arg = *args
+                    .first()
+                    .ok_or(expr::Error::Syntax("function needs one argument"))?;
+                let n = arg.number()?;
+                Ok(Value::Number(
+                    match name {
+                        "abs" => n.abs(),
+                        "floor" => n.floor(),
+                        _ => n.ceil(),
+                    },
+                    arg.unit(),
+                ))
+            }
+            "value" => {
+                let n = *args
+                    .first()
+                    .ok_or(expr::Error::Syntax("value needs an amount"))?;
+                let Some(Value::Name(unit)) = args.get(1) else {
+                    return Err(expr::Error::Type("value needs a target unit"));
+                };
+                let value = if n.unit() == Sym(0) && n.number()?.is_zero() {
+                    Money::ZERO
+                } else {
+                    self.run
+                        .convert(Quantity::new(n.number()?, n.unit()), *unit, self.event.day)
+                        .ok_or(expr::Error::Type("no price connects these units"))?
+                };
+                Ok(Value::Number(value, *unit))
+            }
+            "progressive" => {
+                let Some(Value::Schedule { parameter, row }) = args.first() else {
+                    return Err(expr::Error::Type("progressive needs a parameter table"));
+                };
+                let amount = *args
+                    .get(1)
+                    .ok_or(expr::Error::Syntax("progressive needs an amount"))?;
+                let schedule = self
+                    .book
+                    .parameters
+                    .get(parameter)
+                    .and_then(|parameter| parameter.rows.get(*row as usize))
+                    .and_then(|row| match row {
+                        ParameterValue::Schedule(schedule) => Some(schedule),
+                        _ => None,
+                    })
+                    .ok_or(expr::Error::Type("invalid schedule row"))?;
+                let income = if amount.unit() == Sym(0) && amount.number()?.is_zero() {
+                    Money::ZERO
+                } else {
+                    self.run
+                        .convert(
+                            Quantity::new(amount.number()?, amount.unit()),
+                            schedule.unit(),
+                            self.event.day,
+                        )
+                        .ok_or(expr::Error::Type(
+                            "no price connects income to schedule commodity",
+                        ))?
+                };
+                let tax = schedule.tax(income).ok_or(expr::Error::Arithmetic)?;
+                Ok(Value::Number(tax.value, tax.unit))
+            }
+            _ => self.parameter(name, args),
+        }
+    }
+    fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        self.parameter(name, args)
+    }
+    fn symbol(&self, text: &str) -> Option<Sym> {
+        self.book.names.get(text)
+    }
+    fn is_a(&self, name: Sym, kind: Sym) -> bool {
+        self.book.is_a(name, self.book.text(kind)) || self.book.contains(kind, name, self.event.day)
+    }
+}
+
+fn sort_tasks(tasks: &mut [RuleTask]) {
+    tasks.sort_unstable_by_key(|task| match task {
+        RuleTask::Law(frame) => std::cmp::Reverse((frame.binding.rule, frame.binding.subject)),
+        RuleTask::Post { .. } | RuleTask::Flush => unreachable!("only law bindings are sorted"),
+    });
+}
+
+fn binding_owner(book: &Book, event: &Event, subject: Sym) -> Sym {
+    if book
+        .definitions
+        .get(&subject)
+        .is_some_and(|definition| definition.sort == Sort::Entity)
+    {
+        subject
+    } else if subject != Sym(0) && book.owned(subject) {
+        book.owner(subject)
+    } else if event.owner != Sym(0) {
+        event.owner
+    } else {
+        book.owner(subject)
+    }
+}

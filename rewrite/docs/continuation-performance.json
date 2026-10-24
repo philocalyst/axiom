@@ -1,0 +1,57 @@
+{
+  "workers": 4,
+  "repetitions": 3,
+  "baseline_sha256": "76aa195dfe3ecae139d7491ee647f344845689f40ed7b4b3c6e42fa8d255eae2",
+  "candidate_sha256": "48042839998305353b95824989457aee8a0ab3adaba7f7f80de936a1661bfd39",
+  "includes": "process startup, source loading, compilation and forecast",
+  "cases": [
+    {
+      "case": "identical",
+      "paths": 4096,
+      "results_identical": true,
+      "baseline_seconds": [
+        0.02935060000163503,
+        0.04181897899979958,
+        0.02937081999698421
+      ],
+      "candidate_seconds": [
+        0.031733506999444216,
+        0.032799266002257355,
+        0.030351533001521602
+      ],
+      "median_speedup": 0.9255459851159411
+    },
+    {
+      "case": "varying",
+      "paths": 17,
+      "results_identical": true,
+      "baseline_seconds": [
+        0.004897976999927778,
+        0.003635078999650432,
+        0.0035481800005072728
+      ],
+      "candidate_seconds": [
+        0.0038044280008762144,
+        0.004094045001693303,
+        0.003557484997145366
+      ],
+      "median_speedup": 0.9554863434958477
+    },
+    {
+      "case": "varying_large_history",
+      "paths": 4096,
+      "results_identical": true,
+      "baseline_seconds": [
+        9.915721121000388,
+        10.477464866999071,
+        9.808978724002372
+      ],
+      "candidate_seconds": [
+        0.0989011940000637,
+        0.10264000299866893,
+        0.11090197799785528
+      ],
+      "median_speedup": 96.60678908133876
+    }
+  ]
+}

@@ -1,0 +1,437 @@
+//! A conserved compound flow, partially evaluated for authored constants and
+//! bound at execution for balances and contract occurrences. Parsing and hosts
+//! do not have separate split, fee, discount or paycheck arithmetic.
+use crate::{Action, Code, Event, ExchangeKind, Money, Quantity, Sym};
+use smallvec::SmallVec;
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Amount {
+    Exact(Quantity),
+    Share { ratio: Money, of: Option<Quantity> },
+    Target(Quantity),
+    All(Option<Sym>),
+    Remainder,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Role {
+    /// `<-` names a source, `->` a destination, after canonicalizing the header.
+    Leg {
+        incoming: bool,
+    },
+    Carve,
+    Add,
+    Deduct,
+    Discount,
+}
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub event: Event,
+    pub amount: Amount,
+    pub role: Role,
+}
+#[derive(Clone, Debug)]
+pub struct Flow {
+    pub parts: Range<usize>,
+    /// A contract's unallocated amount goes to its ordinary counterparty.
+    pub implicit_remainder: bool,
+    pub valid: bool,
+    pub total: Option<Amount>,
+    pub(crate) has_targets: bool,
+    pub(crate) has_legs: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Bound<'a> {
+    pub part: Option<&'a Part>,
+    pub quantity: Quantity,
+    pub from: Sym,
+    pub to: Sym,
+}
+impl Bound<'_> {
+    pub fn event(self, header: &Event) -> Event {
+        let mut event = self.part.map_or(header, |part| &part.event).clone();
+        event.action = if event.price.is_some() || event.received.is_some() {
+            Action::Exchange
+        } else {
+            Action::Transfer
+        };
+        event.day = header.day;
+        event.mode = header.mode;
+        event.from = self.from;
+        event.to = self.to;
+        event.owner = header.owner;
+        event.quantity = Some(self.quantity);
+        event.cause = Some(header.anchor);
+        let mut hash = blake3::Hasher::new();
+        hash.update(&header.anchor.0);
+        hash.update(&event.anchor.0);
+        event
+            .anchor
+            .0
+            .copy_from_slice(&hash.finalize().as_bytes()[..16]);
+        event
+    }
+}
+impl Event {
+    /// The two conserved commodity quantities, independent of inventory relief
+    /// or reporting. Inference and actual posting use the same exchange math.
+    pub fn quantities(&self, precision: impl Fn(Sym) -> u32) -> Result<(Quantity, Quantity), Code> {
+        let quantity = self.quantity.ok_or(Code::InvalidAmount)?;
+        if quantity.rounded(precision(quantity.unit)) != quantity {
+            return Err(Code::InvalidAmount);
+        }
+        if let Some(received) = self.received {
+            if received.value <= Money::ZERO
+                || received.rounded(precision(received.unit)) != received
+            {
+                return Err(Code::InvalidAmount);
+            }
+            if quantity.unit == received.unit && quantity.value != received.value {
+                return Err(Code::Assertion);
+            }
+            if let Some(price) = self.price {
+                if price.value <= Money::ZERO {
+                    return Err(Code::InvalidAmount);
+                }
+                let (base, expected) = if price.unit == quantity.unit {
+                    (received, quantity)
+                } else if price.unit == received.unit {
+                    (quantity, received)
+                } else {
+                    return Err(Code::UnitMismatch);
+                };
+                let value = base.value.checked_mul(price.value).ok_or(Code::Overflow)?;
+                if Quantity::new(value, price.unit).rounded(precision(price.unit)) != expected {
+                    return Err(Code::Assertion);
+                }
+            }
+            return Ok((quantity, received));
+        }
+        if self.action != Action::Exchange {
+            return Ok((quantity, quantity));
+        }
+        let price = self.price.ok_or(Code::MissingPrice)?;
+        if price.value <= Money::ZERO || quantity.value < Money::ZERO {
+            return Err(Code::InvalidAmount);
+        }
+        let paid = Quantity::new(
+            quantity
+                .value
+                .checked_mul(price.value)
+                .ok_or(Code::Overflow)?,
+            price.unit,
+        )
+        .rounded(precision(price.unit));
+        if self.exchange == ExchangeKind::Buy {
+            Ok((paid, quantity))
+        } else {
+            Ok((quantity, paid))
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the compound flow contains an invalid component")]
+    Invalid,
+    #[error("{0}")]
+    Inference(&'static str),
+    #[error("the compound flow needs a total to resolve its remainder or share")]
+    MissingTotal,
+    #[error("only one leg can receive the remainder")]
+    MultipleRemainders,
+    #[error("the split's legs and carved items do not conserve its stated total")]
+    Imbalance,
+    #[error("compound legs use different units; state an explicit exchange")]
+    UnitMismatch,
+    #[error("the balance target would require a flow in the opposite direction")]
+    TargetDirection,
+    #[error("an item under a split needs a remainder leg to name its other end")]
+    MissingRemainder,
+    #[error("decimal capacity exceeded while binding the compound flow")]
+    Overflow,
+    #[error("all needs one unambiguous commodity held at its source")]
+    AmbiguousUnit,
+}
+impl Error {
+    pub fn code(self) -> Code {
+        match self {
+            Self::UnitMismatch => Code::UnitMismatch,
+            Self::Overflow => Code::Overflow,
+            Self::MissingTotal | Self::AmbiguousUnit | Self::Inference(_) => Code::Inference,
+            _ => Code::Assertion,
+        }
+    }
+}
+impl Flow {
+    /// Capture every balance-dependent input before any posting. The usual
+    /// program fits on the stack; only unusually wide splits spill scratch.
+    pub fn bind<'a>(
+        &self,
+        header: &Event,
+        parts: &'a [Part],
+        balance: impl Fn(Sym, Sym) -> Money,
+        all_unit: impl Fn(Sym) -> Option<Sym>,
+        signed_target: impl Fn(Sym, Money) -> Money,
+        precision: impl Fn(Sym) -> u32,
+    ) -> Result<SmallVec<[Bound<'a>; 8]>, Error> {
+        if !self.valid {
+            return Err(Error::Invalid);
+        }
+        let quantity = if let Some(total) = self.total {
+            Some(match total {
+                Amount::Exact(quantity) => quantity,
+                Amount::All(requested) => {
+                    let unit = requested
+                        .or_else(|| all_unit(header.from))
+                        .ok_or(Error::AmbiguousUnit)?;
+                    Quantity::new(balance(header.from, unit).max(Money::ZERO), unit)
+                }
+                Amount::Share {
+                    ratio,
+                    of: Some(quantity),
+                } => Quantity::new(
+                    quantity.value.checked_mul(ratio).ok_or(Error::Overflow)?,
+                    quantity.unit,
+                )
+                .rounded(precision(quantity.unit)),
+                _ => return Err(Error::MissingTotal),
+            })
+        } else {
+            header.quantity
+        };
+        let parts = &parts[self.parts.clone()];
+        let unit = quantity
+            .map(|q| q.unit)
+            .or_else(|| {
+                parts.iter().find_map(|part| match part.amount {
+                    Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
+                    Amount::Share { of: Some(q), .. } => Some(q.unit),
+                    Amount::All(unit) => unit.or_else(|| all_unit(part.event.from)),
+                    _ => None,
+                })
+            })
+            .ok_or(Error::AmbiguousUnit)?;
+        let dynamic = self.has_targets;
+        let mut bound = SmallVec::<[Bound<'a>; 8]>::new();
+        let mut remainder = None;
+        let mut legs = Money::ZERO;
+        let mut carved = Money::ZERO;
+        let mut discount = Money::ZERO;
+        let has_legs = self.has_legs;
+        for part in parts {
+            if matches!(part.amount, Amount::Remainder) {
+                if remainder.replace(part).is_some() {
+                    return Err(Error::MultipleRemainders);
+                }
+                continue;
+            }
+            let event = &part.event;
+            let quantity = match part.amount {
+                Amount::Exact(q) => q,
+                Amount::Share { ratio, of } => {
+                    let base = of.or(quantity).ok_or(Error::MissingTotal)?;
+                    Quantity::new(
+                        base.value.checked_mul(ratio).ok_or(Error::Overflow)?,
+                        base.unit,
+                    )
+                    .rounded(precision(base.unit))
+                }
+                // These become exact affine constraints on the final balances.
+                Amount::Target(q) => Quantity::new(Money::ZERO, q.unit),
+                Amount::All(requested) => {
+                    let unit = requested.unwrap_or(unit);
+                    Quantity::new(balance(event.from, unit).max(Money::ZERO), unit)
+                }
+                Amount::Remainder => unreachable!(),
+            };
+            if quantity.unit != unit {
+                return Err(Error::UnitMismatch);
+            }
+            if quantity.value < Money::ZERO {
+                return Err(Error::Imbalance);
+            }
+            let total = match part.role {
+                Role::Leg { .. } => &mut legs,
+                Role::Carve => &mut carved,
+                Role::Discount => &mut discount,
+                _ => {
+                    bound.push(Bound {
+                        part: Some(part),
+                        quantity,
+                        from: event.from,
+                        to: event.to,
+                    });
+                    continue;
+                }
+            };
+            *total = total.checked_add(quantity.value).ok_or(Error::Overflow)?;
+            if part.role != Role::Discount {
+                bound.push(Bound {
+                    part: Some(part),
+                    quantity,
+                    from: event.from,
+                    to: event.to,
+                });
+            }
+        }
+        if remainder.is_some() && quantity.is_none() {
+            return Err(Error::MissingTotal);
+        }
+        let total = quantity
+            .map_or_else(|| legs.checked_add(carved), |q| Some(q.value))
+            .ok_or(Error::Overflow)?;
+        let rest = total
+            .checked_sub(legs)
+            .and_then(|n| n.checked_sub(carved))
+            .and_then(|n| n.checked_sub(discount))
+            .ok_or(Error::Overflow)?;
+        if rest < Money::ZERO {
+            return Err(Error::Imbalance);
+        }
+        if has_legs && remainder.is_none() && !self.implicit_remainder {
+            if bound
+                .iter()
+                .any(|b| !matches!(b.part.unwrap().role, Role::Leg { .. }))
+            {
+                return Err(Error::MissingRemainder);
+            }
+            if !dynamic && !rest.is_zero() {
+                return Err(Error::Imbalance);
+            }
+        }
+        let (from, to) = remainder.map_or((header.from, header.to), |p| (p.event.from, p.event.to));
+        for item in &mut bound {
+            match item.part.unwrap().role {
+                Role::Carve | Role::Add | Role::Deduct => {
+                    item.from = from;
+                    item.to = to;
+                    if item.part.unwrap().role == Role::Deduct {
+                        std::mem::swap(&mut item.from, &mut item.to)
+                    }
+                }
+                _ => {}
+            }
+        }
+        if (!rest.is_zero() || dynamic)
+            && (!has_legs || remainder.is_some() || self.implicit_remainder)
+            && quantity.is_some()
+        {
+            let value = Bound {
+                part: remainder,
+                quantity: Quantity::new(rest, unit),
+                from,
+                to,
+            };
+            // A base flow/remainder precedes its items, as in the authored program.
+            let at = if let Some(part) = remainder {
+                bound
+                    .iter()
+                    .position(|b| {
+                        b.part.unwrap().event.location.span.start > part.event.location.span.start
+                    })
+                    .unwrap_or(bound.len())
+            } else if has_legs {
+                bound
+                    .iter()
+                    .position(|b| !matches!(b.part.unwrap().role, Role::Leg { .. }))
+                    .unwrap_or(bound.len())
+            } else {
+                0
+            };
+            bound.insert(at, value);
+        }
+        if dynamic {
+            bind_targets(
+                &mut bound,
+                quantity,
+                discount,
+                balance,
+                signed_target,
+                precision(unit),
+            )?;
+        }
+        bound.retain(|value| !value.quantity.value.is_zero());
+        Ok(bound)
+    }
+}
+
+fn bind_targets(
+    bound: &mut [Bound<'_>],
+    total: Option<Quantity>,
+    discount: Money,
+    balance: impl Fn(Sym, Sym) -> Money,
+    signed_target: impl Fn(Sym, Money) -> Money,
+    precision: u32,
+) -> Result<(), Error> {
+    use crate::linear::{Equation, add_term, rational};
+    let variables: SmallVec<[usize; 8]> = bound
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| {
+            value
+                .part
+                .is_none_or(|part| matches!(part.amount, Amount::Target(_) | Amount::Remainder))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let equation = |expected: Money, coefficient: &dyn Fn(&Bound<'_>) -> i32| {
+        let mut row = Equation {
+            value: rational(expected),
+            ..Equation::default()
+        };
+        for (index, value) in bound.iter().enumerate() {
+            let factor = coefficient(value);
+            if factor == 0 {
+                continue;
+            }
+            if let Ok(column) = variables.binary_search(&index) {
+                add_term(&mut row.terms, column, rational(Money::from(factor)));
+            } else {
+                row.value -= rational(value.quantity.value) * rational(Money::from(factor));
+            }
+        }
+        row
+    };
+    let mut rows = Vec::with_capacity(variables.len() + 1);
+    for value in bound.iter() {
+        let Some(part) = value.part else { continue };
+        let (account, target) = match part.amount {
+            Amount::Target(q) => {
+                let account = if matches!(part.role, Role::Leg { incoming: true }) {
+                    value.from
+                } else {
+                    value.to
+                };
+                (account, signed_target(account, q.value))
+            }
+            _ => continue,
+        };
+        let expected = target
+            .checked_sub(balance(account, value.quantity.unit))
+            .ok_or(Error::Overflow)?;
+        rows.push(equation(expected, &|value| {
+            i32::from(value.to == account) - i32::from(value.from == account)
+        }));
+    }
+    if let Some(total) = total {
+        rows.push(equation(
+            total.value.checked_sub(discount).ok_or(Error::Overflow)?,
+            &|value| {
+                i32::from(
+                    value
+                        .part
+                        .is_none_or(|part| matches!(part.role, Role::Leg { .. } | Role::Carve)),
+                )
+            },
+        ));
+    }
+    let solved = crate::linear::solve(rows, variables.len(), precision);
+    for (index, value) in variables.into_iter().zip(solved) {
+        let value = value.map_err(Error::Inference)?;
+        if value < Money::ZERO {
+            return Err(Error::TargetDirection);
+        }
+        bound[index].quantity.value = value;
+    }
+    Ok(())
+}

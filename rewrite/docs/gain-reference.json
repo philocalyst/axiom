@@ -1,0 +1,289 @@
+{
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "fixture": "crates/kernel/tests/fixtures/realization.ax",
+  "fixture_sha256": "08dd66325b48b1c8c0a4620451697db25889a578bce4d08b7d856501448ea276",
+  "command": "axiom --today 2026-03-31 --json gains 2026",
+  "report": {
+    "title": "Gains realized in 2026",
+    "sections": [
+      {
+        "heading": null,
+        "columns": [
+          {
+            "title": "Sold",
+            "align": "left"
+          },
+          {
+            "title": "Acquired",
+            "align": "left"
+          },
+          {
+            "title": "Quantity",
+            "align": "right"
+          },
+          {
+            "title": "From",
+            "align": "left"
+          },
+          {
+            "title": "Proceeds",
+            "align": "right"
+          },
+          {
+            "title": "Basis",
+            "align": "right"
+          },
+          {
+            "title": "Gain",
+            "align": "right"
+          },
+          {
+            "title": "Term",
+            "align": "left"
+          }
+        ],
+        "rows": [
+          {
+            "depth": 0,
+            "style": "normal",
+            "cells": [
+              {
+                "type": "day",
+                "value": "2026-02-01"
+              },
+              {
+                "type": "day",
+                "value": "2026-01-01"
+              },
+              {
+                "type": "amount",
+                "value": "1 ABC",
+                "unit": "ABC"
+              },
+              {
+                "type": "text",
+                "value": "broker"
+              },
+              {
+                "type": "amount",
+                "value": "3.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "1.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "2.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "text",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "depth": 0,
+            "style": "total",
+            "cells": [
+              {
+                "type": "text",
+                "value": "Short-term"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "amount",
+                "value": "3.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "1.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "2.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "blank"
+              }
+            ]
+          },
+          {
+            "depth": 0,
+            "style": "normal",
+            "cells": [
+              {
+                "type": "day",
+                "value": "2026-02-01"
+              },
+              {
+                "type": "day",
+                "value": "2024-01-01"
+              },
+              {
+                "type": "amount",
+                "value": "1 ABC",
+                "unit": "ABC"
+              },
+              {
+                "type": "text",
+                "value": "broker"
+              },
+              {
+                "type": "amount",
+                "value": "3.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "1.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "2.33 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "text",
+                "value": "long"
+              }
+            ]
+          },
+          {
+            "depth": 0,
+            "style": "normal",
+            "cells": [
+              {
+                "type": "day",
+                "value": "2026-02-01"
+              },
+              {
+                "type": "day",
+                "value": "2025-01-01"
+              },
+              {
+                "type": "amount",
+                "value": "1 ABC",
+                "unit": "ABC"
+              },
+              {
+                "type": "text",
+                "value": "broker"
+              },
+              {
+                "type": "amount",
+                "value": "3.34 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "1.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "2.34 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "text",
+                "value": "long"
+              }
+            ]
+          },
+          {
+            "depth": 0,
+            "style": "total",
+            "cells": [
+              {
+                "type": "text",
+                "value": "Long-term"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "amount",
+                "value": "6.67 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "2.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "4.67 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "blank"
+              }
+            ]
+          },
+          {
+            "depth": 0,
+            "style": "total",
+            "cells": [
+              {
+                "type": "text",
+                "value": "Total"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "blank"
+              },
+              {
+                "type": "amount",
+                "value": "10.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "3.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "amount",
+                "value": "7.00 USD",
+                "unit": "USD"
+              },
+              {
+                "type": "blank"
+              }
+            ]
+          }
+        ],
+        "notes": []
+      }
+    ],
+    "facts": []
+  }
+}

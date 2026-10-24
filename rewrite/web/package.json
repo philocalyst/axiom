@@ -1,0 +1,25 @@
+{
+  "name": "axiom-folio",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "node --test test/*.test.js",
+    "format": "prettier --write src test index.html vite.config.js package.json",
+    "format:check": "prettier --check src test index.html vite.config.js package.json",
+    "test:browser": "node test/browser.mjs",
+    "test:parity": "node test/cross-host.mjs"
+  },
+  "dependencies": {
+    "isomorphic-git": "^1.35.0",
+    "@isomorphic-git/lightning-fs": "^4.6.0",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0",
+    "prettier": "^3.6.0",
+    "playwright-core": "^1.56.0"
+  }
+}

@@ -1,0 +1,312 @@
+{
+  "at": "2026-12-31",
+  "reference": "archived source; see PARITY.md for reference commit",
+  "projects": 17,
+  "clean_checks": 4,
+  "results": [
+    {
+      "project": "examples/02-household",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "Assertion": 1,
+        "Law": 1,
+        "Missed": 3
+      },
+      "samples": [
+        "34.94 USD owed to irs as nonqualified-529-penalty, due 2027-04-15",
+        "accepted unexplained gap of -14.50 USD in cash",
+        "apartment-rent has 9 missed occurrences since 2026-04-01",
+        "utility-bill has 8 missed occurrences since 2026-04-16",
+        "paycheck has 9 missed occurrences since 2026-04-13"
+      ]
+    },
+    {
+      "project": "examples/04-freelancer",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "Law": 1
+      },
+      "samples": [
+        "estimated tax: second installment short"
+      ]
+    },
+    {
+      "project": "examples/05-family",
+      "exit_code": 1,
+      "errors": 2,
+      "diagnostics": {
+        "Law": 4,
+        "Missed": 4,
+        "Unsupported": 2
+      },
+      "samples": [
+        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
+        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
+        "20.67 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "0.44 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "10.29 USD owed to irs as nonqualified-529-penalty, due 2026-04-15"
+      ]
+    },
+    {
+      "project": "examples/06-investor",
+      "exit_code": 1,
+      "errors": 9,
+      "diagnostics": {
+        "Assertion": 2,
+        "Insufficient": 1,
+        "InvalidAmount": 6
+      },
+      "samples": [
+        "a flow needs an amount or split legs",
+        "a flow needs an amount or split legs",
+        "a flow needs an amount or split legs",
+        "flow has no amount",
+        "flow has no amount"
+      ]
+    },
+    {
+      "project": "examples/07-landlord",
+      "exit_code": 1,
+      "errors": 41,
+      "diagnostics": {
+        "Assertion": 16,
+        "Law": 25,
+        "Missed": 2
+      },
+      "samples": [
+        "home-loan is 0 USD; statement says 279000 (new difference 279000; total difference 279000)",
+        "depreciation: unknown value `self.cost`",
+        "depreciation: unknown value `self.cost`",
+        "home-loan is 0 USD; statement says 278759.79 (new difference -240.21; total difference 278759.79)",
+        "deposit-bank is 0 USD; statement says 2400.00 (new difference 2400.00; total difference 2400.00)"
+      ]
+    },
+    {
+      "project": "examples/08-expat",
+      "exit_code": 1,
+      "errors": 122,
+      "diagnostics": {
+        "Assertion": 14,
+        "Insufficient": 26,
+        "Law": 74,
+        "UnitMismatch": 8
+      },
+      "samples": [
+        "compound legs use different units; state an explicit exchange",
+        "cannot dispose of holdings that are not present",
+        "us-checking is 30259.17 USD; statement says 20759.17 (new difference -9500.00; total difference -9500.00)",
+        "girokonto is 0 EUR; statement says 4500.26 (new difference 4500.26; total difference 4500.26)",
+        "kaution is 0 EUR; statement says 3600.00 (new difference 3600.00; total difference 3600.00)"
+      ]
+    },
+    {
+      "project": "examples/09-shared",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "Assertion": 1
+      },
+      "samples": [
+        "accepted unexplained gap of -23.00 USD in wallet"
+      ]
+    },
+    {
+      "project": "examples/10-budgeter",
+      "exit_code": 1,
+      "errors": 6,
+      "diagnostics": {
+        "Assertion": 4,
+        "Inference": 4,
+        "UnknownName": 1
+      },
+      "samples": [
+        "settlement does not name a known pending occurrence",
+        "settlement does not name a known pending occurrence",
+        "settlement does not name a known pending occurrence",
+        "statement not checked: an earlier flow has an unresolved amount",
+        "accepted unexplained gap of -107.60 USD in checking"
+      ]
+    },
+    {
+      "project": "examples/11-sam",
+      "exit_code": 1,
+      "errors": 46,
+      "diagnostics": {
+        "Assertion": 3,
+        "Insufficient": 4,
+        "Law": 36,
+        "Missed": 9,
+        "UnitMismatch": 1,
+        "Unsupported": 2
+      },
+      "samples": [
+        "write a unit after every amount, for example `12 USD`",
+        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
+        "amending a named change's interval is not implemented",
+        "business-costs: unknown value `owner.kind`",
+        "business-costs: unknown value `owner.kind`"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/01-agency",
+      "exit_code": 1,
+      "errors": 27,
+      "diagnostics": {
+        "Assertion": 6,
+        "Duplicate": 7,
+        "Missed": 30,
+        "UnitMismatch": 7,
+        "UnknownName": 2,
+        "Unsupported": 5
+      },
+      "samples": [
+        "system `us/wa` is neither shipped nor supplied by this project",
+        "system `us/partnership` is neither shipped nor supplied by this project",
+        "software is already declared",
+        "rent is already declared",
+        "travel is already declared"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/02-family",
+      "exit_code": 1,
+      "errors": 70,
+      "diagnostics": {
+        "Assertion": 46,
+        "Duplicate": 2,
+        "Law": 1,
+        "Missed": 4,
+        "Syntax": 12,
+        "UnknownName": 8,
+        "Unsupported": 2
+      },
+      "samples": [
+        "system `us/fsa` is neither shipped nor supplied by this project",
+        "medical is already declared",
+        "nyc-dof is already declared",
+        "unknown journal verb `owner`",
+        "unknown journal verb `coverage`"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/03-triplex",
+      "exit_code": 1,
+      "errors": 46,
+      "diagnostics": {
+        "Assertion": 11,
+        "Duplicate": 4,
+        "Law": 24,
+        "Missed": 8,
+        "Syntax": 1,
+        "UnitMismatch": 3,
+        "Unsupported": 3
+      },
+      "samples": [
+        "utilities is already declared",
+        "property-tax is already declared",
+        "interest is already declared",
+        "tenant is already declared",
+        "write a unit after every amount, for example `12 USD`"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/04-nomad",
+      "exit_code": 1,
+      "errors": 98,
+      "diagnostics": {
+        "Assertion": 4,
+        "Duplicate": 9,
+        "Insufficient": 22,
+        "Missed": 11,
+        "MissingPrice": 50,
+        "Syntax": 3,
+        "UnitMismatch": 2,
+        "UnknownName": 5,
+        "Unsupported": 2,
+        "WrongKind": 1
+      },
+      "samples": [
+        "system `us/abroad` is neither shipped nor supplied by this project",
+        "system `pt` is neither shipped nor supplied by this project",
+        "equipment is already declared",
+        "software is already declared",
+        "rent is already declared"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/05-budgeter",
+      "exit_code": 1,
+      "errors": 31,
+      "diagnostics": {
+        "Assertion": 1,
+        "Duplicate": 12,
+        "InvalidAmount": 1,
+        "Missed": 13,
+        "MissingPrice": 1,
+        "Syntax": 4,
+        "UnitMismatch": 7,
+        "UnknownName": 5
+      },
+      "samples": [
+        "system `us/co` is neither shipped nor supplied by this project",
+        "envelope is already declared",
+        "rent is already declared",
+        "utilities is already declared",
+        "groceries is already declared"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/06-family-addresses",
+      "exit_code": 1,
+      "errors": 19,
+      "diagnostics": {
+        "Assertion": 14,
+        "Law": 4,
+        "Missed": 4,
+        "MissingRole": 1,
+        "Unsupported": 4
+      },
+      "samples": [
+        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
+        "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented",
+        "family/riley/529 needs `beneficiary` with range Kinds([Sym(1073741844)])",
+        "opening holdings need an account or owner; physical asset openings are not implemented",
+        "opening holdings need an account or owner; physical asset openings are not implemented"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/07-relators/employer",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "Missed": 1
+      },
+      "samples": [
+        "alex-pay has 16 missed occurrences since 2026-04-30"
+      ]
+    },
+    {
+      "project": "examples/v4-sketch",
+      "exit_code": 1,
+      "errors": 61,
+      "diagnostics": {
+        "Assertion": 3,
+        "Duplicate": 27,
+        "Insufficient": 4,
+        "Law": 24,
+        "Missed": 9,
+        "UnitMismatch": 1,
+        "Unsupported": 2
+      },
+      "samples": [
+        "food is already declared",
+        "groceries is already declared",
+        "dining is already declared",
+        "home is already declared",
+        "rent is already declared"
+      ]
+    }
+  ]
+}

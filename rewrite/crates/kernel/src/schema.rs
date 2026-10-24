@@ -1,0 +1,208 @@
+//! Kinds declare slots rather than arbitrary metadata keys. Validation happens
+//! once after linking, and inherited slots can be narrowed but never widened.
+use crate::{
+    Day,
+    model::*,
+    scalar::{Span as CalendarSpan, decimal},
+};
+use std::collections::BTreeMap;
+#[derive(Clone, Debug, PartialEq)]
+pub enum Range {
+    Number,
+    Percent,
+    Amount(Option<Sym>),
+    Date,
+    Span,
+    Text,
+    Bool,
+    Kinds(Vec<Sym>),
+    Words(Vec<Sym>),
+    Thing,
+    Unit,
+    Purpose,
+    Kind,
+}
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub name: Sym,
+    pub range: Range,
+    pub min: usize,
+    pub max: Option<usize>,
+    pub location: Location,
+}
+pub fn validate(book: &Book) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    for definition in book
+        .definitions
+        .values()
+        .filter(|d| d.anchor != Anchor::default())
+    {
+        let mut slots = BTreeMap::<Sym, &Slot>::new();
+        let mut current = Some(definition.name);
+        for _ in 0..=book.definitions.len() {
+            let Some(name) = current else {
+                break;
+            };
+            let Some(d) = book.definitions.get(&name) else {
+                break;
+            };
+            for slot in &d.slots {
+                if let Some(child) = slots.get(&slot.name) {
+                    if !narrows(book, child, slot) {
+                        diagnostics.push(Diagnostic::error(
+                            Code::WrongKind,
+                            child.location,
+                            format!(
+                                "slot `{}` widens its inherited range or cardinality",
+                                book.text(slot.name)
+                            ),
+                        ));
+                    }
+                } else {
+                    slots.insert(slot.name, slot);
+                }
+            }
+            current = (d.kind != Sym(0)).then_some(d.kind);
+        }
+        for slot in slots.values() {
+            let value = book.property(definition.name, book.text(slot.name));
+            if value.is_none() && slot.min > 0 && definition.sort != Sort::Kind {
+                diagnostics.push(Diagnostic::error(
+                    Code::MissingRole,
+                    definition.location,
+                    format!(
+                        "{} needs `{}` with range {:?}",
+                        book.text(definition.name),
+                        book.text(slot.name),
+                        slot.range
+                    ),
+                ));
+                continue;
+            }
+            let Some(value) = value else {
+                continue;
+            };
+            let values: Vec<_> = value.split(',').map(str::trim).collect();
+            if values.len() < slot.min || slot.max.is_some_and(|max| values.len() > max) {
+                diagnostics.push(Diagnostic::error(
+                    Code::WrongKind,
+                    definition.location,
+                    format!(
+                        "{} expects {}..{:?} values",
+                        book.text(slot.name),
+                        slot.min,
+                        slot.max
+                    ),
+                ));
+            }
+            for value in values {
+                if !accepts(book, &slot.range, value) {
+                    diagnostics.push(Diagnostic::error(
+                        Code::WrongKind,
+                        definition
+                            .properties
+                            .get(&slot.name)
+                            .map_or(definition.location, |p| p.location),
+                        format!(
+                            "`{value}` does not satisfy slot `{}` ({:?})",
+                            book.text(slot.name),
+                            slot.range
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    diagnostics
+}
+fn narrows(book: &Book, child: &Slot, parent: &Slot) -> bool {
+    if child.min < parent.min
+        || parent
+            .max
+            .is_some_and(|max| child.max.is_none_or(|n| n > max))
+    {
+        return false;
+    }
+    match (&child.range, &parent.range) {
+        (Range::Kinds(child), Range::Kinds(parent)) => child
+            .iter()
+            .all(|&c| parent.iter().any(|&p| book.is_a(c, book.text(p)))),
+        (Range::Words(child), Range::Words(parent)) => child.iter().all(|c| parent.contains(c)),
+        (a, b) => a == b,
+    }
+}
+fn accepts(book: &Book, range: &Range, value: &str) -> bool {
+    match range {
+        Range::Number => decimal(value).is_ok(),
+        Range::Percent => value.ends_with('%') && decimal(value).is_ok(),
+        Range::Date => value.parse::<Day>().is_ok(),
+        Range::Span => CalendarSpan::parse(value).is_some(),
+        Range::Text => serde_json::from_str::<String>(value).is_ok(),
+        Range::Bool => matches!(value, "true" | "false"),
+        Range::Amount(unit) => {
+            let mut words = value.split_whitespace();
+            let number = words.next().is_some_and(|v| decimal(v).is_ok());
+            let found = words.next().and_then(|s| book.names.get(s));
+            number
+                && found.is_some_and(|s| {
+                    book.commodities.contains_key(&s) && unit.is_none_or(|u| u == s)
+                })
+                && words.next().is_none()
+        }
+        Range::Kinds(kinds) => value
+            .split_whitespace()
+            .next()
+            .and_then(|s| book.names.get_in(Namespace::Value, s))
+            .is_some_and(|name| kinds.iter().any(|kind| book.is_a(name, book.text(*kind)))),
+        Range::Words(words) => words.iter().any(|&word| book.text(word) == value),
+        Range::Thing => book
+            .names
+            .get_in(Namespace::Value, value)
+            .is_some_and(|s| book.definitions.contains_key(&s)),
+        Range::Unit => book
+            .names
+            .get(value)
+            .is_some_and(|s| book.commodities.contains_key(&s)),
+        Range::Purpose => book
+            .names
+            .get_in(Namespace::Purpose, value.trim_start_matches('#'))
+            .is_some(),
+        Range::Kind => book.names.get_in(Namespace::Kind, value).is_some(),
+    }
+}
+
+/// Resolve the most specific slot without allocating an inherited schema map.
+pub(crate) fn slot(book: &Book, subject: Sym, property: Sym) -> Option<&Slot> {
+    let mut current = subject;
+    for _ in 0..=book.definitions.len() {
+        let definition = book.definitions.get(&current)?;
+        if let Some(slot) = definition.slots.iter().find(|slot| slot.name == property) {
+            return Some(slot);
+        }
+        if definition.kind == current || definition.kind == Sym(0) {
+            break;
+        }
+        current = definition.kind;
+    }
+    None
+}
+pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
+    use crate::expr::Value;
+    match term {
+        Term::Expression(text) => accepts(book, range, text),
+        Term::Value(Value::Number(_, unit)) => match range {
+            Range::Number | Range::Percent => *unit == Sym(0),
+            Range::Amount(expected) => {
+                book.commodities.contains_key(unit)
+                    && expected.is_none_or(|expected| expected == *unit)
+            }
+            _ => false,
+        },
+        Term::Value(Value::Date(_)) => matches!(range, Range::Date),
+        Term::Value(Value::Bool(_)) => matches!(range, Range::Bool),
+        Term::Value(Value::Duration(_)) => matches!(range, Range::Span),
+        Term::Value(Value::Age { .. } | Value::Schedule { .. }) => false,
+        Term::Value(Value::Name(name)) => accepts(book, range, book.text(*name)),
+        Term::Value(Value::Empty) => false,
+    }
+}

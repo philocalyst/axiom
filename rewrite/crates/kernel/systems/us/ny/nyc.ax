@@ -1,0 +1,64 @@
+/// New York City resident income tax.
+///
+/// Everyone who `lives us/ny/nyc` pays city income tax on top of New York State
+/// and federal tax, so this is the third link of the chain `us`, `us/ny`,
+/// `us/ny/nyc`. The city taxes the same base as the state: federal adjusted
+/// gross income, less the New York standard deduction (declared by `us/ny`,
+/// which this system includes). Tax withheld or paid to the city during the
+/// year is credited to the year it is `for`, and what is left is owed by April
+/// 15.
+///
+/// Simplified on purpose: it leaves out credits and the city's part-year
+/// resident rules. Only the `single` and `joint` filing statuses have figures.
+///
+/// SAMPLE DATA. The figures are community-maintained and were written from the
+/// published tables, not checked against the Department of Taxation and
+/// Finance. Verify them against the NY DTF (tax.ny.gov, "New York City
+/// resident tax rates") before relying on them, and correct them in a pull
+/// request when they are wrong.
+system us/ny/nyc
+
+use us/ny
+use std
+
+
+/// The New York City Department of Finance.
+entity nyc-dof : government
+  purpose state-tax
+
+/// New York City income tax withheld from pay, or paid to the city directly.
+/// Every arrival counts as city tax already paid.
+
+
+/// Tax withheld from pay, or paid in installments, is credited against the city
+/// tax owed for the year the payment is `for`. It is also a local tax paid,
+/// which the federal return itemizes up to a cap.
+///
+/// To fix: send the payment to a place of kind `nyc-tax`, and say what year it is
+/// for with `for 2025`.
+law credit-nyc-payments
+  on in
+  when to is nyc-dof
+  count amount as nyc-withheld
+  count amount as salt
+
+/// New York City resident income tax for the year (Administrative Code §11-1701),
+/// on the same taxable income as the state. What was paid by the end of the
+/// year is set against it, and the rest is owed by April 15 (Form IT-201). When
+/// more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing single` or `filing joint`
+/// on the person or household that lives here.
+law city-income-tax
+  each year closing 04-15
+  let taxable = max(value(tally(agi), USD) - deduction[year, owner.filing], empty)
+  let liability = progressive(brackets[year, owner.filing], taxable)
+  count liability as nyc-income-tax
+  owe liability - value(tally(nyc-withheld), USD) to nyc-dof by date(year + 1, 4, 15) as nyc-income-tax
+
+// The marginal rate above each threshold. They have not changed in years, so
+// the 2024 rows apply to every later year until a new row is written.
+// verify: the rows against the DTF's current resident rate schedule.
+param brackets
+  2024 single      0 USD 3.078% | 12_000 USD 3.762% | 25_000 USD 3.819% | 50_000 USD 3.876%
+  2024 joint       0 USD 3.078% | 21_600 USD 3.762% | 45_000 USD 3.819% | 90_000 USD 3.876%

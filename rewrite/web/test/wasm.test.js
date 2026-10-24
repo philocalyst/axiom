@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { initSync, Ledger } from '../pkg/axiom_web.js';
+initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('real WASM parses, folds, queries and versions the same economic source', () => {
+  const ledger = new Ledger('2026-01-31');
+  const source =
+    'account checking : bank\naccount savings : bank\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 checking -> savings 37.25 USD ^move\n';
+  const revision = ledger.load(JSON.stringify([{ path: 'axiom.ax', text: source }]));
+  assert.equal(revision.length, 64);
+  assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+  const table = JSON.parse(ledger.query(JSON.stringify({ view: 'balance' })));
+  const values = table.cells.filter((c) => c.type === 'amount').map((c) => c.value.value);
+  assert.deepEqual(values, ['62.75', '37.25']);
+  const edits = [{ file: 0, span: { start: 0, end: 0 }, text: '// browser edit\n' }];
+  const change = JSON.parse(ledger.apply(revision, JSON.stringify(edits)));
+  assert.notEqual(change.after, revision);
+  assert.throws(() => ledger.apply(revision, JSON.stringify(edits)));
+  assert.equal(ledger.undo(), true);
+  assert.equal(ledger.revision(), revision);
+  ledger.free();
+});
+test('system documents can be inspected while exports and edits stay authored', () => {
+  const ledger = new Ledger('2026-01-31');
+  const source = { path: 'axiom.ax', text: 'use std\naccount checking : bank\n' };
+  const revision = ledger.load(JSON.stringify([source]));
+  const documents = JSON.parse(ledger.documents());
+  assert.equal(documents.length, 2);
+  assert.equal(documents[0].readOnly, false);
+  assert.equal(documents[1].path, '@systems/std.ax');
+  assert.equal(documents[1].readOnly, true);
+  assert.ok(documents[1].text.includes('system std'));
+  assert.deepEqual(JSON.parse(ledger.sources()), [source]);
+  assert.throws(() =>
+    ledger.apply(
+      revision,
+      JSON.stringify([{ file: 1, span: { start: 0, end: 0 }, text: 'changed' }]),
+    ),
+  );
+  assert.equal(ledger.revision(), revision);
+  ledger.free();
+});

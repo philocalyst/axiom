@@ -1,0 +1,104 @@
+{
+  "at": "2026-12-31",
+  "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
+  "recognition": "nonzero posted positions, no market-value conversion",
+  "results": [
+    {
+      "project": "02-household",
+      "reference_exit": 1,
+      "rewrite_exit": 0,
+      "equal": false,
+      "matching_positions": 6,
+      "reference_positions": 8,
+      "rewrite_positions": 8,
+      "differences": [
+        {
+          "account": "checking",
+          "unit": "USD",
+          "reference": "10432.70",
+          "rewrite": "10332.70"
+        },
+        {
+          "account": "visa",
+          "unit": "USD",
+          "reference": "452.00",
+          "rewrite": "-452.00"
+        }
+      ]
+    },
+    {
+      "project": "04-freelancer",
+      "reference_exit": 0,
+      "rewrite_exit": 0,
+      "equal": false,
+      "matching_positions": 4,
+      "reference_positions": 8,
+      "rewrite_positions": 5,
+      "differences": [
+        {
+          "account": "brightwave",
+          "unit": "USD",
+          "reference": "3200.00",
+          "rewrite": null
+        },
+        {
+          "account": "business-card",
+          "unit": "USD",
+          "reference": "132.70",
+          "rewrite": "-132.70"
+        },
+        {
+          "account": "northpeak",
+          "unit": "USD",
+          "reference": "2600.00",
+          "rewrite": null
+        },
+        {
+          "account": "orbit-labs",
+          "unit": "USD",
+          "reference": "6000.00",
+          "rewrite": null
+        }
+      ]
+    },
+    {
+      "project": "09-shared",
+      "reference_exit": 0,
+      "rewrite_exit": 0,
+      "equal": false,
+      "matching_positions": 5,
+      "reference_positions": 8,
+      "rewrite_positions": 6,
+      "differences": [
+        {
+          "account": "cleo",
+          "unit": "USD",
+          "reference": "50.00",
+          "rewrite": null
+        },
+        {
+          "account": "riley",
+          "unit": "USD",
+          "reference": "50.00",
+          "rewrite": null
+        },
+        {
+          "account": "visa",
+          "unit": "USD",
+          "reference": "505.36",
+          "rewrite": "-505.36"
+        }
+      ]
+    },
+    {
+      "project": "explore-v5/07-relators/employer",
+      "reference_exit": 0,
+      "rewrite_exit": 0,
+      "equal": true,
+      "matching_positions": 1,
+      "reference_positions": 1,
+      "rewrite_positions": 1,
+      "differences": []
+    }
+  ]
+}

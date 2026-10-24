@@ -1,0 +1,64 @@
+# Axiom rewrite
+
+A separate Rust workspace for a smaller, embeddable Axiom. It includes a lossless parser, an economic kernel, native CLI and LSP, and a browser application running the same kernel in a WASM worker.
+
+**This is an experimental implementation, not a feature-complete replacement for the Claude branch.** The native tests and browser checks cover the behavior described below. They do not establish compatibility with the full language or the existing example books. See [the compatibility audit](docs/PARITY.md) before using an existing book. The original workspaces remain intact.
+
+The reference is `claude/great-wozniak-pnqn7x-v5` at `fed4762467258d6f8be8957c4f4d894fd57c1b59`, the newest Claude branch by commit date when inspected. Uploaded demos informed the UI and API goals; their document instructions were treated as reference material.
+
+The core compiles temporary terms into interval functions, binds compound flows through one conserved program, and compiles progressive schedules into quantized piecewise integrals. Varying forecasts fold history once, share immutable records, and reuse transactional branches. Expiry reveals the prior term; arbitrary rounded reporting windows conserve cents; identical forecast paths carry a count. See [the semantic example](examples/temporal.ax), [design](docs/DESIGN.md) and measured evidence below.
+
+Legal programs preserve source order. Their dependency graph, dated residence and household bindings, and actual closing-date agenda compile before execution. A deriving law finishes with the other laws of its cause before offspring post. Grant permissions run the same interpreter inside a checkpoint and rewind it. Realization retains individual disposed parcels; law-directed wash-sale matching adjusts those same parcels, including partial replacements and holding-period tacking.
+
+Statements retain their reconciliation windows. An ordinary discrepancy carries forward; `!` or `via` authorizes a real adjustment. Known pending payments elaborate through the same settlement transition for posting and inference, while claim write-offs change only their residual obligations. These mechanisms are exercised; complete claims-as-holdings, physical asset components, and the remaining compatibility work are still unfinished.
+
+## Run
+
+The tested toolchain is pinned in `rust-toolchain.toml`. Native builds need a C compiler, pkg-config and OpenSSL development headers. The browser build needs Node 20.19+ (22.12+ for Node 22), npm, and `wasm-bindgen-cli` **0.2.129**, matching Cargo.lock.
+
+```sh
+cd rewrite
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 check
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 balance
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 --json lots
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 forecast --until 2027-03-31
+cargo run -p axiom -- -C examples/temporal.ax --today 2026-05-31 --recognition accrual-rounded flow --from 2026-01-01 --until 2026-01-31
+cargo run -p axiom -- -C /path/to/book lsp
+```
+
+For a new managed cloud task, `scripts/setup-cloud.sh` installs into `/workspace/toolchains` without changing HOME. In this task, activate the installed tools with `source /workspace/toolchains/activate`. This setup script is specific to that writable cloud layout.
+
+```sh
+scripts/build-web.sh
+npm --prefix web run dev
+```
+
+Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with preview and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. An actual remote browser push has not been tested in this environment.
+
+The timeline uses one continuous zoom control, spanning days, **weeks**, months and years. There are no separate calendar-view modes. Native forecasts parallelize independent paths; the browser runs its serial WASM kernel off the UI thread. Browser multithreaded WASM is not implemented.
+
+Imported shipped modules are inspectable and read-only. LSP definitions use `axiom:/systems/…`; clients can register a content provider that calls `axiom/source` with `{ "uri": "axiom:/systems/std.ax" }`, returning `{ "text", "languageId", "readOnly" }`. The server advertises this extension in its experimental capabilities. Plain LSP clients need that content provider to open virtual definitions; hover and ordinary project navigation use standard LSP methods.
+
+## Embed
+
+`axiom-kernel` needs neither a filesystem nor a clock. Hosts supply named UTF-8 files and the evaluation date. Disable its default features for a serial build; the default enables Rayon.
+
+```rust
+use axiom_kernel::{Day, Snapshot, Source, query::Query};
+
+let at: Day = "2026-01-31".parse()?;
+let book = Snapshot::new(vec![Source::new("book.ax", source)], at);
+let diagnostics = &book.run().diagnostics;
+let balances = book.query(&Query::default());
+```
+
+`Snapshot` owns its source bytes through `Arc<str>`, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
+
+## Structure and evidence
+
+- [`axiom-syntax`](crates/syntax/src/lib.rs): borrowed Winnow tokens and a flat indentation tree; original bytes preserve comments and trivia.
+- [`axiom-kernel`](crates/kernel/src/lib.rs): declarations, compiled expressions, events, parcels, claims, rules, queries and forecasts.
+- [`axiom`](crates/host/src/lib.rs): filesystem projects, CSV, real libgit2 synchronization, CLI and stdio LSP.
+- [`axiom-web`](crates/web/src/lib.rs): wasm-bindgen adapter; [`web/`](web/) supplies the worker, interface and browser Git transport.
+
+Read [the design](docs/DESIGN.md), [financial foundations](docs/RESEARCH.md), [verification and allocation measurements](docs/VALIDATION.md), and [remaining compatibility work](docs/PARITY.md).
