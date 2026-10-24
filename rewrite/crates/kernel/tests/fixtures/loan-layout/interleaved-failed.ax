@@ -1,0 +1,24 @@
+use std
+base USD
+entity lender
+entity shop
+account checking
+account savings
+opening 2025-12-01
+  checking 1000 USD
+  savings 500 USD
+contract first with lender
+  loan 300 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-02-01
+contract fee with shop
+  1 USD monthly on 1 from checking
+contract failed with lender
+  loan 300 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-02-01
+2026-03-01 failed now at 10000000000000000000000000000%
+contract last with lender
+  loan 600 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-02-01

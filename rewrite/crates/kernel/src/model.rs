@@ -803,7 +803,7 @@ pub struct Book {
     pub flows: Vec<crate::flow::Flow>,
     pub parts: Vec<crate::flow::Part>,
     pub promises: Contracts,
-    pub(crate) loan_schedules: BTreeMap<Sym, crate::ledger::LoanSchedule>,
+    pub(crate) loan_schedules: crate::ledger::LoanSchedules,
     pub budgets: Vec<Budget>,
     pub rules: Vec<Rule>,
     pub parameters: BTreeMap<Sym, Parameter>,
@@ -818,8 +818,10 @@ pub struct Book {
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
-    pub fn loan_schedule(&self, contract: Sym) -> Option<&crate::ledger::LoanSchedule> {
-        self.loan_schedules.get(&contract)
+    pub fn loan_schedule(&self, contract: Sym) -> Option<crate::ledger::LoanSchedule<'_>> {
+        let index = self.promises.index_of(contract)?;
+        self.promises[index].loan.as_ref()?;
+        Some(self.loan_schedules.get(index))
     }
     /// Add a program to this book. Invalid syntax stays a deferred evaluation
     /// error; callers choose where to report compilation diagnostics.
@@ -943,7 +945,7 @@ impl Book {
         from: Day,
         until: Day,
     ) -> impl Iterator<Item = Day> + 'a {
-        let schedule = self.loan_schedules.get(&promise.name);
+        let schedule = self.loan_schedule(promise.name);
         schedule
             .into_iter()
             .flat_map(move |schedule| {
@@ -993,7 +995,7 @@ impl Book {
             .map(|event| event.day)
     }
     pub fn promise_amount(&self, promise: &Promise, day: Day) -> Result<Quantity, Code> {
-        if let Some(schedule) = self.loan_schedules.get(&promise.name) {
+        if let Some(schedule) = self.loan_schedule(promise.name) {
             let entry = schedule.payment(day).ok_or(Code::InvalidDate)?;
             return Ok(Quantity::new(
                 entry

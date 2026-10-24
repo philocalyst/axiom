@@ -42,7 +42,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             flows: Vec::new(),
             parts: Vec::new(),
             promises: Contracts::default(),
-            loan_schedules: BTreeMap::new(),
+            loan_schedules: Default::default(),
             budgets: Vec::new(),
             rules: Vec::new(),
             parameters: BTreeMap::new(),

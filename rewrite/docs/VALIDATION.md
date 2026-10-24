@@ -5,8 +5,8 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 232 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 215 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 241 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 224 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
@@ -50,7 +50,7 @@ The allocation artifact measures the typed-history, immutable-snapshot and expec
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **17,854 physical / 17,475 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **17,958 physical / 17,579 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 
@@ -63,6 +63,8 @@ The [typed history iteration](spikes/typed-history.md) removes register metadata
 The [dense contract index](spikes/dense-contracts.md) replaces repeated source-order searches and the redundant loan-membership set. Its matched 1,000-contract/12,000-Keep experiment has identical complete Run hashes, one additional 4,096-byte compile allocation, unchanged fold allocation and about 5% lower median fold time on a shared machine.
 
 The [bound-read expression spike](spikes/rejected-read-binding.md) was rejected. It added 144 production lines for mixed whole-book fold changes between −3.6% and +2.7%, despite passing its complete-state and cross-host comparisons. Those changes are absent from the shipping kernel; the sources and raw paired measurements are retained.
+
+The [loan arena iteration](spikes/loan-arena.md) preserves all rows and amortization arithmetic while compiling authored principal inputs once. Three alternating release process pairs on the 128-loan/1,000-compound fixture measure 48.259 → 4.578 ms, 2,607 → 2,332 compile allocations and 1,829,086 → 1,823,110 retained bytes. No-loan allocation counts/bytes and all 14 cases' run counters are unchanged; small timing cases are mixed. The change adds 72 production lines. Its independent evidence includes 30 books with 180 complete Run comparisons, and 56 actual native/WASM cases with 280 tables, forecasts and diagnostics. This exceeds the root's separate 101-table smoke scope without claiming complete language parity.
 
 ## Removing repeated forecast work
 

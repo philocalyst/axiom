@@ -1,0 +1,18 @@
+use std
+base USD
+entity lender
+entity shop
+account checking
+account savings
+opening 2025-12-01
+  checking 1000 USD
+  savings 500 USD
+contract home-loan with lender
+  loan 300 USD on 2026-01-01 at 0% over 3m
+  monthly on 1 from checking
+  from 2026-02-01
+2026-02-01 home-loan now at 12%
+2026-02-01 home-loan 150 USD
+2026-02-01 home-loan 220 USD
+2026-02-01 checking -> home-loan 20 USD
+2026-02-01 checking -> home-loan 10 USD

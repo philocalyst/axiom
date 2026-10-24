@@ -80,14 +80,26 @@ pub struct LoanEntry {
     pub state: LoanState,
 }
 #[derive(Clone, Debug, Default)]
-pub struct LoanSchedule {
+pub(crate) struct LoanSchedules {
     entries: Vec<LoanEntry>,
+    offsets: Vec<usize>,
 }
-impl LoanSchedule {
-    pub fn entries(&self) -> &[LoanEntry] {
-        &self.entries
+impl LoanSchedules {
+    pub(crate) fn get(&self, contract: usize) -> LoanSchedule<'_> {
+        LoanSchedule {
+            entries: &self.entries[self.offsets[contract]..self.offsets[contract + 1]],
+        }
     }
-    pub fn entries_in(&self, range: std::ops::RangeInclusive<Day>) -> &[LoanEntry] {
+}
+#[derive(Clone, Copy, Debug)]
+pub struct LoanSchedule<'book> {
+    entries: &'book [LoanEntry],
+}
+impl<'book> LoanSchedule<'book> {
+    pub fn entries(self) -> &'book [LoanEntry] {
+        self.entries
+    }
+    pub fn entries_in(self, range: std::ops::RangeInclusive<Day>) -> &'book [LoanEntry] {
         if range.is_empty() {
             return &[];
         }
@@ -99,12 +111,12 @@ impl LoanSchedule {
             .partition_point(|entry| entry.day <= *range.end());
         &self.entries[from..until]
     }
-    pub fn payments(&self) -> impl Iterator<Item = &LoanEntry> {
+    pub fn payments(self) -> impl Iterator<Item = &'book LoanEntry> + 'book {
         self.entries
             .iter()
             .filter(|entry| matches!(entry.kind, LoanEntryKind::Pay(_)))
     }
-    pub fn payment(&self, day: Day) -> Option<&LoanEntry> {
+    pub fn payment(self, day: Day) -> Option<&'book LoanEntry> {
         self.entries_in(day..=day)
             .iter()
             .find(|entry| matches!(entry.kind, LoanEntryKind::Pay(_)))
@@ -130,6 +142,7 @@ impl LoanSchedule {
 }
 #[derive(Clone, Copy)]
 enum LoanInput {
+    Written(Money),
     Pay(u32),
     Prepay(Money),
     Rate(Money),
@@ -138,34 +151,67 @@ impl LoanInput {
     fn rank(self) -> u8 {
         match self {
             Self::Rate(_) => 0,
-            Self::Pay(_) => 1,
-            Self::Prepay(_) => 2,
+            Self::Written(_) => 1,
+            Self::Pay(_) => 2,
+            Self::Prepay(_) => 3,
         }
     }
 }
-// Reuse the shared binder/quantity decoder. Only statically known authored
-// movements enter the expected walk; holdings-dependent inputs stay observed.
-fn prepayments(book: &Book, promise: &Promise, inputs: &mut Vec<(Day, LoanInput)>) {
-    let mut collect = |event: &Event| {
-        if event.mode != Mode::Posted || event.unknown {
-            return;
-        }
-        let Ok(event) = oriented(event) else {
-            return;
-        };
-        if event.to != promise.name || event.from == promise.name {
-            return;
-        }
-        if let Ok((_, arrived)) = event.quantities(|unit| book.precision(unit))
-            && arrived.unit == promise.amount.unit
-            && arrived.value > Money::ZERO
-        {
-            inputs.push((event.day, LoanInput::Prepay(arrived.value)));
-        }
+#[derive(Clone, Copy)]
+struct AuthoredInput {
+    contract: usize,
+    day: Day,
+    input: LoanInput,
+}
+// Reuse the shared binder/quantity decoder once per source compound. Inputs
+// retain published event/part order within a contract, day and input rank.
+fn movement(book: &Book, event: &Event, inputs: &mut Vec<AuthoredInput>) {
+    if event.mode != Mode::Posted || event.unknown {
+        return;
+    }
+    let Ok(event) = oriented(event) else {
+        return;
     };
+    let Some(contract) = book.promises.index_of(event.to) else {
+        return;
+    };
+    let promise = &book.promises[contract];
+    if promise.loan.is_none() || event.from == promise.name {
+        return;
+    }
+    if let Ok((_, arrived)) = event.quantities(|unit| book.precision(unit))
+        && arrived.unit == promise.amount.unit
+        && arrived.value > Money::ZERO
+    {
+        inputs.push(AuthoredInput {
+            contract,
+            day: event.day,
+            input: LoanInput::Prepay(arrived.value),
+        });
+    }
+}
+fn authored(book: &Book) -> Vec<AuthoredInput> {
+    let mut inputs = Vec::new();
     for event in &book.events {
         match event.action {
-            Action::Transfer | Action::Exchange => collect(event),
+            Action::Keep => {
+                if let Some(contract) = book.promises.index_of(event.from) {
+                    let promise = &book.promises[contract];
+                    if let Some(loan) = &promise.loan
+                        && event.day != loan.originated
+                        && let Some(quantity) =
+                            event.quantity.filter(|q| q.unit == promise.amount.unit)
+                        && let Some(day) = book.keeps(promise, event.day)
+                    {
+                        inputs.push(AuthoredInput {
+                            contract,
+                            day,
+                            input: LoanInput::Written(quantity.value),
+                        });
+                    }
+                }
+            }
+            Action::Transfer | Action::Exchange => movement(book, event, &mut inputs),
             Action::Compound(id) if event.mode == Mode::Posted && !event.unknown => {
                 let known = std::cell::Cell::new(true);
                 let bound = book.flows[id as usize].bind(
@@ -188,13 +234,15 @@ fn prepayments(book: &Book, promise: &Promise, inputs: &mut Vec<(Day, LoanInput)
                     && let Ok(parts) = bound
                 {
                     for part in parts {
-                        collect(&part.event(event));
+                        movement(book, &part.event(event), &mut inputs);
                     }
                 }
             }
             _ => {}
         }
     }
+    inputs.sort_by_key(|input| (input.contract, input.day, input.input.rank()));
+    inputs
 }
 fn prepay(
     state: &mut LoanState,
@@ -223,53 +271,63 @@ fn prepay(
     }
     Ok(principal)
 }
-fn schedule(book: &Book, promise: &Promise) -> Result<LoanSchedule, Fault> {
+fn schedule(
+    book: &Book,
+    promise: &Promise,
+    authored: &[AuthoredInput],
+    entries: &mut Vec<LoanEntry>,
+) -> Result<(), Fault> {
     let loan = promise.loan.as_ref().unwrap();
     let precision = book.precision(promise.amount.unit);
-    let mut inputs = Vec::new();
     let after = loan.originated.add_days(1).unwrap_or(Day::MAX);
-    for (ordinal, day) in book
+    let mut payments = book
         .scheduled_days(promise, after, promise.end)
         .take(loan.payments as usize)
         .enumerate()
-    {
-        inputs.push((day, LoanInput::Pay(ordinal as u32)));
-    }
+        .map(|(ordinal, day)| (day, LoanInput::Pay(ordinal as u32)))
+        .peekable();
     let mut previous_rate = loan.annual_rate;
-    for (day, _, _) in book.property_segments(promise.name, "at", loan.originated, Day::MAX) {
-        let rate = loan.rate_at(book, promise.name, day);
-        if rate != previous_rate {
-            inputs.push((day, LoanInput::Rate(rate)));
+    let mut rates = book
+        .property_segments(promise.name, "at", loan.originated, Day::MAX)
+        .filter_map(|(day, _, _)| {
+            let rate = loan.rate_at(book, promise.name, day);
+            let changed = rate != previous_rate;
             previous_rate = rate;
-        }
-    }
-    let mut written = Vec::new();
-    for event in &book.events {
-        if event.action == Action::Keep
-            && event.from == promise.name
-            && event.day != loan.originated
-            && let Some(quantity) = event.quantity.filter(|q| q.unit == promise.amount.unit)
-            && let Some(due) = book.keeps(promise, event.day)
-        {
-            written.push((due, quantity.value));
-        }
-    }
-    prepayments(book, promise, &mut inputs);
-    written.sort_by_key(|(day, _)| *day);
-    written.dedup_by_key(|(day, _)| *day);
-    inputs.sort_by_key(|(day, input)| (*day, input.rank()));
+            changed.then_some((day, LoanInput::Rate(rate)))
+        })
+        .peekable();
+    let mut authored = authored
+        .iter()
+        .map(|input| (input.day, input.input))
+        .peekable();
+    let mut written = None;
     let mut state = LoanState::initial(loan, precision)?;
     let mut remaining = loan.principal;
     let mut limit = loan.payments;
-    let mut result = LoanSchedule::default();
-    for (day, input) in inputs
+    while let Some((stream, (day, input))) = [rates.peek(), payments.peek(), authored.peek()]
         .into_iter()
-        .filter(|(day, _)| *day >= loan.originated)
+        .enumerate()
+        .filter_map(|(stream, input)| input.copied().map(|input| (stream, input)))
+        .min_by_key(|(_, (day, input))| (*day, input.rank()))
     {
+        match stream {
+            0 => rates.next(),
+            1 => payments.next(),
+            _ => authored.next(),
+        };
+        if day < loan.originated {
+            continue;
+        }
         if remaining <= Money::ZERO {
             break;
         }
         let (kind, interest, principal) = match input {
+            LoanInput::Written(amount) => {
+                if written.is_none_or(|(due, _)| due != day) {
+                    written = Some((day, amount));
+                }
+                continue;
+            }
             LoanInput::Rate(rate) => {
                 state = state.reprice(remaining, rate, precision, limit)?;
                 (LoanEntryKind::Rate, Money::ZERO, Money::ZERO)
@@ -294,7 +352,7 @@ fn schedule(book: &Book, promise: &Promise) -> Result<LoanSchedule, Fault> {
                 (LoanEntryKind::Pay(ordinal), interest, principal)
             }
         };
-        result.entries.push(LoanEntry {
+        entries.push(LoanEntry {
             day,
             kind,
             interest,
@@ -309,11 +367,8 @@ fn schedule(book: &Book, promise: &Promise) -> Result<LoanSchedule, Fault> {
                 .checked_add(principal)
                 .ok_or_else(Fault::overflow)?;
             let extra = written
-                .binary_search_by_key(&day, |(day, _)| *day)
-                .ok()
-                .map_or(Money::ZERO, |index| {
-                    (written[index].1 - total).max(Money::ZERO)
-                })
+                .filter(|(due, _)| *due == day)
+                .map_or(Money::ZERO, |(_, amount)| (amount - total).max(Money::ZERO))
                 .min(remaining);
             if extra > Money::ZERO {
                 let extra = prepay(
@@ -324,7 +379,7 @@ fn schedule(book: &Book, promise: &Promise) -> Result<LoanSchedule, Fault> {
                     precision,
                     extra,
                 )?;
-                result.entries.push(LoanEntry {
+                entries.push(LoanEntry {
                     day,
                     kind: LoanEntryKind::Prepay,
                     interest: Money::ZERO,
@@ -335,31 +390,39 @@ fn schedule(book: &Book, promise: &Promise) -> Result<LoanSchedule, Fault> {
             }
         }
     }
-    result.entries.shrink_to_fit();
-    Ok(result)
+    Ok(())
 }
-pub(crate) fn compile(book: &Book) -> (BTreeMap<Sym, LoanSchedule>, Vec<Diagnostic>) {
-    let mut schedules = BTreeMap::new();
+pub(crate) fn compile(book: &Book) -> (LoanSchedules, Vec<Diagnostic>) {
+    let mut schedules = LoanSchedules::default();
     let mut diagnostics = Vec::new();
-    for (_, promise) in book
-        .promises
-        .iter()
-        .enumerate()
-        .filter(|(index, p)| p.loan.is_some() && book.promises.index_of(p.name) == Some(*index))
-    {
-        let value = match schedule(book, promise) {
-            Ok(value) => value,
-            Err(fault) => {
-                diagnostics.push(Diagnostic::error(
-                    fault.code,
-                    promise.location,
-                    fault.message,
-                ));
-                LoanSchedule::default()
-            }
-        };
-        schedules.insert(promise.name, value);
+    if !book.promises.iter().enumerate().any(|(index, promise)| {
+        promise.loan.is_some() && book.promises.index_of(promise.name) == Some(index)
+    }) {
+        return (schedules, diagnostics);
     }
+    let inputs = authored(book);
+    let mut cursor = 0;
+    schedules.offsets = Vec::with_capacity(book.promises.len() + 1);
+    schedules.offsets.push(0);
+    for (index, promise) in book.promises.iter().enumerate() {
+        let end = cursor + inputs[cursor..].partition_point(|input| input.contract == index);
+        let start = schedules.entries.len();
+        if promise.loan.is_some()
+            && book.promises.index_of(promise.name) == Some(index)
+            && let Err(fault) =
+                schedule(book, promise, &inputs[cursor..end], &mut schedules.entries)
+        {
+            schedules.entries.truncate(start);
+            diagnostics.push(Diagnostic::error(
+                fault.code,
+                promise.location,
+                fault.message,
+            ));
+        }
+        schedules.offsets.push(schedules.entries.len());
+        cursor = end;
+    }
+    schedules.entries.shrink_to_fit();
     (schedules, diagnostics)
 }
 impl Fold<'_> {
@@ -368,8 +431,11 @@ impl Fold<'_> {
         let loan = promise.loan.as_ref().unwrap();
         let (event, state) = match start {
             LoanStart::Reconstructed(day) => {
-                let (balance, state) =
-                    self.book.loan_schedules[&promise.name].before(self.book, promise, day)?;
+                let (balance, state) = self
+                    .book
+                    .loan_schedule(promise.name)
+                    .unwrap()
+                    .before(self.book, promise, day)?;
                 let mut event = Event::at(
                     day,
                     promise.name,
@@ -385,7 +451,9 @@ impl Fold<'_> {
                 let state = match self.run.loans.get(&promise.name) {
                     Some(state) => *state,
                     None => {
-                        self.book.loan_schedules[&promise.name]
+                        self.book
+                            .loan_schedule(promise.name)
+                            .unwrap()
                             .before(self.book, promise, event.day)?
                             .1
                     }
@@ -447,6 +515,38 @@ mod tests {
             "book.ax",
             "account checking : bank\ncontract home-loan with lender\n  loan 300 USD on 2026-01-15 at 0% over 3m\n  monthly on 1 from checking\n  from 2026-02-01\nopening 2026-02-01\n  checking 1000 USD\n",
         )])
+    }
+    #[test]
+    fn authored_collection_retains_the_existing_keep_and_movement_mode_filters() {
+        let mut book = crate::compile(vec![Source::new(
+            "book.ax",
+            include_str!("../../tests/fixtures/loan-layout/same-day.ax"),
+        )]);
+        for event in &mut book.events {
+            event.mode = Mode::Planned;
+        }
+        let inputs = authored(&book);
+        assert_eq!(inputs.len(), 2);
+        assert!(
+            inputs
+                .iter()
+                .all(|input| matches!(input.input, LoanInput::Written(_)))
+        );
+    }
+    #[test]
+    fn csr_offsets_include_empty_nonloan_and_failed_ranges() {
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            include_str!("../../tests/fixtures/loan-layout/interleaved-failed.ax"),
+        )]);
+        assert_eq!(book.loan_schedules.offsets, [0, 3, 3, 3, 6]);
+        assert_eq!(std::mem::size_of::<LoanEntry>(), 96);
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            include_str!("../../tests/fixtures/loan-layout/duplicate-nonloan.ax"),
+        )]);
+        assert_eq!(book.loan_schedules.offsets.capacity(), 0);
+        assert_eq!(book.loan_schedules.entries.capacity(), 0);
     }
     #[test]
     fn future_openings_are_absent_from_prepared_and_early_live_state() {

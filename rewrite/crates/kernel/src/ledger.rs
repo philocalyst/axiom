@@ -42,6 +42,7 @@ mod holdings;
 mod laws;
 mod loans;
 pub use holdings::{Holding, HoldingKind};
+pub(crate) use loans::LoanSchedules;
 pub(crate) use loans::compile as compile_loans;
 pub use loans::{LoanEntry, LoanEntryKind, LoanSchedule};
 mod pending;
@@ -2352,7 +2353,8 @@ impl Fold<'_> {
             loans::ContractAction::Start(start) => return self.begin_loan(index, start),
             loans::ContractAction::Installment(due) => due,
         };
-        if p.loan.is_some() && self.book.loan_schedules[&p.name].payment(due).is_none() {
+        let schedule = self.book.loan_schedule(p.name);
+        if schedule.is_some_and(|schedule| schedule.payment(due).is_none()) {
             return Ok(()); // An exhausted stream cannot post another installment.
         }
         self.resolve_promise(index, due, e.day, true)?;
@@ -2381,10 +2383,10 @@ impl Fold<'_> {
                 .map_err(|code| Fault::new(code, "contract amount exceeds decimal capacity"))?,
         };
         event.quantity = Some(amount);
-        if p.loan.is_some() {
+        if let Some(schedule) = schedule {
             self.undo
                 .push(Undo::Loan(p.name, self.run.loans.get(&p.name).copied()));
-            let expected = *self.book.loan_schedules[&p.name].payment(due).unwrap();
+            let expected = *schedule.payment(due).unwrap();
             if e.quantity.is_some_and(|q| q.unit != p.amount.unit) {
                 return Err(Fault::new(
                     Code::UnitMismatch,
@@ -2403,7 +2405,7 @@ impl Fold<'_> {
             }
             let interest = expected.interest.min(total);
             let principal = total.checked_sub(interest).ok_or_else(Fault::overflow)?;
-            let state = self.book.loan_schedules[&p.name]
+            let state = schedule
                 .before(self.book, p, due.add_days(1).unwrap_or(Day::MAX))?
                 .1;
             let mut charge = event.clone();
