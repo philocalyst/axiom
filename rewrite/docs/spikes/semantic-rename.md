@@ -38,7 +38,7 @@ The frozen prototype measured Reference/Book/Snapshot layouts 20/1200/2200 bytes
 
 This operates on global declarations. Local, parameter, property-key, arbitrary text and opaque code-pattern rename are outside this export. Same-spelling implicit memberships and caller-dependent/ambiguous uses may reject useful-looking renames. Richer relation ontology and new compound-dimension name editing are not claimed complete.
 
-Arbitrary dynamic-expression equivalence is not proved by recompilation alone. In particular the next local-origin spike is preserving a runtime lookup-literal counterexample: tally(foo) can change from unknown to zero when another rename interns foo, even though its Literal role stays unchanged. That needs a narrow lookup-literal proof; applying lookup-availability checks to all literals would incorrectly reject purely grammatical optional. Root received this limit explicitly. The new local-origin implementation must preserve these global regressions while replacing raw local Syms with authoritative declaration origins.
+Arbitrary dynamic-expression equivalence is not proved by recompilation alone. The earlier hypothesized `tally(foo)` availability change is not an established current-main bug: governance ordering already interns linked tally labels before evaluation. This was corrected by source inspection and will be pinned by a valid empty-tally/local-shadowing regression. Actual fixed-argument literal classification still needs to precede local lookup in the source producer. The local-origin implementation must preserve global regressions while replacing raw local Syms with declaration origins.
 
 ## Reproduction
 
@@ -48,4 +48,4 @@ The portable package retains baseline/current sources, exact patches/manifests, 
 
 ## Main integration checkpoint
 
-The focused global patch applies after sparse inference and the motion inventory. Main passes 425 workspace tests, strict Clippy and formatting. The current cached syntax formatter and typed dimension paths remain intact. This is an intermediate global-navigation/rename checkpoint; the documented runtime lookup-literal counterexample remains under correction in the local-origin follow-up. No claim of complete rename safety is made until that guard is integrated.
+The focused global patch applies after sparse inference and the motion inventory. Main passes 425 workspace tests, strict Clippy and formatting. The current cached syntax formatter and typed dimension paths remain intact. This is an intermediate global-navigation/rename checkpoint; local binding origins and exact fixed-argument literal classification remain under correction in the follow-up. The earlier tally-availability hypothesis is corrected above.

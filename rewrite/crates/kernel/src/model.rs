@@ -897,6 +897,12 @@ impl Book {
             })
             .min_by_key(|reference| reference.location.span.end - reference.location.span.start)
     }
+    /// Authored motions carrying an exact fact/code label, as used by Why.
+    pub fn code_events(&self, code: Sym) -> impl Iterator<Item = &Event> {
+        self.events
+            .iter()
+            .filter(move |event| event.codes.contains(&code))
+    }
     pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names.bound(&self.names, text, day)
     }

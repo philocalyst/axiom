@@ -1611,8 +1611,12 @@ impl Environment for Context<'_> {
     }
 
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        match name {
-            "straight-line" => {
+        let Some(function) = expr::Builtin::lookup(name) else {
+            return self.parameter(name, args);
+        };
+        use expr::Builtin;
+        match function {
+            Builtin::StraightLine => {
                 use crate::depreciation::{Convention, StraightLine};
                 let [
                     Value::Number(cost, unit, _) | Value::Any(cost, unit, _),
@@ -1656,8 +1660,8 @@ impl Environment for Context<'_> {
                     Ok(value)
                 }
             }
-            "total" => self.total(args),
-            "tally" => {
+            Builtin::Total => self.total(args),
+            Builtin::Tally => {
                 let Some(Value::Name(name)) = args.first() else {
                     return Err(expr::Error::Type("tally needs a line name"));
                 };
@@ -1672,7 +1676,7 @@ impl Environment for Context<'_> {
                     .ok_or(expr::Error::Arithmetic)?;
                 Ok(self.amount(amount, self.book.base))
             }
-            "date" => {
+            Builtin::Date => {
                 let [year, month, day] = args else {
                     return Err(expr::Error::Syntax("date needs year, month and day"));
                 };
@@ -1688,7 +1692,7 @@ impl Environment for Context<'_> {
                     .map(Value::Date)
                     .ok_or(expr::Error::Type("invalid calendar date"))
             }
-            "min" | "max" => {
+            Builtin::Min | Builtin::Max => {
                 let mut out = *args
                     .first()
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
@@ -1700,17 +1704,17 @@ impl Environment for Context<'_> {
                 }
                 Ok(out)
             }
-            "abs" | "floor" | "ceil" => {
+            Builtin::Abs | Builtin::Floor | Builtin::Ceil => {
                 let arg = *args
                     .first()
                     .ok_or(expr::Error::Syntax("function needs one argument"))?;
-                match name {
-                    "abs" => arg.abs(),
-                    "floor" => arg.floor(),
+                match function {
+                    Builtin::Abs => arg.abs(),
+                    Builtin::Floor => arg.floor(),
                     _ => arg.ceil(),
                 }
             }
-            "value" => {
+            Builtin::Value => {
                 let n = *args
                     .first()
                     .ok_or(expr::Error::Syntax("value needs an amount"))?;
@@ -1728,7 +1732,7 @@ impl Environment for Context<'_> {
                 };
                 self.amount(value, *unit).quantized()
             }
-            "progressive" => {
+            Builtin::Progressive => {
                 let Some(Value::Schedule { parameter, row }) = args.first() else {
                     return Err(expr::Error::Type("progressive needs a parameter table"));
                 };
@@ -1763,7 +1767,6 @@ impl Environment for Context<'_> {
                 let tax = schedule.tax(income).ok_or(expr::Error::Arithmetic)?;
                 Ok(self.amount(tax.value, tax.unit))
             }
-            _ => self.parameter(name, args),
         }
     }
     fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {

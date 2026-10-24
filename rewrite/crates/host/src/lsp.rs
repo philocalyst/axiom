@@ -1,6 +1,7 @@
 //! LSP uses the same snapshots as the CLI and browser. Ropey is the authority
 //! for text positions; UTF-16 positions never become byte offsets by arithmetic.
 use super::project;
+mod services;
 use anyhow::{Context, Result};
 use axiom_kernel::{Anchor, Day, Location, Severity, Snapshot, Sort, Source, Sym};
 use axiom_syntax::Span;
@@ -58,7 +59,9 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
         "completionProvider":{"triggerCharacters":["#","^","/", "."]},
         "renameProvider":{"prepareProvider":true},"codeActionProvider":true,
         "documentFormattingProvider":true,"foldingRangeProvider":true,
-        "inlayHintProvider":true,"codeLensProvider":{"resolveProvider":false},
+        "signatureHelpProvider":{"triggerCharacters":["(",","]},
+        "documentHighlightProvider":true,"selectionRangeProvider":true,
+        "inlayHintProvider":true,
         "experimental":{"axiomSource":{"method":"axiom/source","scheme":"axiom","readOnly":true}},
         "semanticTokensProvider":{"legend":{"tokenTypes":["keyword","type","variable","number","string","operator","enumMember"],"tokenModifiers":["declaration"]},"full":true},
         "workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}}
@@ -541,6 +544,9 @@ fn supported_document_method(method: &str) -> bool {
     matches!(
         method,
         "textDocument/completion"
+            | "textDocument/signatureHelp"
+            | "textDocument/documentHighlight"
+            | "textDocument/selectionRange"
             | "textDocument/hover"
             | "textDocument/definition"
             | "textDocument/references"
@@ -552,7 +558,6 @@ fn supported_document_method(method: &str) -> bool {
             | "textDocument/semanticTokens/full"
             | "textDocument/codeAction"
             | "textDocument/inlayHint"
-            | "textDocument/codeLens"
     )
 }
 
@@ -800,8 +805,14 @@ impl Server {
             .enumerate()
             .find(|(_, s)| s.path() == path)
             .context("unknown document")?;
-        let fallback = Rope::from_str(source.text());
-        let rope = self.buffers.get(uri).map_or(&fallback, |b| &b.rope);
+        let fallback;
+        let rope = match self.buffers.get(uri) {
+            Some(buffer) => &buffer.rope,
+            None => {
+                fallback = Rope::from_str(source.text());
+                &fallback
+            }
+        };
         let doc = source.document();
         let position = r
             .params
@@ -814,6 +825,34 @@ impl Server {
             .transpose()?;
         if r.method == "textDocument/completion" {
             at.context("completion needs position")?;
+        }
+        match r.method.as_str() {
+            "textDocument/signatureHelp" => {
+                let params: lsp::SignatureHelpParams = serde_json::from_value(r.params.clone())?;
+                let at = position_to_byte(rope, params.text_document_position_params.position)
+                    .context("invalid UTF-16 position")?;
+                return Ok(serde_json::to_value(services::signature(&doc, at))?);
+            }
+            "textDocument/selectionRange" => {
+                let params: lsp::SelectionRangeParams = serde_json::from_value(r.params.clone())?;
+                let selections = params
+                    .positions
+                    .into_iter()
+                    .map(|position| {
+                        let at =
+                            position_to_byte(rope, position).context("invalid UTF-16 position")?;
+                        Ok(services::selection(
+                            &doc,
+                            rope,
+                            at,
+                            book.reference_at(file as u32, at as u32)
+                                .map(|reference| reference.location.span),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                return Ok(serde_json::to_value(selections)?);
+            }
+            _ => {}
         }
         let token = at.and_then(|at| doc.token_at(at as u32));
         let reference = at.and_then(|at| book.reference_at(file as u32, at as u32));
@@ -838,7 +877,7 @@ impl Server {
         }
         match r.method.as_str() {
             "textDocument/completion" => {
-                let items: Vec<_> = book
+                let mut items: Vec<_> = book
                     .definitions
                     .values()
                     .map(|d| {
@@ -849,16 +888,35 @@ impl Server {
                         })
                     })
                     .collect();
+                items.extend(axiom_kernel::expr::Builtin::ALL.iter().map(|builtin| {
+                    let info=builtin.signature();
+                    json!({"label":info.name,"kind":3,"detail":info.label,"documentation":info.documentation})
+                }));
                 Ok(json!({"isIncomplete":false,"items":items}))
             }
             "textDocument/hover" => {
                 let Some(token) = token else {
                     return Ok(Value::Null);
                 };
+                if let Some(builtin) = services::builtin_at(&doc, token.span) {
+                    let info = builtin.signature();
+                    return Ok(
+                        json!({"contents":{"kind":"markdown","value":format!("```axiom\n{}\n```\n\n{}",info.label,info.documentation)},"range":span_range(rope,token.span)}),
+                    );
+                }
                 let mut text = format!(
                     "`{}`",
                     doc.text(reference.map_or(token.span, |reference| reference.location.span))
                 );
+                let motions = name
+                    .into_iter()
+                    .flat_map(|name| book.code_events(name))
+                    .count();
+                if motions > 0 {
+                    text.push_str(&format!(
+                        "\n\nFact code identifies **{motions} authored motions**."
+                    ));
+                }
                 if let Some(d) = definition {
                     text.push_str(&format!("\n\n{:?} : `{}`", d.sort, book.text(d.kind)));
                     for (key, property) in &d.properties {
@@ -888,17 +946,38 @@ impl Server {
                     "range": span_range(rope, reference.map_or(token.span, |reference| reference.location.span)),
                 }))
             }
-            "textDocument/definition" => Ok(definition
-                .filter(|d| d.anchor != Anchor::default())
-                .map_or(Value::Null, |d| self.location(snapshot, d.location))),
+            "textDocument/definition" => {
+                at.context("definition needs position")?;
+                let mut motions: Vec<_> = name
+                    .into_iter()
+                    .flat_map(|name| book.code_events(name))
+                    .map(|event| event.location)
+                    .collect();
+                motions.sort_unstable_by_key(|location| {
+                    (location.file, location.span.start, location.span.end)
+                });
+                motions.dedup();
+                if !motions.is_empty() {
+                    return Ok(json!(
+                        motions
+                            .into_iter()
+                            .map(|location| self.location(snapshot, location))
+                            .collect::<Vec<_>>()
+                    ));
+                }
+                Ok(definition
+                    .filter(|d| d.anchor != Anchor::default())
+                    .map_or(Value::Null, |d| self.location(snapshot, d.location)))
+            }
             "textDocument/references" => {
                 let params: lsp::ReferenceParams = serde_json::from_value(r.params.clone())?;
                 let references: Vec<_> = book
                     .references
                     .iter()
                     .filter(|r| {
-                        Some(r.name) == name
-                            && r.kind.is_symbol()
+                        r.kind.is_symbol()
+                            && r.kind.is_cursor()
+                            && Some(r.name) == name
                             && (params.context.include_declaration || !r.kind.is_declaration())
                     })
                     .map(|r| self.location(snapshot, r.location))
@@ -934,6 +1013,36 @@ impl Server {
                         }));
                 }
                 Ok(self.workspace_edit(changes))
+            }
+            "textDocument/documentHighlight" => {
+                let _: lsp::DocumentHighlightParams = serde_json::from_value(r.params.clone())?;
+                let mut spans: Vec<_> = book
+                    .references
+                    .iter()
+                    .filter(|reference| {
+                        reference.kind.is_symbol()
+                            && reference.kind.is_cursor()
+                            && reference.location.file as usize == file
+                            && Some(reference.name) == name
+                    })
+                    .map(|reference| (reference.location.span, reference.kind.is_declaration()))
+                    .collect();
+                spans.sort_unstable_by_key(|(span, declaration)| {
+                    (span.start, span.end, !declaration)
+                });
+                spans.dedup_by_key(|(span, _)| *span);
+                let highlights: Vec<_> = spans
+                    .into_iter()
+                    .map(|(span, declaration)| lsp::DocumentHighlight {
+                        range: span_range(rope, span),
+                        kind: Some(if declaration {
+                            lsp::DocumentHighlightKind::WRITE
+                        } else {
+                            lsp::DocumentHighlightKind::READ
+                        }),
+                    })
+                    .collect();
+                Ok(serde_json::to_value(highlights)?)
             }
             "textDocument/documentSymbol" => {
                 let symbols: Vec<_> = book
@@ -1057,18 +1166,6 @@ impl Server {
                         }))
                     }).collect();
                 Ok(json!(hints))
-            }
-            "textDocument/codeLens" => {
-                let lenses: Vec<_> = book.definitions.values()
-                    .filter(|d| d.location.file as usize == file && d.sort == Sort::Account)
-                    .filter_map(|d| {
-                        let position = snapshot.run().positions.iter().find(|p| p.key.account == d.name)?;
-                        Some(json!({
-                            "range": span_range(rope, d.location.span),
-                            "command": {"title": format!("{} {}", position.balance, book.text(position.key.unit)), "command": ""},
-                        }))
-                    }).collect();
-                Ok(json!(lenses))
             }
             _ => anyhow::bail!("method not supported: {}", r.method),
         }

@@ -7,7 +7,9 @@ use crate::{
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Document, Span, Token, Tokens};
+mod builtin;
 mod number;
+pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {

@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 425 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 428 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 313 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -114,4 +114,6 @@ The merged [sparse inference view](spikes/sparse-inference.md) borrows unchanged
 
 The merged [motion inventory](spikes/motion-inventory.md) passes 402 workspace tests, strict Clippy and formatting. Its read-only committed motion evidence closes native reconciliation and same-day two-feed coalescing, while proposal compilation remains separate from execution/persistence. The report explicitly distinguishes amount/date matching from counterparty agreement and preserves the additional cold-Run/memory cost. Combined rebuilt-WASM checks follow the remaining kernel integrations.
 
-The merged [global reference/rename checkpoint](spikes/semantic-rename.md) passes 425 workspace tests, strict Clippy and formatting. The isolated final sweep accepts 79 of 81 authored family declarations and compares 869 complete typed-cell tables under a finite inverse name map, preserving duplicate counts and numeric/date values. Source metadata/revisions are retained raw and excluded only from this stated financial comparison. The report records the narrower proof and the runtime lookup-literal guard still required; local rename is not yet implemented.
+The merged [global reference/rename checkpoint](spikes/semantic-rename.md) passes 425 workspace tests, strict Clippy and formatting. The isolated final sweep accepts 79 of 81 authored family declarations and compares 869 complete typed-cell tables under a finite inverse name map, preserving duplicate counts and numeric/date values. Source metadata/revisions are retained raw and excluded only from this stated financial comparison. The report records the narrower proof; current source inspection ruled out the earlier tally-availability hypothesis. Fixed-argument classification and local binding origins remain unfinished.
+
+The merged [LSP service iteration](spikes/lsp-services.md) shares builtin names/signatures/docs with evaluation, adds multi-motion fact-code navigation, structural selections and global highlights, and preserves captured UTF-16 requests across edits/cancellation. Main has 428 workspace tests and 17 focused protocol cases. The nonfunctional empty-command CodeLens was removed; balance hover already covers all units. Local binding rename/navigation and scoped parameter help remain in progress.

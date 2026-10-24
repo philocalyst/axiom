@@ -843,19 +843,20 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     );
                 }
             }
-            for e in &book.events {
-                if e.codes.iter().any(|s| Some(*s) == target) {
-                    table.push(
-                        [
-                            date(e.day),
-                            "authored event".into(),
-                            e.quantity.map_or(Cell::Empty, |q| amount(book, q)),
-                            "exact source".into(),
-                        ],
-                        Some(e.anchor),
-                        Some(e.location),
-                    );
-                }
+            for e in target
+                .into_iter()
+                .flat_map(|target| book.code_events(target))
+            {
+                table.push(
+                    [
+                        date(e.day),
+                        "authored event".into(),
+                        e.quantity.map_or(Cell::Empty, |q| amount(book, q)),
+                        "exact source".into(),
+                    ],
+                    Some(e.anchor),
+                    Some(e.location),
+                );
             }
             table
         }
