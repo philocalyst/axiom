@@ -86,12 +86,7 @@ impl Session {
     /// File edits use UTF-8 byte coordinates and an optimistic revision check.
     /// Every file is validated before the new snapshot becomes visible.
     pub fn apply(&mut self, expected: &str, edits: &[FileEdit]) -> Result<Change, EditError> {
-        if expected != self.current.revision {
-            return Err(EditError::Stale {
-                expected: expected.into(),
-                actual: self.current.revision.clone(),
-            });
-        }
+        self.check_revision(expected)?;
         let mut files = BTreeMap::<u32, Vec<_>>::new();
         for edit in edits {
             files.entry(edit.file).or_default().push(edit.edit.clone());
@@ -114,6 +109,26 @@ impl Session {
             return Err(EditError::Syntax);
         }
         Ok(self.install(next))
+    }
+    fn check_revision(&self, expected: &str) -> Result<(), EditError> {
+        if expected != self.current.revision {
+            return Err(EditError::Stale {
+                expected: expected.into(),
+                actual: self.current.revision.clone(),
+            });
+        }
+        Ok(())
+    }
+    /// Replace or create one editor document only while its preview is current.
+    /// Like `replace`, this permits incomplete text and records one undo step.
+    pub fn replace_checked(
+        &mut self,
+        expected: &str,
+        path: &str,
+        text: impl Into<Arc<str>>,
+    ) -> Result<Change, EditError> {
+        self.check_revision(expected)?;
+        Ok(self.replace(path, text))
     }
     /// Editors may keep incomplete buffers; immutable readers can retain the old
     /// snapshot while the replacement is parsed and compiled.

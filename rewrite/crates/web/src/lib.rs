@@ -32,6 +32,20 @@ impl Ledger {
     pub fn replace(&mut self, path: &str, text: &str) -> String {
         self.session.replace(path, text).after
     }
+    pub fn replace_checked(
+        &mut self,
+        expected: &str,
+        path: &str,
+        text: &str,
+    ) -> Result<String, JsValue> {
+        serde_json::to_string(
+            &self
+                .session
+                .replace_checked(expected, path, text)
+                .map_err(error)?,
+        )
+        .map_err(error)
+    }
     pub fn revision(&self) -> String {
         self.session.snapshot().revision().to_owned()
     }
