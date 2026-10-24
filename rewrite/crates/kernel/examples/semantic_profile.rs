@@ -115,7 +115,7 @@ fn main() {
                 compiled.flows[id as usize]
                     .bind(
                         black_box(event),
-                        &compiled.parts,
+                        &compiled,
                         |account, _| {
                             Ok(axiom_kernel::flow::Inventory {
                                 account,
@@ -124,8 +124,20 @@ fn main() {
                             })
                         },
                         |_| Some(compiled.base),
-                        |_, target| target,
-                        |unit| compiled.precision(unit),
+                        |expression, _| {
+                            compiled
+                                .expression(expression)
+                                .evaluate(&expr::Constant(&compiled))
+                                .and_then(|value| {
+                                    value.quantity(
+                                        compiled.base,
+                                        compiled.precision(compiled.base) as u8,
+                                    )
+                                })
+                                .map_err(|_| {
+                                    flow::Error::Inference("profile fixture needs a closed amount")
+                                })
+                        },
                     )
                     .unwrap(),
             );

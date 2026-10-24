@@ -307,6 +307,27 @@ pub trait Environment {
     }
     fn leave(&self) {}
 }
+/// Closed arithmetic may name commodities, but cannot read caller state or run
+/// functions. It uses exactly the same parsed program and numeric operators.
+pub struct Constant<'a>(pub &'a crate::model::Book);
+impl Environment for Constant<'_> {
+    fn name(&self, text: &str) -> Result<Value, Error> {
+        let unit = self
+            .symbol(text)
+            .filter(|unit| self.0.commodities.contains_key(unit))
+            .ok_or(Error::Type("constant expressions cannot read named values"))?;
+        Ok(Value::Unit(unit, self.0.precision(unit) as u8))
+    }
+    fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+        Err(Error::Type("constant expressions cannot call functions"))
+    }
+    fn symbol(&self, text: &str) -> Option<Sym> {
+        self.0.names.get_in(crate::model::Namespace::Value, text)
+    }
+    fn is_a(&self, name: Sym, kind: Sym) -> bool {
+        self.0.is_a(name, self.0.text(kind))
+    }
+}
 #[derive(Clone, Copy, Debug)]
 enum Operator {
     Or,
@@ -490,8 +511,19 @@ impl Program {
         })
     }
     pub fn compile(text: &str) -> Result<Self, Error> {
-        let doc = Document::parse(text);
-        if !doc.issues.is_empty() {
+        Self::parse(text.into(), true).map(|(program, _)| program)
+    }
+    /// Compile a journal amount without consuming its following clauses.
+    /// The returned count refers to the caller's token window.
+    pub(crate) fn prefix(text: String) -> Result<(Self, usize), Error> {
+        Self::parse(text, false)
+    }
+    pub(crate) fn source(&self) -> &str {
+        &self.source
+    }
+    fn parse(mut text: String, complete: bool) -> Result<(Self, usize), Error> {
+        let doc = Document::parse(&text);
+        if complete && !doc.issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
         }
         let mut parser = Pratt {
@@ -500,15 +532,36 @@ impl Program {
             nodes: Vec::new(),
             depth: 0,
         };
-        let root = parser.expression(0)?;
-        if parser.at != parser.tokens.len() {
+        let root = if complete {
+            parser.expression(0)?
+        } else {
+            parser.journal_amount()?
+        };
+        if complete && parser.at != parser.tokens.len() {
             return Err(Error::Syntax("unexpected token after expression"));
         }
-        Ok(Self {
-            source: text.into(),
-            nodes: parser.nodes,
-            root,
-        })
+        let used = parser.at;
+        let end = parser.tokens.at(used - 1).span.end as usize;
+        if doc
+            .issues
+            .iter()
+            .any(|issue| (issue.span.start as usize) < end)
+        {
+            return Err(Error::Syntax("malformed expression"));
+        }
+        let nodes = parser.nodes;
+        drop(doc);
+        if !complete {
+            text.truncate(end);
+        }
+        Ok((
+            Self {
+                source: text.into_boxed_str(),
+                nodes,
+                root,
+            },
+            used,
+        ))
     }
     pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
         env.enter()?;
@@ -613,6 +666,28 @@ struct Pratt<'a, 's> {
     depth: u16,
 }
 impl<'s> Pratt<'_, 's> {
+    fn journal_amount(&mut self) -> Result<u32, Error> {
+        let mut left = self.amount_term()?;
+        while self.peek() == "up" {
+            self.next();
+            if self.next().map(|token| token.text) != Some("to") {
+                return Err(Error::Syntax("write `up to` for a capped amount"));
+            }
+            let right = self.amount_term()?;
+            left = self.push(Node::Binary(Operator::UpTo, left, right));
+        }
+        Ok(left)
+    }
+    fn amount_term(&mut self) -> Result<u32, Error> {
+        let left = self.prefix()?;
+        if matches!(self.nodes[left as usize], Node::Scalar(_)) && self.peek() == "of" {
+            self.next();
+            let right = self.prefix()?;
+            Ok(self.push(Node::Binary(Operator::Mul, left, right)))
+        } else {
+            Ok(left)
+        }
+    }
     fn peek(&self) -> &'s str {
         self.tokens.get(self.at).map_or("", |t| t.text)
     }

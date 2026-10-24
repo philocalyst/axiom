@@ -70,6 +70,35 @@ enum Evaluation {
     Probe,
 }
 impl Fold<'_> {
+    pub(super) fn expression_quantity(
+        &self,
+        expression: ExprId,
+        event: &Event,
+    ) -> Result<Quantity, Fault> {
+        let context = Context {
+            book: self.book,
+            run: &self.run,
+            event,
+            frame: None,
+            locals: &[],
+            asset_part: None,
+            depth: std::cell::Cell::new(0),
+        };
+        self.book
+            .expression(expression)
+            .evaluate(&context)
+            .and_then(|value| {
+                value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
+            })
+            .map_err(|error| {
+                let code = match error {
+                    expr::Error::Arithmetic | expr::Error::ScalarCapacity => Code::Overflow,
+                    expr::Error::Unknown(_) => Code::UnknownName,
+                    _ => Code::InvalidAmount,
+                };
+                Fault::new(code, error.to_string())
+            })
+    }
     pub(super) fn contract_rules(
         &mut self,
         promise: &Promise,
@@ -957,14 +986,14 @@ impl Fold<'_> {
     }
 }
 
-// A program borrows one invocation: subject, scope and supplied inputs cannot
-// drift apart. Live ledger state and ordered locals vary between expressions.
+// A program borrows its source event and optional law invocation. Journal
+// operands read that same environment before any movement changes the ledger.
 struct Context<'a> {
     book: &'a Book,
     run: &'a Run,
     asset_part: Option<&'a AssetPart>,
     event: &'a Event,
-    frame: &'a RuleFrame,
+    frame: Option<&'a RuleFrame>,
     locals: &'a [(Sym, Value)],
     depth: std::cell::Cell<u16>,
 }
@@ -981,19 +1010,40 @@ impl<'a> Context<'a> {
             book,
             run,
             event,
-            frame,
+            frame: Some(frame),
             locals,
             asset_part,
             depth: std::cell::Cell::new(0),
         }
     }
-    const fn subject(&self) -> Sym {
-        self.frame.binding.subject
+    fn rule(&self) -> Option<&Rule> {
+        self.frame.map(|frame| &self.book.rules[frame.binding.rule])
+    }
+    fn subject(&self) -> Sym {
+        self.frame
+            .map_or(self.event.from, |frame| frame.binding.subject)
+    }
+    fn declared_subject(&self) -> Sym {
+        self.rule().map_or(self.event.from, |rule| rule.subject)
+    }
+    fn scope(&self) -> Sym {
+        self.rule().map_or_else(
+            || {
+                self.book
+                    .scopes
+                    .get(self.event.location.file as usize)
+                    .copied()
+                    .unwrap_or(Sym(0))
+            },
+            |rule| rule.scope,
+        )
+    }
+    fn occurrence(&self) -> Option<&Occurrence> {
+        self.frame.and_then(|frame| frame.occurrence.as_ref())
     }
     fn realized(&self) -> Option<&Realization> {
         self.frame
-            .input
-            .realized
+            .and_then(|frame| frame.input.realized)
             .and_then(|index| self.run.realizations.get(index))
     }
     fn endpoint(&self, name: Option<Sym>) -> Result<Sym, expr::Error> {
@@ -1027,12 +1077,10 @@ impl<'a> Context<'a> {
                 }
             }
         } else {
-            self.frame
-                .occurrence
-                .as_ref()
+            self.occurrence()
                 .map_or(self.subject(), |occurrence| occurrence.holding)
         };
-        if let Some(occurrence) = self.frame.occurrence.as_ref()
+        if let Some(occurrence) = self.occurrence()
             && (endpoint == self.owner() || endpoint == self.subject())
         {
             return Ok(occurrence.holding);
@@ -1122,7 +1170,7 @@ impl<'a> Context<'a> {
     /// Fields project values, so a local alias has the same fields as its value.
     /// User properties share the dated lookup used by ordinary rule expressions.
     fn receiver(&self, name: Sym) -> Value {
-        let declared = self.book.rules[self.frame.binding.rule].subject;
+        let declared = self.declared_subject();
         if self
             .book
             .definitions
@@ -1222,8 +1270,15 @@ impl<'a> Context<'a> {
             _ => Err(expr::Error::Type("field is not available on this value")),
         }
     }
-    const fn quantity(&self) -> Quantity {
-        self.frame.input.amount
+    fn quantity(&self) -> Quantity {
+        self.frame.map_or_else(
+            || {
+                self.event
+                    .quantity
+                    .unwrap_or(Quantity::new(Money::ZERO, self.book.base))
+            },
+            |frame| frame.input.amount,
+        )
     }
     fn year(&self) -> i32 {
         self.event
@@ -1232,9 +1287,7 @@ impl<'a> Context<'a> {
             .year()
     }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        let p = self
-            .book
-            .parameter_in(self.book.rules[self.frame.binding.rule].scope, name)?;
+        let p = self.book.parameter_in(self.scope(), name)?;
         let sym = p.name;
         let year = if let Some(value) = args.first() {
             i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?
@@ -1378,7 +1431,7 @@ impl<'a> Context<'a> {
 }
 impl Environment for Context<'_> {
     fn supplied(&self, target: Sym) -> Result<Value, expr::Error> {
-        let occurrence = self.frame.occurrence.as_ref().ok_or(expr::Error::Type(
+        let occurrence = self.occurrence().ok_or(expr::Error::Type(
             "supplied amounts need a contract occurrence",
         ))?;
         let mut sum = Money::ZERO;
@@ -1435,8 +1488,13 @@ impl Environment for Context<'_> {
         }
         match text {
             "amount" => {
+                if self.frame.is_none() && self.event.quantity.is_none() {
+                    return Err(expr::Error::Type(
+                        "an amount operand cannot read its own unresolved value",
+                    ));
+                }
                 let q = self.quantity();
-                let subject = self.book.rules[self.frame.binding.rule].subject;
+                let subject = self.declared_subject();
                 let unit = self
                     .book
                     .promises
@@ -1461,7 +1519,12 @@ impl Environment for Context<'_> {
                 }
                 return Ok(Value::dynamic(q, self.book.precision(q.unit) as u8));
             }
-            "gain" => return Ok(self.amount(self.frame.input.gain, self.book.base)),
+            "gain" => {
+                return Ok(self.amount(
+                    self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
+                    self.book.base,
+                ));
+            }
             "basis" | "proceeds" => {
                 if text == "basis"
                     && self.realized().is_none()
@@ -1516,7 +1579,11 @@ impl Environment for Context<'_> {
                 return Ok(self.amount(total, self.book.base));
             }
             "year" => return Ok(Value::scalar(i64::from(self.year()))),
-            "balance" if self.book.rules[self.frame.binding.rule].trigger == Trigger::Always => {
+            "balance"
+                if self
+                    .rule()
+                    .is_none_or(|rule| rule.trigger == Trigger::Always) =>
+            {
                 return self.field(self.receiver(self.subject()), "balance");
             }
             "from" => return Ok(Value::Subject(self.event.from)),
@@ -1622,7 +1689,11 @@ impl Environment for Context<'_> {
                 )
                 .map_err(|_| expr::Error::Arithmetic)?;
                 let amount = schedule
-                    .over(window.0, window.1, self.frame.terminal)
+                    .over(
+                        window.0,
+                        window.1,
+                        self.frame.is_some_and(|frame| frame.terminal),
+                    )
                     .map_err(|_| expr::Error::Arithmetic)?;
                 let value = self.amount(amount, *unit);
                 if matches!(args[0], Value::Any(..)) {

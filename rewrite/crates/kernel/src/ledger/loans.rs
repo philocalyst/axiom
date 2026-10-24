@@ -216,7 +216,7 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                 let known = std::cell::Cell::new(true);
                 let bound = book.flows[id as usize].bind(
                     event,
-                    &book.parts,
+                    book,
                     |account, _| {
                         known.set(false);
                         Ok(crate::flow::Inventory {
@@ -229,10 +229,18 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                         known.set(false);
                         None
                     },
-                    |account, value| {
-                        if book.is_debt(account) { -value } else { value }
+                    |expression, _| {
+                        book.expression(expression)
+                            .evaluate(&crate::expr::Constant(book))
+                            .and_then(|value| {
+                                value.quantity(book.base, book.precision(book.base) as u8)
+                            })
+                            .map_err(|_| {
+                                crate::flow::Error::Inference(
+                                    "a loan input reads live ledger state",
+                                )
+                            })
                     },
-                    |unit| book.precision(unit),
                 );
                 if known.get()
                     && let Ok(parts) = bound

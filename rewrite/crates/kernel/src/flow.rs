@@ -2,7 +2,8 @@
 //! bound at execution for balances and contract occurrences. Parsing and hosts
 //! do not have separate split, fee, discount or paycheck arithmetic.
 use crate::{
-    Action, Anchor, Code, Codes, Day, Event, ExchangeKind, Location, Money, Quantity, Sym,
+    Action, Anchor, Book, Code, Codes, Day, Event, ExchangeKind, ExprId, Location, Money, Quantity,
+    Sym,
 };
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -10,6 +11,7 @@ use std::ops::Range;
 #[derive(Clone, Copy, Debug)]
 pub enum Amount {
     Exact(Quantity),
+    Expression(ExprId),
     Share { ratio: Money, of: Option<Quantity> },
     Target(Quantity),
     All(Option<Sym>),
@@ -202,7 +204,7 @@ pub struct Inventory {
     pub balance: Money,
     pub available: Money,
 }
-#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
     #[error("an entity's via must name one physical account")]
     Inventory(Code),
@@ -226,11 +228,13 @@ pub enum Error {
     Overflow,
     #[error("all needs one unambiguous commodity held at its source")]
     AmbiguousUnit,
+    #[error("{message}")]
+    Expression { code: Code, message: String },
 }
 impl Error {
-    pub fn code(self) -> Code {
+    pub fn code(&self) -> Code {
         match self {
-            Self::Inventory(code) => code,
+            Self::Inventory(code) | Self::Expression { code, .. } => *code,
             Self::UnitMismatch => Code::UnitMismatch,
             Self::Overflow => Code::Overflow,
             Self::MissingTotal | Self::AmbiguousUnit | Self::Inference(_) => Code::Inference,
@@ -244,18 +248,22 @@ impl Flow {
     pub fn bind<'a>(
         &self,
         header: &Event,
-        parts: &'a [Part],
+        book: &'a Book,
         inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
         all_unit: impl Fn(Sym) -> Option<Sym>,
-        signed_target: impl Fn(Sym, Money) -> Money,
-        precision: impl Fn(Sym) -> u32,
+        evaluate: impl Fn(ExprId, Option<&Part>) -> Result<Quantity, Error>,
     ) -> Result<SmallVec<[Bound<'a>; 8]>, Error> {
         if !self.valid {
             return Err(Error::Invalid);
         }
+        let precision = |unit| book.precision(unit);
+        let signed_target = |account, value: Money| {
+            if book.is_debt(account) { -value } else { value }
+        };
         let quantity = if let Some(total) = self.total {
             Some(match total {
                 Amount::Exact(quantity) => quantity,
+                Amount::Expression(expression) => evaluate(expression, None)?,
                 Amount::All(requested) => {
                     let unit = requested
                         .or_else(|| all_unit(header.from))
@@ -276,16 +284,37 @@ impl Flow {
             header.quantity
         };
         let has_total = quantity.is_some();
-        let parts = &parts[self.parts.clone()];
+        let parts = &book.parts[self.parts.clone()];
+        // All computed legs observe the same pre-post inventory, exactly once.
+        let computed: SmallVec<[Quantity; 4]> = parts
+            .iter()
+            .filter_map(|part| {
+                if let Amount::Expression(expression) = part.amount {
+                    Some(evaluate(expression, Some(part)))
+                } else {
+                    None
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        let amounts = || {
+            let mut values = computed.iter();
+            parts.iter().map(move |part| match part.amount {
+                Amount::Expression(_) => Amount::Exact(*values.next().unwrap()),
+                amount => amount,
+            })
+        };
         let unit = quantity
             .map(|q| q.unit)
             .or_else(|| {
-                parts.iter().find_map(|part| match part.amount {
-                    Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
-                    Amount::Share { of: Some(q), .. } => Some(q.unit),
-                    Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
-                    _ => None,
-                })
+                parts
+                    .iter()
+                    .zip(amounts())
+                    .find_map(|(part, amount)| match amount {
+                        Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
+                        Amount::Share { of: Some(q), .. } => Some(q.unit),
+                        Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
+                        _ => None,
+                    })
             })
             .ok_or(Error::AmbiguousUnit)?;
         let dynamic = self.has_targets;
@@ -296,14 +325,14 @@ impl Flow {
         let mut carved = Money::ZERO;
         let mut discount = Money::ZERO;
         let has_legs = self.has_legs;
-        for part in parts {
-            if matches!(part.amount, Amount::Remainder) {
+        for (part, amount) in parts.iter().zip(amounts()) {
+            if matches!(amount, Amount::Remainder) {
                 if remainder.replace(part).is_some() {
                     return Err(Error::MultipleRemainders);
                 }
                 continue;
             }
-            let quantity = match part.amount {
+            let quantity = match amount {
                 Amount::Exact(q) => q,
                 Amount::Share { ratio, of } => {
                     let base = of.or(quantity).ok_or(Error::MissingTotal)?;
@@ -320,6 +349,9 @@ impl Flow {
                     Quantity::new(inventory(part.from, unit)?.available, unit)
                 }
                 Amount::Remainder => unreachable!(),
+                Amount::Expression(_) => {
+                    unreachable!("computed operands were captured before binding")
+                }
             };
             if quantity.value < Money::ZERO {
                 return Err(Error::Imbalance);
@@ -337,7 +369,7 @@ impl Flow {
             }
             if quantity.unit != unit {
                 if matches!(part.role, Role::Leg { .. })
-                    && matches!(part.amount, Amount::Exact(_))
+                    && matches!(amount, Amount::Exact(_))
                     && has_total
                 {
                     if exchange.replace((part, quantity)).is_some() {

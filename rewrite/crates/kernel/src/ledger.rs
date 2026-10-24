@@ -1648,6 +1648,8 @@ impl Fold<'_> {
         }) {
             return Ok(());
         }
+        let computed = self.computed_event(e)?;
+        let e = computed.as_ref();
         match e.action {
             Action::Opening => {
                 match self
@@ -1718,6 +1720,23 @@ impl Fold<'_> {
             )),
         }
     }
+    fn computed_event<'e>(&self, event: &'e Event) -> Result<std::borrow::Cow<'e, Event>, Fault> {
+        // Derived movements already carry their resolved operands. Reusing a
+        // source anchor for provenance must not re-run its authored expression.
+        if event.cause.is_some() {
+            return Ok(std::borrow::Cow::Borrowed(event));
+        }
+        let mut bound = std::borrow::Cow::Borrowed(event);
+        for operand in self.book.computed_amounts(event.anchor) {
+            let quantity = self.expression_quantity(operand.expression, bound.as_ref())?;
+            let event = bound.to_mut();
+            match operand.slot {
+                QuantitySlot::Main => event.quantity = Some(quantity),
+                QuantitySlot::Received => event.received = Some(quantity),
+            }
+        }
+        Ok(bound)
+    }
     fn inventory(
         &self,
         account: Sym,
@@ -1756,15 +1775,16 @@ impl Fold<'_> {
         let bound = flow
             .bind(
                 header,
-                &book.parts,
+                book,
                 |account, unit| self.inventory(account, unit),
                 |account| {
+                    let account = book.custody(account).ok()?;
                     let mut units = self
                         .run
                         .positions
                         .iter()
                         .filter(|p| {
-                            self.book.custody(account).ok() == Some(p.key.account)
+                            account == p.key.account
                                 && self
                                     .inventory(account, p.key.unit)
                                     .is_ok_and(|held| held.available > Money::ZERO)
@@ -1773,10 +1793,25 @@ impl Fold<'_> {
                     let first = units.next()?;
                     units.next().is_none().then_some(first)
                 },
-                |account, value| {
-                    if book.is_debt(account) { -value } else { value }
+                |expression, part| {
+                    let draft = part.map(|part| {
+                        crate::flow::Bound {
+                            part: Some(part),
+                            quantity: header
+                                .quantity
+                                .unwrap_or(Quantity::new(Money::ZERO, book.base)),
+                            received: None,
+                            from: part.from,
+                            to: part.to,
+                        }
+                        .event(header)
+                    });
+                    self.expression_quantity(expression, draft.as_ref().unwrap_or(header))
+                        .map_err(|fault| crate::flow::Error::Expression {
+                            code: fault.code,
+                            message: fault.message,
+                        })
                 },
-                |unit| book.precision(unit),
             )
             .map_err(|error| Fault::new(error.code(), error.to_string()))?;
         // Cash conservation and economic costs are separate: a cost leg still
@@ -3972,5 +4007,34 @@ mod fungibility_tests {
                 assert!(run.parcels.quantity.is_empty());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod computed_source_tests {
+    use super::*;
+
+    #[test]
+    fn a_derived_motion_preserves_its_concrete_amount_when_reusing_a_source_anchor() {
+        let book = crate::compile(vec![Source::new(
+            "book.ax",
+            "account checking\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 checking -> vendor 25% of checking.balance\n",
+        )]);
+        let source = book
+            .events
+            .iter()
+            .find(|e| e.action == Action::Transfer)
+            .unwrap();
+        let mut planned = source.clone();
+        planned.day = "2026-01-03".parse().unwrap();
+        planned.mode = Mode::Planned;
+        planned.quantity = Some(Quantity::new(Money::from(10), book.base));
+        planned.cause = Some(source.anchor);
+        let run = evaluate_events(&book, planned.day, &[planned], true);
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        assert_eq!(
+            run.balance(book.names.get("checking").unwrap(), book.base, run.at),
+            Money::from(65)
+        );
     }
 }

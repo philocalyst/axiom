@@ -259,7 +259,7 @@ fn project(
         let bound = flow
             .bind(
                 &header,
-                &book.parts,
+                book,
                 |account, commodity| {
                     let account = book
                         .custody(account)
@@ -280,10 +280,18 @@ fn project(
                     valid.set(false);
                     None
                 },
-                |account, value| {
-                    if book.is_debt(account) { -value } else { value }
+                |expression, _| {
+                    book.expression(expression)
+                        .evaluate(&crate::expr::Constant(book))
+                        .and_then(|value| {
+                            value.quantity(book.base, book.precision(book.base) as u8)
+                        })
+                        .map_err(|_| {
+                            crate::flow::Error::Inference(
+                                "a computed operand reads live ledger state",
+                            )
+                        })
                 },
-                |commodity| book.precision(commodity),
             )
             .map_err(|error| match error {
                 crate::flow::Error::Inference(message) => message,
@@ -339,6 +347,12 @@ fn solve_unit(
     for (index, event) in book.events.iter().enumerate().filter(|(_, e)| e.day <= at) {
         if event.mode == Mode::Planned || controls.voids(event) {
             continue;
+        }
+        if !book.computed_amounts(event.anchor).is_empty() {
+            return variables
+                .iter()
+                .map(|&index| (index, Err("a computed operand reads live ledger state")))
+                .collect();
         }
         if matches!(event.action, Action::Transfer | Action::Exchange)
             && event.mode == Mode::Pending

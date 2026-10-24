@@ -41,6 +41,28 @@ test('system documents can be inspected while exports and edits stay authored', 
   assert.equal(ledger.revision(), revision);
   ledger.free();
 });
+test('computed source operands use the same live fold in real WASM', async () => {
+  const ledger = new Ledger('2026-01-31');
+  try {
+    const text = await readFile(
+      new URL('../../crates/kernel/tests/fixtures/computed-amounts.ax', import.meta.url),
+      'utf8',
+    );
+    ledger.load(JSON.stringify([{ path: 'computed.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const table = JSON.parse(ledger.query(JSON.stringify({ view: 'balance' })));
+    assert.deepEqual(
+      table.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
+      [
+        { value: '60', unit: 'USD' },
+        { value: '30', unit: 'USD' },
+        { value: '10', unit: 'EUR' },
+      ],
+    );
+  } finally {
+    ledger.free();
+  }
+});
 test('draft formatting shares syntax without changing revision or source', () => {
   const ledger = new Ledger('2026-01-31');
   const text = 'use std\naccount checking : bank\n2026-01-05   checking ->   market 5 USD\n';

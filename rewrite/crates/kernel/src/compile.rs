@@ -50,6 +50,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             definitions: BTreeMap::new(),
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
+            computed_amounts: Vec::new(),
             flows: Vec::new(),
             parts: Vec::new(),
             promises: Contracts::default(),
@@ -121,6 +122,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     }
     c.parameter_scopes();
     c.link(&docs);
+    c.book.computed_amounts.sort_by_key(|value| value.anchor);
     c.book
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
@@ -858,19 +860,104 @@ impl Compiler<'_> {
         }
         if token.text.ends_with('%') {
             let ratio = decimal(token.text).ok()?;
-            if tokens.get(1).is_some_and(|t| t.text == "of") {
-                let (of, used) = self.amount(tokens.slice(2..), location)?;
-                return Some((
-                    Amount::Share {
-                        ratio,
-                        of: Some(of),
-                    },
-                    2 + used,
-                ));
+            if tokens.get(1).is_none_or(|t| t.text != "of") {
+                return Some((Amount::Share { ratio, of: None }, 1));
+            }
+            if tokens.get(2).is_some_and(|t| t.text == "amount") {
+                return Some((Amount::Share { ratio, of: None }, 3));
             }
         }
-        self.amount(tokens, location)
-            .map(|(q, used)| (Amount::Exact(q), used))
+        let number = usize::from(matches!(token.text, "+" | "-"));
+        if token.text == "empty"
+            || !token.text.ends_with('%')
+                && !token.text.contains('/')
+                && decimal(token.text).is_ok()
+            || tokens.get(number + 1).is_some_and(|t| is_unit(t.text))
+        {
+            let (quantity, used) = self.amount(tokens, location)?;
+            if tokens.get(used).is_none_or(|t| t.text != "up") {
+                return Some((Amount::Exact(quantity), used));
+            }
+        }
+        let expression = decimal(token.text).is_ok()
+            || matches!(
+                token.text,
+                "(" | "[" | "+" | "-" | "if" | "empty" | "amount" | "balance"
+            )
+            || token.text.contains('.') && !token.text.starts_with('^')
+            || tokens.get(1).is_some_and(|t| t.text == "[")
+            || crate::expr::Builtin::lookup(token.text).is_some()
+                && tokens.get(1).is_some_and(|t| t.text == "(");
+        if !expression {
+            return None;
+        }
+        let (program, used) = match crate::expr::Program::prefix(joined(tokens)) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error(Code::Syntax, location, error.to_string());
+                return None;
+            }
+        };
+        for (_, name, hint) in program.name_hints() {
+            if matches!(hint, crate::expr::NameHint::Unit) {
+                if name.contains('/') {
+                    self.error(
+                        Code::UnitMismatch,
+                        location,
+                        "a computed posting must resolve to one commodity",
+                    );
+                    return None;
+                }
+                let unit = self.sym(name);
+                self.book.commodities.entry(unit).or_insert(Commodity {
+                    name: unit,
+                    precision: 8,
+                    measure: false,
+                });
+            }
+        }
+        let constant = program
+            .evaluate(&crate::expr::Constant(&self.book))
+            .and_then(|value| {
+                value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
+            });
+        let id = match self.expression_ids.entry(program.source().into()) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let id = ExprId(
+                    u32::try_from(self.book.expressions.len()).expect("expression arena exhausted"),
+                );
+                self.book
+                    .expressions
+                    .push(crate::expr::Expression::Program(program));
+                *entry.insert(id)
+            }
+        };
+        self.expression_use(id, tokens.slice(..used), location.file);
+        self.linked_expressions.insert(id);
+        Some((constant.map_or(Amount::Expression(id), Amount::Exact), used))
+    }
+    fn amount_slot(
+        &mut self,
+        event: &mut Event,
+        amount: crate::flow::Amount,
+        slot: QuantitySlot,
+    ) -> Option<crate::flow::Amount> {
+        match amount {
+            crate::flow::Amount::Exact(quantity) => match slot {
+                QuantitySlot::Main => event.quantity = Some(quantity),
+                QuantitySlot::Received => event.received = Some(quantity),
+            },
+            crate::flow::Amount::Expression(expression) => {
+                self.book.computed_amounts.push(ComputedAmount {
+                    anchor: event.anchor,
+                    slot,
+                    expression,
+                })
+            }
+            other => return Some(other),
+        }
+        None
     }
     fn event(
         &mut self,
@@ -904,11 +991,10 @@ impl Compiler<'_> {
         }
         let mut total = None;
         let own_amount = self.flow_amount(t.slice(at..), location);
+        let mut main_written = own_amount.is_some();
+        let mut received_written = false;
         if let Some((amount, used)) = own_amount {
-            match amount {
-                crate::flow::Amount::Exact(quantity) => e.quantity = Some(quantity),
-                other => total = Some(other),
-            }
+            total = self.amount_slot(&mut e, amount, QuantitySlot::Main);
             at += used;
         }
         let verb = t.get(at).map(|t| t.text).unwrap_or("");
@@ -923,13 +1009,14 @@ impl Compiler<'_> {
                     at += 1;
                 }
                 if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
-                    match amount {
-                        crate::flow::Amount::Exact(quantity) if e.quantity.is_none() => {
-                            e.quantity = Some(quantity)
-                        }
-                        crate::flow::Amount::Exact(quantity) => e.received = Some(quantity),
-                        other => total = Some(other),
-                    }
+                    let slot = if main_written {
+                        QuantitySlot::Received
+                    } else {
+                        QuantitySlot::Main
+                    };
+                    received_written = main_written;
+                    main_written = true;
+                    total = self.amount_slot(&mut e, amount, slot).or(total);
                     at += used;
                 } else if let Some(token) = t.get(at) {
                     e.to = self.sym(token.text);
@@ -939,13 +1026,14 @@ impl Compiler<'_> {
                         at += 1;
                     }
                     if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
-                        match amount {
-                            crate::flow::Amount::Exact(quantity) if e.quantity.is_none() => {
-                                e.quantity = Some(quantity)
-                            }
-                            crate::flow::Amount::Exact(quantity) => e.received = Some(quantity),
-                            other => total = Some(other),
-                        }
+                        let slot = if main_written {
+                            QuantitySlot::Received
+                        } else {
+                            QuantitySlot::Main
+                        };
+                        received_written = main_written;
+                        main_written = true;
+                        total = self.amount_slot(&mut e, amount, slot).or(total);
                         at += used;
                     }
                 }
@@ -960,8 +1048,26 @@ impl Compiler<'_> {
                         e.action = Action::Exchange;
                     }
                 }
+                if received_written {
+                    e.action = Action::Exchange;
+                }
                 if incoming {
                     std::mem::swap(&mut e.from, &mut e.to);
+                    if received_written {
+                        std::mem::swap(&mut e.quantity, &mut e.received);
+                        for operand in self
+                            .book
+                            .computed_amounts
+                            .iter_mut()
+                            .rev()
+                            .take_while(|value| value.anchor == anchor)
+                        {
+                            operand.slot = match operand.slot {
+                                QuantitySlot::Main => QuantitySlot::Received,
+                                QuantitySlot::Received => QuantitySlot::Main,
+                            };
+                        }
+                    }
                 }
                 // A one-ended exchange settles both commodities at its holding.
                 let one_ended = e.from == Sym(0) || e.to == Sym(0);
@@ -975,16 +1081,18 @@ impl Compiler<'_> {
                 e.unknown = t
                     .windows(2)
                     .any(|w| w.at(0).text == "?" && is_unit(w.at(1).text));
-                if e.received.is_some() && e.price.is_none() {
+                if received_written && e.price.is_none() {
                     e.action = Action::Exchange;
                     e.exchange = ExchangeKind::Direct;
                 } else if incoming || !one_ended && own_amount.is_none() {
                     e.exchange = ExchangeKind::Buy;
                 }
-                self.tail(&mut e, t.slice(at..));
+                if !self.compound_tail(&mut e, t.slice(at..)) {
+                    return;
+                }
                 let children: Vec<_> = doc.children(node).collect();
                 if children.is_empty() && total.is_none() {
-                    if e.quantity.is_none() {
+                    if !main_written {
                         self.error(
                             Code::InvalidAmount,
                             location,
@@ -1004,8 +1112,20 @@ impl Compiler<'_> {
                 } else {
                     Action::Assert
                 };
-                e.quantity = self.amount(t.slice(at..), location).map(|p| p.0);
-                if e.quantity.is_none() {
+                let amount = self.flow_amount(t.slice(at..), location);
+                if let Some((amount, used)) = amount {
+                    if self
+                        .amount_slot(&mut e, amount, QuantitySlot::Main)
+                        .is_some()
+                    {
+                        self.error(
+                            Code::InvalidAmount,
+                            location,
+                            "a statement needs one computed or literal amount",
+                        );
+                    }
+                    at += used;
+                } else {
                     self.error(
                         Code::InvalidAmount,
                         location,
@@ -1530,35 +1650,11 @@ impl Compiler<'_> {
                     continue;
                 };
                 (Amount::Target(quantity), used + 1)
-            } else if let Some(ratio) = words
-                .get(at)
-                .filter(|t| t.text.ends_with('%'))
-                .and_then(|t| decimal(t.text).ok())
-            {
-                let (base, used) = if words.get(at + 1).is_some_and(|t| t.text == "of")
-                    && !words.get(at + 2).is_some_and(|t| t.text == "amount")
-                {
-                    let Some((quantity, used)) = self.amount(words.slice(at + 2..), location)
-                    else {
-                        self.error(
-                            Code::InvalidAmount,
-                            location,
-                            "a percentage base needs an amount and unit",
-                        );
-                        continue;
-                    };
-                    (Some(quantity), used + 2)
-                } else if words.get(at + 1).is_some_and(|t| t.text == "of") {
-                    (None, 3)
-                } else {
-                    (None, 1)
-                };
-                (Amount::Share { ratio, of: base }, used)
             } else if words.get(at).is_some_and(|t| t.text == "?") {
                 self.error(Code::Inference, location, "an unknown split leg needs a uniquely constraining balance; use a single explicit amount hole for now");
                 continue;
             } else {
-                let Some((quantity, used)) = self.amount(words.slice(at..), location) else {
+                let Some(amount) = self.flow_amount(words.slice(at..), location) else {
                     self.error(
                         Code::Syntax,
                         location,
@@ -1566,7 +1662,7 @@ impl Compiler<'_> {
                     );
                     continue;
                 };
-                (Amount::Exact(quantity), used)
+                amount
             };
             if !self.compound_tail(&mut event, words.slice(at + used..)) {
                 continue;
@@ -2853,7 +2949,16 @@ impl Compiler<'_> {
     }
 }
 fn joined(tokens: Tokens<'_, '_>) -> String {
-    tokens.iter().map(|t| t.text).collect::<Vec<_>>().join(" ")
+    let size =
+        tokens.iter().map(|token| token.text.len()).sum::<usize>() + tokens.len().saturating_sub(1);
+    let mut text = String::with_capacity(size);
+    for (index, token) in tokens.iter().enumerate() {
+        if index > 0 {
+            text.push(' ');
+        }
+        text.push_str(token.text);
+    }
+    text
 }
 pub(crate) fn is_unit(text: &str) -> bool {
     text.as_bytes().first().is_some_and(u8::is_ascii_uppercase)

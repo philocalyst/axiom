@@ -1,0 +1,10 @@
+use std
+account checking
+account savings
+account wallet
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 checking 10 USD -> wallet 50% of 20 EUR
+2026-01-03 checking -> savings 1/3 of 30 USD
+2026-01-04 checking -> savings 25% of checking.balance
+2026-01-31 checking = 50% of 120 USD

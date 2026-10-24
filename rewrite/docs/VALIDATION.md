@@ -5,13 +5,13 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 449 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 353 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 459 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 363 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
-| Release SIMD WASM, wasm-bindgen and Vite | Sampling checkpoint passed; combined sparse rebuild pending |
-| JavaScript and actual WASM tests | 12 passed; six complete pure/native/WASM statement previews equal |
-| Native/WASM comparison | 101 standard plus 22 addressed-family tables and forecasts; 118 dimension/loan/book cases with 590 tables, 118 forecasts and diagnostic sets equal |
+| Release SIMD WASM and wasm-bindgen | Combined computed-quantity, cash, inference and local-binding source passed; Vite/browser rebuild follows remaining integrations |
+| JavaScript and actual WASM tests | 13 passed; six complete pure/native/WASM statement previews equal |
+| Native/WASM comparison | Current 101 standard plus 195 computed-quantity tables equal; earlier 22 addressed-family and 118 dimension/loan/book cases remain separate pinned proofs |
 | Chromium | WASM worker, read-only modules, editing, non-mutating current/draft financial preview and draft formatting, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
 | Unchanged example checks | Rewrite **8 of 17 clean**; actual reference **7 of 17 clean**, all seven shared; this is not output parity |
 
@@ -127,3 +127,5 @@ The independent [runtime audit](spikes/runtime-parity-audit.md) preserves 29 aut
 The shared [same-day order](spikes/same-day-controls.md) establishes deferred sources before their controls and quotes/openings before either. Main passes 439 workspace and 346 serial tests; three exact native/reference balance controls close the importer-discovered settlement failure. The proof preserves the reference's rejected compound forms and its separate same-day claim behavior.
 
 The [LSP binding services](spikes/lsp-local-bindings.md) now use declaration origins for locals as well as global identities. Definition, references, highlights and validated rename share that representation; initializer/shadowing tests preserve the correct origin after edits. Builtin fixed arguments share evaluation metadata, and signature help resolves parameters in the law's actual scope. Combined main verification passes 449 workspace tests, 353 serial kernel tests, all 20 protocol cases, strict Clippy and formatting. The reference tape remains 20 bytes per occurrence; unusually wide local scopes can spill transient scratch. Its compact source/proof bundle preserves the focused source pairs and 79-plan/869-table rename audit.
+
+The [computed-quantity checkpoint](spikes/computed-amounts.md) shares exact expression evaluation for journal/assertion/compound quantities. Closed expressions fold during compilation; live source operands stay sparse, and derived movements preserve their concrete amount. Main passes 459 workspace and 363 serial tests with strict Clippy/formatting and rebuilt native/SIMD-WASM artifacts. Seven reference balance controls and 195 new complete cross-host tables pass. Source-context restrictions and live-formula loan/inference support remain explicit follow-up work.

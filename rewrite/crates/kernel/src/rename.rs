@@ -435,6 +435,7 @@ fn amount_equal(
 ) -> bool {
     use crate::flow::Amount;
     match (old, new) {
+        (Some(Amount::Expression(_)), Some(Amount::Expression(_))) => true,
         (Some(Amount::Exact(old)), Some(Amount::Exact(new)))
         | (Some(Amount::Target(old)), Some(Amount::Target(new))) => {
             quantity_equal(book, next, names, Some(old), Some(new))
@@ -510,6 +511,17 @@ fn validate(
             .ok()
             .map(|index| events[index])
             .ok_or(RenameError("rename loses a financial event"))?;
+        if book
+            .computed_amounts(event.anchor)
+            .iter()
+            .map(|value| value.slot)
+            .ne(next
+                .computed_amounts(candidate.anchor)
+                .iter()
+                .map(|value| value.slot))
+        {
+            return Err(RenameError("rename changes a computed amount's binding"));
+        }
         if event.action != candidate.action
             || event.day != candidate.day
             || event.mode != candidate.mode

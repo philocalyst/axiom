@@ -340,6 +340,18 @@ impl std::ops::Deref for Codes {
         }
     }
 }
+/// Only source amounts that read live state retain an expression operand.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum QuantitySlot {
+    Main,
+    Received,
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ComputedAmount {
+    pub anchor: Anchor,
+    pub slot: QuantitySlot,
+    pub expression: ExprId,
+}
 /// Codes are built by the compiler and shared by every occurrence. The usual
 /// zero/one case owns no allocation; cloning even a long list only shares it.
 #[derive(Clone, Debug)]
@@ -936,6 +948,7 @@ pub struct Book {
     pub definitions: BTreeMap<Sym, Definition>,
     pub commodities: BTreeMap<Sym, Commodity>,
     pub events: Vec<Event>,
+    pub(crate) computed_amounts: Vec<ComputedAmount>,
     pub flows: Vec<crate::flow::Flow>,
     pub parts: Vec<crate::flow::Part>,
     pub promises: Contracts,
@@ -954,6 +967,13 @@ pub struct Book {
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    pub(crate) fn computed_amounts(&self, anchor: Anchor) -> &[ComputedAmount] {
+        let start = self
+            .computed_amounts
+            .partition_point(|value| value.anchor < anchor);
+        let rest = &self.computed_amounts[start..];
+        &rest[..rest.partition_point(|value| value.anchor == anchor)]
+    }
     pub fn reference_at(&self, file: u32, offset: u32) -> Option<&Reference> {
         self.references
             .iter()
