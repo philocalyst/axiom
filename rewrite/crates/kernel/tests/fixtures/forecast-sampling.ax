@@ -1,0 +1,7 @@
+account checking : bank
+entity vendor
+opening 2026-01-01
+  checking 100 USD
+2026-01-01 checking -> vendor 1 USD
+2026-01-02 checking -> vendor 2 USD
+2026-01-03 checking -> vendor 4 USD

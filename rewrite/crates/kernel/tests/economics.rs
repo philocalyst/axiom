@@ -658,3 +658,30 @@ fn signed_opening_fragments_preserve_inventory_and_debt_statements_are_positive(
         money("40")
     );
 }
+
+#[test]
+fn forecast_sampling_keeps_the_full_seed_for_non_power_of_two_support() {
+    let snapshot = Snapshot::new(
+        vec![Source::new(
+            "sampling.ax",
+            include_str!("fixtures/forecast-sampling.ax"),
+        )],
+        "2026-01-03".parse().unwrap(),
+    );
+    let spec = forecast::Spec {
+        until: "2026-01-04".parse().unwrap(),
+        paths: 32,
+        seed: 19,
+        ..Default::default()
+    };
+    let result = forecast::forecast(&snapshot, &spec, &std::sync::atomic::AtomicBool::new(false));
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(result.paths, 32);
+    assert_eq!(result.bands.len(), 1);
+    let band = &result.bands[0];
+    assert_eq!(band.low, money("89"));
+    assert_eq!(band.median, money("91"));
+    assert_eq!(band.high, money("92"));
+    // Of 32 paths, 10 end at 89, 13 at 91 and 9 at 92 after one payment.
+    assert_eq!(band.mean, 90.65625);
+}

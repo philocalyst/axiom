@@ -10,7 +10,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
-| JavaScript and actual WASM tests | 11 passed; six complete pure/native/WASM statement previews equal |
+| JavaScript and actual WASM tests | 12 passed; six complete pure/native/WASM statement previews equal |
 | Native/WASM comparison | 101 standard plus 22 addressed-family tables and forecasts; 118 dimension/loan/book cases with 590 tables, 118 forecasts and diagnostic sets equal |
 | Chromium | WASM worker, read-only modules, editing, non-mutating current/draft financial preview and draft formatting, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
 | Unchanged example checks | Rewrite **8 of 17 clean**; actual reference **7 of 17 clean**, all seven shared; this is not output parity |
@@ -107,3 +107,5 @@ Luna also checked carry grouping, partial splits and rollback. Equal-day groups 
 The shared [formatter](spikes/formatter-borrowed.md) returns borrowed canonical text and uses source ranges plus aggregate column statistics instead of a row vector. The frozen 140-file comparison has 114 allocation-free outputs and 26 owned outputs, with a measured CPU tradeoff. Main routes cached syntax through CLI/LSP and a browser draft-formatting API; actual WASM tests prove revision/source immutability and read-only guards. Chromium verifies formatting a changed draft before its ordinary explicit apply. Formatting does not construct a semantic Snapshot.
 
 The browser preview now returns current and proposed typed balance tables with one captured base revision. It renders both through the existing table renderer and never computes money in JavaScript. Actual WASM verifies unchanged source/revision/query results after preview; Chromium verifies visibly different draft balances, hiding stale consequences on document switches and explicit Apply afterward. The [assembly review](spikes/envelope-assembly.md) confirms the larger dimension Value did not change the expression calling convention or observed stack frames; its isolated plain-parcel fast paths remain unintegrated pending the stronger cash invariant.
+
+The [sampling-width fix](spikes/forecast-sampling.md) takes the random remainder before converting to pointer width. Three observed amounts expose the pre-existing wasm32 truncation: with seed 19 and 32 paths the wrong mean was 90.90625 instead of 90.65625, despite identical quantiles. A shared authored fixture and independent terminal counts pin the exact mean in both maintained native and actual WASM tests. The isolated complete 70-forecast cross-host proof passes after correction; sparse storage remains a separate change.

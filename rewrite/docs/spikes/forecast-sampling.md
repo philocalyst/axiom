@@ -1,0 +1,15 @@
+# Forecast sampling width correction
+
+Production change: `crates/kernel/src/forecast.rs:266` computes the u64 remainder before converting the bounded index to usize. Previously wasm32 truncated random to 32 bits before modulo; native 64-bit and WASM chose different samples when support size did not divide 2^32. No change to seeding, financial evaluation or native 64-bit selection.
+
+`sampling-width.patch` includes one shared maintained fixture, Rust regression and real-WASM node:test regression. Both hosts load exactly the same source bytes under path `sampling.ax`. The fixture opens 100 USD, observes daily outgoing amounts 1, 2 and 4, then forecasts one further day with 32 paths and seed 19. Historical balance is 93. The independent full-width count is 10 paths ending at 89, 13 ending at 91 and 9 ending at 92, with mean 90.65625. Old wasm32 chooses 9/8/15, with mean 90.90625. Low 89 / median 91 / high 92 are unchanged, so the exact mean is essential to the regression.
+
+Actual old WASM assertion failure is retained in wasm-test-before.log and wasm-before.json. Native64 before/after and corrected WASM raw forecasts are retained as JSON, including identical source revision and all forecast fields. Focused native and actual-WASM maintained tests pass. sample-counts.py is a separate arithmetic witness, not a product test. complete-forecast-equality.json records 70 complete native/corrected-WASM forecasts equal (the same project/lifecycle/envelope/storage corpus used by the sparse storage proof). Fourteen cases differed before correction; this was pre-existing and is not part of the storage patch.
+
+Root applied the focused patch to main separately. This proof was generated in isolated /workspace/axiom-sol-sampling based on frozen sparse source. No main writes or commits by this agent. Later main formatting/preview tests were copied unchanged for patch context; only the new sampling test was run against the older isolated core, so no claim of its entire latest web suite passing here.
+
+Portable proof archive includes patch, shared fixture, minimal native probe, arithmetic witness, original logs/raw JSON and 70 corrected cross-host summary. No targets, WASM/compiler binaries or dependency caches. To reproduce the maintained tests, apply the patch to the current rewrite and run the focused Rust integration test plus the web WASM test after normal wasm-bindgen generation. The native probe Cargo path is relative to a sibling `rewrite`; use the same source fixture path for both hosts. Original logs preserve machine paths.
+
+## Main integration
+
+The independent one-line correction and readable shared-fixture tests are integrated after financial draft preview. Main's focused native test, strict workspace Clippy, formatting and actual regenerated simd128 WASM tests pass. The maintained WASM suite now has five cases, including the exact mean regression. The [compact source/proof archive](forecast-sampling-source.tar.gz) has SHA-256 `08cee5f3150180d0b599422add4be9db63a0092ca9aedccc97383f58d6375a00`. Its 70-case cross-host comparison is the frozen isolated proof; root's combined broader rebuild follows later integrations.

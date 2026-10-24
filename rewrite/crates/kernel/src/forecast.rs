@@ -263,7 +263,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                     let random =
                         mix(spec.seed ^ mix(path as u64) ^ mix(stream_index as u64) ^ mix(ordinal));
                     event.quantity = Some(Quantity::new(
-                        stream.samples[random as usize % stream.samples.len()],
+                        stream.samples[(random % stream.samples.len() as u64) as usize],
                         stream.unit,
                     ));
                 }
