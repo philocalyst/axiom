@@ -1,6 +1,8 @@
 import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/web';
 import LightningFS from '@isomorphic-git/lightning-fs';
+import { Buffer } from 'buffer/';
+globalThis.Buffer ??= Buffer;
 const fs = new LightningFS('axiom-folio');
 const dir = '/book';
 let transport = { http };

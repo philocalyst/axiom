@@ -1,0 +1,17 @@
+{
+  "dev_passed": true,
+  "built_passed": true,
+  "wasm_sha256": "1f2d8279b610c989a5e87b0a8940caa97a702bcd34364d6f62c45e6d87025bca",
+  "source_checkpoint": "b5269f8 plus axiom-browser-git.patch",
+  "scope": "Temporary native git-http-backend remote; actual LightningFS/isomorphic-git/WASM worker, no external remotes",
+  "checks": [
+    "clone",
+    "worker-only accepted edit protection",
+    "dirty refusal before HTTP",
+    "undo/redo",
+    "commit and push verified natively",
+    "remote fast-forward",
+    "divergent pull preservation",
+    "divergent push rejection"
+  ]
+}

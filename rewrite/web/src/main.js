@@ -512,6 +512,7 @@ $('#commit').onclick = action(async () => {
 });
 $('#pull').onclick = action(async () => {
   repository.configure(Object.fromEntries(new FormData($('#git-form'))));
+  await repository.writeSources(JSON.parse(await call('sources')));
   await load(await repository.pull());
   $('#git-state').textContent = 'Fetched and fast-forwarded.';
 });
