@@ -5,23 +5,23 @@ Executed on 2026-10-24 with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 and syst
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 142 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 131 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 156 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 145 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
 | JavaScript and actual WASM tests | 6 passed |
-| Native/WASM comparison | 30 complete query tables, 17 varying forecast paths and 4,096 identical paths equal |
+| Native/WASM comparison | 43 complete query tables, 17 varying forecast paths and 4,096 identical paths equal |
 | Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition and forecasting exercised |
 | Unchanged reference example checks | **4 of 17 clean**; this is not output parity |
 
-The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs.
+The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row.
 
 Native integration uses a real local Git remote, quoted multiline CSV, compare-before-save and a child stdio LSP. Unicode tests cover astral characters, CRLF and invalid UTF-16 boundaries. Virtual module definitions have an actual read-only content route. External authenticated browser clone/fetch/push and every LSP capability have not been tested.
 
 `gain-reference.json` records actual reference output and a fixture hash for three disposed lots. Its proceeds are 3.33, 3.34 and 3.33 USD, with independently classified short/long gains. Wash-sale numerical ports preserve the reference expectations; one test moves the opening to Jan 2 so both recorded acquisition dates precede it.
 
-`audit-examples.json` runs unchanged reference inputs. `reference-balances.json` separately records direct balance comparisons: it exposes missing unpaid receivables and debt display-sign differences. The household reference executable itself leaves an ATM amount unresolved and exits with an error; the rewrite resolves its 100 USD through known settlement constraints and meets the authored statements. Static checked-in example outputs can be stale: current reference family assets use units `house`/`crv`, rather than the HOME/CRV prices in those old outputs. A clean check is not a substitute for these comparisons.
+`audit-examples.json` runs unchanged reference inputs. `reference-balances.json` separately records direct balance comparisons. Freelancer and shared-book receivables now match; raw debt display-sign differences remain. Legal `owe` results stay in effects rather than manufacturing extra liabilities. The household reference executable itself leaves an ATM amount unresolved and exits with an error; the rewrite resolves its 100 USD through known settlement constraints and meets the authored statements. Static checked-in example outputs can be stale: current reference family assets use units `house`/`crv`, rather than the HOME/CRV prices in those old outputs. A clean check is not a substitute for these comparisons.
 
 ## Reproduce
 
@@ -37,18 +37,18 @@ For browser smoke, start Vite, then run `npm --prefix web run test:browser`. `AX
 
 ## Allocations and size
 
-The allocation artifact is a measured allocator/carry checkpoint preceding the latest control-event follow-ups. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
+The allocation artifact measures the borrowed-report/economic-holdings checkpoint. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
 
 | Stage | Allocations | Reallocations | Bytes allocated | Elapsed µs |
 |---|---:|---:|---:|---:|
-| parse | 3 | 0 | 3,121,312 | 6,845 |
-| compile | 126 | 59 | 8,038,073 | 14,844 |
-| fold | 19 | 0 | 3,775,605 | 9,624 |
-| balance_query | 11 | 0 | 491 | 4 |
+| parse | 3 | 0 | 3,121,312 | 8,173 |
+| compile | 127 | 60 | 8,038,125 | 16,358 |
+| fold | 19 | 0 | 3,775,605 | 10,584 |
+| balance_query | 4 | 0 | 1,400 | 13 |
 
-Raw measurements are in `allocations.jsonl`. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads and conserved flow bindings. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe includes the supplied fixture's required fold and outputs; its cost depends on that fixture.
+Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **14,884 physical / 14,618 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,164 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; the inline continuation test is conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **15,390 physical / 15,104 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,164 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; the inline continuation test is conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 ## Removing repeated forecast work
 

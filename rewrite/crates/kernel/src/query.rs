@@ -1,13 +1,17 @@
 //! Typed, linkable results. Cells are flat, with a range per row, so a report
 //! does not allocate one vector for each row. All money crosses hosts as text.
 use crate::{
-    ledger::Run,
+    ledger::{HoldingKind, Run},
     model::*,
     scalar::{Day, Money, Quantity},
     session::Snapshot,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
+    ops::Range,
+};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,21 +48,48 @@ pub struct Query {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
-pub enum Cell {
-    Text(String),
-    Amount { value: Money, unit: String },
-    Date(String),
+pub enum Cell<'a> {
+    Text(Cow<'a, str>),
+    Amount { value: Money, unit: Cow<'a, str> },
+    Date(#[serde(with = "date_text")] Day),
     Number(i64),
     Empty,
 }
-impl From<&str> for Cell {
-    fn from(s: &str) -> Self {
+impl Cell<'_> {
+    fn into_owned(self) -> Cell<'static> {
+        match self {
+            Self::Text(text) => Cell::Text(Cow::Owned(text.into_owned())),
+            Self::Amount { value, unit } => Cell::Amount {
+                value,
+                unit: Cow::Owned(unit.into_owned()),
+            },
+            Self::Date(day) => Cell::Date(day),
+            Self::Number(value) => Cell::Number(value),
+            Self::Empty => Cell::Empty,
+        }
+    }
+}
+impl<'a> From<&'a str> for Cell<'a> {
+    fn from(s: &'a str) -> Self {
         Self::Text(s.into())
     }
 }
-impl From<String> for Cell {
+impl From<String> for Cell<'_> {
     fn from(s: String) -> Self {
-        Self::Text(s)
+        Self::Text(s.into())
+    }
+}
+mod date_text {
+    use super::Day;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(day: &Day, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(day)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Day, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(D::Error::custom)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,20 +99,36 @@ pub struct Row {
     pub location: Option<Location>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Table {
-    pub revision: String,
-    pub title: String,
-    pub columns: Vec<String>,
-    pub cells: Vec<Cell>,
+pub struct Table<'a> {
+    pub revision: Cow<'a, str>,
+    pub title: Cow<'a, str>,
+    pub columns: Vec<Cow<'a, str>>,
+    pub cells: Vec<Cell<'a>>,
     pub rows: Vec<Row>,
     pub diagnostics: Vec<Diagnostic>,
 }
-impl Table {
-    fn new(snapshot: &Snapshot, title: &str, columns: &[&str]) -> Self {
+impl<'a> Table<'a> {
+    /// Detach a report when it must outlive its source snapshot. Serialization
+    /// and ordinary inspection can keep borrowing names without this copy.
+    pub fn into_owned(self) -> Table<'static> {
+        Table {
+            revision: Cow::Owned(self.revision.into_owned()),
+            title: Cow::Owned(self.title.into_owned()),
+            columns: self
+                .columns
+                .into_iter()
+                .map(|name| Cow::Owned(name.into_owned()))
+                .collect(),
+            cells: self.cells.into_iter().map(Cell::into_owned).collect(),
+            rows: self.rows,
+            diagnostics: self.diagnostics,
+        }
+    }
+    fn new(snapshot: &'a Snapshot, title: &'static str, columns: &[&'static str]) -> Self {
         Self {
-            revision: snapshot.revision.clone(),
+            revision: Cow::Borrowed(&snapshot.revision),
             title: title.into(),
-            columns: columns.iter().map(|s| s.to_string()).collect(),
+            columns: columns.iter().copied().map(Cow::Borrowed).collect(),
             cells: Vec::new(),
             rows: Vec::new(),
             diagnostics: Vec::new(),
@@ -89,7 +136,7 @@ impl Table {
     }
     fn push<const N: usize>(
         &mut self,
-        cells: [Cell; N],
+        cells: [Cell<'a>; N],
         anchor: Option<Anchor>,
         location: Option<Location>,
     ) {
@@ -101,24 +148,24 @@ impl Table {
             location,
         });
     }
-    pub fn row(&self, index: usize) -> Option<&[Cell]> {
+    pub fn row(&self, index: usize) -> Option<&[Cell<'a>]> {
         let row = self.rows.get(index)?;
         Some(&self.cells[row.cells.start as usize..row.cells.end as usize])
     }
 }
-fn amount(book: &Book, q: Quantity) -> Cell {
+fn amount(book: &Book, q: Quantity) -> Cell<'_> {
     Cell::Amount {
         value: q.value,
         unit: book.text(q.unit).into(),
     }
 }
-fn date(day: Day) -> Cell {
-    Cell::Date(day.to_string())
+fn date(day: Day) -> Cell<'static> {
+    Cell::Date(day)
 }
-fn text(book: &Book, sym: Sym) -> Cell {
+fn text(book: &Book, sym: Sym) -> Cell<'_> {
     book.text(sym).into()
 }
-pub fn query(snapshot: &Snapshot, q: &Query) -> Table {
+pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     let book = &snapshot.book;
     let computed;
     let at = q.at.unwrap_or(snapshot.at);
@@ -176,13 +223,55 @@ pub fn query(snapshot: &Snapshot, q: &Query) -> Table {
     };
     match q.view {
         View::Balance => {
-            let mut table = Table::new(snapshot, "Balances", &["Account", "Balance"]);
-            for p in &run.positions {
-                if !matches(p.key.account) || !belongs(p.key.account) {
+            let mut table = Table::new(
+                snapshot,
+                "Balances",
+                &["Account", "Balance", "Owner", "Kind"],
+            );
+            // Legal owner and claim direction are part of a position's identity:
+            // mutual obligations are not a permission to set them off.
+            let mut groups = BTreeMap::new();
+            for holding in run.holdings_at(book, at) {
+                if !matches(holding.account)
+                    || !owner.is_none_or(|owner| book.contains(owner, holding.owner, at))
+                    || holding.kind != HoldingKind::Inventory && holding.quantity.value.is_zero()
+                {
                     continue;
                 }
-                let value = run.balance(p.key.account, p.key.unit, at);
-                let quantity = Quantity::new(value, p.key.unit);
+                let key = (
+                    holding.owner,
+                    holding.account,
+                    holding.kind,
+                    holding.quantity.unit,
+                );
+                match groups.entry(key) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(holding);
+                    }
+                    Entry::Occupied(mut entry) => {
+                        let group = entry.get_mut();
+                        group.anchor = None;
+                        group.location = None;
+                        group.quantity.value =
+                            match group.quantity.value.checked_add(holding.quantity.value) {
+                                Some(value) => value,
+                                None => {
+                                    table.diagnostics.push(report_error(
+                                        Code::Overflow,
+                                        holding.location.unwrap_or_default(),
+                                    ));
+                                    return table;
+                                }
+                            };
+                    }
+                }
+            }
+            table.rows.reserve_exact(groups.len());
+            table
+                .cells
+                .reserve_exact(groups.len() * table.columns.len());
+            for holding in groups.into_values() {
+                let quantity = holding.quantity;
                 let quantity = if q.value {
                     match run.convert(quantity, book.base, at) {
                         Some(n) => Quantity::new(n, book.base),
@@ -190,7 +279,7 @@ pub fn query(snapshot: &Snapshot, q: &Query) -> Table {
                             table.diagnostics.push(Diagnostic::error(
                                 Code::MissingPrice,
                                 Location::default(),
-                                format!("no price for {}", book.text(p.key.unit)),
+                                format!("no price for {}", book.text(quantity.unit)),
                             ));
                             quantity
                         }
@@ -199,9 +288,19 @@ pub fn query(snapshot: &Snapshot, q: &Query) -> Table {
                     quantity
                 };
                 table.push(
-                    [text(book, p.key.account), amount(book, quantity)],
-                    book.definitions.get(&p.key.account).map(|d| d.anchor),
-                    book.definitions.get(&p.key.account).map(|d| d.location),
+                    [
+                        text(book, holding.account),
+                        amount(book, quantity),
+                        text(book, holding.owner),
+                        match holding.kind {
+                            HoldingKind::Inventory => "inventory",
+                            HoldingKind::Receivable => "receivable",
+                            HoldingKind::Payable => "payable",
+                        }
+                        .into(),
+                    ],
+                    holding.anchor,
+                    holding.location,
                 );
             }
             table
@@ -741,12 +840,12 @@ pub fn query(snapshot: &Snapshot, q: &Query) -> Table {
         }
     }
 }
-fn budget(
-    snapshot: &Snapshot,
+fn budget<'a>(
+    snapshot: &'a Snapshot,
     run: &Run,
     at: Day,
     recognition: crate::recognition::Recognition,
-) -> Table {
+) -> Table<'a> {
     let book = &snapshot.book;
     let mut table = Table::new(
         snapshot,
@@ -831,7 +930,7 @@ fn budget(
     }
     table
 }
-fn failure(snapshot: &Snapshot, code: Code, location: Location, message: &str) -> Table {
+fn failure<'a>(snapshot: &'a Snapshot, code: Code, location: Location, message: &str) -> Table<'a> {
     let mut table = Table::new(snapshot, "Query error", &[]);
     table
         .diagnostics
@@ -846,7 +945,7 @@ fn report_error(code: Code, location: Location) -> Diagnostic {
     };
     Diagnostic::error(code, location, message)
 }
-fn timeline(snapshot: &Snapshot, run: &Run, q: &Query, owner: Option<Sym>) -> Table {
+fn timeline<'a>(snapshot: &'a Snapshot, run: &Run, q: &Query, owner: Option<Sym>) -> Table<'a> {
     let book = &snapshot.book;
     let mut table = Table::new(snapshot, "Timeline", &["From", "Until", "Net worth"]);
     let from = q
@@ -868,20 +967,13 @@ fn timeline(snapshot: &Snapshot, run: &Run, q: &Query, owner: Option<Sym>) -> Ta
     let mut day = from;
     while day <= until {
         let end = day.add_days(step - 1).unwrap_or(until).min(until);
-        let total = run
-            .positions
-            .iter()
-            .filter(|p| owner.is_none_or(|owner| book.contains(owner, p.key.account, end)))
-            .try_fold(Money::ZERO, |sum, p| {
-                let value = run
-                    .convert(
-                        Quantity::new(run.balance(p.key.account, p.key.unit, end), p.key.unit),
-                        book.base,
-                        end,
-                    )
-                    .ok_or(Code::MissingPrice)?;
-                sum.checked_add(value).ok_or(Code::Overflow)
-            });
+        let total = run.value_holdings(
+            book,
+            end,
+            run.holdings_at(book, end).filter(|holding| {
+                owner.is_none_or(|owner| book.contains(owner, holding.owner, end))
+            }),
+        );
         let cell = match total {
             Ok(value) => amount(book, Quantity::new(value, book.base)),
             Err(code) => {

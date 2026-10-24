@@ -394,7 +394,7 @@ fn kind_slots_validate_required_roles_and_types() {
     );
 }
 #[test]
-fn yearly_laws_use_year_windows_and_owed_money_is_payable_as_a_claim() {
+fn yearly_laws_report_obligations_without_inventing_a_book_liability() {
     let s = snapshot(
         "account checking : bank\nentity irs\nlaw federal-tax\n  each year\n  owe total(in, year) * 10% to irs as federal-tax\n2025-02-01 checking <- client 1000 USD\n2026-01-15 checking -> irs 100 USD ^federal-tax\n2026-02-01 checking <- client 2000 USD\n",
     );
@@ -402,8 +402,9 @@ fn yearly_laws_use_year_windows_and_owed_money_is_payable_as_a_claim() {
     assert_eq!(s.run().effects.len(), 2);
     assert_eq!(s.run().effects[0].quantity.value, money("100"));
     assert_eq!(s.run().effects[1].quantity.value, money("200"));
-    assert_eq!(s.run().claims[0].remaining, Money::ZERO);
-    assert_eq!(s.run().claims[1].remaining, money("200"));
+    assert!(s.run().claims.is_empty());
+    assert!(s.run().effects.iter().all(|effect| effect.due.is_some()));
+    assert_eq!(s.run().net_worth(&s.book, s.at), Ok(money("2900")));
 }
 #[test]
 fn returned_pending_payment_reopens_the_original_claim() {

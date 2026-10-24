@@ -1446,14 +1446,12 @@ impl Compiler<'_> {
             amount: Quantity::new(Money::ZERO, self.book.base),
             incoming: false,
             cadence: Cadence::Months(1),
-            days: smallvec![1],
+            on: smallvec![Landing::Day(1)],
             start: Day::MIN,
             end: Day::MAX,
             purpose: Sym(0),
-            grace: CalendarSpan {
-                months: 0,
-                days: 15,
-            },
+            grace: None,
+            deadline: None,
             location,
             anchor: self
                 .book
@@ -1489,7 +1487,21 @@ impl Compiler<'_> {
                 }
                 "grace" => {
                     if let Some(span) = w.get(1).and_then(|t| CalendarSpan::parse(t.text)) {
-                        p.grace = span;
+                        p.grace = Some(span);
+                    }
+                    continue;
+                }
+                "due" => {
+                    p.deadline = w.get(1).and_then(|token| CalendarSpan::parse(token.text));
+                    if p.deadline.is_none() {
+                        self.error(
+                            Code::InvalidDate,
+                            loc,
+                            "a promise deadline needs a calendar span",
+                        );
+                    }
+                    if w.len() > 2 {
+                        self.error(Code::Unsupported, loc, "deadline reparations need a promised effect program; the else clause is not implemented");
                     }
                     continue;
                 }
@@ -1575,15 +1587,13 @@ impl Compiler<'_> {
                 match token.text {
                     "daily" => {
                         p.cadence = Cadence::Days(1);
-                        p.grace.days = 0;
                     }
                     "weekly" => {
                         p.cadence = Cadence::Days(7);
-                        p.grace.days = 3;
                     }
                     "monthly" => {
                         p.cadence = if i > 0 && w[i - 1].text == "twice" {
-                            p.days = smallvec![15, 0];
+                            p.on = smallvec![Landing::Day(15), Landing::Day(0)];
                             Cadence::TwiceMonthly
                         } else {
                             Cadence::Months(1)
@@ -1606,18 +1616,14 @@ impl Compiler<'_> {
                             if token.text == "," {
                                 continue;
                             }
-                            if token.text == "last" {
-                                days.push(0);
-                            } else if let Ok(day) = token.text.parse::<u8>() {
-                                if (1..=31).contains(&day) {
-                                    days.push(day);
-                                }
+                            if let Some(day) = Landing::parse(token.text) {
+                                days.push(day);
                             } else {
                                 break;
                             }
                         }
                         if !days.is_empty() {
-                            p.days = days;
+                            p.on = days;
                         }
                     }
                     "from" | "into" => {
@@ -1654,9 +1660,18 @@ impl Compiler<'_> {
             header.purpose = p.purpose;
             p.template = Some(self.compound(doc, file, &header, &legs, true, None));
         }
-        p.days
-            .sort_unstable_by_key(|&day| if day == 0 { 32 } else { day });
-        p.days.dedup();
+        p.on.sort_unstable_by_key(|day| day.order());
+        p.on.dedup();
+        let valid = match p.on.as_slice() {
+            [Landing::Weekday(_)] => matches!(p.cadence, Cadence::Days(days) if days % 7 == 0),
+            on if on.iter().all(|on| matches!(on, Landing::Annual { .. })) => {
+                matches!(p.cadence, Cadence::Months(12))
+            }
+            on => on.iter().all(|on| matches!(on, Landing::Day(_))),
+        };
+        if !valid {
+            self.error(Code::Unsupported, p.location, "use month days with a monthly cadence, month-day dates with a yearly cadence, or one weekday with whole-week intervals");
+        }
         self.book.promises.push(p);
     }
     fn budget(&mut self, t: &[Token<'_>], location: Location) {

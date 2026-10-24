@@ -36,7 +36,9 @@ fn cost_order(
 mod calendar;
 mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
+mod holdings;
 mod laws;
+pub use holdings::{Holding, HoldingKind};
 mod pending;
 mod reconciliation;
 pub use reconciliation::{Disposition, Statement};
@@ -330,6 +332,12 @@ pub struct Settlement {
     pub amount: Money,
     pub cause: Option<Anchor>,
 }
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Kept {
+    pub contract: Sym,
+    pub due: Day,
+    pub day: Day,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Effect {
     pub anchor: Anchor,
@@ -345,6 +353,7 @@ pub struct Effect {
     pub rule: Sym,
     pub quantity: Quantity,
     pub to: Sym,
+    pub due: Option<Day>,
     pub purpose: Sym,
     pub location: Location,
 }
@@ -368,26 +377,62 @@ pub struct Step {
     pub value: Money,
     pub anchor: Anchor,
 }
+/// Logical series stay stable when a branch appends inventory positions. Rows
+/// are packed only at freeze; a parent's claim prefix has its own row offset.
+#[derive(Clone, Copy)]
+struct Series(usize);
+impl Series {
+    fn position(index: usize) -> Self {
+        Self(index * 2)
+    }
+    fn claim(index: usize) -> Self {
+        Self(index * 2 + 1)
+    }
+    fn row(self, positions: usize) -> usize {
+        self.0 / 2 + if self.0 & 1 == 1 { positions } else { 0 }
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct Histories {
     pub offsets: Vec<usize>,
     pub steps: Vec<Step>,
     /// A forecast branch stores only changes after this immutable prefix.
     pub parent: Option<Arc<Histories>>,
+    positions: usize,
 }
 impl Histories {
     pub fn at(&self, position: usize, day: Day) -> Money {
-        let local = self.offsets.get(position..=position + 1).and_then(|range| {
-            let steps = &self.steps[range[0]..range[1]];
-            steps
-                .partition_point(|s| s.day <= day)
-                .checked_sub(1)
-                .map(|index| steps[index].value)
-        });
+        position
+            .checked_mul(2)
+            .map_or(Money::ZERO, |index| self.lookup(Series(index), day))
+    }
+    pub fn claim_at(&self, claim: usize, day: Day) -> Money {
+        claim
+            .checked_mul(2)
+            .and_then(|index| index.checked_add(1))
+            .map_or(Money::ZERO, |index| self.lookup(Series(index), day))
+    }
+    fn lookup(&self, series: Series, day: Day) -> Money {
+        let row = series.row(self.positions);
+        let exists = if series.0 & 1 == 0 {
+            series.0 / 2 < self.positions
+        } else {
+            row < self.offsets.len().saturating_sub(1)
+        };
+        let local = exists
+            .then(|| self.offsets.get(row..=row + 1))
+            .flatten()
+            .and_then(|range| {
+                let steps = &self.steps[range[0]..range[1]];
+                steps
+                    .partition_point(|s| s.day <= day)
+                    .checked_sub(1)
+                    .map(|index| steps[index].value)
+            });
         local.unwrap_or_else(|| {
             self.parent
                 .as_ref()
-                .map_or(Money::ZERO, |parent| parent.at(position, day))
+                .map_or(Money::ZERO, |parent| parent.lookup(series, day))
         })
     }
 }
@@ -500,10 +545,13 @@ pub struct Run {
     pub pending: Vec<Pending>,
     pub rates: Rates,
     pub tallies: BTreeMap<TallyKey, Money>,
-    pub kept: Journal<(Sym, Day)>,
+    pub kept: Journal<Kept>,
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
+    pub fn claim_remaining(&self, index: usize, day: Day) -> Money {
+        self.histories.claim_at(index, day)
+    }
     pub fn tally_values(&self, owner: Sym, line: Sym, year: i32) -> impl Iterator<Item = &Money> {
         let first = TallyKey {
             owner,
@@ -540,6 +588,9 @@ impl Run {
             .map_or(Money::ZERO, |&p| self.histories.at(p, at))
     }
     pub fn convert(&self, value: Quantity, to: Sym, day: Day) -> Option<Money> {
+        if value.value.is_zero() {
+            return Some(Money::ZERO);
+        }
         if value.unit == to || value.value.is_zero() {
             return Some(value.value);
         }
@@ -654,6 +705,7 @@ enum Undo {
     Loan(Sym, Option<LoanState>),
     Check(PositionKey, Option<reconciliation::LastCheck>),
     Carry(Anchor, Option<PendingCarry>),
+    Promise(usize, Option<Day>),
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
@@ -678,13 +730,15 @@ struct Checkpoint {
 struct Fold<'b> {
     book: &'b Book,
     run: Run,
-    changes: Vec<(usize, Step)>,
+    changes: Vec<(Series, Step)>,
     candidates: Vec<u32>,
     cursors: Vec<usize>,
     machine: laws::RuleMachine,
     agenda: calendar::Agenda,
     checks: BTreeMap<PositionKey, reconciliation::LastCheck>,
     unsolved: BTreeMap<PositionKey, (Day, Location)>,
+    /// Every occurrence up to this frontier has been adjudicated once.
+    frontiers: Vec<Option<Day>>,
     undo: Vec<Undo>,
 }
 fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
@@ -786,6 +840,7 @@ fn prepare<'b>(book: &'b Book, at: Day, additional: &[Event]) -> (Fold<'b>, Opti
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
+        frontiers: vec![None; book.promises.len()],
         undo: Vec::with_capacity(32),
     };
     let (agenda, diagnostics) = calendar::Agenda::compile(book, additional, at);
@@ -984,6 +1039,7 @@ impl Fold<'_> {
                         self.run.loans.remove(&name);
                     }
                 }
+                Undo::Promise(index, value) => self.frontiers[index] = value,
                 Undo::Tally(key, value) => {
                     if let Some(value) = value {
                         self.run.tallies.insert(key, value);
@@ -1069,13 +1125,28 @@ impl Fold<'_> {
     }
     fn record(&mut self, p: usize, day: Day, anchor: Anchor) {
         self.changes.push((
-            p,
+            Series::position(p),
             Step {
                 day,
                 value: self.run.positions[p].balance,
                 anchor,
             },
         ));
+    }
+    fn record_claim(&mut self, index: usize, day: Day, anchor: Anchor) {
+        self.changes.push((
+            Series::claim(index),
+            Step {
+                day,
+                value: self.run.claims[index].remaining,
+                anchor,
+            },
+        ));
+    }
+    fn add_claim(&mut self, claim: Claim) {
+        let (index, day, anchor) = (self.run.claims.len(), claim.made, claim.anchor);
+        self.run.claims.push(claim);
+        self.record_claim(index, day, anchor);
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
         match e.action {
@@ -1881,6 +1952,7 @@ impl Fold<'_> {
             };
             self.undo.push(Undo::Claim(index, claim.remaining));
             self.run.claims[index].remaining = Money::ZERO;
+            self.record_claim(index, event.day, event.anchor);
             self.run.written_off.push(off);
         }
         if !found {
@@ -1914,7 +1986,7 @@ impl Fold<'_> {
                 "claim amount must be nonnegative and fit its commodity precision",
             ));
         }
-        self.run.claims.push(Claim {
+        self.add_claim(Claim {
             anchor: e.anchor,
             debtor: e.from,
             creditor: e.to,
@@ -1932,7 +2004,9 @@ impl Fold<'_> {
         let mut amount = q.value;
         let from_owned = self.book.owned(e.from);
         let to_owned = self.book.owned(e.to);
-        if from_owned == to_owned {
+        if !from_owned && !to_owned
+            || from_owned && to_owned && self.book.owner(e.from) == self.book.owner(e.to)
+        {
             return Ok(());
         }
         let party = if from_owned { e.to } else { e.from };
@@ -1949,7 +2023,12 @@ impl Fold<'_> {
             .filter(|(_, c)| {
                 c.remaining > Money::ZERO
                     && c.amount.unit == q.unit
-                    && (if from_owned {
+                    && (if from_owned && to_owned {
+                        self.book.owned(c.debtor)
+                            && self.book.owned(c.creditor)
+                            && self.book.owner(c.debtor) == self.book.owner(e.from)
+                            && self.book.owner(c.creditor) == self.book.owner(e.to)
+                    } else if from_owned {
                         c.creditor == party && self.book.owner(c.debtor) == owner
                     } else {
                         c.debtor == party && self.book.owner(c.creditor) == owner
@@ -1987,6 +2066,7 @@ impl Fold<'_> {
                 amount: paid,
                 cause: e.cause,
             });
+            self.record_claim(i, e.day, e.anchor);
         }
         Ok(())
     }
@@ -2033,6 +2113,7 @@ impl Fold<'_> {
                 ));
             }
             self.run.claims[index].remaining = remaining;
+            self.record_claim(index, day, payment);
             self.run.settlements.push(Settlement {
                 claim,
                 payment,
@@ -2129,18 +2210,30 @@ impl Fold<'_> {
     }
     fn keep(&mut self, e: &Event) -> Result<(), Fault> {
         let supplied_from = self.run.postings.len();
-        self.run.kept.push((e.from, e.day));
-        let p = self
+        let index = self
             .book
             .promises
             .iter()
-            .find(|p| p.name == e.from)
+            .position(|p| p.name == e.from)
             .ok_or_else(|| {
                 Fault::new(
                     Code::UnknownName,
                     format!("`{}` is not a contract", self.book.text(e.from)),
                 )
             })?;
+        let p = &self.book.promises[index];
+        let due = self.book.keeps(p, e.day).ok_or_else(|| {
+            Fault::new(
+                Code::InvalidDate,
+                "contract occurrence is outside every schedule's grace window",
+            )
+        })?;
+        self.resolve_promise(index, due, e.day, true)?;
+        self.run.kept.push(Kept {
+            contract: p.name,
+            due,
+            day: e.day,
+        });
         let mut event = e.clone();
         event.action = Action::Transfer;
         event.purpose = p.purpose;
@@ -2157,7 +2250,7 @@ impl Fold<'_> {
             Some(quantity) => quantity,
             None => self
                 .book
-                .promise_amount(p, e.day)
+                .promise_amount(p, due)
                 .map_err(|code| Fault::new(code, "contract amount exceeds decimal capacity"))?,
         };
         event.quantity = Some(amount);
@@ -2290,66 +2383,90 @@ impl Fold<'_> {
         }
         Ok(())
     }
+    fn resolve_promise(
+        &mut self,
+        promise: usize,
+        due: Day,
+        found: Day,
+        kept: bool,
+    ) -> Result<(), Fault> {
+        let previous = self.frontiers[promise];
+        if previous.is_some_and(|previous| previous >= due) {
+            return Ok(());
+        }
+        let book = self.book;
+        let terms = &book.promises[promise];
+        let from = previous
+            .and_then(|day| day.add_days(1))
+            .unwrap_or_else(|| book.observation_start().unwrap_or(found).max(terms.start));
+        for owed in book.scheduled_days(terms, from, due) {
+            if !(kept && owed == due) && terms.incoming && terms.deadline.is_some() {
+                self.claim_missed(promise, owed, found)?;
+            }
+        }
+        self.undo.push(Undo::Promise(promise, previous));
+        self.frontiers[promise] = Some(due);
+        Ok(())
+    }
+    fn claim_missed(&mut self, promise: usize, due: Day, found: Day) -> Result<(), Fault> {
+        let terms = &self.book.promises[promise];
+        let amount = self
+            .book
+            .promise_amount(terms, due)
+            .map_err(|code| Fault::new(code, "missed contract amount exceeds decimal capacity"))?;
+        if amount.value <= Money::ZERO {
+            return Ok(());
+        }
+        let mut hash = blake3::Hasher::new();
+        hash.update(&terms.anchor.0);
+        hash.update(&due.epoch_days().to_le_bytes());
+        let mut anchor = Anchor::default();
+        anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+        self.add_claim(Claim {
+            anchor,
+            debtor: terms.party,
+            creditor: self.book.owner(terms.holding),
+            amount,
+            remaining: amount.value,
+            due,
+            made: found,
+            purpose: terms.purpose,
+            codes: Codes::One(terms.name),
+            location: terms.location,
+        });
+        Ok(())
+    }
     fn monitor(&mut self, at: Day) {
         self.expire_carries(at);
         let start = self.book.observation_start().unwrap_or(at);
-        for p in &self.book.promises {
+        for (index, p) in self.book.promises.iter().enumerate() {
             let from = if p.start == Day::MIN {
                 start
             } else {
                 p.start.max(start)
             };
-            let occurrences: Vec<_> = self
+            let mut occurrences = self
                 .run
                 .kept
                 .iter()
-                .filter(|(name, _)| *name == p.name)
-                .map(|(_, day)| *day)
-                .collect();
+                .filter(|kept| kept.contract == p.name)
+                .peekable();
             let mut missed = 0;
             let mut since = None;
             for due in self.book.scheduled_days(p, from, at) {
-                let grace = p.grace.after(due).unwrap_or(due);
-                if grace >= at {
+                if !self.frontiers[index].is_some_and(|last| due <= last)
+                    && !p.missed_on(due).is_some_and(|found| found <= at)
+                {
                     continue;
                 }
-                let days = (grace.0 - due.0).abs();
-                if occurrences
-                    .iter()
-                    .any(|e| (e.0 as i64 - due.0 as i64).abs() <= days as i64)
-                {
+                while occurrences.peek().is_some_and(|kept| kept.due < due) {
+                    occurrences.next();
+                }
+                if occurrences.peek().is_some_and(|kept| kept.due == due) {
                     continue;
                 }
                 missed += 1;
                 since.get_or_insert(due);
-                let mut h = blake3::Hasher::new();
-                h.update(&p.anchor.0);
-                h.update(&due.0.to_le_bytes());
-                let mut id = [0; 16];
-                id.copy_from_slice(&h.finalize().as_bytes()[..16]);
-                let amount = match self.book.promise_amount(p, due) {
-                    Ok(amount) => amount,
-                    Err(code) => {
-                        self.run.diagnostics.push(Diagnostic::error(
-                            code,
-                            p.location,
-                            "missed contract amount exceeds decimal capacity",
-                        ));
-                        continue;
-                    }
-                };
-                self.run.claims.push(Claim {
-                    anchor: Anchor(id),
-                    debtor: if p.incoming { p.party } else { p.holding },
-                    creditor: if p.incoming { p.holding } else { p.party },
-                    amount,
-                    remaining: amount.value,
-                    due,
-                    made: grace.add_days(1).unwrap_or(grace),
-                    purpose: p.purpose,
-                    codes: Codes::One(p.name),
-                    location: p.location,
-                });
             }
             if missed > 0 {
                 self.run.diagnostics.push(
@@ -2368,11 +2485,14 @@ impl Fold<'_> {
         }
     }
     fn freeze(&mut self) {
-        let count = self.run.positions.len();
+        let positions = self.run.positions.len();
+        let count = positions + self.run.claims.len();
+        self.run.histories.positions = positions;
         let mut offsets = std::mem::take(&mut self.run.histories.offsets);
         offsets.clear();
         offsets.resize(count + 1, 0);
-        for &(position, _) in &self.changes {
+        for &(series, _) in &self.changes {
+            let position = series.row(positions);
             offsets[position + 1] += 1;
         }
         for i in 1..offsets.len() {
@@ -2387,7 +2507,8 @@ impl Fold<'_> {
         };
         let mut steps = std::mem::take(&mut self.run.histories.steps);
         steps.resize(self.changes.len(), empty);
-        for &(position, step) in &self.changes {
+        for &(series, step) in &self.changes {
+            let position = series.row(positions);
             steps[self.cursors[position]] = step;
             self.cursors[position] += 1;
         }
@@ -2442,6 +2563,31 @@ mod continuation_tests {
     use super::*;
     fn day(text: &str) -> Day {
         text.parse().unwrap()
+    }
+    #[test]
+    fn appended_positions_cannot_alias_a_parents_claim_rows() {
+        let source = "account checking : bank\naccount reserve : bank\nopening 2026-01-01\n  checking 1000 USD\n2026-01-01 ann owes me 100 USD ^invoice\n2026-02-01 checking -> reserve 20 USD\n2026-02-02 checking <- ann 40 USD ^invoice\n";
+        let mut book = crate::compile(vec![Source::new("axiom.ax", source)]);
+        let split = book
+            .events
+            .partition_point(|event| event.day <= day("2026-01-31"));
+        let mut future: Vec<_> = book.events.drain(split..).collect();
+        let mut branch = Continuation::new(&book, day("2026-01-31"), day("2026-03-31"), &future);
+        for amount in [20, 70, 20] {
+            future[0].quantity.as_mut().unwrap().value = Money::from(amount);
+            let expected = evaluate_events(&book, day("2026-03-31"), &future, true);
+            let expected = (
+                observable(&expected),
+                ["2026-01-01", "2026-02-03"].map(|date| expected.claim_remaining(0, day(date))),
+            );
+            let actual = branch.with_events(&future, |run| {
+                (
+                    observable(run),
+                    ["2026-01-01", "2026-02-03"].map(|date| run.claim_remaining(0, day(date))),
+                )
+            });
+            assert_eq!(actual, expected);
+        }
     }
     fn observable(run: &Run) -> serde_json::Value {
         let balances: Vec<_> = run

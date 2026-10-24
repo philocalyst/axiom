@@ -305,7 +305,7 @@ fn run() -> Result<()> {
     }
     Ok(())
 }
-fn print_table(table: &Table) {
+fn print_table(table: &Table<'_>) {
     println!("{}", table.title);
     println!("{}", table.columns.join("\t"));
     for i in 0..table.rows.len() {
@@ -315,7 +315,8 @@ fn print_table(table: &Table) {
                 print!("\t");
             }
             match cell {
-                Cell::Text(s) | Cell::Date(s) => print!("{s}"),
+                Cell::Text(s) => print!("{s}"),
+                Cell::Date(day) => print!("{day}"),
                 Cell::Amount { value, unit } => print!("{value} {unit}"),
                 Cell::Number(n) => print!("{n}"),
                 Cell::Empty => {}

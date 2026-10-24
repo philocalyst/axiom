@@ -543,15 +543,16 @@ fn conditional_reparations_preserve_the_flow_and_use_the_actual_deadline() {
         assert_eq!(balance(&book, "checking"), money(amount));
         let owed: Money = book
             .run()
-            .claims
+            .effects
             .iter()
-            .map(|claim| claim.amount.value)
+            .map(|effect| effect.quantity.value)
             .sum();
         assert_eq!(owed, money(penalty));
         if !owed.is_zero() {
-            assert_eq!(book.run().claims[0].due, day("2027-04-15"));
+            assert_eq!(book.run().effects[0].due, Some(day("2027-04-15")));
             assert_eq!(book.run().effects[0].kind, ledger::EffectKind::Penalty);
         }
+        assert!(book.run().claims.is_empty());
     }
 }
 
@@ -719,11 +720,16 @@ fn a_closing_in_the_next_year_reads_recognition_and_same_day_payments_before_it_
             Some(money("3550"))
         );
     }
-    assert_eq!(book.run().claims.len(), 1);
-    let claim = &book.run().claims[0];
-    assert_eq!(claim.amount.value, money("355"));
-    assert_eq!(claim.due, day("2026-04-15"));
-    assert_eq!(claim.made, day("2026-04-15"));
+    assert!(book.run().claims.is_empty());
+    let obligation = book
+        .run()
+        .effects
+        .iter()
+        .find(|effect| effect.kind == ledger::EffectKind::Owe)
+        .unwrap();
+    assert_eq!(obligation.quantity.value, money("355"));
+    assert_eq!(obligation.due, Some(day("2026-04-15")));
+    assert_eq!(obligation.occurred, day("2026-04-15"));
     assert!(
         book.run()
             .effects

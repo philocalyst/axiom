@@ -658,24 +658,8 @@ impl Fold<'_> {
                             rule: rule.name,
                             quantity,
                             to: *to,
+                            due: Some(due),
                             purpose,
-                            location: rule.location,
-                        });
-                        let (debtor, creditor) = if value < Money::ZERO {
-                            (*to, owner)
-                        } else {
-                            (owner, *to)
-                        };
-                        self.run.claims.push(Claim {
-                            anchor,
-                            debtor,
-                            creditor,
-                            amount: Quantity::new(quantity.value.abs(), unit),
-                            remaining: quantity.value.abs(),
-                            due,
-                            made: event.day,
-                            purpose,
-                            codes: Codes::One(rule.name),
                             location: rule.location,
                         });
                     }
@@ -905,6 +889,7 @@ impl Fold<'_> {
                 rule: rule.name,
                 quantity: Quantity::new(value, self.book.base),
                 to: Sym(0),
+                due: None,
                 purpose: line,
                 location: rule.location,
             });
@@ -1308,17 +1293,14 @@ impl Environment for Context<'_> {
             if property == "balance" {
                 let sum = self
                     .run
-                    .positions
-                    .iter()
-                    .filter(|p| self.book.contains(target, p.key.account, self.event.day))
-                    .try_fold(Money::ZERO, |sum, p| {
-                        sum.checked_add(self.run.convert(
-                            Quantity::new(p.balance, p.key.unit),
-                            self.book.base,
-                            self.event.day,
-                        )?)
-                    })
-                    .ok_or(expr::Error::Arithmetic)?;
+                    .value_holdings(
+                        self.book,
+                        self.event.day,
+                        self.run
+                            .holdings(self.book)
+                            .filter(|holding| holding.within(self.book, target, self.event.day)),
+                    )
+                    .map_err(|_| expr::Error::Arithmetic)?;
                 return Ok(Value::Number(sum, self.book.base));
             }
             if let Some(value) = self.book.property_at(target, property, self.event.day) {

@@ -31,7 +31,7 @@ impl Snapshot {
     pub fn run(&self) -> &Run {
         self.run.get_or_init(|| evaluate(&self.book, self.at))
     }
-    pub fn query(&self, query: &Query) -> Table {
+    pub fn query(&self, query: &Query) -> Table<'_> {
         crate::query::query(self, query)
     }
     pub fn preview(&self, path: &str, text: &str) -> Self {

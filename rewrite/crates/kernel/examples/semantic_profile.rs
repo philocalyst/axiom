@@ -125,6 +125,23 @@ fn main() {
             );
         }
     });
+    let claims = Snapshot::new(
+        vec![Source::new(
+            "claims.ax",
+            include_str!("../tests/fixtures/claims.ax"),
+        )],
+        "2026-01-15".parse().unwrap(),
+    );
+    let run = claims.run();
+    assert!(!run.has_errors());
+    measure("100000_economic_holdings_valuations", || {
+        for _ in 0..100_000 {
+            assert_eq!(
+                black_box(run.net_worth(&claims.book, black_box(claims.at))),
+                Ok(Money::from(1350))
+            );
+        }
+    });
     let text =
         std::fs::read_to_string(std::env::args().nth(1).expect("supply a .ax fixture")).unwrap();
     let snapshot = Snapshot::new(

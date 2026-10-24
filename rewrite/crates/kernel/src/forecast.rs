@@ -164,7 +164,13 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         .events
         .iter()
         .filter(|e| e.action == Action::Keep)
-        .map(|e| (e.from, e.day))
+        .filter_map(|event| {
+            let promise = book
+                .promises
+                .iter()
+                .find(|promise| promise.name == event.from)?;
+            Some((event.from, book.keeps(promise, event.day)?))
+        })
         .collect();
     let mut program = Vec::new();
     for p in &book.promises {
@@ -252,15 +258,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         let read = |run: &Run| {
             let totals = dates
                 .iter()
-                .map(|&day| {
-                    run.positions.iter().try_fold(Money::ZERO, |sum, p| {
-                        sum.checked_add(run.convert(
-                            Quantity::new(run.balance(p.key.account, p.key.unit, day), p.key.unit),
-                            book.base,
-                            day,
-                        )?)
-                    })
-                })
+                .map(|&day| run.net_worth(book, day).ok())
                 .collect::<Option<Vec<_>>>();
             Some((totals, run.diagnostics.clone()))
         };

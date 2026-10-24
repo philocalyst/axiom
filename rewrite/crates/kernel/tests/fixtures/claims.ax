@@ -1,0 +1,15 @@
+base USD
+account checking : bank
+contract retainer with acme
+  100 USD monthly on 1 into checking
+  from 2026-01-01
+  until 2026-01-31
+  due 5d
+  grace 0d
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 ann owes me 300 USD ^invoice ^alias
+2026-01-03 me owes vendor 50 USD ^bill
+2026-01-10 checking <- ann 100 USD ^alias
+2026-01-10 checking <- acme 100 USD ^retainer
+2026-01-20 ^invoice waived "not collected"

@@ -6,8 +6,33 @@ use crate::governance::Binding;
 #[derive(Clone, Copy)]
 pub(super) struct Deadline {
     pub day: Day,
-    pub window: (Day, Day),
-    pub binding: Binding,
+    work: Work,
+}
+#[derive(Clone, Copy)]
+enum Work {
+    Law {
+        window: (Day, Day),
+        binding: Binding,
+    },
+    Missed {
+        promise: usize,
+        due: Day,
+    },
+}
+impl Deadline {
+    fn key(&self) -> (Day, u8, usize, u32, Day, Day) {
+        match self.work {
+            Work::Law { window, binding } => (
+                self.day,
+                1,
+                binding.rule,
+                binding.subject.0,
+                window.0,
+                window.1,
+            ),
+            Work::Missed { promise, due } => (self.day, 0, promise, 0, due, due),
+        }
+    }
 }
 #[derive(Clone, Default)]
 pub(super) struct Agenda {
@@ -16,7 +41,12 @@ pub(super) struct Agenda {
 }
 impl Agenda {
     pub fn compile(book: &Book, additional: &[Event], at: Day) -> (Self, Vec<Diagnostic>) {
-        if book.governance.timed.is_empty() {
+        if book.governance.timed.is_empty()
+            && !book
+                .promises
+                .iter()
+                .any(|promise| promise.incoming && promise.deadline.is_some())
+        {
             return (Self::default(), Vec::new());
         }
         let from = book
@@ -47,8 +77,7 @@ impl Agenda {
                 if day <= at && binding.overlaps(window.0, window.1) {
                     due.push(Deadline {
                         day,
-                        window,
-                        binding,
+                        work: Work::Law { window, binding },
                     });
                 }
             };
@@ -113,22 +142,27 @@ impl Agenda {
                 _ => {}
             }
         }
-        due.sort_unstable_by_key(|deadline| {
-            (
-                deadline.day,
-                deadline.binding.rule,
-                deadline.binding.subject,
-                deadline.window,
-            )
-        });
-        due.dedup_by_key(|deadline| {
-            (
-                deadline.day,
-                deadline.binding.rule,
-                deadline.binding.subject,
-                deadline.window,
-            )
-        });
+        let start = book.observation_start().unwrap_or(at);
+        for (promise, terms) in book
+            .promises
+            .iter()
+            .enumerate()
+            .filter(|(_, terms)| terms.incoming)
+        {
+            if terms.deadline.is_none() {
+                continue;
+            }
+            for owed in book.scheduled_days(terms, start.max(terms.start), at) {
+                if let Some(day) = terms.missed_on(owed).filter(|&day| day <= at) {
+                    due.push(Deadline {
+                        day,
+                        work: Work::Missed { promise, due: owed },
+                    });
+                }
+            }
+        }
+        due.sort_unstable_by_key(Deadline::key);
+        due.dedup_by_key(|deadline| deadline.key());
         let due = (!due.is_empty()).then(|| Arc::from(due));
         (Self { due, next: 0 }, diagnostics)
     }
@@ -138,32 +172,47 @@ impl Agenda {
 }
 impl Fold<'_> {
     pub(super) fn close_through(&mut self, day: Day, inclusive: bool) {
-        while let Some(deadline) = self
-            .agenda
-            .peek()
-            .filter(|deadline| deadline.day < day || inclusive && deadline.day == day)
-        {
+        while let Some(deadline) = self.agenda.peek().filter(|deadline| {
+            deadline.day < day
+                || deadline.day == day
+                    && (inclusive || matches!(deadline.work, Work::Missed { .. }))
+        }) {
             self.agenda.next += 1;
-            let rule = &self.book.rules[deadline.binding.rule];
+            let (binding, window) = match deadline.work {
+                Work::Law { binding, window } => (binding, window),
+                Work::Missed { promise, due } => {
+                    let mark = self.checkpoint();
+                    if let Err(fault) = self.resolve_promise(promise, due, deadline.day, false) {
+                        self.rollback(mark);
+                        self.run.diagnostics.push(Diagnostic::error(
+                            fault.code,
+                            self.book.promises[promise].location,
+                            fault.message,
+                        ));
+                    }
+                    continue;
+                }
+            };
+            let rule = &self.book.rules[binding.rule];
             let mut hash = blake3::Hasher::new();
             hash.update(&rule.anchor.0);
-            hash.update(self.book.text(deadline.binding.subject).as_bytes());
-            hash.update(&deadline.window.0.epoch_days().to_le_bytes());
-            hash.update(&deadline.window.1.epoch_days().to_le_bytes());
+            hash.update(self.book.text(binding.subject).as_bytes());
+            hash.update(&window.0.epoch_days().to_le_bytes());
+            hash.update(&window.1.epoch_days().to_le_bytes());
             let mut anchor = Anchor::default();
             anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
             let mut event = Event::at(
                 deadline.day,
-                deadline.binding.subject,
+                binding.subject,
                 Action::Keep,
                 rule.location,
                 anchor,
             );
             event.period_end = true;
-            event.covers = Some(deadline.window);
-            event.owner = self.book.owner(deadline.binding.subject);
+            event.covers = Some(window);
+            event.owner = self.book.owner(binding.subject);
             let mark = self.checkpoint();
-            if let Err(fault) = self.deadline(&event, deadline.binding) {
+            if let Err(fault) = self.deadline(&event, binding) {
                 self.rollback(mark);
                 self.run.diagnostics.push(Diagnostic::error(
                     fault.code,

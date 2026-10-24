@@ -18,8 +18,12 @@ try {
     const result = spawnSync(binary, ['-C', project, '--today', at, '--json', command, ...args], {
       encoding: 'utf8',
     });
-    assert.equal(result.status, 0, `${command}: ${result.error || result.stderr}`);
-    return JSON.parse(result.stdout);
+    const value = JSON.parse(result.stdout);
+    const expectedExit = value.diagnostics?.some((diagnostic) => diagnostic.severity === 'error')
+      ? 1
+      : 0;
+    assert.equal(result.status, expectedExit, `${command}: ${result.error || result.stderr}`);
+    return value;
   }
   for (const [command, view] of [
     ['balance', 'balance'],
@@ -84,13 +88,14 @@ try {
   for (const [fixture, date] of [
     ['realization', '2026-03-31'],
     ['wash-sale', '2026-02-28'],
+    ['claims', '2026-01-15'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
     ledger.free();
     ledger = new Ledger(at);
     ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
-    for (const view of ['balance', 'lots', 'gains', 'tax']) {
+    for (const view of ['balance', 'lots', 'gains', 'tax', 'claims', 'timeline', 'available']) {
       assert.deepEqual(
         JSON.parse(ledger.query(JSON.stringify({ view }))),
         native(view),

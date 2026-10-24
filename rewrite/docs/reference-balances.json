@@ -1,7 +1,7 @@
 {
   "at": "2026-12-31",
   "reference_commit": "fed4762467258d6f8be8957c4f4d894fd57c1b59",
-  "recognition": "nonzero posted positions, no market-value conversion",
+  "recognition": "nonzero economic positions, no market-value conversion; legal directions and owners aggregated for this comparison only",
   "results": [
     {
       "project": "02-household",
@@ -31,33 +31,15 @@
       "reference_exit": 0,
       "rewrite_exit": 0,
       "equal": false,
-      "matching_positions": 4,
+      "matching_positions": 7,
       "reference_positions": 8,
-      "rewrite_positions": 5,
+      "rewrite_positions": 8,
       "differences": [
-        {
-          "account": "brightwave",
-          "unit": "USD",
-          "reference": "3200.00",
-          "rewrite": null
-        },
         {
           "account": "business-card",
           "unit": "USD",
           "reference": "132.70",
           "rewrite": "-132.70"
-        },
-        {
-          "account": "northpeak",
-          "unit": "USD",
-          "reference": "2600.00",
-          "rewrite": null
-        },
-        {
-          "account": "orbit-labs",
-          "unit": "USD",
-          "reference": "6000.00",
-          "rewrite": null
         }
       ]
     },
@@ -66,22 +48,10 @@
       "reference_exit": 0,
       "rewrite_exit": 0,
       "equal": false,
-      "matching_positions": 5,
+      "matching_positions": 7,
       "reference_positions": 8,
-      "rewrite_positions": 6,
+      "rewrite_positions": 8,
       "differences": [
-        {
-          "account": "cleo",
-          "unit": "USD",
-          "reference": "50.00",
-          "rewrite": null
-        },
-        {
-          "account": "riley",
-          "unit": "USD",
-          "reference": "50.00",
-          "rewrite": null
-        },
         {
           "account": "visa",
           "unit": "USD",

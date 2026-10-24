@@ -137,15 +137,16 @@ fn waiver_and_end_have_one_meaning_for_forecast_monitor_and_agenda() {
     assert_eq!(projected.bands.last().unwrap().median, -money("200"));
     let missed = snapshot(source, "2026-04-30");
     clean(&missed);
-    assert_eq!(
-        missed
-            .run()
-            .claims
-            .iter()
-            .map(|c| c.due.to_string())
-            .collect::<Vec<_>>(),
-        ["2026-01-01", "2026-03-01"]
+    assert!(
+        missed.run().claims.is_empty(),
+        "an owner's missed payment is not a receivable"
     );
+    assert!(missed.run().diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == Code::Missed
+            && diagnostic
+                .message
+                .contains("2 missed occurrences since 2026-01-01")
+    }));
     let earlier = snapshot(source, "2026-01-31");
     let agenda = earlier.query(&Query {
         view: View::Agenda,
@@ -159,7 +160,7 @@ fn waiver_and_end_have_one_meaning_for_forecast_monitor_and_agenda() {
         .filter_map(|(i, _)| {
             let row = agenda.row(i)?;
             matches!(&row[3], Cell::Text(s) if s == "expected").then(|| match &row[0] {
-                Cell::Date(d) => d.clone(),
+                Cell::Date(d) => d.to_string(),
                 _ => panic!("date"),
             })
         })
@@ -425,6 +426,71 @@ fn calendar_edge_segments_include_the_last_supported_day() {
     assert_eq!(field.at(Day::MAX).unwrap().value, 7);
     let segments: Vec<_> = field.segments(Day::MAX, Day::MAX).collect();
     assert_eq!((segments[0].0, segments[0].1), (Day::MAX, Day::MAX));
+}
+
+#[test]
+fn named_weekdays_and_annual_dates_anchor_the_calendar_instead_of_the_start_day() {
+    for (schedule, from, until, expected) in [
+        (
+            "weekly on monday",
+            "2026-02-01",
+            "2026-02-28",
+            vec!["2026-02-02", "2026-02-09", "2026-02-16", "2026-02-23"],
+        ),
+        (
+            "yearly on 03-14",
+            "2025-10-01",
+            "2027-04-01",
+            vec!["2026-03-14", "2027-03-14"],
+        ),
+        (
+            "yearly on 03-14, 09-01",
+            "2025-10-01",
+            "2027-04-01",
+            vec!["2026-03-14", "2026-09-01", "2027-03-14"],
+        ),
+    ] {
+        let source = format!(
+            "account checking : bank\ncontract bill with provider\n  10 USD {schedule} from checking\n  from {from}\n  until {until}\n"
+        );
+        let snapshot = snapshot(&source, until);
+        clean(&snapshot);
+        let promise = &snapshot.book.promises[0];
+        let actual: Vec<_> = snapshot
+            .book
+            .scheduled_days(promise, day(from), day(until))
+            .map(|day| day.to_string())
+            .collect();
+        assert_eq!(actual, expected, "{schedule}");
+    }
+}
+
+#[test]
+fn an_authored_future_occurrence_excludes_its_due_date_from_the_forecast() {
+    let snapshot = snapshot(
+        "account checking : bank
+contract bill with provider
+  100 USD monthly on 1 from checking
+  from 2026-02-01
+  until 2026-02-28
+opening 2026-01-01
+  checking 1000 USD
+2026-02-02 bill
+",
+        "2026-01-31",
+    );
+    clean(&snapshot);
+    let result = forecast(
+        &snapshot,
+        &Spec {
+            until: day("2026-02-28"),
+            infer: false,
+            paths: 4,
+            ..Spec::default()
+        },
+        &AtomicBool::new(false),
+    );
+    assert_eq!(result.bands.last().unwrap().median, money("900"));
 }
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(128))]

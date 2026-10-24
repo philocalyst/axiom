@@ -26,10 +26,12 @@
       "exit_code": 0,
       "errors": 0,
       "diagnostics": {
-        "Law": 1
+        "Law": 1,
+        "Missed": 1
       },
       "samples": [
-        "estimated tax: second installment short"
+        "estimated tax: second installment short",
+        "estimate-q2 has 1 missed occurrences since 2026-06-14"
       ]
     },
     {
@@ -38,7 +40,7 @@
       "errors": 2,
       "diagnostics": {
         "Law": 4,
-        "Missed": 4,
+        "Missed": 8,
         "Unsupported": 2
       },
       "samples": [
@@ -69,18 +71,20 @@
     {
       "project": "examples/07-landlord",
       "exit_code": 1,
-      "errors": 41,
+      "errors": 65,
       "diagnostics": {
-        "Assertion": 16,
+        "Assertion": 28,
+        "Inference": 11,
+        "InvalidDate": 1,
         "Law": 25,
-        "Missed": 2
+        "Missed": 3
       },
       "samples": [
+        "contract occurrence is outside every schedule's grace window",
+        "rental-bank is -272692.30 USD; statement says 6307.70 (new difference 279000.00; total difference 279000.00)",
         "home-loan is 0 USD; statement says 279000 (new difference 279000; total difference 279000)",
         "depreciation: unknown value `self.cost`",
-        "depreciation: unknown value `self.cost`",
-        "home-loan is 0 USD; statement says 278759.79 (new difference -240.21; total difference 278759.79)",
-        "deposit-bank is 0 USD; statement says 2400.00 (new difference 2400.00; total difference 2400.00)"
+        "depreciation: unknown value `self.cost`"
       ]
     },
     {
@@ -119,6 +123,7 @@
       "diagnostics": {
         "Assertion": 4,
         "Inference": 4,
+        "Missed": 3,
         "UnknownName": 1
       },
       "samples": [
@@ -137,7 +142,7 @@
         "Assertion": 3,
         "Insufficient": 4,
         "Law": 36,
-        "Missed": 9,
+        "Missed": 8,
         "UnitMismatch": 1,
         "Unsupported": 2
       },
@@ -152,14 +157,14 @@
     {
       "project": "examples/explore-v5/01-agency",
       "exit_code": 1,
-      "errors": 27,
+      "errors": 28,
       "diagnostics": {
         "Assertion": 6,
         "Duplicate": 7,
-        "Missed": 30,
+        "Missed": 28,
         "UnitMismatch": 7,
         "UnknownName": 2,
-        "Unsupported": 5
+        "Unsupported": 6
       },
       "samples": [
         "system `us/wa` is neither shipped nor supplied by this project",
@@ -172,15 +177,16 @@
     {
       "project": "examples/explore-v5/02-family",
       "exit_code": 1,
-      "errors": 70,
+      "errors": 74,
       "diagnostics": {
         "Assertion": 46,
         "Duplicate": 2,
+        "InvalidDate": 2,
         "Law": 1,
-        "Missed": 4,
+        "Missed": 2,
         "Syntax": 12,
         "UnknownName": 8,
-        "Unsupported": 2
+        "Unsupported": 4
       },
       "samples": [
         "system `us/fsa` is neither shipped nor supplied by this project",
@@ -193,22 +199,23 @@
     {
       "project": "examples/explore-v5/03-triplex",
       "exit_code": 1,
-      "errors": 46,
+      "errors": 50,
       "diagnostics": {
         "Assertion": 11,
         "Duplicate": 4,
+        "InvalidDate": 3,
         "Law": 24,
-        "Missed": 8,
+        "Missed": 5,
         "Syntax": 1,
         "UnitMismatch": 3,
-        "Unsupported": 3
+        "Unsupported": 4
       },
       "samples": [
         "utilities is already declared",
         "property-tax is already declared",
         "interest is already declared",
         "tenant is already declared",
-        "write a unit after every amount, for example `12 USD`"
+        "use month days with a monthly cadence, month-day dates with a yearly cadence, or one weekday with whole-week intervals"
       ]
     },
     {
@@ -238,16 +245,17 @@
     {
       "project": "examples/explore-v5/05-budgeter",
       "exit_code": 1,
-      "errors": 31,
+      "errors": 32,
       "diagnostics": {
         "Assertion": 1,
         "Duplicate": 12,
         "InvalidAmount": 1,
-        "Missed": 13,
+        "Missed": 9,
         "MissingPrice": 1,
         "Syntax": 4,
         "UnitMismatch": 7,
-        "UnknownName": 5
+        "UnknownName": 5,
+        "Unsupported": 1
       },
       "samples": [
         "system `us/co` is neither shipped nor supplied by this project",
@@ -264,7 +272,7 @@
       "diagnostics": {
         "Assertion": 14,
         "Law": 4,
-        "Missed": 4,
+        "Missed": 8,
         "MissingRole": 1,
         "Unsupported": 4
       },
@@ -284,7 +292,7 @@
         "Missed": 1
       },
       "samples": [
-        "alex-pay has 16 missed occurrences since 2026-04-30"
+        "alex-pay has 17 missed occurrences since 2026-04-15"
       ]
     },
     {
@@ -296,7 +304,7 @@
         "Duplicate": 27,
         "Insufficient": 4,
         "Law": 24,
-        "Missed": 9,
+        "Missed": 8,
         "UnitMismatch": 1,
         "Unsupported": 2
       },

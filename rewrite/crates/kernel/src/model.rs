@@ -370,6 +370,46 @@ pub enum Cadence {
     Months(u32),
     TwiceMonthly,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Landing {
+    Day(u8),
+    Annual { month: u8, day: u8 },
+    Weekday(u8),
+}
+impl Landing {
+    pub fn parse(text: &str) -> Option<Self> {
+        if text == "last" {
+            return Some(Self::Day(0));
+        }
+        if let Ok(day @ 1..=31) = text.parse() {
+            return Some(Self::Day(day));
+        }
+        if let Some((month, day)) = text.split_once('-') {
+            let (month, day) = (month.parse().ok()?, day.parse().ok()?);
+            Day::ymd(2000, month, day)?;
+            return Some(Self::Annual { month, day });
+        }
+        [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        .iter()
+        .position(|&day| day == text)
+        .map(|day| Self::Weekday(day as u8))
+    }
+    pub fn order(self) -> (u8, u8) {
+        match self {
+            Self::Day(day) => (0, if day == 0 { 32 } else { day }),
+            Self::Annual { month, day } => (month, day),
+            Self::Weekday(day) => (0, day),
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Promise {
     pub name: Sym,
@@ -378,11 +418,12 @@ pub struct Promise {
     pub amount: Quantity,
     pub incoming: bool,
     pub cadence: Cadence,
-    pub days: SmallVec<[u8; 2]>,
+    pub on: SmallVec<[Landing; 2]>,
     pub start: Day,
     pub end: Day,
     pub purpose: Sym,
-    pub grace: CalendarSpan,
+    pub grace: Option<CalendarSpan>,
+    pub deadline: Option<CalendarSpan>,
     pub location: Location,
     pub anchor: Anchor,
     pub template: Option<u32>,
@@ -390,6 +431,26 @@ pub struct Promise {
     pub rising: Money,
 }
 impl Promise {
+    /// Matching reach uses whole days, with a calendar month counted as 31.
+    /// A deadline is a separate promise about when payment becomes overdue.
+    pub fn reach(&self) -> i64 {
+        self.grace.map_or_else(
+            || match self.cadence {
+                Cadence::Days(days) => i64::from(days) / 2,
+                Cadence::Months(months) => i64::from(months) * 31 / 2,
+                Cadence::TwiceMonthly => 15,
+            },
+            |span| (i64::from(span.months) * 31 + i64::from(span.days)).max(0),
+        )
+    }
+    pub fn missed_on(&self, due: Day) -> Option<Day> {
+        let reach = due.add_days(self.reach())?;
+        let deadline = match self.deadline {
+            Some(span) => span.after(due)?,
+            None => reach,
+        };
+        reach.max(deadline).add_days(1)
+    }
     /// Iterate from an arithmetic index into the schedule. Neither a long time
     /// span nor a forecast allocates a vector of calendar occurrences.
     pub fn due_days(&self, from: Day, until: Day) -> Occurrences<'_> {
@@ -413,9 +474,20 @@ impl<'a> Occurrences<'a> {
             if step == 0 {
                 None
             } else {
-                let elapsed = (from.0 as i64 - promise.start.0 as i64).max(0);
-                let count = (elapsed + step as i64 - 1) / step as i64;
-                promise.start.add_days(count * step as i64)
+                let anchor = if let [Landing::Weekday(weekday)] = promise.on.as_slice() {
+                    // 1970-01-01 was Thursday, with Monday numbered zero.
+                    let start_weekday = (promise.start.0 as i64 + 3).rem_euclid(7);
+                    promise
+                        .start
+                        .add_days((i64::from(*weekday) - start_weekday).rem_euclid(7))
+                } else {
+                    Some(promise.start)
+                };
+                anchor.and_then(|anchor| {
+                    let elapsed = (from.0 as i64 - anchor.0 as i64).max(0);
+                    let count = (elapsed + step as i64 - 1) / step as i64;
+                    anchor.add_days(count * step as i64)
+                })
             }
         } else {
             None
@@ -424,8 +496,17 @@ impl<'a> Occurrences<'a> {
             Cadence::Months(step) => step.max(1) as i32,
             _ => 1,
         };
+        let anchor_month = if promise
+            .on
+            .iter()
+            .any(|on| matches!(on, Landing::Annual { .. }))
+        {
+            1
+        } else {
+            promise.start.month()
+        };
         let delta = (from.year() - promise.start.year()) * 12 + from.month() as i32
-            - promise.start.month() as i32;
+            - i32::from(anchor_month);
         Self {
             promise,
             from,
@@ -452,27 +533,42 @@ impl Iterator for Occurrences<'_> {
             Cadence::Months(step) => step.max(1) as i32,
             _ => 1,
         };
-        if self.promise.days.is_empty() {
+        if self.promise.on.is_empty() {
             return None;
         }
         loop {
-            let base = self.promise.start.month_start().add_months(self.month)?;
+            let anchor = if self
+                .promise
+                .on
+                .iter()
+                .any(|on| matches!(on, Landing::Annual { .. }))
+            {
+                Day::ymd(self.promise.start.year(), 1, 1)?
+            } else {
+                self.promise.start.month_start()
+            };
+            let base = anchor.add_months(self.month)?;
             if base > self.until {
                 return None;
             }
-            let last = base
+            let (month, raw) = match self.promise.on[self.slot] {
+                Landing::Day(day) => (base.month(), day),
+                Landing::Annual { month, day } => (month, day),
+                Landing::Weekday(_) => return None,
+            };
+            let month_start = Day::ymd(base.year(), month, 1)?;
+            let last = month_start
                 .add_months(1)
                 .and_then(|d| d.add_days(-1))
                 .unwrap_or(Day::MAX)
                 .day();
-            let raw = self.promise.days[self.slot];
             let day = Day::ymd(
                 base.year(),
-                base.month(),
+                month,
                 if raw == 0 { last } else { raw.min(last) },
             )?;
             self.slot += 1;
-            if self.slot == self.promise.days.len() {
+            if self.slot == self.promise.on.len() {
                 self.slot = 0;
                 self.month = self.month.checked_add(step)?;
             }
@@ -816,6 +912,19 @@ impl Book {
         self.property_segments(promise.name, "active", from, until)
             .filter(|(_, _, value)| !value.is_some_and(PropertyRef::inactive))
             .flat_map(move |(from, until, _)| promise.due_days(from, until))
+    }
+    /// One line identifies one nearest owed day; ties choose the earlier day.
+    pub fn keeps(&self, promise: &Promise, day: Day) -> Option<Day> {
+        if day < promise.start || day > promise.end || !self.active_at(promise.name, day) {
+            return None;
+        }
+        let reach = promise.reach();
+        self.scheduled_days(
+            promise,
+            day.add_days(-reach).unwrap_or(Day::MIN),
+            day.add_days(reach).unwrap_or(Day::MAX),
+        )
+        .min_by_key(|due| ((i64::from(due.0) - i64::from(day.0)).abs(), *due))
     }
     /// Temporal control facts do not establish the journal's observation window.
     pub fn observation_start(&self) -> Option<Day> {

@@ -10,7 +10,9 @@ The core compiles temporary terms into interval functions, binds compound flows 
 
 Legal programs preserve source order. Their dependency graph, dated residence and household bindings, and actual closing-date agenda compile before execution. A deriving law finishes with the other laws of its cause before offspring post. Grant permissions run the same interpreter inside a checkpoint and rewind it. Realization retains individual disposed parcels; law-directed wash-sale matching adjusts those same parcels, including partial replacements and holding-period tacking.
 
-Statements retain their reconciliation windows. An ordinary discrepancy carries forward; `!` or `via` authorizes a real adjustment. Known pending payments elaborate through the same settlement transition for posting and inference, while claim write-offs change only their residual obligations. These mechanisms are exercised; complete claims-as-holdings, physical asset components, and the remaining compatibility work are still unfinished.
+Statements retain their reconciliation windows. An ordinary discrepancy carries forward; `!` or `via` authorizes a real adjustment. Known pending payments elaborate through the same settlement transition for posting and inference. Inventory and residual claims share sparse dated histories and one allocation-free economic projection used by reports, laws and forecast wealth. Cash availability stays scoped to inventory. Legal judgments remain typed effects; an `owe` result does not invent a book liability.
+
+Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings. Physical asset components and the remaining compatibility work are still unfinished.
 
 ## Run
 
@@ -52,7 +54,7 @@ let diagnostics = &book.run().diagnostics;
 let balances = book.query(&Query::default());
 ```
 
-`Snapshot` owns its source bytes through `Arc<str>`, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
+`Snapshot` owns its source bytes through `Arc<str>`, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
 
 ## Structure and evidence
 
