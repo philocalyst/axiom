@@ -5,7 +5,7 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 538 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 553 passed; zero failed |
 | Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 363 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
@@ -145,3 +145,5 @@ The integrated [parameter binding port](spikes/parameter-bindings.md) and [index
 The combined statement-pattern, CSV-view and retained-payee stage passes **538 workspace tests**, strict Clippy and formatting. [Pattern programs](spikes/statement-patterns.md) use Winnow and Aho-Corasick with one canonical capture matcher across native and embedded statement previews. Named patterns have a distinct symbol namespace and use the existing typed reference tape. [Borrowed CSV trimming](spikes/csv-trim.md) removes 60,000 allocation calls on 10,000 rows without changing the complete imported JSON. These measured costs and cross-host proofs are pinned to their isolated stages.
 
 Integration exposed two real boundaries: strict flow tails need retained `via` payee metadata, while a dated `now via` property remains custody metadata. Event and Part now retain payee identity, explicit entities are checked during linking, ordinary endpoints supply the reference default, and compound components inherit or override it. Both the importer regression and the existing dated-custody regression pass; statement `via` continues to describe a reconciliation gap. The early metadata patch is preserved in `payee-metadata.patch`; context evaluation follows separately.
+
+The [combined ownership and counted-projection checkpoint](spikes/ownership-integration.md) passes 553 workspace tests, strict Clippy and formatting. Static effective title, initial direct financial household membership, legal occasion rounding and canonical financial tab grouping now have explicit boundaries. Public Balance/Timeline/Flow cent controls exercise the shared stock/counting operations. The archived isolated costs and reference mappings remain separate from the combined validation; full final WASM/browser and all remaining contract/temporal integrations are pending.

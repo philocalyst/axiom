@@ -1,0 +1,362 @@
+--- a/crates/kernel/src/ownership.rs
++++ b/crates/kernel/src/ownership.rs
+@@ -285,28 +285,18 @@
+     edges
+ }
+ 
+-/// A borrowed projection boundary; household membership is sampled at the report day.
++/// Financial scope uses the declaration-time direct household members, as the reference does.
++/// Dated governance remains a separate legal boundary.
+ #[derive(Clone, Copy)]
+ pub(crate) struct Scope<'a> {
+     pub book: &'a Book,
+     pub owner: Option<Sym>,
+-    pub day: crate::Day,
+ }
+ impl Scope<'_> {
+-    fn includes(self, mut owner: Sym) -> bool {
+-        let Some(subject) = self.owner else {
+-            return true;
+-        };
+-        for _ in 0..=self.book.definitions.len() {
+-            if subject == owner {
+-                return true;
+-            }
+-            let Some(parent) = self.book.governance.member(owner, self.day) else {
+-                break;
+-            };
+-            owner = parent;
+-        }
+-        false
++    fn includes(self, owner: Sym) -> bool {
++        self.owner.is_none_or(|subject| {
++            subject == owner || self.book.governance.member(owner, crate::Day::MIN) == Some(subject)
++        })
+     }
+     pub fn owns(self, name: Sym) -> bool {
+         self.owner.is_none()
+--- a/crates/kernel/src/query.rs
++++ b/crates/kernel/src/query.rs
+@@ -231,11 +231,7 @@
+     } else {
+         None
+     };
+-    let scope = crate::ownership::Scope {
+-        book,
+-        owner,
+-        day: at,
+-    };
++    let scope = crate::ownership::Scope { book, owner };
+     let belongs = |account| book.owned(account) && scope.owns(account);
+     let target = match q
+         .target
+@@ -368,7 +364,6 @@
+             snapshot,
+             run,
+             InventoryView::Register,
+-            at,
+             range,
+             owner,
+             matches,
+@@ -383,11 +378,7 @@
+                     continue;
+                 }
+                 let endpoint = if outgoing { p.from } else { p.to };
+-                let scope = crate::ownership::Scope {
+-                    book,
+-                    owner,
+-                    day: p.day,
+-                };
++                let scope = crate::ownership::Scope { book, owner };
+                 let sign = if outgoing { -Money::ONE } else { Money::ONE };
+                 let mut measure = p.measure();
+                 let allocated = shares.change(
+@@ -511,15 +502,7 @@
+             }
+             table
+         }
+-        View::Lots => inventory_rows(
+-            snapshot,
+-            run,
+-            InventoryView::Lots,
+-            at,
+-            range,
+-            owner,
+-            matches,
+-        ),
++        View::Lots => inventory_rows(snapshot, run, InventoryView::Lots, range, owner, matches),
+         View::Parts => {
+             let mut table = Table::new(
+                 snapshot,
+@@ -579,12 +562,7 @@
+                 if slice.day < range.0
+                     || slice.day > range.1
+                     || !matches(slice.from)
+-                    || !(crate::ownership::Scope {
+-                        book,
+-                        owner,
+-                        day: slice.day,
+-                    })
+-                    .owns(slice.from)
++                    || !(crate::ownership::Scope { book, owner }).owns(slice.from)
+                 {
+                     continue;
+                 }
+@@ -905,11 +883,7 @@
+                 }
+             }
+             for p in &run.postings {
+-                let scope = crate::ownership::Scope {
+-                    book,
+-                    owner,
+-                    day: p.day,
+-                };
++                let scope = crate::ownership::Scope { book, owner };
+                 let title = if book.owned(p.from) { p.from } else { p.to };
+                 if !scope.owns(title) {
+                     continue;
+@@ -1119,11 +1093,7 @@
+     let mut day = from;
+     while day <= until {
+         let end = day.add_days(step - 1).unwrap_or(until).min(until);
+-        let scope = crate::ownership::Scope {
+-            book,
+-            owner,
+-            day: end,
+-        };
++        let scope = crate::ownership::Scope { book, owner };
+         let total = run
+             .holdings_at(book, end)
+             .try_fold(Money::ZERO, |sum, holding| {
+@@ -1189,18 +1159,17 @@
+ }
+ 
+ trait Projection: Copy {
+-    fn owns(self, name: Sym, day: Day) -> bool;
+-    fn quantity(self, name: Sym, quantity: Quantity, day: Day) -> Result<Quantity, Code>;
++    fn owns(self, name: Sym) -> bool;
++    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code>;
+     fn change(
+         self,
+         name: Sym,
+         unit: Sym,
+-        day: Day,
+         before: Money,
+         after: Money,
+     ) -> Result<(Money, Money), Code> {
+-        let balance = self.quantity(name, Quantity::new(after, unit), day)?.value;
+-        let before = self.quantity(name, Quantity::new(before, unit), day)?.value;
++        let balance = self.quantity(name, Quantity::new(after, unit))?.value;
++        let before = self.quantity(name, Quantity::new(before, unit))?.value;
+         balance
+             .checked_sub(before)
+             .map(|delta| (delta, balance))
+@@ -1210,20 +1179,13 @@
+ #[derive(Clone, Copy)]
+ struct Identity;
+ impl Projection for Identity {
+-    fn owns(self, _: Sym, _: Day) -> bool {
++    fn owns(self, _: Sym) -> bool {
+         true
+     }
+-    fn quantity(self, _: Sym, quantity: Quantity, _: Day) -> Result<Quantity, Code> {
++    fn quantity(self, _: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+         Ok(quantity)
+     }
+-    fn change(
+-        self,
+-        _: Sym,
+-        _: Sym,
+-        _: Day,
+-        before: Money,
+-        after: Money,
+-    ) -> Result<(Money, Money), Code> {
++    fn change(self, _: Sym, _: Sym, before: Money, after: Money) -> Result<(Money, Money), Code> {
+         after
+             .checked_sub(before)
+             .map(|delta| (delta, after))
+@@ -1236,19 +1198,17 @@
+     owner: Sym,
+ }
+ impl Projection for Selected<'_> {
+-    fn owns(self, name: Sym, day: Day) -> bool {
++    fn owns(self, name: Sym) -> bool {
+         crate::ownership::Scope {
+             book: self.book,
+             owner: Some(self.owner),
+-            day,
+         }
+         .owns(name)
+     }
+-    fn quantity(self, name: Sym, quantity: Quantity, day: Day) -> Result<Quantity, Code> {
++    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+         crate::ownership::Scope {
+             book: self.book,
+             owner: Some(self.owner),
+-            day,
+         }
+         .quantity(name, quantity)
+     }
+@@ -1257,7 +1217,6 @@
+     snapshot: &'a Snapshot,
+     run: &Run,
+     view: InventoryView,
+-    at: Day,
+     range: (Day, Day),
+     owner: Option<Sym>,
+     matches: impl Fn(Sym) -> bool,
+@@ -1266,23 +1225,21 @@
+         snapshot: &'a Snapshot,
+         run: &Run,
+         view: InventoryView,
+-        at: Day,
+         range: (Day, Day),
+         projection: P,
+         matches: impl Fn(Sym) -> bool,
+     ) -> Table<'a> {
+         match view {
+             InventoryView::Register => register(snapshot, run, range, projection, matches),
+-            InventoryView::Lots => lots(snapshot, run, at, projection, matches),
++            InventoryView::Lots => lots(snapshot, run, projection, matches),
+         }
+     }
+     match owner {
+-        None => render(snapshot, run, view, at, range, Identity, matches),
++        None => render(snapshot, run, view, range, Identity, matches),
+         Some(owner) => render(
+             snapshot,
+             run,
+             view,
+-            at,
+             range,
+             Selected {
+                 book: snapshot.book(),
+@@ -1296,7 +1253,6 @@
+ fn lots<'a, P: Projection>(
+     snapshot: &'a Snapshot,
+     run: &Run,
+-    at: Day,
+     projection: P,
+     matches: impl Fn(Sym) -> bool,
+ ) -> Table<'a> {
+@@ -1342,9 +1298,7 @@
+     });
+     for i in lots {
+         let p = &run.positions[parcels.position[i] as usize];
+-        if !matches(p.key.account)
+-            || !book.owned(p.key.account)
+-            || !projection.owns(p.key.account, at)
++        if !matches(p.key.account) || !book.owned(p.key.account) || !projection.owns(p.key.account)
+         {
+             continue;
+         }
+@@ -1352,15 +1306,10 @@
+             .quantity(
+                 p.key.account,
+                 Quantity::new(parcels.quantity[i], p.key.unit),
+-                at,
+             )
+             .and_then(|quantity| {
+                 projection
+-                    .quantity(
+-                        p.key.account,
+-                        Quantity::new(parcels.basis[i], book.base),
+-                        at,
+-                    )
++                    .quantity(p.key.account, Quantity::new(parcels.basis[i], book.base))
+                     .map(|basis| (quantity, basis))
+             });
+         let (quantity, basis) = match amounts {
+@@ -1419,7 +1368,7 @@
+             && c.step.day <= range.1
+             && c.step.value != c.before
+             && positions[i].selected
+-            && projection.owns(run.positions[i].key.account, c.step.day)
++            && projection.owns(run.positions[i].key.account)
+     };
+     let mut rows = 0;
+     let mut anchors: smallvec::SmallVec<[Anchor; 8]> = smallvec::SmallVec::new();
+@@ -1464,13 +1413,7 @@
+             unreachable!()
+         };
+         let key = run.positions[index].key;
+-        let shown = projection.change(
+-            key.account,
+-            key.unit,
+-            change.step.day,
+-            change.before,
+-            change.step.value,
+-        );
++        let shown = projection.change(key.account, key.unit, change.before, change.step.value);
+         let Ok((delta, balance)) = shown else {
+             table.diagnostics.push(Diagnostic::error(
+                 Code::Overflow,
+--- a/crates/kernel/tests/ownership.rs
++++ b/crates/kernel/tests/ownership.rs
+@@ -156,36 +156,45 @@
+     assert!(amounts(&snapshot, View::Balance, "jordan", "shared").is_empty());
+ }
+ #[test]
+-fn dated_household_scope_stays_separate_from_static_title() {
++fn financial_households_use_initial_members_while_legal_membership_stays_dated() {
+     let text = "use std\nbase USD\nentity old-home : household\nentity new-home : household\nentity me : person\n  member old-home\nentity jordan : person\naccount shared\n  owner me 60%, jordan 40%\nopening 2026-01-01\n  shared 100 USD\n2026-01-03 me now member new-home\n";
+     let snapshot = snapshot(text);
+-    let before = query::query(
+-        &snapshot,
+-        &Query {
++    for at in ["2026-01-02", "2026-01-04"] {
++        let query = Query {
+             view: View::Balance,
+             owner: Some("old-home".into()),
+             target: Some("shared".into()),
+-            at: Some(day("2026-01-02")),
++            at: Some(day(at)),
+             ..Query::default()
+-        },
+-    );
+-    assert!(before.diagnostics.is_empty(), "{:?}", before.diagnostics);
+-    assert_eq!(
+-        before.cells.iter().find_map(|c| match c {
+-            Cell::Amount { value, .. } => Some(*value),
+-            _ => None,
+-        }),
+-        Some(money("60"))
+-    );
+-    assert!(amounts(&snapshot, View::Balance, "old-home", "shared").is_empty());
+-    assert_eq!(
+-        amounts(&snapshot, View::Balance, "new-home", "shared"),
+-        [vec![money("60")]]
+-    );
++        };
++        let table = snapshot.query(&query);
++        assert!(table.diagnostics.is_empty());
++        assert_eq!(
++            table.cells.iter().find_map(|c| match c {
++                Cell::Amount { value, .. } => Some(*value),
++                _ => None,
++            }),
++            Some(money("60"))
++        );
++        assert!(
++            snapshot
++                .query(&Query {
++                    owner: Some("new-home".into()),
++                    ..query
++                })
++                .rows
++                .is_empty()
++        );
++    }
+     let book = snapshot.book();
+     let me = book.names.get_in(Namespace::Value, "me").unwrap();
+     let shared = book.names.get_in(Namespace::Value, "shared").unwrap();
+-    assert_eq!(book.owner(shared), me);
++    let old = book.names.get_in(Namespace::Value, "old-home").unwrap();
++    let new = book.names.get_in(Namespace::Value, "new-home").unwrap();
++    assert_eq!(book.governance.member(me, day("2026-01-02")), Some(old));
++    assert_eq!(book.governance.member(me, day("2026-01-04")), Some(new));
++    assert!(book.contains(new, shared, day("2026-01-04")));
++    assert!(!book.contains(old, shared, day("2026-01-04")));
+ }
+ #[test]
+ fn scoped_register_preserves_source_metadata_and_does_not_restart_at_query_from() {

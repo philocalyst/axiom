@@ -29,7 +29,7 @@ impl FromStr for Recognition {
         }
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Support {
     On(Day),
     Over { from: Day, until: Day },
@@ -185,7 +185,7 @@ fn allocated(
 }
 
 /// Stable canonical rows, projected without retaining another amount journal.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Fact {
     Posted(crate::ledger::PostId),
     Claim(crate::ledger::ClaimId),
@@ -232,6 +232,7 @@ pub enum Change {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
+    pub claim: Option<crate::ledger::ClaimId>,
     pub purpose: crate::Sym,
     pub object: crate::Sym,
     pub owner: crate::Sym,
@@ -243,7 +244,37 @@ pub struct Piece {
     pub location: crate::Location,
 }
 pub type Pieces = smallvec::SmallVec<[Piece; 4]>;
+/// Legal purpose readers count one occasion before FX or window rounding.
+/// Canonical projection retains atomic claims; only this caller's scratch changes.
+pub(crate) fn coalesce_occasions(pieces: &mut Pieces) -> Result<(), Code> {
+    let mut len = 0;
+    for index in 0..pieces.len() {
+        let piece = pieces[index];
+        if let Some(previous) = pieces[..len].iter_mut().find(|p| p.same_occasion(piece)) {
+            previous.measure.quantity = previous
+                .measure
+                .quantity
+                .checked_add(piece.measure.quantity)
+                .ok_or(Code::Overflow)?;
+        } else {
+            pieces[len] = piece;
+            len += 1;
+        }
+    }
+    pieces.truncate(len);
+    Ok(())
+}
 impl Piece {
+    pub(crate) fn same_occasion(self, other: Self) -> bool {
+        self.claim.is_some() == other.claim.is_some()
+            && self.purpose == other.purpose
+            && self.object == other.object
+            && self.owner == other.owner
+            && self.direction == other.direction
+            && self.change == other.change
+            && self.measure.quantity.unit == other.measure.quantity.unit
+            && self.covers() == other.covers()
+    }
     pub fn covers(self) -> Option<(Day, Day)> {
         match self.measure.support {
             Support::On(day) if day == self.measure.occurred => None,
@@ -275,7 +306,7 @@ impl Piece {
 fn accrual(book: &crate::Book, owner: crate::Sym) -> bool {
     book.property(owner, "books") == Some("accrual")
 }
-fn claim_direction(book: &crate::Book, claim: &crate::ledger::Claim) -> Direction {
+pub(crate) fn claim_direction(book: &crate::Book, claim: &crate::ledger::Claim) -> Direction {
     if book.owned(claim.creditor) && book.owner(claim.creditor) == claim.owner {
         Direction::In
     } else {
@@ -284,7 +315,9 @@ fn claim_direction(book: &crate::Book, claim: &crate::ledger::Claim) -> Directio
 }
 fn push(out: &mut Pieces, piece: Piece) -> Result<(), Code> {
     if let Some(previous) = out.iter_mut().find(|previous| {
-        previous.purpose == piece.purpose
+        previous.claim == piece.claim
+            && previous.ends == piece.ends
+            && previous.purpose == piece.purpose
             && previous.object == piece.object
             && previous.owner == piece.owner
             && previous.direction == piece.direction
@@ -310,7 +343,8 @@ pub fn project(
 ) -> Result<(), Code> {
     use crate::ledger::PostingCause;
     out.clear();
-    let made = |claim: &crate::ledger::Claim| Piece {
+    let made = |claim: &crate::ledger::Claim, id| Piece {
+        claim: Some(id),
         purpose: claim.purpose,
         object: claim.object,
         owner: claim.owner,
@@ -325,14 +359,14 @@ pub fn project(
         Fact::Claim(id) => {
             let claim = &run.claims[id.0];
             if claim.purpose != crate::Sym(0) && accrual(book, claim.owner) {
-                out.push(made(claim));
+                out.push(made(claim, id));
             }
         }
         Fact::WrittenOff(index) => {
             let off = &run.written_off[index];
             let claim = off.claim(run);
             if claim.purpose != crate::Sym(0) && accrual(book, claim.owner) {
-                let mut piece = made(claim);
+                let mut piece = made(claim, off.claim);
                 piece.measure = Measure::impulse(off.day, off.quantity);
                 piece.direction = piece.direction.map(Direction::reversed);
                 piece.change = Change::TakeBack;
@@ -385,7 +419,7 @@ pub fn project(
                     replaced = replaced.checked_add(amount).ok_or(Code::Overflow)?;
                 }
                 if !accrual(book, claim.owner) {
-                    let mut piece = made(claim);
+                    let mut piece = made(claim, settlement.claim);
                     piece.measure = Measure::covered(
                         post.day,
                         Quantity::new(amount, claim.amount.unit),
@@ -409,6 +443,7 @@ pub fn project(
                 out.insert(
                     0,
                     Piece {
+                        claim: None,
                         purpose: post.purpose,
                         object: post.object,
                         owner,
@@ -441,17 +476,32 @@ impl crate::Run {
             .partition_point(|row| row.posting.0 <= id.0);
         self.settlements.since(first).take(last - first)
     }
+    fn purpose_ids(&self) -> impl Iterator<Item = Fact> + '_ {
+        (0..self.claims.len())
+            .map(|index| Fact::Claim(crate::ledger::ClaimId(index)))
+            .chain((0..self.postings.len()).map(|index| Fact::Posted(crate::ledger::PostId(index))))
+            .chain((0..self.written_off.len()).map(Fact::WrittenOff))
+    }
     pub fn purpose_pieces<'a>(
         &'a self,
         book: &'a crate::Book,
     ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
-        let facts = (0..self.claims.len())
-            .map(|index| Fact::Claim(crate::ledger::ClaimId(index)))
-            .chain((0..self.postings.len()).map(|index| Fact::Posted(crate::ledger::PostId(index))))
-            .chain((0..self.written_off.len()).map(Fact::WrittenOff));
+        self.projected_pieces(book, |_| Ok(()))
+    }
+    pub(crate) fn purpose_occasions<'a>(
+        &'a self,
+        book: &'a crate::Book,
+    ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
+        self.projected_pieces(book, coalesce_occasions)
+    }
+    fn projected_pieces<'a>(
+        &'a self,
+        book: &'a crate::Book,
+        finish: impl Fn(&mut Pieces) -> Result<(), Code> + 'a,
+    ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
+        let mut facts = self.purpose_ids();
         let mut out = Pieces::new();
         let mut at = 0;
-        let mut facts = facts;
         std::iter::from_fn(move || {
             loop {
                 if let Some(piece) = out.get(at).copied() {
@@ -460,9 +510,181 @@ impl crate::Run {
                 }
                 let fact = facts.next()?;
                 at = 0;
-                if let Err(code) = project(book, self, fact, &mut out) {
+                if let Err(code) =
+                    project(book, self, fact, &mut out).and_then(|_| finish(&mut out))
+                {
                     out.clear();
                     return Some(Err((code, fact.location(self))));
+                }
+            }
+        })
+    }
+}
+
+/// Financial counting places are identities, not interned synthetic accounts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum CountedAt {
+    Account(crate::Sym),
+    Claim {
+        owner: crate::Sym,
+        party: crate::Sym,
+        incoming: bool,
+    },
+}
+impl CountedAt {
+    pub fn title(self) -> crate::Sym {
+        match self {
+            Self::Account(account) => account,
+            Self::Claim { owner, .. } => owner,
+        }
+    }
+    pub fn claim(
+        book: &crate::Book,
+        claim: &crate::ledger::Claim,
+        owner: crate::Sym,
+        incoming: bool,
+    ) -> Self {
+        let (endpoint, party) = if incoming {
+            (claim.creditor, claim.debtor)
+        } else {
+            (claim.debtor, claim.creditor)
+        };
+        if book.is_claim(endpoint) {
+            Self::Account(endpoint)
+        } else {
+            Self::Claim {
+                owner,
+                party,
+                incoming,
+            }
+        }
+    }
+}
+impl Piece {
+    /// Reports attribute ordinary movement to its physical owned end. Legal
+    /// law routing retains `direction`; settled claims retain their own tab.
+    pub fn counted_direction(self, book: &crate::Book) -> Option<Direction> {
+        if self.claim.is_some() {
+            self.direction
+        } else if book.owned(self.ends.0) {
+            Some(Direction::Out)
+        } else if book.owned(self.ends.1) {
+            Some(Direction::In)
+        } else {
+            None
+        }
+    }
+    pub fn counted_sign(self, book: &crate::Book) -> i32 {
+        Self {
+            direction: self.counted_direction(book),
+            ..self
+        }
+        .sign(book)
+    }
+    pub fn counted_at(self, book: &crate::Book, run: &crate::Run) -> CountedAt {
+        if let Some(id) = self.claim {
+            let claim = &run.claims[id.0];
+            CountedAt::claim(
+                book,
+                claim,
+                self.owner,
+                claim_direction(book, claim) == Direction::In,
+            )
+        } else {
+            CountedAt::Account(if self.counted_direction(book) == Some(Direction::In) {
+                self.ends.1
+            } else {
+                self.ends.0
+            })
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Counted {
+    pub place: CountedAt,
+    pub purpose: crate::Sym,
+    pub object: crate::Sym,
+    pub owner: crate::Sym,
+    pub measure: Measure,
+    pub sign: i32,
+    pub direction: Direction,
+    pub anchor: crate::Anchor,
+    pub location: crate::Location,
+}
+impl Counted {
+    /// Raw movement at the counted financial place, before purpose orientation.
+    pub fn signed(self) -> Result<Quantity, Code> {
+        let direction = match self.direction {
+            Direction::In => 1,
+            Direction::Out => -1,
+        };
+        self.measure
+            .quantity
+            .value
+            .checked_mul(Money::from(direction))
+            .map(|value| Quantity::new(value, self.measure.quantity.unit))
+            .ok_or(Code::Overflow)
+    }
+}
+impl crate::Run {
+    /// Aggregate eligible atomic pieces only within their financial tab and
+    /// source occasion, before ownership allocation, FX and time recognition.
+    pub fn counted_pieces<'a>(
+        &'a self,
+        book: &'a crate::Book,
+        wanted: impl Fn(&Piece) -> bool + 'a,
+    ) -> impl Iterator<Item = Result<Counted, (Code, crate::Location)>> + 'a {
+        let mut facts = self.purpose_ids();
+        let mut pieces = Pieces::new();
+        let mut out = smallvec::SmallVec::<[Counted; 4]>::new();
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            loop {
+                if let Some(piece) = out.get(at).copied() {
+                    at += 1;
+                    return Some(Ok(piece));
+                }
+                out.clear();
+                at = 0;
+                let fact = facts.next()?;
+                if let Err(code) = project(book, self, fact, &mut pieces) {
+                    return Some(Err((code, fact.location(self))));
+                }
+                for piece in pieces.iter().filter(|piece| wanted(piece)) {
+                    let Some(direction) = piece.counted_direction(book) else {
+                        continue;
+                    };
+                    let next = Counted {
+                        place: piece.counted_at(book, self),
+                        purpose: piece.purpose,
+                        object: piece.object,
+                        owner: piece.owner,
+                        measure: piece.measure,
+                        sign: piece.counted_sign(book),
+                        direction,
+                        anchor: piece.anchor,
+                        location: piece.location,
+                    };
+                    if let Some(previous) = out.iter_mut().find(|previous| {
+                        previous.place == next.place
+                            && previous.purpose == next.purpose
+                            && previous.object == next.object
+                            && previous.owner == next.owner
+                            && previous.sign == next.sign
+                            && previous.direction == next.direction
+                            && previous.measure.quantity.unit == next.measure.quantity.unit
+                            && previous.measure.support == next.measure.support
+                    }) {
+                        let Some(quantity) =
+                            previous.measure.quantity.checked_add(next.measure.quantity)
+                        else {
+                            out.clear();
+                            return Some(Err((Code::Overflow, next.location)));
+                        };
+                        previous.measure.quantity = quantity;
+                    } else {
+                        out.push(next);
+                    }
                 }
             }
         })

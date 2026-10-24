@@ -7,11 +7,7 @@ use crate::{
     session::Snapshot,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, btree_map::Entry},
-    ops::Range,
-};
+use std::{borrow::Cow, collections::BTreeMap, ops::Range};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +131,24 @@ impl<'a> Table<'a> {
             diagnostics: Vec::new(),
         }
     }
+    fn project<const N: usize>(
+        &mut self,
+        scope: crate::ownership::Scope<'_>,
+        title: Sym,
+        mut quantities: [Quantity; N],
+        location: Location,
+    ) -> Option<[Quantity; N]> {
+        for quantity in &mut quantities {
+            match scope.quantity(title, *quantity) {
+                Ok(value) => *quantity = value,
+                Err(code) => {
+                    self.diagnostics.push(report_error(code, location));
+                    return None;
+                }
+            }
+        }
+        Some(quantities)
+    }
     fn push<const N: usize>(
         &mut self,
         cells: [Cell<'a>; N],
@@ -177,16 +191,16 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
         &computed
     };
     let owner = if let Some(name) = &q.owner {
-        let Some(owner) = book
-            .names
-            .get_in(Namespace::Value, name)
-            .filter(|s| book.owners.contains(s))
-        else {
+        let Some(owner) = book.names.get_in(Namespace::Value, name).filter(|s| {
+            book.definitions
+                .get(s)
+                .is_some_and(|d| d.sort == Sort::Entity)
+        }) else {
             return failure(
                 snapshot,
                 Code::UnknownName,
                 Location::default(),
-                "query owner is not a declared owner",
+                "query owner is not a declared entity",
             );
         };
         if !matches!(
@@ -213,9 +227,8 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     } else {
         None
     };
-    let belongs = |account| {
-        book.owned(account) && owner.is_none_or(|owner| book.contains(owner, account, at))
-    };
+    let scope = crate::ownership::Scope { book, owner };
+    let belongs = |account| book.owned(account) && scope.owns(account);
     let target = match q
         .target
         .as_deref()
@@ -246,50 +259,25 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 "Balances",
                 &["Account", "Balance", "Owner", "Kind"],
             );
-            // Legal owner and claim direction are part of a position's identity:
-            // mutual obligations are not a permission to set them off.
-            let mut groups = BTreeMap::new();
-            for holding in run.holdings_at(book, at) {
-                if !matches(holding.account)
-                    || !owner.is_none_or(|owner| book.contains(owner, holding.owner, at))
-                    || holding.kind != HoldingKind::Inventory && holding.quantity.value.is_zero()
-                {
-                    continue;
+            let groups = match crate::ownership::group_holdings(scope, run, at, |holding| {
+                matches(holding.account)
+                    && (holding.kind == HoldingKind::Inventory || !holding.quantity.value.is_zero())
+            }) {
+                Ok(groups) => groups,
+                Err((code, location)) => {
+                    table.diagnostics.push(report_error(code, location));
+                    return table;
                 }
-                let key = (
-                    holding.owner,
-                    holding.account,
-                    holding.kind,
-                    holding.quantity.unit,
-                );
-                match groups.entry(key) {
-                    Entry::Vacant(entry) => {
-                        entry.insert(holding);
-                    }
-                    Entry::Occupied(mut entry) => {
-                        let group = entry.get_mut();
-                        group.anchor = None;
-                        group.location = None;
-                        group.quantity.value =
-                            match group.quantity.value.checked_add(holding.quantity.value) {
-                                Some(value) => value,
-                                None => {
-                                    table.diagnostics.push(report_error(
-                                        Code::Overflow,
-                                        holding.location.unwrap_or_default(),
-                                    ));
-                                    return table;
-                                }
-                            };
-                    }
-                }
-            }
+            };
             table.rows.reserve_exact(groups.len());
             table
                 .cells
                 .reserve_exact(groups.len() * table.columns.len());
             for holding in groups.into_values() {
                 let quantity = holding.quantity;
+                if owner.is_some() && quantity.value.is_zero() {
+                    continue;
+                }
                 let quantity = if q.value {
                     match run.convert(quantity, book.base, at) {
                         Some(n) => Quantity::new(n, book.base),
@@ -309,7 +297,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     [
                         text(book, holding.account),
                         amount(book, quantity),
-                        text(book, holding.owner),
+                        text(book, owner.unwrap_or(holding.owner)),
                         match holding.kind {
                             HoldingKind::Inventory => "inventory",
                             HoldingKind::Receivable => "receivable",
@@ -323,11 +311,18 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-        View::Register => register(snapshot, run, range, owner, matches),
+        View::Register => inventory_rows(
+            snapshot,
+            run,
+            InventoryView::Register,
+            range,
+            owner,
+            matches,
+        ),
         View::Flow => {
             let mut table = Table::new(snapshot, "Flow", &["Purpose", "Amount"]);
             let mut totals = BTreeMap::<Sym, Money>::new();
-            for piece in run.purpose_pieces(book) {
+            for piece in crate::ownership::counted(scope, run, |_| true) {
                 let p = match piece {
                     Ok(piece) => piece,
                     Err((code, location)) => {
@@ -335,29 +330,27 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         continue;
                     }
                 };
-                if !matches(p.purpose)
-                    || belongs(p.ends.0) == belongs(p.ends.1)
-                    || owner.is_some_and(|owner| !book.contains(owner, p.owner, p.measure.occurred))
-                {
+                if !matches(p.purpose) {
                     continue;
                 }
-                let value = p.measure.recognize(
-                    range.0,
-                    range.1,
-                    q.recognition,
-                    book.precision(book.base),
-                    |quantity, day| run.convert(quantity, book.base, day),
-                );
+                let mut measure = p.measure;
+                let value = p.signed().and_then(|signed| {
+                    measure.quantity = signed;
+                    if book.is_a(p.purpose, "transfer") {
+                        measure.quantity.value = signed.value.abs() * Money::from(p.sign);
+                    }
+                    measure.recognize(
+                        range.0,
+                        range.1,
+                        q.recognition,
+                        book.precision(book.base),
+                        |quantity, day| run.convert(quantity, book.base, day),
+                    )
+                });
                 match value {
                     Ok(value) => {
-                        let signed = value * Money::from(p.sign(book));
-                        let signed = if book.is_a(p.purpose, "spending") {
-                            -signed
-                        } else {
-                            signed
-                        };
                         let current = totals.entry(p.purpose).or_default();
-                        if let Some(sum) = current.checked_add(signed) {
+                        if let Some(sum) = current.checked_add(value) {
                             *current = sum;
                         } else {
                             table
@@ -417,9 +410,21 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                                 .is_some_and(|q| q.unit == p.key.unit)
                     })
                     .try_fold(Money::ZERO, |sum, p| sum.checked_add(p.remaining()));
-                let available = tied
-                    .zip(pending)
-                    .and_then(|(tied, pending)| p.balance.checked_sub(tied)?.checked_sub(pending));
+                let project = |value| {
+                    scope
+                        .quantity(p.key.account, Quantity::new(value, p.key.unit))
+                        .map(|quantity| quantity.value)
+                };
+                let balance = project(p.balance).ok();
+                let tied = tied.and_then(|value| project(value).ok());
+                let pending = pending.and_then(|value| project(value).ok());
+                let available =
+                    balance
+                        .zip(tied)
+                        .zip(pending)
+                        .and_then(|((balance, tied), pending)| {
+                            balance.checked_sub(tied)?.checked_sub(pending)
+                        });
                 if available.is_none() {
                     table
                         .diagnostics
@@ -429,7 +434,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 table.push(
                     [
                         text(book, p.key.account),
-                        a(p.balance),
+                        balance.map_or(Cell::Empty, a),
                         tied.map_or(Cell::Empty, a),
                         pending.map_or(Cell::Empty, a),
                         available.map_or(Cell::Empty, a),
@@ -440,65 +445,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-        View::Lots => {
-            let mut table = Table::new(
-                snapshot,
-                "Parcels",
-                &["Account", "Quantity", "Basis", "Acquired", "Held for"],
-            );
-            // Report order is semantic, independent of recycled storage slots.
-            let parcels = &run.parcels;
-            let mut lots: Vec<_> = run.lot_indices().collect();
-            let position_key = |i: usize| {
-                let p = &run.positions[parcels.position[i] as usize];
-                (book.text(p.key.account), book.text(p.key.unit))
-            };
-            lots.sort_unstable_by(|&a, &b| {
-                position_key(a)
-                    .cmp(&position_key(b))
-                    .then_with(|| parcels.acquired[a].cmp(&parcels.acquired[b]))
-                    .then_with(|| parcels.origin[a].cmp(&parcels.origin[b]))
-                    .then_with(|| parcels.tie[a].cmp(&parcels.tie[b]))
-                    .then_with(|| parcels.held_since[a].cmp(&parcels.held_since[b]))
-                    .then_with(|| parcels.wash_matched[a].cmp(&parcels.wash_matched[b]))
-                    .then_with(|| {
-                        let (qa, ba) = (parcels.quantity[a], parcels.basis[a]);
-                        let (qb, bb) = (parcels.quantity[b], parcels.basis[b]);
-                        (qa, ba).cmp(&(qb, bb)).then_with(|| {
-                            (
-                                qa.scale(),
-                                qa.is_sign_negative(),
-                                ba.scale(),
-                                ba.is_sign_negative(),
-                            )
-                                .cmp(&(
-                                    qb.scale(),
-                                    qb.is_sign_negative(),
-                                    bb.scale(),
-                                    bb.is_sign_negative(),
-                                ))
-                        })
-                    })
-            });
-            for i in lots {
-                let p = &run.positions[parcels.position[i] as usize];
-                if !matches(p.key.account) || !belongs(p.key.account) {
-                    continue;
-                }
-                table.push(
-                    [
-                        text(book, p.key.account),
-                        amount(book, Quantity::new(parcels.quantity[i], p.key.unit)),
-                        amount(book, Quantity::new(parcels.basis[i], book.base)),
-                        date(parcels.acquired[i]),
-                        text(book, parcels.tie[i]),
-                    ],
-                    Some(parcels.origin[i]),
-                    None,
-                );
-            }
-            table
-        }
+        View::Lots => inventory_rows(snapshot, run, InventoryView::Lots, range, owner, matches),
         View::Parts => {
             let mut table = Table::new(
                 snapshot,
@@ -516,6 +463,17 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if !matches(part.asset) || !belongs(part.asset) {
                     continue;
                 }
+                let Some([cost, basis]) = table.project(
+                    scope,
+                    part.asset,
+                    [
+                        Quantity::new(part.cost, book.base),
+                        Quantity::new(part.basis, book.base),
+                    ],
+                    part.location,
+                ) else {
+                    continue;
+                };
                 table.push(
                     [
                         text(book, part.asset),
@@ -526,8 +484,8 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         .into(),
                         date(part.recorded),
                         date(part.acquired),
-                        amount(book, Quantity::new(part.cost, book.base)),
-                        amount(book, Quantity::new(part.basis, book.base)),
+                        amount(book, cost),
+                        amount(book, basis),
                     ],
                     Some(part.source),
                     Some(part.location),
@@ -547,7 +505,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if slice.day < range.0
                     || slice.day > range.1
                     || !matches(slice.from)
-                    || owner.is_some_and(|owner| !book.contains(owner, slice.from, slice.day))
+                    || !(crate::ownership::Scope { book, owner }).owns(slice.from)
                 {
                     continue;
                 }
@@ -875,7 +833,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 }
             }
             if target.is_some_and(|target| target.namespace() == Namespace::Purpose) {
-                for piece in run.purpose_pieces(book) {
+                for piece in crate::ownership::counted(scope, run, |_| true) {
                     let piece = match piece {
                         Ok(piece) => piece,
                         Err((code, location)) => {
@@ -883,14 +841,10 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                             continue;
                         }
                     };
-                    if !matches(piece.purpose)
-                        || owner.is_some_and(|owner| {
-                            !book.contains(owner, piece.owner, piece.measure.occurred)
-                        })
-                    {
+                    if !matches(piece.purpose) {
                         continue;
                     }
-                    let sign = piece.sign(book);
+                    let sign = piece.sign;
                     if sign == 0 {
                         continue;
                     }
@@ -900,11 +854,10 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     );
                     table.push(
                         [
-                            date(
-                                piece
-                                    .covers()
-                                    .map_or(piece.measure.occurred, |window| window.0),
-                            ),
+                            date(match piece.measure.support {
+                                crate::recognition::Support::On(day) => day,
+                                crate::recognition::Support::Over { from, .. } => from,
+                            }),
                             format!("recognized {}", book.text(piece.purpose)).into(),
                             amount(book, quantity),
                             piece.anchor.to_string().into(),
@@ -919,9 +872,9 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 .iter()
                 .filter(|_| !target.is_some_and(|target| target.namespace() == Namespace::Purpose))
             {
-                if owner.is_some_and(|owner| {
-                    !book.contains(owner, p.from, p.day) && !book.contains(owner, p.to, p.day)
-                }) {
+                let scope = crate::ownership::Scope { book, owner };
+                let title = if book.owned(p.from) { p.from } else { p.to };
+                if !scope.owns(title) {
                     continue;
                 }
                 if matches(p.from)
@@ -931,11 +884,15 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         .as_deref()
                         .is_some_and(|t| p.anchor.to_string() == t)
                 {
+                    let Some([quantity]) = table.project(scope, title, [p.quantity], p.location)
+                    else {
+                        continue;
+                    };
                     table.push(
                         [
                             date(p.day),
                             format!("{} → {}", book.text(p.from), book.text(p.to)).into(),
-                            amount(book, p.quantity),
+                            amount(book, quantity),
                             p.cause
                                 .parent()
                                 .map_or(Cell::Empty, |a| a.to_string().into()),
@@ -1135,13 +1092,14 @@ fn timeline<'a>(snapshot: &'a Snapshot, run: &Run, q: &Query, owner: Option<Sym>
     let mut day = from;
     while day <= until {
         let end = day.add_days(step - 1).unwrap_or(until).min(until);
-        let total = run.value_holdings(
-            book,
-            end,
-            run.holdings_at(book, end).filter(|holding| {
-                owner.is_none_or(|owner| book.contains(owner, holding.owner, end))
-            }),
-        );
+        let scope = crate::ownership::Scope { book, owner };
+        let total = if owner.is_none() {
+            run.net_worth(book, end)
+        } else {
+            crate::ownership::group_holdings(scope, run, end, |_| true)
+                .map_err(|(code, _)| code)
+                .and_then(|groups| run.value_holdings(book, end, groups.into_values()))
+        };
         let cell = match total {
             Ok(value) => amount(book, Quantity::new(value, book.base)),
             Err(code) => {
@@ -1186,11 +1144,198 @@ pub fn glob(pattern: &str, text: &str) -> bool {
     i == p.len()
 }
 
-fn register<'a>(
+#[derive(Clone, Copy)]
+enum InventoryView {
+    Register,
+    Lots,
+}
+
+trait Projection: Copy {
+    fn owns(self, name: Sym) -> bool;
+    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code>;
+    fn change(
+        self,
+        name: Sym,
+        unit: Sym,
+        before: Money,
+        after: Money,
+    ) -> Result<(Money, Money), Code> {
+        let balance = self.quantity(name, Quantity::new(after, unit))?.value;
+        let before = self.quantity(name, Quantity::new(before, unit))?.value;
+        balance
+            .checked_sub(before)
+            .map(|delta| (delta, balance))
+            .ok_or(Code::Overflow)
+    }
+}
+#[derive(Clone, Copy)]
+struct Identity;
+impl Projection for Identity {
+    fn owns(self, _: Sym) -> bool {
+        true
+    }
+    fn quantity(self, _: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+        Ok(quantity)
+    }
+    fn change(self, _: Sym, _: Sym, before: Money, after: Money) -> Result<(Money, Money), Code> {
+        after
+            .checked_sub(before)
+            .map(|delta| (delta, after))
+            .ok_or(Code::Overflow)
+    }
+}
+#[derive(Clone, Copy)]
+struct Selected<'a> {
+    book: &'a Book,
+    owner: Sym,
+}
+impl Projection for Selected<'_> {
+    fn owns(self, name: Sym) -> bool {
+        crate::ownership::Scope {
+            book: self.book,
+            owner: Some(self.owner),
+        }
+        .owns(name)
+    }
+    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+        crate::ownership::Scope {
+            book: self.book,
+            owner: Some(self.owner),
+        }
+        .quantity(name, quantity)
+    }
+}
+fn inventory_rows<'a>(
+    snapshot: &'a Snapshot,
+    run: &Run,
+    view: InventoryView,
+    range: (Day, Day),
+    owner: Option<Sym>,
+    matches: impl Fn(Sym) -> bool,
+) -> Table<'a> {
+    fn render<'a, P: Projection>(
+        snapshot: &'a Snapshot,
+        run: &Run,
+        view: InventoryView,
+        range: (Day, Day),
+        projection: P,
+        matches: impl Fn(Sym) -> bool,
+    ) -> Table<'a> {
+        match view {
+            InventoryView::Register => register(snapshot, run, range, projection, matches),
+            InventoryView::Lots => lots(snapshot, run, projection, matches),
+        }
+    }
+    match owner {
+        None => render(snapshot, run, view, range, Identity, matches),
+        Some(owner) => render(
+            snapshot,
+            run,
+            view,
+            range,
+            Selected {
+                book: snapshot.book(),
+                owner,
+            },
+            matches,
+        ),
+    }
+}
+
+fn lots<'a, P: Projection>(
+    snapshot: &'a Snapshot,
+    run: &Run,
+    projection: P,
+    matches: impl Fn(Sym) -> bool,
+) -> Table<'a> {
+    let book = snapshot.book();
+    let mut table = Table::new(
+        snapshot,
+        "Parcels",
+        &["Account", "Quantity", "Basis", "Acquired", "Held for"],
+    );
+    // Report order is semantic, independent of recycled storage slots.
+    let parcels = &run.parcels;
+    let mut lots: Vec<_> = run.lot_indices().collect();
+    let position_key = |i: usize| {
+        let p = &run.positions[parcels.position[i] as usize];
+        (book.text(p.key.account), book.text(p.key.unit))
+    };
+    lots.sort_unstable_by(|&a, &b| {
+        position_key(a)
+            .cmp(&position_key(b))
+            .then_with(|| parcels.acquired[a].cmp(&parcels.acquired[b]))
+            .then_with(|| parcels.origin[a].cmp(&parcels.origin[b]))
+            .then_with(|| parcels.tie[a].cmp(&parcels.tie[b]))
+            .then_with(|| parcels.held_since[a].cmp(&parcels.held_since[b]))
+            .then_with(|| parcels.wash_matched[a].cmp(&parcels.wash_matched[b]))
+            .then_with(|| {
+                let (qa, ba) = (parcels.quantity[a], parcels.basis[a]);
+                let (qb, bb) = (parcels.quantity[b], parcels.basis[b]);
+                (qa, ba).cmp(&(qb, bb)).then_with(|| {
+                    (
+                        qa.scale(),
+                        qa.is_sign_negative(),
+                        ba.scale(),
+                        ba.is_sign_negative(),
+                    )
+                        .cmp(&(
+                            qb.scale(),
+                            qb.is_sign_negative(),
+                            bb.scale(),
+                            bb.is_sign_negative(),
+                        ))
+                })
+            })
+    });
+    for i in lots {
+        let p = &run.positions[parcels.position[i] as usize];
+        if !matches(p.key.account) || !book.owned(p.key.account) || !projection.owns(p.key.account)
+        {
+            continue;
+        }
+        let amounts = projection
+            .quantity(
+                p.key.account,
+                Quantity::new(parcels.quantity[i], p.key.unit),
+            )
+            .and_then(|quantity| {
+                projection
+                    .quantity(p.key.account, Quantity::new(parcels.basis[i], book.base))
+                    .map(|basis| (quantity, basis))
+            });
+        let (quantity, basis) = match amounts {
+            Ok(values) => values,
+            Err(code) => {
+                table
+                    .diagnostics
+                    .push(report_error(code, Location::default()));
+                continue;
+            }
+        };
+        if quantity.value.is_zero() && basis.value.is_zero() {
+            continue;
+        }
+        table.push(
+            [
+                text(book, p.key.account),
+                amount(book, quantity),
+                amount(book, basis),
+                date(parcels.acquired[i]),
+                text(book, parcels.tie[i]),
+            ],
+            Some(parcels.origin[i]),
+            None,
+        );
+    }
+    table
+}
+
+fn register<'a, P: Projection>(
     snapshot: &'a Snapshot,
     run: &Run,
     range: (Day, Day),
-    owner: Option<Sym>,
+    projection: P,
     matches: impl Fn(Sym) -> bool,
 ) -> Table<'a> {
     use crate::ledger::{HistoryOrigin, HistorySubject};
@@ -1215,8 +1360,7 @@ fn register<'a>(
             && c.step.day <= range.1
             && c.step.value != c.before
             && positions[i].selected
-            && owner
-                .is_none_or(|owner| book.contains(owner, run.positions[i].key.account, c.step.day))
+            && projection.owns(run.positions[i].key.account)
     };
     let mut rows = 0;
     let mut anchors: smallvec::SmallVec<[Anchor; 8]> = smallvec::SmallVec::new();
@@ -1261,7 +1405,8 @@ fn register<'a>(
             unreachable!()
         };
         let key = run.positions[index].key;
-        let Some(delta) = change.step.value.checked_sub(change.before) else {
+        let shown = projection.change(key.account, key.unit, change.before, change.step.value);
+        let Ok((delta, balance)) = shown else {
             table.diagnostics.push(Diagnostic::error(
                 Code::Overflow,
                 Location::default(),
@@ -1302,9 +1447,9 @@ fn register<'a>(
             .filter(|p| p.from == key.account || p.object == key.account && delta < Money::ZERO)
             .map_or(Money::ZERO, |p| p.gain);
         let (delta, balance) = if positions[index].debt {
-            (-delta, -change.step.value)
+            (-delta, -balance)
         } else {
-            (delta, change.step.value)
+            (delta, balance)
         };
         table.push(
             [

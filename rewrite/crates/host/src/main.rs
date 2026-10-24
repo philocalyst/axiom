@@ -23,6 +23,9 @@ struct Cli {
     today: Option<Day>,
     #[arg(long, global = true)]
     json: bool,
+    /// Whose financial share to report (a household includes its members).
+    #[arg(long = "for", global = true)]
+    owner: Option<String>,
     /// Recognition of covered amounts in flow and budget reports.
     #[arg(long, global = true, default_value = "accrual", value_parser = ["cash", "accrual", "accrual-rounded"])]
     recognition: String,
@@ -237,6 +240,9 @@ fn run() -> Result<()> {
         no_infer,
     } = cli.command
     {
+        if cli.owner.is_some() {
+            bail!("owner filtering is not implemented for forecast");
+        }
         let result = forecast(
             &snapshot,
             &Spec {
@@ -252,11 +258,15 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let mut query = Query {
+        owner: cli.owner,
         recognition: cli.recognition.parse().map_err(anyhow::Error::msg)?,
         ..Query::default()
     };
     query.view = match cli.command {
-        Command::Check => View::Diagnostics,
+        Command::Check => {
+            query.owner = None;
+            View::Diagnostics
+        }
         Command::Balance { target, at, value } => {
             query.target = target;
             query.at = at;

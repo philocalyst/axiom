@@ -1,0 +1,18 @@
+use std
+base USD
+entity me
+  books cash
+entity ann
+entity bob
+entity regulator
+account checking : bank
+account owed : receivable
+purpose service-z : income
+law monthly-z
+  each month
+  count total(#service-z, month, accrual-rounded) as booked-z
+opening 2026-01-01
+  checking 1 USD
+2026-01-02 ann -> owed 0.01 USD #service-z ^a
+2026-01-03 bob -> owed 0.01 USD #service-z ^b
+2026-01-30 owed -> checking 0.02 USD for 2026-01-30..2026-02-01

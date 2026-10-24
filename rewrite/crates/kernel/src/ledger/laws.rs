@@ -459,6 +459,8 @@ impl Fold<'_> {
                     let mut pieces = crate::recognition::Pieces::new();
                     crate::recognition::project(self.book, &self.run, movement.fact, &mut pieces)
                         .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
+                    crate::recognition::coalesce_occasions(&mut pieces)
+                        .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
                     for piece in pieces {
                         if piece.change == crate::recognition::Change::TakeBack {
                             continue;
@@ -1496,7 +1498,7 @@ impl<'a> Context<'a> {
         };
         let mut sum = Money::ZERO;
         if !matches!(name, "in" | "out" | "gain") {
-            for piece in self.run.purpose_pieces(self.book) {
+            for piece in self.run.purpose_occasions(self.book) {
                 let piece = piece.map_err(|_| expr::Error::Arithmetic)?;
                 if piece.owner != self.owner()
                     || !(piece.purpose == target || self.book.is_a(piece.purpose, name))

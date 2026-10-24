@@ -1,0 +1,22 @@
+use std
+base USD
+entity me
+  books cash
+entity jordan
+entity ann
+entity bob
+account checking : bank
+account owed : receivable
+  owner me 60%, jordan 40%
+purpose service-z : income
+  law fixed-z
+    on flow
+    count 1 USD as fixed-z
+  law route-z
+    on flow
+    when from == owed and to == checking
+    count amount as route-z
+opening 2026-01-01
+  checking 1 USD
+2026-01-02 ann owes me 0.02 USD #service-z ^a
+2026-01-20 checking <- ann 0.03 USD #service-z ^a

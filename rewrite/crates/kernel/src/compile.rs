@@ -65,6 +65,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             expressions: Vec::new(),
             taxonomy: BTreeMap::new(),
             owners: std::collections::BTreeSet::new(),
+            ownership: Default::default(),
             residences: Vec::new(),
             governance: crate::governance::Index::default(),
             terms: BTreeMap::new(),
@@ -144,6 +145,9 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     book.libraries = libraries;
     let (schedules, diagnostics) = crate::ledger::compile_loans(&book);
     book.loan_schedules = schedules;
+    book.diagnostics.extend(diagnostics);
+    let (ownership, diagnostics) = crate::ownership::Ownership::compile(&book);
+    book.ownership = ownership;
     book.diagnostics.extend(diagnostics);
     book
 }

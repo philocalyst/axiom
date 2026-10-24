@@ -1103,6 +1103,7 @@ pub struct Book {
     pub expressions: Vec<crate::expr::Expression>,
     pub taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
     pub owners: BTreeSet<Sym>,
+    pub ownership: crate::ownership::Ownership,
     pub residences: Vec<crate::governance::Residence>,
     pub governance: crate::governance::Index,
     pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,

@@ -11,6 +11,8 @@ pub enum HoldingKind {
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Holding {
+    #[serde(skip)]
+    pub claim: Option<super::ClaimId>,
     pub account: Sym,
     pub owner: Sym,
     pub quantity: Quantity,
@@ -19,6 +21,18 @@ pub struct Holding {
     pub location: Option<Location>,
 }
 impl Holding {
+    /// The financial title of a position, including the tab of an obligation.
+    pub fn counted_at(self, book: &Book, run: &Run) -> crate::recognition::CountedAt {
+        match self.claim {
+            Some(id) => crate::recognition::CountedAt::claim(
+                book,
+                &run.claims[id.0],
+                self.owner,
+                self.kind == HoldingKind::Receivable,
+            ),
+            None => crate::recognition::CountedAt::Account(self.account),
+        }
+    }
     /// Inventory belongs to its account hierarchy. An obligation also belongs
     /// to its legal owner, although its displayed account is the counterparty.
     pub fn within(self, book: &Book, subject: Sym, day: Day) -> bool {
@@ -68,6 +82,7 @@ impl Run {
             .map(move |(index, position)| {
                 let definition = book.definitions.get(&position.key.account);
                 Holding {
+                    claim: None,
                     account: position.key.account,
                     owner: book.owner(position.key.account),
                     quantity: Quantity::new(
@@ -86,6 +101,7 @@ impl Run {
             .flat_map(move |(index, claim)| {
                 let remaining = day.map_or(claim.remaining, |day| self.claim_remaining(index, day));
                 let holding = |account, party, kind| Holding {
+                    claim: Some(super::ClaimId(index)),
                     account,
                     owner: book.owner(party),
                     quantity: Quantity::new(
