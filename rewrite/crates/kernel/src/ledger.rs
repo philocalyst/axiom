@@ -943,13 +943,16 @@ pub(crate) fn event_order(event: &Event) -> (Day, u8, u32, u32) {
 }
 /// Merge two already ordered borrowed programs. No concatenation, index vector,
 /// or re-sort of historical facts for each stochastic path.
-fn merge_events<'a>(left: &'a [Event], right: &'a [Event]) -> impl Iterator<Item = &'a Event> {
+fn merge_events<'a>(
+    left: impl Iterator<Item = &'a Event>,
+    right: &'a [Event],
+) -> impl Iterator<Item = &'a Event> {
     debug_assert!(
         right
             .windows(2)
             .all(|pair| event_order(&pair[0]) <= event_order(&pair[1]))
     );
-    let mut left = left.iter().peekable();
+    let mut left = left.peekable();
     let mut right = right.iter().peekable();
     std::iter::from_fn(move || match (left.peek(), right.peek()) {
         (Some(a), Some(b)) if event_order(a) <= event_order(b) => left.next(),
@@ -964,8 +967,16 @@ pub fn evaluate(book: &Book, at: Day) -> Run {
 /// The forecast supplies additional planned events to precisely the same fold.
 pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans: bool) -> Run {
     let (mut fold, resolved) = prepare(book, at, additional, None, plans);
-    let authored = resolved.as_deref().unwrap_or(&book.events);
-    fold.advance(merge_events(authored, additional), at, plans, false);
+    if let Some(program) = &resolved {
+        fold.advance(merge_events(program.iter(), additional), at, plans, false);
+    } else {
+        fold.advance(
+            merge_events(book.events.iter(), additional),
+            at,
+            plans,
+            false,
+        );
+    }
     fold.monitor();
     fold.freeze();
     fold.run
@@ -1075,30 +1086,42 @@ fn prepare<'b>(
     additional: &[Event],
     prefix: Option<Day>,
     plans: bool,
-) -> (Fold<'b>, Option<Vec<Event>>) {
+) -> (Fold<'b>, Option<crate::inference::ResolvedProgram<'b>>) {
     let mut f = initialize(book, at, additional, prefix, plans);
-    let resolved = crate::inference::resolve_with_controls(book, at, &f.controls);
-    if let Some((_, diagnostics)) = &resolved {
-        f.run.diagnostics.extend(diagnostics.clone());
+    let resolved = crate::inference::resolve_with_controls(book, at, &f.controls).map(
+        |(program, diagnostics)| {
+            f.run.diagnostics.extend(diagnostics);
+            program
+        },
+    );
+    if let Some(program) = &resolved {
+        f.remember_unknowns(program.iter());
+    } else {
+        f.remember_unknowns(book.events.iter());
     }
-    for event in resolved.as_ref().map_or(&book.events, |(events, _)| events) {
-        if event.unknown
-            && !f.controls.voids(event)
-            && event.mode != Mode::Planned
-            && let Some(quantity) = event.quantity
-        {
-            for account in [event.from, event.to] {
-                let account = book.custody(account).unwrap_or(account);
-                f.unsolved
-                    .entry(PositionKey {
-                        account,
-                        unit: quantity.unit,
-                    })
-                    .or_insert((event.day, event.location));
+    (f, resolved.filter(|program| program.has_replacements()))
+}
+
+impl Fold<'_> {
+    fn remember_unknowns<'a>(&mut self, events: impl Iterator<Item = &'a Event>) {
+        for event in events {
+            if event.unknown
+                && !self.controls.voids(event)
+                && event.mode != Mode::Planned
+                && let Some(quantity) = event.quantity
+            {
+                for account in [event.from, event.to] {
+                    let account = self.book.custody(account).unwrap_or(account);
+                    self.unsolved
+                        .entry(PositionKey {
+                            account,
+                            unit: quantity.unit,
+                        })
+                        .or_insert((event.day, event.location));
+                }
             }
         }
     }
-    (f, resolved.map(|(events, _)| events))
 }
 
 /// An immutable historical prefix with a reusable transactional branch. Workers
@@ -1107,7 +1130,7 @@ fn prepare<'b>(
 #[derive(Clone)]
 pub(crate) struct Continuation<'b> {
     fold: Fold<'b>,
-    resolved: Option<Arc<[Event]>>,
+    resolved: Option<crate::inference::ResolvedProgram<'b>>,
     split: usize,
     mark: Checkpoint,
     change_capacity: usize,
@@ -1115,15 +1138,18 @@ pub(crate) struct Continuation<'b> {
 impl<'b> Continuation<'b> {
     pub fn new(book: &'b Book, start: Day, at: Day, additional: &[Event]) -> Self {
         let (mut fold, resolved) = prepare(book, at, additional, Some(start), true);
-        let resolved: Option<Arc<[Event]>> = resolved.map(Arc::from);
-        let authored = resolved.as_deref().unwrap_or(&book.events);
+        let authored = &book.events;
         let split = authored.partition_point(|event| event.day <= start);
         let change_capacity = authored
             .len()
             .saturating_sub(split)
             .saturating_add(additional.len())
             .saturating_mul(2);
-        fold.advance(authored[..split].iter(), start, true, false);
+        if let Some(program) = &resolved {
+            fold.advance(program.iter_range(0..split), start, true, false);
+        } else {
+            fold.advance(authored[..split].iter(), start, true, false);
+        }
         fold.freeze();
         let parent = Arc::new(std::mem::take(&mut fold.run.histories));
         fold.run.histories.parent = Some(parent);
@@ -1161,14 +1187,22 @@ impl<'b> Continuation<'b> {
         // Empty branch buffers clone without allocating; each worker reserves
         // its suffix once, rather than pinning future capacity in the prefix.
         self.fold.changes.reserve(self.change_capacity);
-        let authored = self.resolved.as_deref().unwrap_or(&self.fold.book.events);
         let at = self.fold.run.at;
-        self.fold.advance(
-            merge_events(&authored[self.split..], additional),
-            at,
-            true,
-            true,
-        );
+        if let Some(program) = &self.resolved {
+            self.fold.advance(
+                merge_events(program.iter_range(self.split..program.len()), additional),
+                at,
+                true,
+                true,
+            );
+        } else {
+            self.fold.advance(
+                merge_events(self.fold.book.events[self.split..].iter(), additional),
+                at,
+                true,
+                true,
+            );
+        }
         self.fold.monitor();
         self.fold.freeze();
         let value = read(&self.fold.run);
@@ -3426,6 +3460,27 @@ mod continuation_tests {
                 let replay = evaluate_events(&book, day("2026-01-06"), events, true);
                 assert_eq!(branch.with_events(events, observable), observable(&replay));
             }
+        }
+    }
+    #[test]
+    fn sparse_resolution_is_shared_and_suffixes_replay_exactly() {
+        let source = "use std\naccount checking : bank\naccount euros : bank\nentity client\nentity vendor\n2026-01-01 EUR = 1.2 USD\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 euros <- client ? EUR ^eur\n2026-01-03 euros = 25 EUR\n2026-01-04 checking <- client ? USD ^usd\n2026-01-05 checking = 1100 USD\n2026-02-01 checking -> vendor 10 USD\n";
+        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let split = book.events.partition_point(|e| e.day <= day("2026-01-31"));
+        let program: Vec<_> = book.events.drain(split..).collect();
+        let mut branch = Continuation::new(&book, day("2026-01-03"), day("2026-02-28"), &program);
+        let clone = branch.clone();
+        let solved = branch.resolved.as_ref().unwrap();
+        assert_eq!(solved.solved().len(), 2);
+        for (index, event) in solved.solved() {
+            assert!(std::ptr::eq(
+                event,
+                clone.resolved.as_ref().unwrap().get(index).unwrap()
+            ));
+        }
+        for events in [&program[..], &program[..0], &program[..]] {
+            let replay = evaluate_events(&book, day("2026-02-28"), events, true);
+            assert_eq!(branch.with_events(events, observable), observable(&replay));
         }
     }
 }

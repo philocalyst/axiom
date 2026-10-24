@@ -5,11 +5,11 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 382 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 307 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 388 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 313 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
-| Release SIMD WASM, wasm-bindgen and Vite | Passed |
+| Release SIMD WASM, wasm-bindgen and Vite | Sampling checkpoint passed; combined sparse rebuild pending |
 | JavaScript and actual WASM tests | 12 passed; six complete pure/native/WASM statement previews equal |
 | Native/WASM comparison | 101 standard plus 22 addressed-family tables and forecasts; 118 dimension/loan/book cases with 590 tables, 118 forecasts and diagnostic sets equal |
 | Chromium | WASM worker, read-only modules, editing, non-mutating current/draft financial preview and draft formatting, continuous zoom, register, recognition, forecasting, statement review/apply/undo, invalid destinations, reimports and identity conflicts exercised |
@@ -60,7 +60,7 @@ Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance quer
 
 Register notes increase each Posting from 136 to 140 bytes. The matched 10,000-transfer probe retains the same 19 fold allocation calls and zero reallocations, while requested bytes rise from 3,375,633 to 3,415,637; [the paired artifact](spikes/register-notes-allocations.json) records this information cost. Notes borrow the interned source text, including after settlement, rather than joining or reparsing events.
 
-`source-size.json` measures production Rust at **24,162 physical / 23,549 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,430 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **24,317 physical / 23,697 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,430 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 The merged [payment lifecycle](spikes/payment-returns.md) preserves exact claim restoration and rejects malformed controls without suppressing valid sources. Its three budgeter withdrawals match the actual reference. The merged [scalar iteration](spikes/exact-scalars.md) preserves 24-byte Values, shares quantization and checks public rational construction. Independent numeric oracles and the merged 94-case native/WASM proof cover its boundary arithmetic. Luna confirms two divisions where the earlier path emitted four; repeated timing samples do not establish a speedup. The merged [closed dimensional algebra](spikes/dimensions.md) adds exact prices, period rates, Any receiver identity and typed parameters in the existing interpreter. It grows Value from 24 to 32 bytes and has measurable interpreter overhead; full compile-time contextual checking remains unfinished. The merged [envelope iteration](spikes/envelope-sources.md) matches all budgeter balance checkpoints and shares the fold for known-prefix inventory. Generic inference through an unknown earlier prefix remains unfinished.
 
@@ -109,3 +109,5 @@ The shared [formatter](spikes/formatter-borrowed.md) returns borrowed canonical 
 The browser preview now returns current and proposed typed balance tables with one captured base revision. It renders both through the existing table renderer and never computes money in JavaScript. Actual WASM verifies unchanged source/revision/query results after preview; Chromium verifies visibly different draft balances, hiding stale consequences on document switches and explicit Apply afterward. The [assembly review](spikes/envelope-assembly.md) confirms the larger dimension Value did not change the expression calling convention or observed stack frames; its isolated plain-parcel fast paths remain unintegrated pending the stronger cash invariant.
 
 The [sampling-width fix](spikes/forecast-sampling.md) takes the random remainder before converting to pointer width. Three observed amounts expose the pre-existing wasm32 truncation: with seed 19 and 32 paths the wrong mean was 90.90625 instead of 90.65625, despite identical quantiles. A shared authored fixture and independent terminal counts pin the exact mean in both maintained native and actual WASM tests. The isolated complete 70-forecast cross-host proof passes after correction; sparse storage remains a separate change.
+
+The merged [sparse inference view](spikes/sparse-inference.md) borrows unchanged events and Arc-shares only solved replacements. Its isolated one-hole/10,010-event continuation saves 2,562,296 retained bytes; 32 varying paths allocate 10,123,352→4,998,760 bytes with equal complete forecasts. Ordinary allocation/retention is unchanged. The source/proof bundle preserves 70 complete native before/after Runs/tables/forecasts and 1120 cross-host tables; the separately fixed sampling discrepancy remains visible in its baseline records. Main additionally moves owned diagnostic strings into Run.

@@ -6,16 +6,103 @@ use crate::linear::{Equation, add_term, rational};
 use crate::{Action, Book, Code, Day, Diagnostic, Event, Gap, Mode, Money, Quantity, Sym};
 use num_bigint::BigInt;
 use num_rational::BigRational as Rational;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
+/// An authored program with immutable replacements for successfully solved holes.
+/// Unchanged and unresolved events stay borrowed; clones share only the sparse block.
+#[derive(Clone, Debug)]
+pub struct ResolvedProgram<'a> {
+    authored: &'a [Event],
+    replacements: Option<Arc<[Replacement]>>,
+}
+#[derive(Debug)]
+struct Replacement {
+    index: usize,
+    event: Event,
+}
+impl ResolvedProgram<'_> {
+    pub fn len(&self) -> usize {
+        self.authored.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.authored.is_empty()
+    }
+    pub fn solved(&self) -> impl ExactSizeIterator<Item = (usize, &Event)> {
+        self.replacements
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(|replacement| (replacement.index, &replacement.event))
+    }
+    pub fn get(&self, index: usize) -> Option<&Event> {
+        let original = self.authored.get(index)?;
+        let replacements = self.replacements.as_deref().unwrap_or(&[]);
+        Some(
+            replacements
+                .binary_search_by_key(&index, |replacement| replacement.index)
+                .map_or(original, |at| &replacements[at].event),
+        )
+    }
+    pub fn iter(&self) -> Events<'_> {
+        self.iter_range(0..self.len())
+    }
+    /// Start directly at the requested suffix, without walking a historical prefix.
+    pub fn iter_range(&self, range: Range<usize>) -> Events<'_> {
+        let replacements = self.replacements.as_deref().unwrap_or(&[]);
+        let first = replacements.partition_point(|replacement| replacement.index < range.start);
+        let last = replacements.partition_point(|replacement| replacement.index < range.end);
+        Events {
+            authored: self.authored[range.clone()].iter().enumerate(),
+            replacements: replacements[first..last].iter(),
+            offset: range.start,
+        }
+    }
+    pub(crate) fn has_replacements(&self) -> bool {
+        self.replacements.is_some()
+    }
+}
+/// A zero-allocation, ordered view yielding the canonical event references.
+#[derive(Clone)]
+pub struct Events<'a> {
+    authored: std::iter::Enumerate<std::slice::Iter<'a, Event>>,
+    replacements: std::slice::Iter<'a, Replacement>,
+    offset: usize,
+}
+impl<'a> Iterator for Events<'a> {
+    type Item = &'a Event;
+    fn next(&mut self) -> Option<Self::Item> {
+        let (index, original) = self.authored.next()?;
+        if self
+            .replacements
+            .as_slice()
+            .first()
+            .is_some_and(|replacement| replacement.index == self.offset + index)
+        {
+            Some(&self.replacements.next().unwrap().event)
+        } else {
+            Some(original)
+        }
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.authored.size_hint()
+    }
+}
+impl ExactSizeIterator for Events<'_> {}
+impl std::iter::FusedIterator for Events<'_> {}
+
+/// Compatibility adapter for callers that explicitly need an owned event array.
 pub fn resolve(book: &Book, at: Day) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
+    resolve_program(book, at)
+        .map(|(program, diagnostics)| (program.iter().cloned().collect(), diagnostics))
+}
+pub fn resolve_program(book: &Book, at: Day) -> Option<(ResolvedProgram<'_>, Vec<Diagnostic>)> {
     let controls = Controls::new(&book.events, &[], false);
     resolve_with_controls(book, at, &controls)
 }
-pub(crate) fn resolve_with_controls(
-    book: &Book,
+pub(crate) fn resolve_with_controls<'a>(
+    book: &'a Book,
     at: Day,
     controls: &Controls,
-) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
+) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
     let mut units = BTreeMap::<Sym, Vec<usize>>::new();
     for (index, event) in book.events.iter().enumerate() {
         if event.day <= at
@@ -34,24 +121,37 @@ pub(crate) fn resolve_with_controls(
     let solved = crate::map(&units, |(unit, variables)| {
         solve_unit(book, *unit, variables, at, controls)
     });
-    let mut events = book.events.clone();
+    let mut replacements = Vec::new();
     let mut diagnostics = Vec::new();
     for results in solved {
         for (index, value) in results {
             match value {
                 Ok(value) => {
-                    events[index].quantity.as_mut().unwrap().value = value;
-                    events[index].unknown = false;
+                    let mut event = book.events[index].clone();
+                    event.quantity.as_mut().unwrap().value = value;
+                    event.unknown = false;
+                    if replacements.is_empty() {
+                        replacements.reserve_exact(1);
+                    }
+                    replacements.push(Replacement { index, event });
                 }
                 Err(message) => diagnostics.push(Diagnostic::error(
                     Code::Inference,
-                    events[index].location,
+                    book.events[index].location,
                     message,
                 )),
             }
         }
     }
-    Some((events, diagnostics))
+    replacements.sort_unstable_by_key(|replacement| replacement.index);
+    let replacements = (!replacements.is_empty()).then(|| Arc::from(replacements));
+    Some((
+        ResolvedProgram {
+            authored: &book.events,
+            replacements,
+        },
+        diagnostics,
+    ))
 }
 fn incidence(
     book: &Book,

@@ -9,8 +9,8 @@
       "nonblank_noncomment": 1796
     },
     "kernel": {
-      "physical": 18887,
-      "nonblank_noncomment": 18466
+      "physical": 19042,
+      "nonblank_noncomment": 18614
     },
     "syntax": {
       "physical": 1062,
@@ -22,16 +22,16 @@
     }
   },
   "rust_production_total": {
-    "physical": 24162,
-    "nonblank_noncomment": 23549
+    "physical": 24317,
+    "nonblank_noncomment": 23697
   },
   "rust_tests": {
-    "physical": 10109,
-    "nonblank_noncomment": 9846
+    "physical": 10260,
+    "nonblank_noncomment": 9994
   },
   "fixture_sources": {
-    "physical": 814,
-    "nonblank_noncomment": 775
+    "physical": 821,
+    "nonblank_noncomment": 782
   },
   "browser_sources": {
     "physical": 1430,
