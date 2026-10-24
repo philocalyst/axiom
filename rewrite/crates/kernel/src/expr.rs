@@ -1,13 +1,18 @@
 //! Compile once into a flat arena. Evaluation allocates no syntax, strings, or
 //! expression nodes, and boolean operators short circuit before their RHS.
 use crate::{
+    Quantity,
     model::Sym,
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Document, Span, Token, Tokens};
+mod number;
+pub use number::Scalar;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
-    Number(Money, Sym),
+    Number(Money, Sym, u8),
+    Scalar(Scalar),
+    Unit(Sym, u8),
     Bool(bool),
     Name(Sym),
     Date(Day),
@@ -17,11 +22,92 @@ pub enum Value {
     Empty,
 }
 impl Value {
-    pub fn number(self) -> Result<Money, Error> {
-        if let Self::Number(n, _) = self {
-            Ok(n)
-        } else {
-            Err(Error::Type("expected a number"))
+    pub const fn amount(quantity: Quantity, precision: u8) -> Self {
+        Self::Number(quantity.value, quantity.unit, precision)
+    }
+    pub fn scalar_decimal(value: Money) -> Result<Self, Error> {
+        number::from_money(value)
+            .map(Self::Scalar)
+            .ok_or(Error::Arithmetic)
+    }
+    pub fn parse_scalar(text: &str) -> Result<Self, Error> {
+        number::parse(text).map(Self::Scalar)
+    }
+    pub fn scalar(value: i64) -> Self {
+        Self::Scalar(Scalar::from_integer(value))
+    }
+    pub const fn unit_value(unit: Sym, precision: u8) -> Self {
+        Self::Unit(unit, precision)
+    }
+    pub fn integer(self) -> Result<i64, Error> {
+        match self {
+            Self::Scalar(value) if value.is_integer() => Ok(*value.numer()),
+            _ => Err(Error::Type("expected an exact integer")),
+        }
+    }
+    pub fn money(self) -> Result<Money, Error> {
+        match self {
+            Self::Number(value, _, _) => Ok(value),
+            _ => Err(Error::Type("expected an amount")),
+        }
+    }
+    pub fn quantity(self, unit: Sym, precision: u8) -> Result<Quantity, Error> {
+        match self {
+            Self::Number(value, unit, _) => Ok(Quantity::new(value, unit)),
+            Self::Scalar(value) => number::scale(Money::ONE, value, precision)
+                .map(|value| Quantity::new(value, unit))
+                .ok_or(Error::Arithmetic),
+            _ => Err(Error::Type("expected a numeric expression")),
+        }
+    }
+    pub fn is_zero(self) -> bool {
+        match self {
+            Self::Scalar(value) => value.is_zero(),
+            Self::Number(value, _, _) => value.is_zero(),
+            _ => false,
+        }
+    }
+    pub(crate) fn decimal(self) -> Result<Money, Error> {
+        match self {
+            Self::Scalar(value) => number::to_money(value).ok_or(Error::Arithmetic),
+            _ => self.money(),
+        }
+    }
+    pub fn negate(self) -> Result<Self, Error> {
+        match self {
+            Self::Scalar(value) => number::sub(Scalar::from_integer(0), value)
+                .map(Self::Scalar)
+                .ok_or(Error::Arithmetic),
+            Self::Number(value, unit, precision) => Ok(Self::Number(-value, unit, precision)),
+            _ => Err(Error::Type("expected a number or amount")),
+        }
+    }
+    pub fn abs(self) -> Result<Self, Error> {
+        match self {
+            Self::Scalar(value) if value.is_negative() => self.negate(),
+            Self::Scalar(_) => Ok(self),
+            Self::Number(value, unit, precision) => Ok(Self::Number(value.abs(), unit, precision)),
+            _ => Err(Error::Type("expected a number or amount")),
+        }
+    }
+    pub fn floor(self) -> Result<Self, Error> {
+        match self {
+            Self::Scalar(value) => number::floor(value)
+                .map(Self::Scalar)
+                .ok_or(Error::Arithmetic),
+            Self::Number(value, unit, precision) => {
+                Ok(Self::Number(value.floor(), unit, precision))
+            }
+            _ => Err(Error::Type("expected a number or amount")),
+        }
+    }
+    pub fn ceil(self) -> Result<Self, Error> {
+        match self {
+            Self::Scalar(value) => number::ceil(value)
+                .map(Self::Scalar)
+                .ok_or(Error::Arithmetic),
+            Self::Number(value, unit, precision) => Ok(Self::Number(value.ceil(), unit, precision)),
+            _ => Err(Error::Type("expected a number or amount")),
         }
     }
     pub fn truth(self) -> Result<bool, Error> {
@@ -32,7 +118,7 @@ impl Value {
         }
     }
     pub fn unit(self) -> Sym {
-        if let Self::Number(_, u) = self {
+        if let Self::Number(_, u, _) = self {
             u
         } else {
             Sym(0)
@@ -47,6 +133,8 @@ pub enum Error {
     Type(&'static str),
     #[error("unknown value `{0}`")]
     Unknown(String),
+    #[error("exact scalar exceeds signed 64-bit numerator or denominator capacity")]
+    ScalarCapacity,
     #[error("arithmetic overflow or division by zero")]
     Arithmetic,
     #[error("expression exceeds the nesting limit")]
@@ -95,7 +183,8 @@ enum Operator {
 }
 #[derive(Clone, Debug)]
 enum Node {
-    Number(Money, Option<Span>),
+    Number(Money, Span),
+    Scalar(Scalar),
     Bool(bool),
     Date(Day),
     Duration(CalendarSpan),
@@ -215,15 +304,13 @@ impl Program {
         }
         let text = |s: Span| &self.source[s.range()];
         match &self.nodes[index as usize] {
-            Node::Number(n, unit) => Ok(Value::Number(
-                *n,
-                unit.map(|s| {
-                    env.symbol(text(s))
-                        .ok_or_else(|| Error::Unknown(text(s).into()))
-                })
-                .transpose()?
-                .unwrap_or(Sym(0)),
-            )),
+            Node::Scalar(value) => Ok(Value::Scalar(*value)),
+            Node::Number(n, unit) => match env.name(text(*unit))? {
+                Value::Unit(unit, precision) => {
+                    Ok(Value::amount(Quantity::new(*n, unit), precision))
+                }
+                _ => Err(Error::Type("amount literal needs a commodity")),
+            },
             Node::Bool(b) => Ok(Value::Bool(*b)),
             Node::Date(day) => Ok(Value::Date(*day)),
             Node::Duration(span) => Ok(Value::Duration(*span)),
@@ -256,7 +343,7 @@ impl Program {
             Node::Unary(op, child) => {
                 let value = self.node(*child, env, depth + 1)?;
                 match op {
-                    Operator::Neg => Ok(Value::Number(-value.number()?, value.unit())),
+                    Operator::Neg => value.negate(),
                     _ => Ok(Value::Bool(!value.truth()?)),
                 }
             }
@@ -427,7 +514,7 @@ impl<'s> Pratt<'_, 's> {
             }
             "true" => return Ok(self.push(Node::Bool(true))),
             "false" => return Ok(self.push(Node::Bool(false))),
-            "empty" => return Ok(self.push(Node::Number(Money::ZERO, None))),
+            "empty" => return Ok(self.push(Node::Scalar(Scalar::from_integer(0)))),
             _ => {}
         }
         if token.text.len() == 10
@@ -439,18 +526,33 @@ impl<'s> Pratt<'_, 's> {
         if let Some(span) = CalendarSpan::parse(token.text) {
             return Ok(self.push(Node::Duration(span)));
         }
-        if let Ok(value) = decimal(token.text) {
+        if decimal(token.text).is_ok()
+            || token
+                .text
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+                && token
+                    .text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'_' | b'.' | b'/' | b'%'))
+        {
             let unit = if self
                 .peek()
                 .as_bytes()
                 .first()
                 .is_some_and(u8::is_ascii_uppercase)
             {
-                self.next().map(|t| t.span)
+                self.next().map(|token| token.span)
             } else {
                 None
             };
-            return Ok(self.push(Node::Number(value, unit)));
+            return Ok(self.push(match unit {
+                Some(unit) => {
+                    Node::Number(decimal(token.text).map_err(|_| Error::Arithmetic)?, unit)
+                }
+                None => Node::Scalar(number::parse(token.text)?),
+            }));
         }
         if self.peek() == "(" || self.peek() == "[" {
             let index = self.next().map(|t| t.text) == Some("[");
@@ -548,62 +650,124 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
     }
     if matches!(op, Is) {
         return match (a, b) {
-            (Value::Name(a), Value::Name(b)) => Ok(Value::Bool(env.is_a(a, b))),
+            (Value::Name(a) | Value::Unit(a, _), Value::Name(b) | Value::Unit(b, _)) => {
+                Ok(Value::Bool(env.is_a(a, b)))
+            }
             _ => Err(Error::Type("`is` compares a thing with a kind")),
         };
     }
     if matches!(op, Eq | Ne) {
-        if a.unit() != b.unit() && a.unit() != Sym(0) && b.unit() != Sym(0) {
-            return Err(Error::Type("cannot compare different units"));
-        }
-        let eq = match (a, b) {
-            (Value::Number(a, _), Value::Number(b, _)) => a == b,
-            _ => a == b,
-        };
-        return Ok(Value::Bool(if matches!(op, Eq) { eq } else { !eq }));
-    }
-    let (left, right) = (a.number()?, b.number()?);
-    let (au, bu) = (a.unit(), b.unit());
-    let unit = match op {
-        Mul => {
-            if au == Sym(0) {
-                bu
-            } else if bu == Sym(0) {
-                au
-            } else {
+        let equal = match (a, b) {
+            (Value::Scalar(a), Value::Scalar(b)) => a == b,
+            (Value::Number(a, au, _), Value::Number(b, bu, _)) => {
+                if au != bu {
+                    return Err(Error::Type("cannot compare different units"));
+                }
+                a == b
+            }
+            (Value::Scalar(zero), Value::Number(amount, _, _))
+            | (Value::Number(amount, _, _), Value::Scalar(zero))
+                if zero.is_zero() =>
+            {
+                amount.is_zero()
+            }
+            (Value::Scalar(_), Value::Number(_, _, _))
+            | (Value::Number(_, _, _), Value::Scalar(_)) => {
                 return Err(Error::Type(
-                    "multiplication needs a scalar or a declared rate",
+                    "cannot compare a nonzero scalar with an amount",
                 ));
             }
-        }
-        Div => {
-            if bu == Sym(0) {
-                au
-            } else if au == bu {
-                Sym(0)
-            } else {
-                return Err(Error::Type("division needs matching units"));
+            _ => a == b,
+        };
+        return Ok(Value::Bool(if matches!(op, Eq) { equal } else { !equal }));
+    }
+    match (a, b) {
+        (Value::Scalar(left), Value::Scalar(right)) => {
+            let value = match op {
+                Add => number::add(left, right),
+                Sub => number::sub(left, right),
+                Mul => number::mul(left, right),
+                Div => number::div(left, right),
+                UpTo => Some(left.min(right)),
+                Lt => return Ok(Value::Bool(left < right)),
+                Le => return Ok(Value::Bool(left <= right)),
+                Gt => return Ok(Value::Bool(left > right)),
+                Ge => return Ok(Value::Bool(left >= right)),
+                _ => return Err(Error::Syntax("unknown operator")),
             }
+            .ok_or(Error::Arithmetic)?;
+            Ok(Value::Scalar(value))
         }
-        _ => {
-            if au != bu && !(left.is_zero() && au == Sym(0) || right.is_zero() && bu == Sym(0)) {
+        (Value::Number(left, unit, precision), Value::Scalar(right)) if matches!(op, Mul | Div) => {
+            let value = if matches!(op, Div) {
+                number::divide(left, right, precision)
+            } else {
+                number::scale(left, right, precision)
+            }
+            .ok_or(Error::Arithmetic)?;
+            Ok(Value::Number(value, unit, precision))
+        }
+        (Value::Scalar(left), Value::Number(right, unit, precision)) if matches!(op, Mul) => {
+            Ok(Value::Number(
+                number::scale(right, left, precision).ok_or(Error::Arithmetic)?,
+                unit,
+                precision,
+            ))
+        }
+        (Value::Scalar(zero), amount @ Value::Number(_, unit, precision))
+            if zero.is_zero() && !matches!(op, Div) =>
+        {
+            binary(op, Value::Number(Money::ZERO, unit, precision), amount, env)
+        }
+        (amount @ Value::Number(_, unit, precision), Value::Scalar(zero))
+            if zero.is_zero() && !matches!(op, Div) =>
+        {
+            binary(op, amount, Value::Number(Money::ZERO, unit, precision), env)
+        }
+        (Value::Number(left, au, precision), Value::Number(right, bu, _)) => {
+            if au != bu {
                 return Err(Error::Type("units differ; convert explicitly"));
             }
-            if au == Sym(0) { bu } else { au }
+            if matches!(op, Div) {
+                return number::quotient(left, right)
+                    .map(Value::Scalar)
+                    .ok_or(Error::Arithmetic);
+            }
+            let value = match op {
+                Add => left.checked_add(right),
+                Sub => left.checked_sub(right),
+                UpTo => Some(left.min(right)),
+                Lt => return Ok(Value::Bool(left < right)),
+                Le => return Ok(Value::Bool(left <= right)),
+                Gt => return Ok(Value::Bool(left > right)),
+                Ge => return Ok(Value::Bool(left >= right)),
+                _ => {
+                    return Err(Error::Type(
+                        "multiplication needs a scalar or declared rate",
+                    ));
+                }
+            }
+            .ok_or(Error::Arithmetic)?;
+            Ok(Value::Number(value, au, precision))
         }
-    };
-    let n = match op {
-        Add => left.checked_add(right),
-        Sub => left.checked_sub(right),
-        Mul => left.checked_mul(right),
-        Div => left.checked_div(right),
-        UpTo => Some(left.min(right)),
-        Lt => return Ok(Value::Bool(left < right)),
-        Le => return Ok(Value::Bool(left <= right)),
-        Gt => return Ok(Value::Bool(left > right)),
-        Ge => return Ok(Value::Bool(left >= right)),
-        _ => return Err(Error::Syntax("unknown operator")),
+        _ => Err(Error::Type("expected a number")),
     }
-    .ok_or(Error::Arithmetic)?;
-    Ok(Value::Number(n, unit))
+}
+
+pub(crate) fn minimum(left: Value, right: Value, maximum: bool) -> Result<Value, Error> {
+    match (left, right) {
+        (Value::Scalar(a), Value::Scalar(b)) => Ok(if (a < b) == maximum { right } else { left }),
+        (Value::Number(a, au, _), Value::Number(b, bu, _)) if au == bu => {
+            Ok(if (a < b) == maximum { right } else { left })
+        }
+        (Value::Scalar(zero), Value::Number(_, unit, precision)) if zero.is_zero() => {
+            minimum(Value::Number(Money::ZERO, unit, precision), right, maximum)
+        }
+        (Value::Number(_, unit, precision), Value::Scalar(zero)) if zero.is_zero() => {
+            minimum(left, Value::Number(Money::ZERO, unit, precision), maximum)
+        }
+        _ => Err(Error::Type(
+            "min/max needs matching numbers or amount units",
+        )),
+    }
 }

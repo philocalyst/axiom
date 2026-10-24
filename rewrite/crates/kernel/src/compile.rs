@@ -1134,7 +1134,10 @@ impl Compiler<'_> {
                 }
                 (
                     self.sym("amount"),
-                    Term::Value(crate::expr::Value::Number(quantity.value, quantity.unit)),
+                    Term::Value(crate::expr::Value::amount(
+                        quantity,
+                        self.book.precision(quantity.unit) as u8,
+                    )),
                 )
             } else {
                 let Some(property) = body.get(0) else {
@@ -1158,17 +1161,31 @@ impl Compiler<'_> {
                     && let Some((quantity, used)) = self.amount(values, event.location)
                     && used == values.len()
                 {
-                    Term::Value(crate::expr::Value::Number(quantity.value, quantity.unit))
+                    Term::Value(crate::expr::Value::amount(
+                        quantity,
+                        self.book.precision(quantity.unit) as u8,
+                    ))
                 } else if values.len() == 1 {
                     let text = values.at(0).text;
-                    let literal = if let Ok(value) = decimal(text) {
-                        crate::expr::Value::Number(value, Sym(0))
+                    let literal = if decimal(text).is_ok() {
+                        match crate::expr::Value::parse_scalar(text) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                self.error(Code::Overflow, event.location, error.to_string());
+                                return;
+                            }
+                        }
                     } else if let Ok(day) = text.parse() {
                         crate::expr::Value::Date(day)
                     } else if matches!(text, "true" | "false") {
                         crate::expr::Value::Bool(text == "true")
                     } else {
-                        crate::expr::Value::Name(self.sym(text))
+                        let name = self.sym(text);
+                        if self.book.commodities.contains_key(&name) {
+                            crate::expr::Value::unit_value(name, self.book.precision(name) as u8)
+                        } else {
+                            crate::expr::Value::Name(name)
+                        }
                     };
                     Term::Value(literal)
                 } else {
@@ -1971,11 +1988,19 @@ impl Compiler<'_> {
         }
         let value = if tokens.len() == 2 && is_unit(tokens.at(1).text) {
             let (amount, _) = self.amount(tokens, location)?;
-            Term::Value(crate::expr::Value::Number(amount.value, amount.unit))
-        } else if tokens.len() == 1
-            && let Ok(number) = decimal(tokens.at(0).text)
-        {
-            Term::Value(crate::expr::Value::Number(number, Sym(0)))
+            Term::Value(crate::expr::Value::amount(
+                amount,
+                self.book.precision(amount.unit) as u8,
+            ))
+        } else if tokens.len() == 1 && decimal(tokens.at(0).text).is_ok() {
+            let value = match crate::expr::Value::parse_scalar(tokens.at(0).text) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.error(Code::Overflow, location, error.to_string());
+                    return None;
+                }
+            };
+            Term::Value(value)
         } else {
             Term::Expression(self.expression(joined(tokens)))
         };

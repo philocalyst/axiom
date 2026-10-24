@@ -1,0 +1,30 @@
+use std
+kind exact-bank : bank
+  has third number
+  third 1/3
+  law exact
+    on in
+    let third = self.third
+    let smallest = min(third, 2/3)
+    let largest = max(third, 2/3)
+    require third * 3 == 1
+    require smallest * 3 == 1
+    require largest * 3 == 2
+    require abs(-third) * 3 == 1
+    require (third up to 2/3) * 3 == 1
+    require third - third == 0
+    require 1 USD / 3 USD == third
+    require date(2026, third * 3, third * 3) == 2026-01-01
+    require (9223372036854775807 / 2) + (9223372036854775807 / 2) == 9223372036854775807
+    count 1 USD * third * 3 as left-associated
+    count 1 USD * (third * 3) as grouped
+    count 1 USD / 3 as divided
+    count 0.01 USD * 1/2 as even-low
+    count 0.03 USD * 1/2 as even-high
+    count -0.03 USD * 1/2 as negative-tie
+    count 1 JPY * 1/2 as yen-even-low
+    count 3 JPY * 1/2 as yen-even-high
+    count 0.01 USD / (2/3) as division-tie
+account checking : exact-bank
+2026-01-01 JPY = 1 USD
+2026-01-02 checking <- customer 100 USD

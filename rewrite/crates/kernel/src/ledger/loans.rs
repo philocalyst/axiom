@@ -537,7 +537,7 @@ mod tests {
     fn csr_offsets_include_empty_nonloan_and_failed_ranges() {
         let book = crate::compile(vec![Source::new(
             "book.ax",
-            include_str!("../../tests/fixtures/loan-layout/interleaved-failed.ax"),
+            include_str!("../../tests/fixtures/loan-layout/interleaved-reprice-overflow.ax"),
         )]);
         assert_eq!(book.loan_schedules.offsets, [0, 3, 3, 3, 6]);
         assert_eq!(std::mem::size_of::<LoanEntry>(), 96);

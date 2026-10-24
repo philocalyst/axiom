@@ -117,7 +117,7 @@ fn principal_uses_arrived_unit_and_oriented_destination_without_self_transfers()
 }
 #[test]
 fn failed_rows_are_discarded_without_corrupting_adjacent_contracts() {
-    let snapshot = snapshot("interleaved-failed");
+    let snapshot = snapshot("interleaved-reprice-overflow");
     assert_eq!(snapshot.book().diagnostics.len(), 1);
     assert_eq!(snapshot.book().diagnostics[0].code, Code::Overflow);
     assert!(
@@ -157,4 +157,27 @@ fn a_duplicate_loan_cannot_turn_the_first_ordinary_contract_into_a_loan() {
             .loan_schedule(symbol(&snapshot, "home-loan"))
             .is_none()
     );
+}
+
+#[test]
+fn an_out_of_capacity_scalar_rejects_the_change_and_preserves_the_prior_rate() {
+    let snapshot = snapshot("interleaved-failed");
+    assert_eq!(snapshot.book().diagnostics.len(), 1);
+    let diagnostic = &snapshot.book().diagnostics[0];
+    assert_eq!(diagnostic.code, Code::Overflow);
+    assert!(diagnostic.message.contains("exact scalar"));
+    assert!(diagnostic.message.contains("64-bit"));
+    let source = &snapshot.book().sources[0];
+    assert!(source.text()[diagnostic.location.span.range()].contains("now at"));
+    for (name, principal) in [("first", 300), ("failed", 300), ("last", 600)] {
+        let schedule = snapshot
+            .book()
+            .loan_schedule(symbol(&snapshot, name))
+            .unwrap();
+        assert_eq!(schedule.payments().count(), 3);
+        assert_eq!(
+            schedule.payments().map(|p| p.principal).sum::<Money>(),
+            Money::from(principal)
+        );
+    }
 }

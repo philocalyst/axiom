@@ -1,0 +1,14 @@
+use std
+kind uses-unit : bank
+  has target unit
+  target USD
+  law inspect
+    on in
+    let destination = self.target
+    let converted = value(1 USD, destination)
+    require converted == converted
+    count converted as observed
+    require destination.kind is currency
+account checking : uses-unit
+2026-01-01 checking now target USD
+2026-01-02 checking <- customer 1 USD

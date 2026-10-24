@@ -633,7 +633,9 @@ pub struct Loan {
 impl Loan {
     pub fn rate_at(&self, book: &Book, name: Sym, day: Day) -> Money {
         match book.property_at(name, "at", day) {
-            Some(PropertyRef::Value(crate::expr::Value::Number(rate, Sym(0)))) => rate,
+            Some(PropertyRef::Value(value @ crate::expr::Value::Scalar(_))) => {
+                value.decimal().unwrap_or(self.annual_rate)
+            }
             _ => self.annual_rate,
         }
     }
@@ -815,7 +817,9 @@ impl PropertyRef {
     pub fn text(self, book: &Book) -> Option<&str> {
         match self {
             Self::Expression(id) => Some(book.expression_text(id)),
-            Self::Value(crate::expr::Value::Name(name)) => Some(book.text(name)),
+            Self::Value(crate::expr::Value::Name(name) | crate::expr::Value::Unit(name, _)) => {
+                Some(book.text(name))
+            }
             _ => None,
         }
     }
@@ -1070,7 +1074,7 @@ impl Book {
             ));
         }
         let mut amount = match self.property_at(promise.name, "amount", day) {
-            Some(PropertyRef::Value(crate::expr::Value::Number(value, unit))) => {
+            Some(PropertyRef::Value(crate::expr::Value::Number(value, unit, _))) => {
                 Quantity::new(value, unit)
             }
             _ => promise.amount,

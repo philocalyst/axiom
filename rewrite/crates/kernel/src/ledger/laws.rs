@@ -5,7 +5,6 @@ use crate::{
     expr::{self, Environment, Value},
     governance::Binding,
 };
-use rust_decimal::prelude::ToPrimitive;
 
 #[derive(Clone)]
 struct Occurrence {
@@ -582,8 +581,11 @@ impl Fold<'_> {
                     }
                 },
                 Instruction::Count { expression, name } => {
-                    match evaluate(expression, locals, &self.run) {
-                        Ok(Value::Number(value, unit)) => {
+                    match evaluate(expression, locals, &self.run).and_then(|value| {
+                        value.quantity(book.base, book.precision(book.base) as u8)
+                    }) {
+                        Ok(quantity) => {
+                            let Quantity { value, unit } = quantity;
                             let unit = if unit == Sym(0) { book.base } else { unit };
                             let mark = self.checkpoint();
                             if let Err(fault) =
@@ -597,9 +599,6 @@ impl Fold<'_> {
                                 ));
                             }
                         }
-                        Ok(_) => {
-                            self.rule_error(rule, "count requires a numeric expression".into())
-                        }
                         Err(error) => self.rule_error(rule, error.to_string()),
                     }
                 }
@@ -609,8 +608,11 @@ impl Fold<'_> {
                     purpose,
                     due,
                     penalty,
-                } => match evaluate(expression, locals, &self.run) {
-                    Ok(Value::Number(value, unit)) => {
+                } => match evaluate(expression, locals, &self.run)
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                {
+                    Ok(quantity) => {
+                        let Quantity { value, unit } = quantity;
                         let unit = if unit == Sym(0) { book.base } else { unit };
                         let quantity = Quantity::new(value, unit).rounded(book.precision(unit));
                         let purpose = if *purpose == Sym(0) {
@@ -697,7 +699,6 @@ impl Fold<'_> {
                             location: rule.location,
                         });
                     }
-                    Ok(_) => self.rule_error(rule, "owe requires an amount".into()),
                     Err(error) => self.rule_error(rule, error.to_string()),
                 },
                 Instruction::Derive(flow) => {
@@ -732,7 +733,9 @@ impl Fold<'_> {
                                 Event::at(event.day, from, Action::Transfer, flow.location, anchor);
                             derived.to = to;
                             derived.quantity = Some(
-                                Quantity::new(amount.number()?, unit).rounded(book.precision(unit)),
+                                amount
+                                    .quantity(unit, book.precision(unit) as u8)?
+                                    .rounded(book.precision(unit)),
                             );
                             derived.purpose = if flow.purpose == Sym(0) {
                                 event.purpose
@@ -755,8 +758,11 @@ impl Fold<'_> {
                         Err(error) => self.rule_error(rule, error.to_string()),
                     }
                 }
-                Instruction::Consume(expression) => match evaluate(expression, locals, &self.run) {
-                    Ok(Value::Number(value, unit)) => {
+                Instruction::Consume(expression) => match evaluate(expression, locals, &self.run)
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                {
+                    Ok(quantity) => {
+                        let Quantity { value, unit } = quantity;
                         if let Some(part) = frame.asset_part {
                             let unit = if unit == Sym(0) { book.base } else { unit };
                             if let Err(fault) = self.consume_asset_part(
@@ -779,7 +785,6 @@ impl Fold<'_> {
                             );
                         }
                     }
-                    Ok(_) => self.rule_error(rule, "consume requires an amount".into()),
                     Err(error) => self.rule_error(rule, error.to_string()),
                 },
                 Instruction::Carry {
@@ -789,7 +794,7 @@ impl Fold<'_> {
                 } => {
                     let request = (|| {
                         let amount = evaluate(expression, locals, &self.run)?;
-                        let Value::Name(unit) = evaluate(unit, locals, &self.run)? else {
+                        let Value::Unit(unit, _) = evaluate(unit, locals, &self.run)? else {
                             return Err(expr::Error::Type("carry needs a commodity"));
                         };
                         let realized = frame
@@ -798,14 +803,7 @@ impl Fold<'_> {
                             .ok_or(expr::Error::Type("carry needs a realized parcel loss"))?;
                         Ok((
                             realized,
-                            Quantity::new(
-                                amount.number()?,
-                                if amount.unit() == Sym(0) {
-                                    book.base
-                                } else {
-                                    amount.unit()
-                                },
-                            ),
+                            amount.quantity(book.base, book.precision(book.base) as u8)?,
                             unit,
                         ))
                     })();
@@ -1059,7 +1057,7 @@ impl<'a> Context<'a> {
                         .try_fold(Money::ZERO, |sum, part| sum.checked_add(measure(part)))
                         .ok_or(expr::Error::Arithmetic)?,
                 };
-                return Ok(Value::Number(total, self.book.base));
+                return Ok(self.amount(total, self.book.base));
             }
             if name == "in-service" {
                 let Some(part) = part.or_else(|| self.run.parts(subject).next()) else {
@@ -1092,15 +1090,21 @@ impl<'a> Context<'a> {
             ))),
         }
     }
+    fn amount(&self, value: Money, unit: Sym) -> Value {
+        Value::amount(Quantity::new(value, unit), self.book.precision(unit) as u8)
+    }
     /// Fields project values, so a local alias has the same fields as its value.
     /// User properties share the dated lookup used by ordinary rule expressions.
     fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
         match (value, field) {
-            (Value::Number(_, unit), "unit") if unit != Sym(0) => Ok(Value::Name(unit)),
-            (Value::Empty, "unit") => Ok(Value::Name(self.book.base)),
-            (Value::Date(day), "year") => Ok(Value::Number(Money::from(day.year()), Sym(0))),
-            (Value::Date(day), "month") => Ok(Value::Number(Money::from(day.month()), Sym(0))),
-            (Value::Name(target), field) => {
+            (Value::Number(_, unit, precision), "unit") => Ok(Value::unit_value(unit, precision)),
+            (Value::Empty, "unit") => Ok(Value::unit_value(
+                self.book.base,
+                self.book.precision(self.book.base) as u8,
+            )),
+            (Value::Date(day), "year") => Ok(Value::scalar(i64::from(day.year()))),
+            (Value::Date(day), "month") => Ok(Value::scalar(i64::from(day.month()))),
+            (Value::Name(target) | Value::Unit(target, _), field) => {
                 let sort = self.book.definitions.get(&target).map(|d| d.sort);
                 let place =
                     matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
@@ -1117,10 +1121,7 @@ impl<'a> Context<'a> {
                             )
                             .map_err(|_| expr::Error::Arithmetic)?;
                         let debt = place && (self.book.is_debt(target));
-                        Ok(Value::Number(
-                            if debt { -value } else { value },
-                            self.book.base,
-                        ))
+                        Ok(self.amount(if debt { -value } else { value }, self.book.base))
                     }
                     "owner" if place || sort == Some(Sort::Entity) => {
                         Ok(Value::Name(if sort == Some(Sort::Entity) {
@@ -1152,9 +1153,9 @@ impl<'a> Context<'a> {
                             at: self.event.day,
                         })
                     }
-                    "parts" if sort == Some(Sort::Asset) => Ok(Value::Number(
-                        Money::from(self.run.parts(target).count()),
-                        Sym(0),
+                    "parts" if sort == Some(Sort::Asset) => Ok(Value::scalar(
+                        i64::try_from(self.run.parts(target).count())
+                            .map_err(|_| expr::Error::Arithmetic)?,
                     )),
                     _ => self.property(target, field),
                 }
@@ -1196,11 +1197,7 @@ impl<'a> Context<'a> {
             .get(&sym)
             .ok_or_else(|| expr::Error::Unknown(name.into()))?;
         let year = if let Some(value) = args.first() {
-            let number = value.number()?;
-            if value.unit() != Sym(0) || !number.fract().is_zero() {
-                return Err(expr::Error::Type("parameter year must be an integer"));
-            }
-            number.to_i32().ok_or(expr::Error::Arithmetic)?
+            i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?
         } else {
             self.year()
         };
@@ -1208,7 +1205,7 @@ impl<'a> Context<'a> {
             .iter()
             .skip(1)
             .map(|value| match value {
-                Value::Name(name) => Ok(*name),
+                Value::Name(name) | Value::Unit(name, _) => Ok(*name),
                 _ => Err(expr::Error::Type("parameter keys must be names")),
             })
             .collect::<Result<_, _>>()?;
@@ -1330,7 +1327,7 @@ impl<'a> Context<'a> {
             }
             sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
         }
-        Ok(Value::Number(sum, self.book.base))
+        Ok(self.amount(sum, self.book.base))
     }
 }
 impl Environment for Context<'_> {
@@ -1354,7 +1351,7 @@ impl Environment for Context<'_> {
                 ))?;
             sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
         }
-        Ok(Value::Number(sum, self.quantity().unit))
+        Ok(self.amount(sum, self.quantity().unit))
     }
     fn literal_argument(&self, function: &str, index: usize, name: &str) -> Option<Value> {
         if function == "tally" && index == 0 {
@@ -1403,9 +1400,9 @@ impl Environment for Context<'_> {
         match text {
             "amount" => {
                 let q = self.quantity();
-                return Ok(Value::Number(q.value, q.unit));
+                return Ok(self.amount(q.value, q.unit));
             }
-            "gain" => return Ok(Value::Number(self.frame.input.gain, self.book.base)),
+            "gain" => return Ok(self.amount(self.frame.input.gain, self.book.base)),
             "basis" | "proceeds" => {
                 if text == "basis"
                     && self.realized().is_none()
@@ -1414,7 +1411,7 @@ impl Environment for Context<'_> {
                     return self.property(self.subject(), text);
                 }
                 return Ok(self.realized().map_or(Value::Empty, |slice| {
-                    Value::Number(
+                    self.amount(
                         if text == "basis" {
                             slice.basis
                         } else {
@@ -1457,9 +1454,9 @@ impl Environment for Context<'_> {
                         )?)
                     })
                     .ok_or(expr::Error::Arithmetic)?;
-                return Ok(Value::Number(total, self.book.base));
+                return Ok(self.amount(total, self.book.base));
             }
-            "year" => return Ok(Value::Number(Money::from(self.year()), Sym(0))),
+            "year" => return Ok(Value::scalar(i64::from(self.year()))),
             "balance" if self.book.rules[self.frame.binding.rule].trigger == Trigger::Always => {
                 return self.field(Value::Name(self.subject()), "balance");
             }
@@ -1483,7 +1480,8 @@ impl Environment for Context<'_> {
         {
             return self.property(self.subject(), text);
         }
-        if let Some(name) = self.book.names.get(text) {
+        let known = self.book.names.get(text);
+        if let Some(name) = known {
             let mut counted = self
                 .run
                 .tally_values(self.owner(), name, self.year())
@@ -1492,39 +1490,44 @@ impl Environment for Context<'_> {
                 let value = counted
                     .try_fold(Money::ZERO, |sum, value| sum.checked_add(*value))
                     .ok_or(expr::Error::Arithmetic)?;
-                return Ok(Value::Number(value, self.book.base));
+                return Ok(self.amount(value, self.book.base));
             }
-            // A bare kind outranks an abbreviated account address. Locals and
-            // tallies have already won above; a full value declaration stays exact.
-            let name = if let Some(kind) =
-                self.book.names.get_in(Namespace::Kind, text).filter(|_| {
+        }
+        // Locals and tallies win above. A bare kind outranks an abbreviated
+        // account, while a full value declaration retains exact identity.
+        let name = match known {
+            Some(name) => {
+                if let Some(kind) = self.book.names.get_in(Namespace::Kind, text).filter(|_| {
                     !self.book.definitions.contains_key(&name)
                         || name.namespace() == Namespace::Kind
                 }) {
-                kind
-            } else {
-                self.book
-                    .bound_name(text, Some(self.event.day))
-                    .map_err(|_| expr::Error::Unknown(text.into()))?
-                    .unwrap_or(name)
-            };
-            return Ok(Value::Name(name));
-        }
-        if let Some(name) = self
-            .book
-            .bound_name(text, Some(self.event.day))
-            .map_err(|_| expr::Error::Unknown(text.into()))?
-        {
-            return Ok(Value::Name(name));
-        }
-        Err(expr::Error::Unknown(text.into()))
+                    kind
+                } else {
+                    self.book
+                        .bound_name(text, Some(self.event.day))
+                        .map_err(|_| expr::Error::Unknown(text.into()))?
+                        .unwrap_or(name)
+                }
+            }
+            None => self
+                .book
+                .bound_name(text, Some(self.event.day))
+                .map_err(|_| expr::Error::Unknown(text.into()))?
+                .ok_or_else(|| expr::Error::Unknown(text.into()))?,
+        };
+        Ok(if self.book.commodities.contains_key(&name) {
+            Value::unit_value(name, self.book.precision(name) as u8)
+        } else {
+            Value::Name(name)
+        })
     }
+
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         match name {
             "straight-line" => {
                 use crate::depreciation::{Convention, StraightLine};
                 let [
-                    Value::Number(cost, unit),
+                    Value::Number(cost, unit, _),
                     Value::Duration(life),
                     Value::Date(service),
                     Value::Name(period),
@@ -1558,7 +1561,7 @@ impl Environment for Context<'_> {
                 let amount = schedule
                     .over(window.0, window.1, self.frame.terminal)
                     .map_err(|_| expr::Error::Arithmetic)?;
-                Ok(Value::Number(amount, *unit))
+                Ok(self.amount(amount, *unit))
             }
             "total" => self.total(args),
             "tally" => {
@@ -1566,11 +1569,7 @@ impl Environment for Context<'_> {
                     return Err(expr::Error::Type("tally needs a line name"));
                 };
                 let year = if let Some(value) = args.get(1) {
-                    let number = value.number()?;
-                    if !number.fract().is_zero() {
-                        return Err(expr::Error::Type("tally year must be an integer"));
-                    }
-                    number.to_i32().ok_or(expr::Error::Arithmetic)?
+                    i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?
                 } else {
                     self.year()
                 };
@@ -1578,18 +1577,14 @@ impl Environment for Context<'_> {
                     .run
                     .tally(self.owner(), *name, year)
                     .ok_or(expr::Error::Arithmetic)?;
-                Ok(Value::Number(amount, self.book.base))
+                Ok(self.amount(amount, self.book.base))
             }
             "date" => {
                 let [year, month, day] = args else {
                     return Err(expr::Error::Syntax("date needs year, month and day"));
                 };
                 let integer = |value: Value| {
-                    let number = value.number()?;
-                    if value.unit() != Sym(0) || !number.fract().is_zero() {
-                        return Err(expr::Error::Type("date components must be integers"));
-                    }
-                    number.to_i32().ok_or(expr::Error::Arithmetic)
+                    i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)
                 };
                 let year = integer(*year)?;
                 let month = u8::try_from(integer(*month)?)
@@ -1601,56 +1596,42 @@ impl Environment for Context<'_> {
                     .ok_or(expr::Error::Type("invalid calendar date"))
             }
             "min" | "max" => {
-                let first = *args
+                let mut out = *args
                     .first()
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
-                let unit = args
-                    .iter()
-                    .find(|arg| arg.unit() != Sym(0))
-                    .map_or(Sym(0), |arg| arg.unit());
-                let mut out = first.number()?;
-                for &arg in args {
-                    if arg.unit() != unit && !(arg.unit() == Sym(0) && arg.number()?.is_zero()) {
-                        return Err(expr::Error::Type("min/max units differ"));
-                    }
-                    let n = arg.number()?;
-                    out = if name == "min" {
-                        out.min(n)
-                    } else {
-                        out.max(n)
-                    };
+                if !matches!(out, Value::Scalar(_) | Value::Number(_, _, _)) {
+                    return Err(expr::Error::Type("min/max needs numeric arguments"));
                 }
-                Ok(Value::Number(out, unit))
+                for &arg in &args[1..] {
+                    out = expr::minimum(out, arg, name == "max")?;
+                }
+                Ok(out)
             }
             "abs" | "floor" | "ceil" => {
                 let arg = *args
                     .first()
                     .ok_or(expr::Error::Syntax("function needs one argument"))?;
-                let n = arg.number()?;
-                Ok(Value::Number(
-                    match name {
-                        "abs" => n.abs(),
-                        "floor" => n.floor(),
-                        _ => n.ceil(),
-                    },
-                    arg.unit(),
-                ))
+                match name {
+                    "abs" => arg.abs(),
+                    "floor" => arg.floor(),
+                    _ => arg.ceil(),
+                }
             }
             "value" => {
                 let n = *args
                     .first()
                     .ok_or(expr::Error::Syntax("value needs an amount"))?;
-                let Some(Value::Name(unit)) = args.get(1) else {
+                let Some(Value::Unit(unit, _)) = args.get(1) else {
                     return Err(expr::Error::Type("value needs a target unit"));
                 };
-                let value = if n.unit() == Sym(0) && n.number()?.is_zero() {
+                let value = if n.unit() == Sym(0) && n.is_zero() {
                     Money::ZERO
                 } else {
                     self.run
-                        .convert(Quantity::new(n.number()?, n.unit()), *unit, self.event.day)
+                        .convert(Quantity::new(n.money()?, n.unit()), *unit, self.event.day)
                         .ok_or(expr::Error::Type("no price connects these units"))?
                 };
-                Ok(Value::Number(value, *unit))
+                Ok(self.amount(value, *unit))
             }
             "progressive" => {
                 let Some(Value::Schedule { parameter, row }) = args.first() else {
@@ -1669,12 +1650,12 @@ impl Environment for Context<'_> {
                         _ => None,
                     })
                     .ok_or(expr::Error::Type("invalid schedule row"))?;
-                let income = if amount.unit() == Sym(0) && amount.number()?.is_zero() {
+                let income = if amount.unit() == Sym(0) && amount.is_zero() {
                     Money::ZERO
                 } else {
                     self.run
                         .convert(
-                            Quantity::new(amount.number()?, amount.unit()),
+                            Quantity::new(amount.money()?, amount.unit()),
                             schedule.unit(),
                             self.event.day,
                         )
@@ -1683,7 +1664,7 @@ impl Environment for Context<'_> {
                         ))?
                 };
                 let tax = schedule.tax(income).ok_or(expr::Error::Arithmetic)?;
-                Ok(Value::Number(tax.value, tax.unit))
+                Ok(self.amount(tax.value, tax.unit))
             }
             _ => self.parameter(name, args),
         }

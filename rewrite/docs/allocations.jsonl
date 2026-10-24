@@ -1,5 +1,5 @@
-{"allocations":3,"bytes_allocated":1240560,"elapsed_us":10761,"reallocations":0,"stage":"parse"}
-{"allocations":125,"bytes_allocated":6157341,"elapsed_us":42986,"reallocations":60,"stage":"compile"}
-{"allocations":19,"bytes_allocated":3375633,"elapsed_us":13730,"reallocations":0,"stage":"fold"}
-{"allocations":4,"bytes_allocated":1400,"elapsed_us":22,"reallocations":0,"stage":"balance_query"}
+{"allocations":3,"bytes_allocated":1240560,"elapsed_us":9245,"reallocations":0,"stage":"parse"}
+{"allocations":124,"bytes_allocated":6157277,"elapsed_us":21171,"reallocations":58,"stage":"compile"}
+{"allocations":19,"bytes_allocated":3415637,"elapsed_us":14911,"reallocations":0,"stage":"fold"}
+{"allocations":4,"bytes_allocated":1400,"elapsed_us":14,"reallocations":0,"stage":"balance_query"}
 {"live_parcels":2,"positions":2,"postings":10000,"rows":10000}

@@ -232,8 +232,8 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
     use crate::expr::Value;
     match term {
         Term::Expression(id) => accepts(book, range, book.expression_text(*id)),
-        Term::Value(Value::Number(_, unit)) => match range {
-            Range::Number | Range::Percent => *unit == Sym(0),
+        Term::Value(Value::Scalar(_)) => matches!(range, Range::Number | Range::Percent),
+        Term::Value(Value::Number(_, unit, _)) => match range {
             Range::Amount(expected) => {
                 book.commodities.contains_key(unit)
                     && expected.is_none_or(|expected| expected == *unit)
@@ -244,7 +244,9 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
         Term::Value(Value::Bool(_)) => matches!(range, Range::Bool),
         Term::Value(Value::Duration(_)) => matches!(range, Range::Span),
         Term::Value(Value::Age { .. } | Value::Schedule { .. }) => false,
-        Term::Value(Value::Name(name)) => accepts(book, range, book.text(*name)),
+        Term::Value(Value::Name(name) | Value::Unit(name, _)) => {
+            accepts(book, range, book.text(*name))
+        }
         Term::Value(Value::Empty) => false,
     }
 }

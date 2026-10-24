@@ -1,0 +1,11 @@
+{
+  "cases": 94,
+  "tables": 470,
+  "forecasts": 94,
+  "diagnostics": 94,
+  "complete_objects_equal": true,
+  "request_catalogue_sha256": "f563a99fd6cddd982d3f7df332ac5de61740487a17564bc4c25a7c0e9ca8b75b",
+  "native_jsonl_sha256": "c85f4350ddb54399a6f68773a4c733c0d26e1a4e580ae15d1695302ee656389c",
+  "wasm_jsonl_sha256": "62ac590bff59a433f7bd7434a328807bd1466ab4b459cf5252e3f58312dbb0ed",
+  "scope": "Merged main with canonical addresses, payment lifecycle, register notes and pure statement input. JSON objects compared in full; raw key order is not a byte-equality claim."
+}
