@@ -5,7 +5,7 @@ fn tokens_borrow_source_and_trivia_is_lossless() {
     let doc = Document::parse(text);
     assert!(doc.issues.is_empty());
     assert_eq!(doc.source, text);
-    for token in &doc.tokens {
+    for token in doc.tokens().iter() {
         assert_eq!(&text[token.span.range()], token.text);
     }
     assert_eq!(doc.roots().count(), 1);

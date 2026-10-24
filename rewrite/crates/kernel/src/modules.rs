@@ -10,7 +10,6 @@ use std::{
 pub struct Library {
     pub name: &'static str,
     text: &'static str,
-    syntax: OnceLock<Document<'static>>,
     source: OnceLock<Source>,
 }
 impl Library {
@@ -18,12 +17,11 @@ impl Library {
         Self {
             name,
             text,
-            syntax: OnceLock::new(),
             source: OnceLock::new(),
         }
     }
-    pub fn document(&self) -> &Document<'static> {
-        self.syntax.get_or_init(|| Document::parse(self.text))
+    pub fn document(&self) -> Document<'_> {
+        self.source().document()
     }
     pub fn source(&self) -> &Source {
         self.source
@@ -58,7 +56,7 @@ pub struct Closure<'a> {
 fn scope<'a>(doc: &Document<'a>) -> Option<&'a str> {
     doc.roots().find_map(|node| {
         let words = doc.words(node);
-        (words[0].text == "system")
+        (words.at(0).text == "system")
             .then(|| words.get(1).map(|t| t.text))
             .flatten()
     })
@@ -69,7 +67,7 @@ fn imports<'a: 'd, 'd>(
 ) -> impl Iterator<Item = (&'a str, Location)> + 'd {
     doc.roots().filter_map(move |node| {
         let words = doc.words(node);
-        (words[0].text == "use")
+        (words.at(0).text == "use")
             .then(|| {
                 words.get(1).map(|t| {
                     (
@@ -84,7 +82,7 @@ fn imports<'a: 'd, 'd>(
             .flatten()
     })
 }
-pub fn resolve<'a>(docs: &'a [Document<'a>]) -> Closure<'a> {
+pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
     let scopes: Vec<_> = docs.iter().map(scope).collect();
     let local: BTreeMap<_, _> = scopes
         .iter()
@@ -123,7 +121,7 @@ pub fn resolve<'a>(docs: &'a [Document<'a>]) -> Closure<'a> {
             result.scopes.push(Some(name));
             result.active.push(true);
             pending.extend(
-                imports(module.document(), file)
+                imports(&module.document(), file)
                     .map(|(child, location)| (Some(name), child, location)),
             );
         } else {

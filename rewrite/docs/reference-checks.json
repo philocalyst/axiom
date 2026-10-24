@@ -1,0 +1,391 @@
+{
+  "at": "2026-12-31",
+  "scope": "Reference JSON-lines check diagnostics",
+  "reference": "archived source; see PARITY.md for reference commit",
+  "projects": 17,
+  "clean_checks": 7,
+  "results": [
+    {
+      "project": "examples/02-household",
+      "exit_code": 1,
+      "errors": 1,
+      "diagnostics": {
+        "cannot-infer": 1,
+        "food": 1,
+        "missed-occurrence": 3,
+        "nonqualified-529-penalty": 1,
+        "pad": 1,
+        "purpose-of-its-own": 1,
+        "unchecked": 1
+      },
+      "samples": [
+        "`purpose` is what the flows with `scholarship` are for, not the grant's own `grant-purpose`",
+        "cannot infer the amount of this flow",
+        "checking is not checked against 10,646.20 USD",
+        "me: 681.00 USD in 2026-02 against a limit of 650.00 USD, over by 31.00 USD",
+        "34.94 USD owed to irs as nonqualified-529-penalty, due 2027-04-15"
+      ]
+    },
+    {
+      "project": "examples/04-freelancer",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "estimate-2-2025": 1,
+        "missed-occurrence": 1,
+        "overdue": 3
+      },
+      "samples": [
+        "estimated tax: second installment short: 2,400.00 USD in 2025 against a minimum of 4,600.00 USD, short by 2,200.00 USD",
+        "brightwave still owes 3,200.00 USD, 244 days past its due day 2026-05-01",
+        "orbit-labs still owes 6,000.00 USD, 266 days past its due day 2026-04-09",
+        "northpeak still owes 2,600.00 USD, 365 days past its due day 2025-12-31",
+        "`estimate-q2` was due on 2026-06-14 and no occurrence was written"
+      ]
+    },
+    {
+      "project": "examples/05-family",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "missed-occurrence": 8,
+        "nonqualified-529-penalty": 2,
+        "nonqualified-hsa-penalty": 1
+      },
+      "samples": [
+        "20.67 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "18.62 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "waived: 124.00 USD would be owed to irs as nonqualified-hsa-penalty",
+        "`mortgage-payment` was due 12 times since 2026-01-01 and no occurrence was written (the last on 2026-12-01)",
+        "`car-payment` was due 12 times since 2026-01-05 and no occurrence was written (the last on 2026-12-05)"
+      ]
+    },
+    {
+      "project": "examples/06-investor",
+      "exit_code": 1,
+      "errors": 3,
+      "diagnostics": {
+        "basis-end": 3
+      },
+      "samples": [
+        "a basis is derived, never moved: there is no `.basis`",
+        "a basis is derived, never moved: there is no `.basis`",
+        "a basis is derived, never moved: there is no `.basis`"
+      ]
+    },
+    {
+      "project": "examples/07-landlord",
+      "exit_code": 1,
+      "errors": 5,
+      "diagnostics": {
+        "assertion": 5,
+        "missed-occurrence": 2
+      },
+      "samples": [
+        "deposit-bank holds 0.00 USD, not 2,400.00 USD",
+        "deposits holds 0.00 USD, not 2,400.00 USD",
+        "bills holds 0.00 USD, not 14,200.00 USD",
+        "deposit-bank holds -2,400.00 USD, not 2,500.00 USD",
+        "deposits holds 0.00 USD, not 2,500.00 USD"
+      ]
+    },
+    {
+      "project": "examples/08-expat",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "fbar": 1
+      },
+      "samples": [
+        "foreign accounts passed 10,000 USD: file FinCEN 114 (FBAR) by April 15: 38,927.16 USD against a limit of 10,000.00 USD, over by 28,927.16 USD"
+      ]
+    },
+    {
+      "project": "examples/09-shared",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "overdue": 2,
+        "pad": 1
+      },
+      "samples": [
+        "accepted a gap on wallet",
+        "cleo still owes 50.00 USD, 418 days past its due day 2025-11-08",
+        "riley still owes 50.00 USD, 381 days past its due day 2025-12-15"
+      ]
+    },
+    {
+      "project": "examples/10-budgeter",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "dining": 2,
+        "fun": 1,
+        "missed-occurrence": 3,
+        "pad": 2
+      },
+      "samples": [
+        "me: 297.01 USD in 2025-10 against a limit of 120.00 USD, over by 177.01 USD",
+        "accepted a gap on checking",
+        "me: 163.17 USD in 2025-11 against a limit of 150.00 USD, over by 13.17 USD",
+        "me: 160.00 USD in 2025-12 against a limit of 150.00 USD, over by 10.00 USD",
+        "accepted a gap on wallet"
+      ]
+    },
+    {
+      "project": "examples/11-sam",
+      "exit_code": 1,
+      "errors": 9,
+      "diagnostics": {
+        "amount-precision": 3,
+        "assertion": 3,
+        "flow-shape": 1,
+        "loan-opening": 1,
+        "missed-occurrence": 8,
+        "overdue": 2,
+        "purpose-disagreement": 1,
+        "statement-lowering": 1
+      },
+      "samples": [
+        "`mortgage` opens owing 312,441.12 USD, what its terms say on 2026-01-01",
+        "this flow's purpose sources disagree",
+        "`1.62 VTI` has more decimals than VTI allows",
+        "a flow needs a named end and at least one leg",
+        "`1.66 VTI` has more decimals than VTI allows"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/01-agency",
+      "exit_code": 1,
+      "errors": 149,
+      "diagnostics": {
+        "ambiguous-kind": 20,
+        "ambiguous-name": 1,
+        "ambiguous-purpose": 9,
+        "assertion": 9,
+        "contract-occurrence-date": 66,
+        "duplicate-entity": 1,
+        "expected-end-of-line": 3,
+        "expected-pattern": 1,
+        "missed-occurrence": 17,
+        "mixed-case": 2,
+        "overdue": 13,
+        "purpose-parent": 3,
+        "sync-format": 1,
+        "type-mismatch": 7,
+        "unknown-institution": 3,
+        "unknown-kind": 1,
+        "unknown-property": 8,
+        "unknown-sync-line": 9,
+        "unknown-system": 5
+      },
+      "samples": [
+        "expected the end of the line, found `into`",
+        "expected the end of the line, found `into`",
+        "expected the end of the line, found `into`",
+        "a code is lowercase, but `^esd-2025-Q4` is not",
+        "a code is lowercase, but `^esd-2025-Q4` is not"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/02-family",
+      "exit_code": 1,
+      "errors": 130,
+      "diagnostics": {
+        "ambiguous-claim-reference": 1,
+        "ambiguous-name": 2,
+        "ambiguous-purpose": 4,
+        "assertion": 3,
+        "contract-occurrence-date": 62,
+        "duplicate-entity": 1,
+        "early-withdrawal": 1,
+        "expected-arrow": 13,
+        "expected-end-of-line": 3,
+        "expected-pattern": 1,
+        "loan-balance": 4,
+        "loan-opening": 1,
+        "nonqualified-529-penalty": 1,
+        "nonqualified-hsa-penalty": 2,
+        "type-mismatch": 3,
+        "unknown-contract-occurrence": 1,
+        "unknown-institution": 11,
+        "unknown-kind": 10,
+        "unknown-property": 1,
+        "unknown-purpose": 4,
+        "unknown-sync-line": 5,
+        "unknown-system": 1
+      },
+      "samples": [
+        "expected `->` or `<-`, found `owner`",
+        "expected `->` or `<-`, found `coverage`",
+        "expected `->` or `<-`, found `member`",
+        "expected `->` or `<-`, found `member`",
+        "expected `->` or `<-`, found `children`"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/03-triplex",
+      "exit_code": 1,
+      "errors": 65,
+      "diagnostics": {
+        "ambiguous-kind": 5,
+        "ambiguous-name": 2,
+        "ambiguous-purpose": 6,
+        "assertion": 7,
+        "clause-not-taken": 1,
+        "contract-date": 3,
+        "contract-occurrence-date": 25,
+        "expected-arrow": 1,
+        "expected-end-of-line": 1,
+        "loan-opening": 1,
+        "missed-occurrence": 1,
+        "unknown-institution": 2,
+        "unknown-kind": 3,
+        "unknown-property": 5,
+        "unknown-sync-line": 3,
+        "waiver-without-schedule": 1
+      },
+      "samples": [
+        "expected the end of the line, found `into`",
+        "an occurrence takes no `until` clause",
+        "expected `->` or `<-`, found `monthly`",
+        "a sync has no `csv` line",
+        "a sync has no `csv` line"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/04-nomad",
+      "exit_code": 1,
+      "errors": 82,
+      "diagnostics": {
+        "ambiguous-kind": 13,
+        "ambiguous-name": 1,
+        "ambiguous-purpose": 10,
+        "assertion": 1,
+        "contract-date": 1,
+        "contract-occurrence-date": 23,
+        "duplicate-entity": 1,
+        "expected-arrow": 3,
+        "expected-name": 1,
+        "expected-pattern": 1,
+        "flow-shape": 5,
+        "insufficient-holding": 1,
+        "kind-sort": 1,
+        "missed-occurrence": 8,
+        "no-price": 4,
+        "sync-format": 3,
+        "unknown-institution": 1,
+        "unknown-kind": 4,
+        "unknown-place": 1,
+        "unknown-property": 1,
+        "unknown-sync-line": 4,
+        "unknown-system": 2
+      },
+      "samples": [
+        "expected `->` or `<-`, found `lives`",
+        "expected `->` or `<-`, found `in`",
+        "expected `->` or `<-`, found `in`",
+        "expected the account it is paid from or into, such as `checking`, found `2026-01-05`",
+        "a sync has no `csv` line"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/05-budgeter",
+      "exit_code": 1,
+      "errors": 121,
+      "diagnostics": {
+        "ambiguous-kind": 4,
+        "ambiguous-name": 8,
+        "ambiguous-purpose": 38,
+        "assertion": 1,
+        "car": 1,
+        "clothing": 2,
+        "contract-occurrence-date": 28,
+        "duplicate-entity": 1,
+        "expected-arrow": 5,
+        "expected-verb": 1,
+        "kind-sort": 1,
+        "many-to-many": 1,
+        "missed-occurrence": 4,
+        "no-price": 1,
+        "purpose-parent": 1,
+        "sync-format": 1,
+        "unknown-cadence": 6,
+        "unknown-institution": 4,
+        "unknown-kind": 11,
+        "unknown-property": 2,
+        "unknown-purpose": 1,
+        "unknown-sync-line": 4,
+        "unknown-system": 2
+      },
+      "samples": [
+        "expected `->` or `<-`, found `dining`",
+        "expected `->` or `<-`, found `groceries`",
+        "expected `->` or `<-`, found `fun`",
+        "unknown cadence `for`",
+        "unknown cadence `for`"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/06-family-addresses",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "missed-occurrence": 8,
+        "nonqualified-529-penalty": 2,
+        "nonqualified-hsa-penalty": 1
+      },
+      "samples": [
+        "20.67 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "18.62 USD owed to irs as nonqualified-529-penalty, due 2026-04-15",
+        "waived: 124.00 USD would be owed to irs as nonqualified-hsa-penalty",
+        "`mortgage-payment` was due 12 times since 2026-01-01 and no occurrence was written (the last on 2026-12-01)",
+        "`car-payment` was due 12 times since 2026-01-05 and no occurrence was written (the last on 2026-12-05)"
+      ]
+    },
+    {
+      "project": "examples/explore-v5/07-relators/employer",
+      "exit_code": 0,
+      "errors": 0,
+      "diagnostics": {
+        "missed-occurrence": 1
+      },
+      "samples": [
+        "`alex-pay` was due 17 times since 2026-04-15 and no occurrence was written (the last on 2026-12-15)"
+      ]
+    },
+    {
+      "project": "examples/v4-sketch",
+      "exit_code": 1,
+      "errors": 87,
+      "diagnostics": {
+        "ambiguous-kind": 16,
+        "ambiguous-name": 2,
+        "ambiguous-purpose": 36,
+        "assertion": 4,
+        "contract-date": 1,
+        "contract-occurrence-date": 7,
+        "duplicate-purpose": 2,
+        "flow-shape": 1,
+        "law-trigger": 1,
+        "loan-opening": 1,
+        "missed-occurrence": 6,
+        "overdue": 2,
+        "purpose-parent": 1,
+        "statement-lowering": 1,
+        "unknown-entity": 1,
+        "unknown-institution": 4,
+        "unknown-kind": 1,
+        "unknown-property": 6,
+        "unknown-purpose": 3
+      },
+      "samples": [
+        "purpose `wages` is declared twice",
+        "purpose `tax-paid` is declared twice",
+        "there is no purpose `business-income`",
+        "`food` could be either of these purposes",
+        "`food` could be either of these purposes"
+      ]
+    }
+  ]
+}

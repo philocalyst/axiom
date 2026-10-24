@@ -5,15 +5,15 @@ Executed on 2026-10-24 (UTC) with Rust/Cargo 1.99.1, Node 24.19.0, npm 11.9.0 an
 | Check | Result |
 |---|---|
 | Reference release workspace tests | 1,391 passed; 21 ignored; zero failed |
-| Rewrite `cargo test --workspace --all-targets --locked` | 241 passed; zero failed |
-| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 224 passed; zero failed |
+| Rewrite `cargo test --workspace --all-targets --locked` | 245 passed; zero failed |
+| Serial kernel `cargo test -p axiom-kernel --no-default-features --locked` | 227 passed; zero failed |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
 | Rust formatting | Passed |
 | Release SIMD WASM, wasm-bindgen and Vite | Passed |
 | JavaScript and actual WASM tests | 6 passed |
 | Native/WASM comparison | 101 complete query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs equal |
 | Chromium | WASM worker, read-only modules, editing, continuous zoom, register, recognition and forecasting exercised |
-| Unchanged reference example checks | **6 of 17 clean**; this is not output parity |
+| Unchanged example checks | Rewrite **6 of 17 clean**; actual reference **7 of 17 clean**, five shared; this is not output parity |
 
 The suites cover exact conservation, independent rational allocation oracles, temporal precedence, compiled parameter versions, literal versus occurrence-bound split amounts, owner/household attribution, dated governance, real closing days, dependency cycles, ordered legal instructions, conditional obligations, deferred derived flows, grant permission probes, statement windows, accepted gaps, market revaluation, per-lot holding periods and gains, past/future/partial wash-sale matches, pending settlement/inference, claim aliases/write-offs, economic holdings and residual histories, two-owner settlement, nearest due-day matching and joint deadline/grace discovery, annual/weekday landings, borrowed report ownership, loan reconstruction and forecast rollback. The continuation oracle repeatedly compares the full fold with reused branches, including histories, provenance, matched replacements, adjustments, pending state, claims and outputs. A branch adding an account cannot alias its parent's first claim-history row. Reused asset branches restore both component and parcel basis and repeat terminal disposal correctly.
 
@@ -39,18 +39,18 @@ For browser smoke, start Vite, then run `npm --prefix web run test:browser`. `AX
 
 ## Allocations and size
 
-The allocation artifact measures the typed-history, immutable-snapshot and expected-loan checkpoint. This transfer fixture contains no loans; its compile storage therefore does not measure expected schedules. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
+The allocation artifact measures the shared source syntax, compact nodes and monotone progress checkpoint. This transfer fixture contains no contracts; it therefore does not measure expected schedules or progress state. The fixture has 10,000 coded one-cent transfers, two accounts, two live cash parcels and 10,000 required postings. Timings include allocator instrumentation and are not production throughput.
 
 | Stage | Allocations | Reallocations | Bytes allocated | Elapsed µs |
 |---|---:|---:|---:|---:|
-| parse | 3 | 0 | 3,121,312 | 18,119 |
-| compile | 127 | 60 | 8,038,125 | 54,127 |
-| fold | 19 | 0 | 3,375,633 | 26,873 |
-| balance_query | 4 | 0 | 1,400 | 5 |
+| parse | 3 | 0 | 1,240,560 | 10,761 |
+| compile | 125 | 60 | 6,157,341 | 42,986 |
+| fold | 19 | 0 | 3,375,633 | 13,730 |
+| balance_query | 4 | 0 | 1,400 | 22 |
 
 Raw measurements are in `allocations.jsonl`. Borrowing reduced this balance query from 11 allocations in the prior checkpoint to four while adding legal-owner and holding-kind columns. Its grouping and larger result consume more bytes, and no query-speed improvement is claimed. `semantic-allocations.jsonl` records **zero allocations and reallocations** for 100,000 temporal reads, rounded projections, three-way weighted allocations, multi-code clones, compiled schedule reads, conserved flow bindings, straight-line windows and economic-holdings valuations. Extreme BigInt paths, syntax arenas, outputs, diagnostics, edits and reports allocate. The 4,096-identical-path probe uses `examples/temporal.ax`; its required fold and outputs depend on that fixture.
 
-`source-size.json` measures production Rust at **17,958 physical / 17,579 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
+`source-size.json` measures production Rust at **18,373 physical / 17,963 nonblank, non-line-comment lines**, including CLI and LSP, plus 1,165 browser-source lines and 1,437 bundled-system source lines (657 nonblank/noncomment). Integration tests and fixture data are separate; inline unit tests are conservatively included in production. This smaller size does not establish the requested reduction at equal features.
 
 Expression handles remove runtime program-key lookup while retaining lazy invalid programs and caller-scoped nested property evaluation. Posting passes validated amounts directly to law selection; evaluator contexts borrow their invocation frame. Three complete retained Run dumps remain byte-identical after posting/context, lineage and component-occasion consolidation; `core-state-comparison.json` records input scope and hashes. A component attribution test checks that counts, obligations and consumption share distinct causes across service periods. These equivalence checks compare rewrite versions, not the Claude reference.
 
@@ -65,6 +65,12 @@ The [dense contract index](spikes/dense-contracts.md) replaces repeated source-o
 The [bound-read expression spike](spikes/rejected-read-binding.md) was rejected. It added 144 production lines for mixed whole-book fold changes between −3.6% and +2.7%, despite passing its complete-state and cross-host comparisons. Those changes are absent from the shipping kernel; the sources and raw paired measurements are retained.
 
 The [loan arena iteration](spikes/loan-arena.md) preserves all rows and amortization arithmetic while compiling authored principal inputs once. Three alternating release process pairs on the 128-loan/1,000-compound fixture measure 48.259 → 4.578 ms, 2,607 → 2,332 compile allocations and 1,829,086 → 1,823,110 retained bytes. No-loan allocation counts/bytes and all 14 cases' run counters are unchanged; small timing cases are mixed. The change adds 72 production lines. Its independent evidence includes 30 books with 180 complete Run comparisons, and 56 actual native/WASM cases with 280 tables, forecasts and diagnostics. This exceeds the root's separate 101-table smoke scope without claiming complete language parity.
+
+The [source-owned syntax migration](spikes/span-source-cache.md) replaces 32-byte tokens with 12-byte span lexemes and shares one lazy parse across cold Source clones, snapshots, LSP work and unchanged reloads. Its frozen 56-byte-Node experiment has 22.6–23.6% lower warm multi-file compile medians and 17.8–20.2% lower preview medians, with cold regressions and tiny-book regressions explicitly reported. Nine retained snapshots and materialized Runs add 2.0–2.6% live allocator storage on the large multi-file books and 18.3% on the single 10k file. Caches retain more data; these are not RSS or peak-memory measurements. The full 174-line production migration, 1,008-file parser corpus, real cache lifecycle tests and source reproduction bundle are archived.
+
+The separate [bounded-node iteration](spikes/compact-nodes.md) uses the existing source-byte limit to halve native Node storage, 56 → 28 bytes, without adding a format limit. On the 10,004-node fixture it saves another 280,112 parse/cold-compile allocation bytes; warm compilation's allocations are identical because it already reuses syntax. The combined root parse now allocates 1,240,560 bytes versus the original 3,121,312, a 60.3% reduction, still three allocations. Actual native/WASM assembly and all 1,008 normalized parser cases are retained. Wasm saves four bytes per Node; timing changes are noise-level.
+
+The [monotone missed-summary iteration](spikes/missed-progress.md) removes the per-contract scan of every kept occurrence. Its independently pinned 12,000-contract/12,000-Keep whole fold improves 104.930 → 40.944 ms, while the recurring case improves 27.518 → 22.218 ms and claim-heavy measurements are mixed. State costs another 16 bytes per contract per live Fold, with unchanged allocation-call counts, unchanged Undo size and unchanged returned Run retention. It adds 18 production lines. Two distinct observation-window counterexamples and reused rollback branches preserve existing claims and diagnostics; 110 complete artifact files match the baseline.
 
 ## Removing repeated forecast work
 

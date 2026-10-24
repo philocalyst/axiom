@@ -145,13 +145,13 @@ fn run() -> Result<()> {
     if let Command::Fmt { check } = cli.command {
         let mut changed = 0;
         for source in &snapshot.book().sources {
-            let formatted = project::format(&source.text);
-            if formatted != source.text.as_ref() {
+            let formatted = project::format(source.text());
+            if formatted != source.text() {
                 changed += 1;
                 if !check {
                     project::write_checked(
-                        &project::source_path(&cli.project, &source.path),
-                        &source.text,
+                        &project::source_path(&cli.project, source.path()),
+                        source.text(),
                         &formatted,
                     )?;
                 }

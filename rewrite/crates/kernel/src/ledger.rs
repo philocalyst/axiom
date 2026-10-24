@@ -829,7 +829,7 @@ enum Undo {
     Loan(Sym, Option<LoanState>),
     Check(PositionKey, Option<reconciliation::LastCheck>),
     Carry(Anchor, Option<PendingCarry>),
-    Promise(usize, Option<Day>),
+    Promise(usize, PromiseProgress),
     AssetPart(usize, AssetPart),
 }
 #[derive(Clone, Copy)]
@@ -853,6 +853,14 @@ struct Checkpoint {
     asset_parts: usize,
     consumptions: usize,
 }
+/// Adjudicated occurrences are immutable: a later accepted keep cannot select
+/// a due at or behind the frontier. Diagnostics retain only the missed prefix.
+#[derive(Clone, Copy, Default)]
+struct PromiseProgress {
+    through: Option<Day>,
+    missed: usize,
+    first: Option<Day>,
+}
 #[derive(Clone)]
 struct Fold<'b> {
     book: &'b Book,
@@ -865,7 +873,7 @@ struct Fold<'b> {
     checks: BTreeMap<PositionKey, reconciliation::LastCheck>,
     unsolved: BTreeMap<PositionKey, (Day, Location)>,
     /// Every occurrence up to this frontier has been adjudicated once.
-    frontiers: Vec<Option<Day>>,
+    progress: Vec<PromiseProgress>,
     undo: Vec<Undo>,
 }
 fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
@@ -929,7 +937,7 @@ pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans:
     let (mut fold, resolved) = prepare(book, at, additional, None);
     let authored = resolved.as_deref().unwrap_or(&book.events);
     fold.advance(merge_events(authored, additional), at, plans, false);
-    fold.monitor(at);
+    fold.monitor();
     fold.freeze();
     fold.run
 }
@@ -978,7 +986,7 @@ fn prepare<'b>(
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
-        frontiers: vec![None; book.promises.len()],
+        progress: vec![PromiseProgress::default(); book.promises.len()],
         undo: Vec::with_capacity(32),
     };
     let (agenda, diagnostics) = calendar::Agenda::compile(book, additional, at);
@@ -1080,7 +1088,7 @@ impl<'b> Continuation<'b> {
             true,
             true,
         );
-        self.fold.monitor(at);
+        self.fold.monitor();
         self.fold.freeze();
         let value = read(&self.fold.run);
         // Return the moved branch tape before undo truncates it, retaining its
@@ -1192,7 +1200,7 @@ impl Fold<'_> {
                         self.run.loans.remove(&name);
                     }
                 }
-                Undo::Promise(index, value) => self.frontiers[index] = value,
+                Undo::Promise(index, value) => self.progress[index] = value,
                 Undo::AssetPart(index, value) => self.run.asset_parts[index] = value,
                 Undo::Tally(key, value) => {
                     if let Some(value) = value {
@@ -2503,22 +2511,45 @@ impl Fold<'_> {
         found: Day,
         kept: bool,
     ) -> Result<(), Fault> {
-        let previous = self.frontiers[promise];
-        if previous.is_some_and(|previous| previous >= due) {
+        let previous = self.progress[promise];
+        if previous.through.is_some_and(|previous| previous >= due) {
             return Ok(());
         }
         let book = self.book;
         let terms = &book.promises[promise];
-        let from = previous
+        let claim_from = previous
+            .through
             .and_then(|day| day.add_days(1))
             .unwrap_or_else(|| book.observation_start().unwrap_or(found).max(terms.start));
+        // A reconstructed loan can start diagnostics before the first cash
+        // observation. Conversely, a forecast with no observations starts its
+        // diagnostics at the final horizon. Neither changes the claim window.
+        let monitor_from = self
+            .agenda
+            .observation_start
+            .unwrap_or(self.run.at)
+            .max(terms.start);
+        let from = if previous.through.is_none() {
+            claim_from.min(monitor_from)
+        } else {
+            claim_from
+        };
+        let mut next = previous;
         for owed in book.occurrence_days(terms, from, due) {
-            if !(kept && owed == due) && terms.incoming && terms.deadline.is_some() {
+            if kept && owed == due {
+                continue;
+            }
+            if owed >= monitor_from {
+                next.missed += 1;
+                next.first.get_or_insert(owed);
+            }
+            if owed >= claim_from && terms.incoming && terms.deadline.is_some() {
                 self.claim_missed(promise, owed, found)?;
             }
         }
+        next.through = Some(due);
         self.undo.push(Undo::Promise(promise, previous));
-        self.frontiers[promise] = Some(due);
+        self.progress[promise] = next;
         Ok(())
     }
     fn claim_missed(&mut self, promise: usize, due: Day, found: Day) -> Result<(), Fault> {
@@ -2552,37 +2583,24 @@ impl Fold<'_> {
         );
         Ok(())
     }
-    fn monitor(&mut self, at: Day) {
+    fn monitor(&mut self) {
+        let at = self.run.at;
         self.expire_carries(at);
         let start = self.agenda.observation_start.unwrap_or(at);
         for (index, p) in self.book.promises.iter().enumerate() {
-            let from = if p.start == Day::MIN {
-                start
-            } else {
-                p.start.max(start)
-            };
-            let mut occurrences = self
-                .run
-                .kept
-                .iter()
-                .filter(|kept| kept.contract == p.name)
-                .peekable();
-            let mut missed = 0;
-            let mut since = None;
+            let progress = self.progress[index];
+            let from = progress
+                .through
+                .map_or(start, |day| day.add_days(1).unwrap_or(Day::MAX))
+                .max(start)
+                .max(p.start);
+            let mut missed = progress.missed;
+            let mut since = progress.first;
             for due in self.book.occurrence_days(p, from, at) {
-                if !self.frontiers[index].is_some_and(|last| due <= last)
-                    && !p.missed_on(due).is_some_and(|found| found <= at)
-                {
-                    continue;
+                if p.missed_on(due).is_some_and(|found| found <= at) {
+                    missed += 1;
+                    since.get_or_insert(due);
                 }
-                while occurrences.peek().is_some_and(|kept| kept.due < due) {
-                    occurrences.next();
-                }
-                if occurrences.peek().is_some_and(|kept| kept.due == due) {
-                    continue;
-                }
-                missed += 1;
-                since.get_or_insert(due);
             }
             if missed > 0 {
                 self.run.diagnostics.push(
@@ -2835,6 +2853,100 @@ mod continuation_tests {
                 continuation.with_events(&branch, observable),
                 expected,
                 "improvement cost {cost}"
+            );
+        }
+    }
+    #[test]
+    fn missed_monitor_and_claim_windows_remain_independent_without_source_facts() {
+        for loan in [false, true] {
+            let terms = if loan {
+                "contract mortgage with lender\n  loan 300 USD on 2026-01-01 at 0% over 3m\n  monthly on 1 from checking\n"
+            } else {
+                ""
+            };
+            let source = format!(
+                "account checking : bank\n{terms}contract rent with tenant\n  100 USD monthly on 1 into checking\n  from 2026-01-01\n  grace 60d\n  due 1d\n2026-03-01 rent\n2026-03-01 rent\n"
+            );
+            let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+            assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+            let program = std::mem::take(&mut book.events);
+            assert_eq!(book.observation_start(), None);
+            for horizon in ["2026-03-02", "2026-03-31", "2026-04-02"] {
+                let at = day(horizon);
+                let expected = evaluate_events(&book, at, &program, true);
+                let rent = book
+                    .promises
+                    .iter()
+                    .find(|p| book.text(p.name) == "rent")
+                    .unwrap();
+                let misses: Vec<_> = expected
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == Code::Missed && d.location == rent.location)
+                    .collect();
+                if horizon == "2026-03-02" {
+                    assert_eq!(misses.len(), usize::from(loan));
+                    if loan {
+                        assert!(
+                            misses[0]
+                                .message
+                                .contains("2 missed occurrences since 2026-01-01")
+                        );
+                    }
+                    assert!(
+                        expected.claims.is_empty(),
+                        "diagnostic prefix must not create receivables"
+                    );
+                }
+                for cutoff in ["2025-12-31", "2026-02-28"] {
+                    let mut continuation = Continuation::new(&book, day(cutoff), at, &program);
+                    for branch in [&program[..], &program[..0], &program[..1], &program[..]] {
+                        let replay = evaluate_events(&book, at, branch, true);
+                        assert_eq!(
+                            continuation.with_events(branch, observable),
+                            observable(&replay),
+                            "loan={loan}, at={at}, cutoff={cutoff}, keeps={}",
+                            branch.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn missed_progress_rewinds_after_rejected_keep_and_reused_branches() {
+        let source = "account checking : bank\ncontract rent with landlord\n  100 USD monthly on 1 into checking\n  from 2026-01-01\n  grace 60d\nopening 2026-01-01\n  checking 10000 USD\n2026-03-01 rent\n2026-03-01 rent\n2026-04-01 rent\n";
+        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        let split = book.events.partition_point(|e| e.day <= day("2026-01-31"));
+        let program: Vec<_> = book.events.drain(split..).collect();
+        let mut branch = Continuation::new(&book, day("2026-01-31"), day("2026-04-02"), &program);
+        for amount in [100, 1000, 100, 1000, 100] {
+            let mut extra = program.clone();
+            // A missing foreign price rejects the post after adjudication.
+            // The next keep must recover the earlier frontier exactly once.
+            extra[0].quantity = Some(Quantity::new(
+                Money::from(amount),
+                if amount == 1000 {
+                    book.names.get("EUR").unwrap()
+                } else {
+                    book.base
+                },
+            ));
+            let expected = evaluate_events(&book, day("2026-04-02"), &extra, true);
+            assert_eq!(
+                branch.with_events(&extra, observable),
+                observable(&expected)
+            );
+            assert_eq!(expected.kept.len(), if amount == 1000 { 2 } else { 3 });
+            assert_eq!(
+                expected
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == Code::MissingPrice)
+                    .count(),
+                usize::from(amount == 1000)
             );
         }
     }

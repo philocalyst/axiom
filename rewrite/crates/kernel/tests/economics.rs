@@ -226,7 +226,7 @@ fn edits_are_atomic_versioned_and_undoable() {
     assert_ne!(change.before, change.after);
     assert!(session.apply(original.revision(), &[]).is_err());
     assert_eq!(
-        original.book().sources[0].text.as_ref(),
+        original.book().sources[0].text(),
         "account checking : bank\n"
     );
     assert!(session.undo());

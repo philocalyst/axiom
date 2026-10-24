@@ -46,7 +46,7 @@ impl Snapshot {
     pub fn preview(&self, path: &str, text: &str) -> Self {
         let mut sources = self.book.sources.clone();
         let name = path.to_string();
-        sources.retain(|s| s.path != name);
+        sources.retain(|s| s.path() != name);
         sources.push(Source::new(name, text));
         Self::new(sources, self.at)
     }
@@ -101,9 +101,8 @@ impl Session {
             let source = sources
                 .get_mut(file as usize)
                 .ok_or(EditError::Invalid("unknown file"))?;
-            source.text = axiom_syntax::apply(&source.text, &edits)
-                .map_err(EditError::Invalid)?
-                .into();
+            source
+                .set_text(axiom_syntax::apply(source.text(), &edits).map_err(EditError::Invalid)?);
         }
         let next = Snapshot::new(sources, self.current.at);
         if next
@@ -121,8 +120,8 @@ impl Session {
     pub fn replace(&mut self, path: &str, text: impl Into<Arc<str>>) -> Change {
         let mut sources = self.current.book.sources.clone();
         let text = text.into();
-        if let Some(source) = sources.iter_mut().find(|s| s.path == path) {
-            source.text = text;
+        if let Some(source) = sources.iter_mut().find(|s| s.path() == path) {
+            source.set_text(text);
         } else {
             sources.push(Source::new(path, text));
         }
@@ -133,14 +132,17 @@ impl Session {
     pub fn replace_buffer(&mut self, path: &str, text: impl Into<Arc<str>>) {
         let mut sources = self.current.book.sources.clone();
         let text = text.into();
-        if let Some(source) = sources.iter_mut().find(|s| s.path == path) {
-            source.text = text;
+        if let Some(source) = sources.iter_mut().find(|s| s.path() == path) {
+            source.set_text(text);
         } else {
             sources.push(Source::new(path, text));
         }
         self.reload(sources);
     }
-    pub fn reload(&mut self, sources: Vec<Source>) {
+    pub fn reload(&mut self, mut sources: Vec<Source>) {
+        for source in &mut sources {
+            source.reuse_from(&self.current.book.sources);
+        }
         self.current = Arc::new(Snapshot::new(sources, self.current.at));
         self.undo.clear();
         self.redo.clear();
@@ -150,9 +152,7 @@ impl Session {
         let mut unique = BTreeMap::new();
         for event in &next.book.events {
             let key = (
-                next.book.sources[event.location.file as usize]
-                    .path
-                    .as_str(),
+                next.book.sources[event.location.file as usize].path(),
                 event.day,
                 event.action,
                 next.book.text(event.from),
@@ -172,9 +172,7 @@ impl Session {
                     return Some((old.anchor, old.anchor));
                 }
                 let key = (
-                    self.current.book.sources[old.location.file as usize]
-                        .path
-                        .as_str(),
+                    self.current.book.sources[old.location.file as usize].path(),
                     old.day,
                     old.action,
                     self.current.book.text(old.from),

@@ -94,17 +94,52 @@ impl Names {
             })
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Source {
-    pub path: String,
-    pub text: Arc<str>,
+    path: Arc<str>,
+    #[serde(rename = "text")]
+    data: Arc<axiom_syntax::OwnedDocument>,
 }
 impl Source {
-    pub fn new(path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
+    pub fn new(path: impl Into<Arc<str>>, text: impl Into<Arc<str>>) -> Self {
         Self {
             path: path.into(),
-            text: text.into(),
+            data: Arc::new(axiom_syntax::OwnedDocument::new(text.into())),
         }
+    }
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+    pub fn text(&self) -> &str {
+        self.data.source()
+    }
+    pub fn document(&self) -> axiom_syntax::Document<'_> {
+        self.data.view()
+    }
+    pub fn with_text(&self, text: impl Into<Arc<str>>) -> Self {
+        Self::new(Arc::clone(&self.path), text)
+    }
+    pub fn set_text(&mut self, text: impl Into<Arc<str>>) {
+        let text = text.into();
+        if self.text() != text.as_ref() {
+            self.data = Arc::new(axiom_syntax::OwnedDocument::new(text));
+        }
+    }
+    /// Reuse a matching owner from sources sorted by path, including its lazy parse.
+    pub fn reuse_from(&mut self, previous: &[Self]) {
+        if let Ok(at) = previous.binary_search_by(|old| old.path().cmp(self.path()))
+            && previous[at].text() == self.text()
+        {
+            *self = previous[at].clone();
+        }
+    }
+}
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Source")
+            .field("path", &self.path())
+            .field("text", &self.text())
+            .finish()
     }
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -1100,8 +1135,8 @@ impl Book {
         for source in &self.sources {
             hash.update(&(source.path.len() as u64).to_le_bytes());
             hash.update(source.path.as_bytes());
-            hash.update(&(source.text.len() as u64).to_le_bytes());
-            hash.update(source.text.as_bytes());
+            hash.update(&(source.text().len() as u64).to_le_bytes());
+            hash.update(source.text().as_bytes());
         }
         hash.finalize().to_hex().to_string()
     }

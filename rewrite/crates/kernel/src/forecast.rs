@@ -171,7 +171,12 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         snapshot.book()
     } else {
         let mut sources = snapshot.book().sources.clone();
-        sources.retain(|s| !spec.scenarios.iter().any(|overlay| overlay.path == s.path));
+        sources.retain(|s| {
+            !spec
+                .scenarios
+                .iter()
+                .any(|overlay| overlay.path() == s.path())
+        });
         sources.extend(spec.scenarios.clone());
         scenario = crate::compile(sources);
         &scenario

@@ -250,7 +250,7 @@ fn shipped_modules_are_cached_read_only_sources_with_real_declarations() {
             .formats
             .contains_key(&first.book().names.get("ofx").unwrap())
     );
-    assert_eq!(first.book().source(1).unwrap().path, "@systems/std.ax");
+    assert_eq!(first.book().source(1).unwrap().path(), "@systems/std.ax");
     let second = snapshot("use std\naccount checking : bank\n");
     assert!(std::ptr::eq(
         first.book().libraries[0],

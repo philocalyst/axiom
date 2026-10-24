@@ -1,0 +1,487 @@
+[
+  {
+    "case": "freelancer",
+    "baseline": {
+      "cold_compile": {
+        "allocations": 2125,
+        "bytes_allocated": 1046840,
+        "bytes_deallocated": 455410,
+        "live_bytes": 591430,
+        "reallocations": 284
+      },
+      "edited_path": "tax.ax",
+      "fold": {
+        "allocations": 46,
+        "bytes_allocated": 293566,
+        "bytes_deallocated": 14864,
+        "live_bytes": 278702,
+        "reallocations": 34
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 7893156,
+        "live_bytes": -7893156,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 19573,
+        "bytes_allocated": 12209574,
+        "bytes_deallocated": 4316418,
+        "live_bytes": 7893156,
+        "reallocations": 2878
+      },
+      "preview_compile": {
+        "allocations": 2128,
+        "bytes_allocated": 1052190,
+        "bytes_deallocated": 455416,
+        "live_bytes": 596774,
+        "reallocations": 284
+      },
+      "sources": 21,
+      "text_bytes": 51626,
+      "warm_compile": {
+        "allocations": 2125,
+        "bytes_allocated": 1046840,
+        "bytes_deallocated": 455410,
+        "live_bytes": 591430,
+        "reallocations": 284
+      }
+    },
+    "candidate": {
+      "cold_compile": {
+        "allocations": 2145,
+        "bytes_allocated": 899439,
+        "bytes_deallocated": 195698,
+        "live_bytes": 703741,
+        "reallocations": 285
+      },
+      "edited_path": "tax.ax",
+      "fold": {
+        "allocations": 46,
+        "bytes_allocated": 293566,
+        "bytes_deallocated": 14864,
+        "live_bytes": 278702,
+        "reallocations": 34
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 8051027,
+        "live_bytes": -8051027,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 18953,
+        "bytes_allocated": 10019797,
+        "bytes_deallocated": 1968770,
+        "live_bytes": 8051027,
+        "reallocations": 2887
+      },
+      "preview_compile": {
+        "allocations": 2048,
+        "bytes_allocated": 796893,
+        "bytes_deallocated": 194424,
+        "live_bytes": 602469,
+        "reallocations": 285
+      },
+      "sources": 21,
+      "text_bytes": 51626,
+      "warm_compile": {
+        "allocations": 2040,
+        "bytes_allocated": 785111,
+        "bytes_deallocated": 194354,
+        "live_bytes": 590757,
+        "reallocations": 285
+      }
+    }
+  },
+  {
+    "case": "expat",
+    "baseline": {
+      "cold_compile": {
+        "allocations": 2392,
+        "bytes_allocated": 1033492,
+        "bytes_deallocated": 445871,
+        "live_bytes": 587621,
+        "reallocations": 338
+      },
+      "edited_path": "accounts.ax",
+      "fold": {
+        "allocations": 42,
+        "bytes_allocated": 231112,
+        "bytes_deallocated": 13336,
+        "live_bytes": 217776,
+        "reallocations": 31
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 7330253,
+        "live_bytes": -7330253,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 21940,
+        "bytes_allocated": 11586484,
+        "bytes_deallocated": 4256231,
+        "live_bytes": 7330253,
+        "reallocations": 3337
+      },
+      "preview_compile": {
+        "allocations": 2395,
+        "bytes_allocated": 1041311,
+        "bytes_deallocated": 445882,
+        "live_bytes": 595429,
+        "reallocations": 338
+      },
+      "sources": 19,
+      "text_bytes": 41372,
+      "warm_compile": {
+        "allocations": 2392,
+        "bytes_allocated": 1033492,
+        "bytes_deallocated": 445871,
+        "live_bytes": 587621,
+        "reallocations": 338
+      }
+    },
+    "candidate": {
+      "cold_compile": {
+        "allocations": 2410,
+        "bytes_allocated": 898324,
+        "bytes_deallocated": 215951,
+        "live_bytes": 682373,
+        "reallocations": 339
+      },
+      "edited_path": "accounts.ax",
+      "fold": {
+        "allocations": 42,
+        "bytes_allocated": 231112,
+        "bytes_deallocated": 13336,
+        "live_bytes": 217776,
+        "reallocations": 31
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 7522221,
+        "live_bytes": -7522221,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 21382,
+        "bytes_allocated": 9699956,
+        "bytes_deallocated": 2177735,
+        "live_bytes": 7522221,
+        "reallocations": 3346
+      },
+      "preview_compile": {
+        "allocations": 2323,
+        "bytes_allocated": 822391,
+        "bytes_deallocated": 214810,
+        "live_bytes": 607581,
+        "reallocations": 339
+      },
+      "sources": 19,
+      "text_bytes": 41372,
+      "warm_compile": {
+        "allocations": 2315,
+        "bytes_allocated": 801748,
+        "bytes_deallocated": 214735,
+        "live_bytes": 587013,
+        "reallocations": 339
+      }
+    }
+  },
+  {
+    "case": "employer",
+    "baseline": {
+      "cold_compile": {
+        "allocations": 1800,
+        "bytes_allocated": 500225,
+        "bytes_deallocated": 194357,
+        "live_bytes": 305868,
+        "reallocations": 256
+      },
+      "edited_path": "kinds.ax",
+      "fold": {
+        "allocations": 28,
+        "bytes_allocated": 31558,
+        "bytes_deallocated": 7776,
+        "live_bytes": 23782,
+        "reallocations": 10
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 3001170,
+        "live_bytes": -3001170,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 16486,
+        "bytes_allocated": 4848991,
+        "bytes_deallocated": 1847821,
+        "live_bytes": 3001170,
+        "reallocations": 2410
+      },
+      "preview_compile": {
+        "allocations": 1803,
+        "bytes_allocated": 502121,
+        "bytes_deallocated": 194365,
+        "live_bytes": 307756,
+        "reallocations": 256
+      },
+      "sources": 5,
+      "text_bytes": 3599,
+      "warm_compile": {
+        "allocations": 1800,
+        "bytes_allocated": 500225,
+        "bytes_deallocated": 194357,
+        "live_bytes": 305868,
+        "reallocations": 256
+      }
+    },
+    "candidate": {
+      "cold_compile": {
+        "allocations": 1804,
+        "bytes_allocated": 462456,
+        "bytes_deallocated": 148717,
+        "live_bytes": 313739,
+        "reallocations": 257
+      },
+      "edited_path": "kinds.ax",
+      "fold": {
+        "allocations": 28,
+        "bytes_allocated": 31558,
+        "bytes_deallocated": 7776,
+        "live_bytes": 23782,
+        "reallocations": 10
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 3021257,
+        "live_bytes": -3021257,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 16362,
+        "bytes_allocated": 4456270,
+        "bytes_deallocated": 1435013,
+        "live_bytes": 3021257,
+        "reallocations": 2419
+      },
+      "preview_compile": {
+        "allocations": 1787,
+        "bytes_allocated": 457752,
+        "bytes_deallocated": 148469,
+        "live_bytes": 309283,
+        "reallocations": 257
+      },
+      "sources": 5,
+      "text_bytes": 3599,
+      "warm_compile": {
+        "allocations": 1779,
+        "bytes_allocated": 454136,
+        "bytes_deallocated": 148397,
+        "live_bytes": 305739,
+        "reallocations": 257
+      }
+    }
+  },
+  {
+    "case": "asset-parts",
+    "baseline": {
+      "cold_compile": {
+        "allocations": 881,
+        "bytes_allocated": 218745,
+        "bytes_deallocated": 73595,
+        "live_bytes": 145150,
+        "reallocations": 76
+      },
+      "edited_path": "asset-parts.ax",
+      "fold": {
+        "allocations": 38,
+        "bytes_allocated": 13323,
+        "bytes_deallocated": 8119,
+        "live_bytes": 5204,
+        "reallocations": 2
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 1378738,
+        "live_bytes": -1378738,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 8305,
+        "bytes_allocated": 2125268,
+        "bytes_deallocated": 746530,
+        "live_bytes": 1378738,
+        "reallocations": 718
+      },
+      "preview_compile": {
+        "allocations": 884,
+        "bytes_allocated": 219551,
+        "bytes_deallocated": 73609,
+        "live_bytes": 145942,
+        "reallocations": 76
+      },
+      "sources": 1,
+      "text_bytes": 687,
+      "warm_compile": {
+        "allocations": 881,
+        "bytes_allocated": 218745,
+        "bytes_deallocated": 73595,
+        "live_bytes": 145150,
+        "reallocations": 76
+      }
+    },
+    "candidate": {
+      "cold_compile": {
+        "allocations": 881,
+        "bytes_allocated": 206147,
+        "bytes_deallocated": 57387,
+        "live_bytes": 148760,
+        "reallocations": 77
+      },
+      "edited_path": "asset-parts.ax",
+      "fold": {
+        "allocations": 38,
+        "bytes_allocated": 13323,
+        "bytes_deallocated": 8119,
+        "live_bytes": 5204,
+        "reallocations": 2
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 1411228,
+        "live_bytes": -1411228,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 8305,
+        "bytes_allocated": 2011886,
+        "bytes_deallocated": 600658,
+        "live_bytes": 1411228,
+        "reallocations": 727
+      },
+      "preview_compile": {
+        "allocations": 884,
+        "bytes_allocated": 206953,
+        "bytes_deallocated": 57401,
+        "live_bytes": 149552,
+        "reallocations": 77
+      },
+      "sources": 1,
+      "text_bytes": 687,
+      "warm_compile": {
+        "allocations": 876,
+        "bytes_allocated": 202443,
+        "bytes_deallocated": 57323,
+        "live_bytes": 145120,
+        "reallocations": 77
+      }
+    }
+  },
+  {
+    "case": "profile-10000",
+    "baseline": {
+      "cold_compile": {
+        "allocations": 127,
+        "bytes_allocated": 8037869,
+        "bytes_deallocated": 3590197,
+        "live_bytes": 4447672,
+        "reallocations": 60
+      },
+      "edited_path": "profile-10000.ax",
+      "fold": {
+        "allocations": 19,
+        "bytes_allocated": 3375633,
+        "bytes_deallocated": 4912,
+        "live_bytes": 3370721,
+        "reallocations": 0
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 74777393,
+        "live_bytes": -74777393,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 1348,
+        "bytes_allocated": 115917166,
+        "bytes_deallocated": 41139773,
+        "live_bytes": 74777393,
+        "reallocations": 556
+      },
+      "preview_compile": {
+        "allocations": 130,
+        "bytes_allocated": 8586965,
+        "bytes_deallocated": 3590213,
+        "live_bytes": 4996752,
+        "reallocations": 60
+      },
+      "sources": 1,
+      "text_bytes": 548979,
+      "warm_compile": {
+        "allocations": 127,
+        "bytes_allocated": 8037869,
+        "bytes_deallocated": 3590197,
+        "live_bytes": 4447672,
+        "reallocations": 60
+      }
+    },
+    "candidate": {
+      "cold_compile": {
+        "allocations": 127,
+        "bytes_allocated": 6437333,
+        "bytes_deallocated": 468941,
+        "live_bytes": 5968392,
+        "reallocations": 60
+      },
+      "edited_path": "profile-10000.ax",
+      "fold": {
+        "allocations": 19,
+        "bytes_allocated": 3375633,
+        "bytes_deallocated": 4912,
+        "live_bytes": 3370721,
+        "reallocations": 0
+      },
+      "history_drop": {
+        "allocations": 0,
+        "bytes_allocated": 0,
+        "bytes_deallocated": 88463873,
+        "live_bytes": -88463873,
+        "reallocations": 0
+      },
+      "nine_snapshot_history": {
+        "allocations": 1348,
+        "bytes_allocated": 101512342,
+        "bytes_deallocated": 13048469,
+        "live_bytes": 88463873,
+        "reallocations": 556
+      },
+      "preview_compile": {
+        "allocations": 130,
+        "bytes_allocated": 6986429,
+        "bytes_deallocated": 468957,
+        "live_bytes": 6517472,
+        "reallocations": 60
+      },
+      "sources": 1,
+      "text_bytes": 548979,
+      "warm_compile": {
+        "allocations": 122,
+        "bytes_allocated": 4916517,
+        "bytes_deallocated": 468877,
+        "live_bytes": 4447640,
+        "reallocations": 60
+      }
+    }
+  }
+]

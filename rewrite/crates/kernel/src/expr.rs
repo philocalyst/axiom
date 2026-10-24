@@ -4,7 +4,7 @@ use crate::{
     model::Sym,
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
-use axiom_syntax::{Document, Span, Token};
+use axiom_syntax::{Document, Span, Token, Tokens};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     Number(Money, Sym),
@@ -182,7 +182,7 @@ impl Program {
             return Err(Error::Syntax("malformed expression"));
         }
         let mut parser = Pratt {
-            tokens: &doc.tokens,
+            tokens: doc.tokens(),
             at: 0,
             nodes: Vec::new(),
             depth: 0,
@@ -295,7 +295,7 @@ pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
     }
 }
 struct Pratt<'a, 's> {
-    tokens: &'a [Token<'s>],
+    tokens: Tokens<'a, 's>,
     at: usize,
     nodes: Vec<Node>,
     depth: u16,
@@ -305,7 +305,7 @@ impl<'s> Pratt<'_, 's> {
         self.tokens.get(self.at).map_or("", |t| t.text)
     }
     fn next(&mut self) -> Option<Token<'s>> {
-        let token = self.tokens.get(self.at).copied();
+        let token = self.tokens.get(self.at);
         self.at += 1;
         token
     }

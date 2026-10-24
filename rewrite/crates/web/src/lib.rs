@@ -43,7 +43,7 @@ impl Ledger {
     pub fn documents(&self) -> Result<String, JsValue> {
         let snapshot = self.session.snapshot();
         let documents: Vec<_> = snapshot.book().all_sources().enumerate().map(|(file, source)| {
-            serde_json::json!({"file":file,"path":source.path,"text":source.text,"readOnly":file >= snapshot.book().sources.len()})
+            serde_json::json!({"file":file,"path":source.path(),"text":source.text(),"readOnly":file >= snapshot.book().sources.len()})
         }).collect();
         serde_json::to_string(&documents).map_err(error)
     }

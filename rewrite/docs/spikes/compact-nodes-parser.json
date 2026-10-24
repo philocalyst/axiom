@@ -1,0 +1,57 @@
+{
+  "samples_ms": {
+    "wide": [
+      6.6615720000000005,
+      6.564548,
+      6.922368,
+      6.889599,
+      6.551939,
+      6.516246,
+      6.488405
+    ],
+    "compact": [
+      6.60669,
+      6.327567,
+      6.323691,
+      6.502166,
+      6.5727199999999995,
+      6.6000700000000005,
+      6.474384
+    ]
+  },
+  "median_ms": {
+    "wide": 6.564548,
+    "compact": 6.502166
+  },
+  "change_percent": -0.9502862954159252,
+  "allocations": {
+    "wide": {
+      "allocations": 3,
+      "bytes_allocated": 1520672,
+      "bytes_deallocated": 64,
+      "lexemes": 70013,
+      "live_bytes": 1520608,
+      "node_array_capacity_bytes": 560224,
+      "node_capacity": 10004,
+      "node_size": 56,
+      "nodes": 10004,
+      "parse_ms": 6.488405,
+      "reallocations": 0,
+      "source_bytes": 548979
+    },
+    "compact": {
+      "allocations": 3,
+      "bytes_allocated": 1240560,
+      "bytes_deallocated": 64,
+      "lexemes": 70013,
+      "live_bytes": 1240496,
+      "node_array_capacity_bytes": 280112,
+      "node_capacity": 10004,
+      "node_size": 28,
+      "nodes": 10004,
+      "parse_ms": 6.474384,
+      "reallocations": 0,
+      "source_bytes": 548979
+    }
+  }
+}

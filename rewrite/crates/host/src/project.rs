@@ -44,7 +44,7 @@ pub fn source_files(path: &Path) -> Result<Vec<Source>> {
             out.push(read(entry.path(), relative)?);
         }
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out.sort_by(|a, b| a.path().cmp(b.path()));
     Ok(out)
 }
 fn read(path: &Path, name: String) -> Result<Source> {
@@ -70,13 +70,13 @@ pub fn render_diagnostics(
         snapshot
             .book()
             .all_sources()
-            .map(|s| (s.path.clone(), s.text.to_string())),
+            .map(|s| (s.path().to_owned(), s.text().to_string())),
     );
     for d in diagnostics {
         let Some(source) = snapshot.book().source(d.location.file) else {
             continue;
         };
-        let span = (source.path.clone(), d.location.span.range());
+        let span = (source.path().to_owned(), d.location.span.range());
         let kind = match d.severity {
             Severity::Error => ReportKind::Error,
             Severity::Warning => ReportKind::Warning,
@@ -94,7 +94,7 @@ pub fn render_diagnostics(
         for related in &d.related {
             if let Some(source) = snapshot.book().source(related.file) {
                 report = report.with_label(
-                    Label::new((source.path.clone(), related.span.range()))
+                    Label::new((source.path().to_owned(), related.span.range()))
                         .with_message("defined here"),
                 );
             }

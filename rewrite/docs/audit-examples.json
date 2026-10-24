@@ -1,5 +1,6 @@
 {
   "at": "2026-12-31",
+  "scope": "Rewrite table check diagnostics",
   "reference": "archived source; see PARITY.md for reference commit",
   "projects": 17,
   "clean_checks": 6,

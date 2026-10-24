@@ -2,25 +2,22 @@ use crate::{
     model::*,
     scalar::{Day, Money, Quantity, Span as CalendarSpan, decimal},
 };
-use axiom_syntax::{Document, Kind, Token};
+use axiom_syntax::{Document, Kind, Tokens};
 use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, HashMap};
 
 pub fn compile(mut sources: Vec<Source>) -> Book {
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    let user_docs = crate::map(&sources, |source| Document::parse(&source.text));
-    let closure = crate::modules::resolve(&user_docs);
+    sources.sort_by(|a, b| a.path().cmp(b.path()));
+    let mut docs = crate::map(&sources, Source::document);
+    let closure = crate::modules::resolve(&docs);
     let libraries: Vec<_> = closure
         .libraries
         .iter()
         .map(|module| module.source())
         .collect();
-    let docs: Vec<_> = user_docs
-        .iter()
-        .chain(closure.libraries.iter().map(|module| module.document()))
-        .collect();
+    docs.extend(closure.libraries.iter().map(|module| module.document()));
     let nodes = docs.iter().map(|d| d.nodes.len()).sum();
-    let tokens = docs.iter().map(|d| d.tokens.len()).sum();
+    let tokens = docs.iter().map(|d| d.tokens().len()).sum();
     let mut c = Compiler {
         sources: &sources,
         libraries: &libraries,
@@ -79,8 +76,8 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             .filter(|&file| closure.active[file])
     };
     for file in order() {
-        let doc = docs[file];
-        for issue in &doc.issues {
+        let doc = &docs[file];
+        for issue in doc.issues.iter() {
             let location = Location {
                 file: file as u32,
                 span: issue.span,
@@ -105,7 +102,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         }
     }
     for file in order() {
-        c.items(docs[file], file as u32);
+        c.items(&docs[file], file as u32);
     }
     c.parameter_scopes();
     c.link(&docs);
@@ -123,7 +120,6 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     let mut book = c.book;
     drop(docs);
     drop(closure);
-    drop(user_docs);
     book.sources = sources;
     book.libraries = libraries;
     let (schedules, diagnostics) = crate::ledger::compile_loans(&book);
@@ -329,14 +325,14 @@ impl Compiler<'_> {
                 },
             ]);
     }
-    fn anchor(&mut self, file: u32, tokens: &[Token<'_>]) -> Anchor {
+    fn anchor(&mut self, file: u32, tokens: Tokens<'_, '_>) -> Anchor {
         let mut h = blake3::Hasher::new();
-        h.update(self.source(file).path.as_bytes());
+        h.update(self.source(file).path().as_bytes());
         h.update(&[0]);
         if let Some(code) = tokens.iter().find(|t| t.text.starts_with('^')) {
             h.update(code.text.as_bytes());
         } else {
-            for token in tokens {
+            for token in tokens.iter() {
                 h.update(token.text.as_bytes());
                 h.update(&[0]);
             }
@@ -353,7 +349,7 @@ impl Compiler<'_> {
     }
     fn declare(&mut self, doc: &Document<'_>, file: u32, node: usize) {
         let t = doc.words(node);
-        let Some(first) = t.first().map(|t| t.text) else {
+        let Some(first) = t.get(0).map(|t| t.text) else {
             return;
         };
         let location = Location {
@@ -448,7 +444,7 @@ impl Compiler<'_> {
         }
         for child in doc.children(node) {
             let words = doc.words(child);
-            if words[0].text == "lives" {
+            if words.at(0).text == "lives" {
                 let location = Location {
                     file,
                     span: doc.nodes[child].span,
@@ -484,7 +480,7 @@ impl Compiler<'_> {
                     .iter()
                     .position(|token| matches!(token.text, "from" | "until"))
                     .unwrap_or(words.len());
-                for system in words[1..end].iter().filter(|token| token.text != ",") {
+                for system in words.slice(1..end).iter().filter(|token| token.text != ",") {
                     let system = self.sym(&format!("@system/{}", system.text));
                     self.book.residences.push(crate::governance::Residence {
                         subject: name,
@@ -495,7 +491,7 @@ impl Compiler<'_> {
                     });
                 }
             }
-            if words[0].text == "has" {
+            if words.at(0).text == "has" {
                 if let Some(slot) = self.slot(
                     words,
                     Location {
@@ -507,11 +503,11 @@ impl Compiler<'_> {
                 }
                 continue;
             }
-            if matches!(words[0].text, "law" | "also" | "share") {
+            if matches!(words.at(0).text, "law" | "also" | "share") {
                 continue;
             }
-            let key = self.sym(words[0].text);
-            let value = self.expression(joined(&words[1..]));
+            let key = self.sym(words.at(0).text);
+            let value = self.expression(joined(words.slice(1..)));
             properties.insert(
                 key,
                 Property {
@@ -563,7 +559,7 @@ impl Compiler<'_> {
         }
     }
     fn items(&mut self, doc: &Document<'_>, file: u32) {
-        let path = self.source(file).path.as_str();
+        let path = self.source(file).path();
         let mut year = path.split('/').find_map(|p| {
             p.strip_suffix(".ax")
                 .unwrap_or(p)
@@ -584,7 +580,7 @@ impl Compiler<'_> {
         }
         for node in doc.roots() {
             let t = doc.words(node);
-            let first = t[0].text;
+            let first = t.at(0).text;
             let location = Location {
                 file,
                 span: doc.nodes[node].span,
@@ -607,7 +603,7 @@ impl Compiler<'_> {
                             self.sym(name.text)
                         };
                         for child in doc.children(node) {
-                            match doc.words(child)[0].text {
+                            match doc.words(child).at(0).text {
                                 "law" => self.rule(doc, file, child, subject),
                                 "also" => self.also(doc, file, child, subject),
                                 _ => {}
@@ -629,12 +625,12 @@ impl Compiler<'_> {
                 }
                 "format" | "sync" | "pattern" => self.source_format(doc, file, node),
                 "code" => {
-                    let patterns = t[1..].iter().map(|t| t.text.to_owned()).collect();
+                    let patterns = t.slice(1..).iter().map(|t| t.text.to_owned()).collect();
                     let on = doc
                         .children(node)
                         .find_map(|child| {
                             let words = doc.words(child);
-                            (words[0].text == "on")
+                            (words.at(0).text == "on")
                                 .then(|| {
                                     words.get(1).map(|t| self.in_space(Namespace::Kind, t.text))
                                 })
@@ -706,7 +702,7 @@ impl Compiler<'_> {
             .children(node)
             .map(|child| {
                 let words = doc.words(child);
-                (words[0].text.to_owned(), joined(&words[1..]))
+                (words.at(0).text.to_owned(), joined(words.slice(1..)))
             })
             .collect();
         let format = SourceFormat {
@@ -714,7 +710,7 @@ impl Compiler<'_> {
             fields,
             location,
         };
-        if words[0].text == "format" {
+        if words.at(0).text == "format" {
             self.book.formats.insert(name, format);
         } else {
             self.book.source_specs.insert(name, format);
@@ -734,25 +730,25 @@ impl Compiler<'_> {
                 location,
                 self.anchor(file, words),
             );
-            event.to = self.sym(words[0].text);
+            event.to = self.sym(words.at(0).text);
             if self.book.is_asset(event.to) && words.get(1).is_some_and(|word| word.text == "basis")
             {
                 event.quantity = Some(Quantity::new(Money::ONE, event.to));
-                self.tail(&mut event, &words[1..]);
+                self.tail(&mut event, words.slice(1..));
                 self.book.events.push(event);
                 continue;
             }
-            let Some((quantity, consumed)) = self.amount(&words[1..], location) else {
+            let Some((quantity, consumed)) = self.amount(words.slice(1..), location) else {
                 self.error(Code::Unsupported, location, "opening needs ACCOUNT AMOUNT UNIT; physical asset and claim openings are not implemented");
                 continue;
             };
             event.quantity = Some(quantity);
-            self.tail(&mut event, &words[consumed + 1..]);
+            self.tail(&mut event, words.slice(consumed + 1..));
             self.book.events.push(event);
         }
     }
-    fn amount(&mut self, tokens: &[Token<'_>], location: Location) -> Option<(Quantity, usize)> {
-        let first = tokens.first()?.text;
+    fn amount(&mut self, tokens: Tokens<'_, '_>, location: Location) -> Option<(Quantity, usize)> {
+        let first = tokens.get(0)?.text;
         if first == "empty" {
             return Some((Quantity::new(Money::ZERO, self.book.base), 1));
         }
@@ -788,11 +784,11 @@ impl Compiler<'_> {
     }
     fn flow_amount(
         &mut self,
-        tokens: &[Token<'_>],
+        tokens: Tokens<'_, '_>,
         location: Location,
     ) -> Option<(crate::flow::Amount, usize)> {
         use crate::flow::Amount;
-        let token = tokens.first()?;
+        let token = tokens.get(0)?;
         if token.text == "all" {
             let unit = tokens
                 .get(1)
@@ -803,7 +799,7 @@ impl Compiler<'_> {
         if token.text.ends_with('%') {
             let ratio = decimal(token.text).ok()?;
             if tokens.get(1).is_some_and(|t| t.text == "of") {
-                let (of, used) = self.amount(&tokens[2..], location)?;
+                let (of, used) = self.amount(tokens.slice(2..), location)?;
                 return Some((
                     Amount::Share {
                         ratio,
@@ -833,21 +829,21 @@ impl Compiler<'_> {
             self.error(Code::Syntax, location, "a dated line needs a subject");
             return;
         }
-        let from = self.sym(t[1].text);
+        let from = self.sym(t.at(1).text);
         let anchor = self.anchor(file, t);
         let mut e = Event::at(day, from, Action::Keep, location, anchor);
         e.covers = covers;
         let mut at = 2;
         if t.get(at).is_some_and(|t| t.text == "[") {
             let start = at + 1;
-            while at < t.len() && t[at].text != "]" {
+            while at < t.len() && t.at(at).text != "]" {
                 at += 1;
             }
-            e.selector = self.sym(&joined(&t[start..at]));
+            e.selector = self.sym(&joined(t.slice(start..at)));
             at += 1;
         }
         let mut total = None;
-        let own_amount = self.flow_amount(&t[at..], location);
+        let own_amount = self.flow_amount(t.slice(at..), location);
         if let Some((amount, used)) = own_amount {
             match amount {
                 crate::flow::Amount::Exact(quantity) => e.quantity = Some(quantity),
@@ -866,7 +862,7 @@ impl Compiler<'_> {
                     e.mode = Mode::Pending;
                     at += 1;
                 }
-                if let Some((amount, used)) = self.flow_amount(&t[at..], location) {
+                if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
                     match amount {
                         crate::flow::Amount::Exact(quantity) if e.quantity.is_none() => {
                             e.quantity = Some(quantity)
@@ -882,7 +878,7 @@ impl Compiler<'_> {
                         e.mode = Mode::Pending;
                         at += 1;
                     }
-                    if let Some((amount, used)) = self.flow_amount(&t[at..], location) {
+                    if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
                         match amount {
                             crate::flow::Amount::Exact(quantity) if e.quantity.is_none() => {
                                 e.quantity = Some(quantity)
@@ -898,7 +894,7 @@ impl Compiler<'_> {
                 }
                 if t.get(at).is_some_and(|t| t.text == "@") {
                     at += 1;
-                    if let Some((price, used)) = self.amount(&t[at..], location) {
+                    if let Some((price, used)) = self.amount(t.slice(at..), location) {
                         e.price = Some(price);
                         at += used;
                         e.action = Action::Exchange;
@@ -916,14 +912,16 @@ impl Compiler<'_> {
                         e.to = e.from
                     }
                 }
-                e.unknown = t.windows(2).any(|w| w[0].text == "?" && is_unit(w[1].text));
+                e.unknown = t
+                    .windows(2)
+                    .any(|w| w.at(0).text == "?" && is_unit(w.at(1).text));
                 if e.received.is_some() && e.price.is_none() {
                     e.action = Action::Exchange;
                     e.exchange = ExchangeKind::Direct;
                 } else if incoming || !one_ended && own_amount.is_none() {
                     e.exchange = ExchangeKind::Buy;
                 }
-                self.tail(&mut e, &t[at..]);
+                self.tail(&mut e, t.slice(at..));
                 let children: Vec<_> = doc.children(node).collect();
                 if children.is_empty() && total.is_none() {
                     if e.quantity.is_none() {
@@ -941,12 +939,12 @@ impl Compiler<'_> {
             }
             "=" => {
                 at += 1;
-                e.action = if is_unit(t[1].text) {
+                e.action = if is_unit(t.at(1).text) {
                     Action::Price
                 } else {
                     Action::Assert
                 };
-                e.quantity = self.amount(&t[at..], location).map(|p| p.0);
+                e.quantity = self.amount(t.slice(at..), location).map(|p| p.0);
                 if e.quantity.is_none() {
                     self.error(
                         Code::InvalidAmount,
@@ -962,7 +960,7 @@ impl Compiler<'_> {
                     e.to = self.sym(to.text);
                     at += 1;
                 }
-                if let Some((q, n)) = self.amount(&t[at..], location) {
+                if let Some((q, n)) = self.amount(t.slice(at..), location) {
                     e.quantity = Some(q);
                     at += n;
                 } else {
@@ -981,12 +979,12 @@ impl Compiler<'_> {
             "worked" | "used" => {
                 e.action = Action::Measure;
                 at += 1;
-                e.quantity = self.amount(&t[at..], location).map(|p| p.0);
+                e.quantity = self.amount(t.slice(at..), location).map(|p| p.0);
             }
             "settled" => {
                 e.action = Action::Settle;
                 at += 1;
-                e.quantity = self.amount(&t[at..], location).map(|p| p.0);
+                e.quantity = self.amount(t.slice(at..), location).map(|p| p.0);
             }
             "void" => {
                 e.action = Action::Void;
@@ -1009,7 +1007,7 @@ impl Compiler<'_> {
             }
             "now" => {
                 e.action = Action::Change;
-                e.quantity = self.amount(&t[at + 1..], location).map(|p| p.0);
+                e.quantity = self.amount(t.slice(at + 1..), location).map(|p| p.0);
             }
             "ends" => {
                 e.action = Action::End;
@@ -1034,21 +1032,21 @@ impl Compiler<'_> {
         if matches!(
             e.action,
             Action::Keep | Action::End | Action::Waive | Action::Change
-        ) && let Some(name) = self.book.names.get_in(Namespace::Contract, t[1].text)
+        ) && let Some(name) = self.book.names.get_in(Namespace::Contract, t.at(1).text)
         {
             e.from = name;
         }
-        self.tail(&mut e, &t[at..]);
+        self.tail(&mut e, t.slice(at..));
         if e.action == Action::Waive && self.book.text(e.from).starts_with('^') {
             self.book.events.push(e);
             return;
         }
         if matches!(e.action, Action::Change | Action::End | Action::Waive) {
-            self.term_change(&e, &t[at + usize::from(e.action == Action::Change)..]);
+            self.term_change(&e, t.slice(at + usize::from(e.action == Action::Change)..));
         }
         self.book.events.push(e);
     }
-    fn term_change(&mut self, event: &Event, tokens: &[Token<'_>]) {
+    fn term_change(&mut self, event: &Event, tokens: Tokens<'_, '_>) {
         let until = tokens.iter().position(|t| t.text == "until");
         let default_end = if event.action == Action::Waive {
             event.day
@@ -1088,7 +1086,7 @@ impl Compiler<'_> {
                     || t.kind == Kind::String && event.quantity.is_some()
             })
             .unwrap_or(tokens.len());
-        let body = &tokens[..end];
+        let body = tokens.slice(..end);
         let (key, value) = if event.action == Action::Change {
             if let Some(quantity) = event.quantity {
                 let used = self.amount(body, event.location).map_or(0, |a| a.1);
@@ -1119,7 +1117,7 @@ impl Compiler<'_> {
                     Term::Value(crate::expr::Value::Number(quantity.value, quantity.unit)),
                 )
             } else {
-                let Some(property) = body.first() else {
+                let Some(property) = body.get(0) else {
                     self.error(
                         Code::Unsupported,
                         event.location,
@@ -1127,7 +1125,7 @@ impl Compiler<'_> {
                     );
                     return;
                 };
-                let values = &body[1..];
+                let values = body.slice(1..);
                 if values.is_empty() {
                     self.error(
                         Code::Syntax,
@@ -1142,7 +1140,7 @@ impl Compiler<'_> {
                 {
                     Term::Value(crate::expr::Value::Number(quantity.value, quantity.unit))
                 } else if values.len() == 1 {
-                    let text = values[0].text;
+                    let text = values.at(0).text;
                     let literal = if let Ok(value) = decimal(text) {
                         crate::expr::Value::Number(value, Sym(0))
                     } else if let Ok(day) = text.parse() {
@@ -1233,7 +1231,7 @@ impl Compiler<'_> {
             }
         }
     }
-    fn tail(&mut self, e: &mut Event, t: &[Token<'_>]) {
+    fn tail(&mut self, e: &mut Event, t: Tokens<'_, '_>) {
         for (i, token) in t.iter().enumerate() {
             let text = token.text;
             if let Some(purpose) = text.strip_prefix('#') {
@@ -1267,7 +1265,7 @@ impl Compiler<'_> {
             } else if text == "planned" {
                 e.mode = Mode::Planned;
             } else if text == "basis" {
-                e.basis = self.amount(&t[i + 1..], e.location).map(|a| a.0);
+                e.basis = self.amount(t.slice(i + 1..), e.location).map(|a| a.0);
             } else if text == "since" {
                 e.acquired = t.get(i + 1).and_then(|t| t.text.parse().ok());
                 if e.acquired.is_none() {
@@ -1293,7 +1291,7 @@ impl Compiler<'_> {
     }
     /// Compound components consume their entire tail. Unsupported clauses must
     /// not disappear when a newly supported quantity shape starts executing.
-    fn compound_tail(&mut self, event: &mut Event, tokens: &[Token<'_>]) -> bool {
+    fn compound_tail(&mut self, event: &mut Event, tokens: Tokens<'_, '_>) -> bool {
         let mut at = 0;
         while let Some(token) = tokens.get(at) {
             if token.text.starts_with('#')
@@ -1307,7 +1305,8 @@ impl Compiler<'_> {
                 "planned" | "!" => at += 1,
                 "of" | "due" | "for" | "since" if tokens.get(at + 1).is_some() => at += 2,
                 "basis" => {
-                    let Some((_, used)) = self.amount(&tokens[at + 1..], event.location) else {
+                    let Some((_, used)) = self.amount(tokens.slice(at + 1..), event.location)
+                    else {
                         self.error(
                             Code::InvalidAmount,
                             event.location,
@@ -1363,8 +1362,8 @@ impl Compiler<'_> {
             event.anchor = self.anchor(file, words);
             event.cause = Some(header.anchor);
             let mut at = 0;
-            let role = if matches!(words[0].text, "->" | "<-") {
-                let incoming = words[0].text == "<-";
+            let role = if matches!(words.at(0).text, "->" | "<-") {
+                let incoming = words.at(0).text == "<-";
                 at = 2;
                 let Some(end) = words.get(1) else {
                     self.error(Code::Syntax, location, "a leg needs an endpoint");
@@ -1386,20 +1385,20 @@ impl Compiler<'_> {
                 Role::Leg { incoming }
             } else if words.get(1).is_some_and(|t| {
                 t.text == "..." || t.text == "=" || t.text == "all" || decimal(t.text).is_ok()
-            }) && !matches!(words[0].text, "+" | "-" | "empty")
-                && decimal(words[0].text).is_err()
+            }) && !matches!(words.at(0).text, "+" | "-" | "empty")
+                && decimal(words.at(0).text).is_err()
             {
                 // Legacy bare-ended legs have the direction of the anchored end.
                 at = 1;
                 let incoming = header.from == Sym(0);
                 if incoming {
-                    event.from = self.sym(words[0].text)
+                    event.from = self.sym(words.at(0).text)
                 } else {
-                    event.to = self.sym(words[0].text)
+                    event.to = self.sym(words.at(0).text)
                 }
                 Role::Leg { incoming }
             } else {
-                match words[0].text {
+                match words.at(0).text {
                     "+" => {
                         at = 1;
                         Role::Add
@@ -1434,7 +1433,7 @@ impl Compiler<'_> {
                     .map(|t| self.sym(t.text));
                 (Amount::All(unit), 1 + usize::from(unit.is_some()))
             } else if words.get(at).is_some_and(|t| t.text == "=") {
-                let Some((quantity, used)) = self.amount(&words[at + 1..], location) else {
+                let Some((quantity, used)) = self.amount(words.slice(at + 1..), location) else {
                     self.error(
                         Code::Syntax,
                         location,
@@ -1451,7 +1450,8 @@ impl Compiler<'_> {
                 let (base, used) = if words.get(at + 1).is_some_and(|t| t.text == "of")
                     && !words.get(at + 2).is_some_and(|t| t.text == "amount")
                 {
-                    let Some((quantity, used)) = self.amount(&words[at + 2..], location) else {
+                    let Some((quantity, used)) = self.amount(words.slice(at + 2..), location)
+                    else {
                         self.error(
                             Code::InvalidAmount,
                             location,
@@ -1470,7 +1470,7 @@ impl Compiler<'_> {
                 self.error(Code::Inference, location, "an unknown split leg needs a uniquely constraining balance; use a single explicit amount hole for now");
                 continue;
             } else {
-                let Some((quantity, used)) = self.amount(&words[at..], location) else {
+                let Some((quantity, used)) = self.amount(words.slice(at..), location) else {
                     self.error(
                         Code::Syntax,
                         location,
@@ -1480,7 +1480,7 @@ impl Compiler<'_> {
                 };
                 (Amount::Exact(quantity), used)
             };
-            if !self.compound_tail(&mut event, &words[at + used..]) {
+            if !self.compound_tail(&mut event, words.slice(at + used..)) {
                 continue;
             }
             has_targets |= matches!(amount, Amount::Target(_));
@@ -1525,7 +1525,7 @@ impl Compiler<'_> {
             .position(|t| t.text == "with")
             .and_then(|i| t.get(i + 1))
             .map(|t| self.sym(t.text))
-            .unwrap_or_else(|| self.sym(t[1].text));
+            .unwrap_or_else(|| self.sym(t.at(1).text));
         let mut p = Promise {
             name,
             party,
@@ -1556,10 +1556,10 @@ impl Compiler<'_> {
                 span: doc.nodes[child].span,
             };
             let mut w = words;
-            if matches!(w[0].text, "->" | "<-") {
+            if matches!(w.at(0).text, "->" | "<-") {
                 continue;
             }
-            match w[0].text {
+            match w.at(0).text {
                 "from" => {
                     if let Some(day) = w.get(1).and_then(|t| t.text.parse().ok()) {
                         p.start = day;
@@ -1600,7 +1600,7 @@ impl Compiler<'_> {
                     continue;
                 }
                 "loan" => {
-                    let principal = self.amount(&w[1..], loc);
+                    let principal = self.amount(w.slice(1..), loc);
                     let day = w
                         .iter()
                         .position(|t| t.text == "on")
@@ -1652,7 +1652,7 @@ impl Compiler<'_> {
                     }
                     continue;
                 }
-                "about" => w = &w[1..],
+                "about" => w = w.slice(1..),
                 "law" => {
                     self.rule(doc, file, child, name);
                     continue;
@@ -1665,7 +1665,7 @@ impl Compiler<'_> {
             }
             if let Some((amount, used)) = self.amount(w, loc) {
                 p.amount = amount;
-                w = &w[used..];
+                w = w.slice(used..);
             }
             if let Some(purpose) = words.iter().find_map(|t| t.text.strip_prefix('#')) {
                 p.purpose = self.purpose_sym(purpose);
@@ -1679,7 +1679,7 @@ impl Compiler<'_> {
                         p.cadence = Cadence::Days(7);
                     }
                     "monthly" => {
-                        p.cadence = if i > 0 && w[i - 1].text == "twice" {
+                        p.cadence = if i > 0 && w.at(i - 1).text == "twice" {
                             p.on = smallvec![Landing::Day(15), Landing::Day(0)];
                             Cadence::TwiceMonthly
                         } else {
@@ -1699,7 +1699,7 @@ impl Compiler<'_> {
                     }
                     "on" => {
                         let mut days = SmallVec::new();
-                        for token in &w[i + 1..] {
+                        for token in w.slice(i + 1..).iter() {
                             if token.text == "," {
                                 continue;
                             }
@@ -1732,7 +1732,7 @@ impl Compiler<'_> {
         }
         let legs: Vec<_> = doc
             .children(node)
-            .filter(|&child| matches!(doc.words(child)[0].text, "->" | "<-"))
+            .filter(|&child| matches!(doc.words(child).at(0).text, "->" | "<-"))
             .collect();
         if !legs.is_empty() {
             let mut header = Event::at(
@@ -1761,7 +1761,7 @@ impl Compiler<'_> {
         }
         self.book.promises.push(p);
     }
-    fn budget(&mut self, t: &[Token<'_>], location: Location) {
+    fn budget(&mut self, t: Tokens<'_, '_>, location: Location) {
         if t.len() < 4 {
             self.error(
                 Code::Syntax,
@@ -1770,8 +1770,8 @@ impl Compiler<'_> {
             );
             return;
         }
-        let purpose = self.purpose_sym(t[1].text.trim_start_matches('#'));
-        if let Some((limit, _)) = self.amount(&t[2..], location) {
+        let purpose = self.purpose_sym(t.at(1).text.trim_start_matches('#'));
+        if let Some((limit, _)) = self.amount(t.slice(2..), location) {
             self.book.budgets.push(Budget {
                 purpose,
                 limit,
@@ -1781,7 +1781,7 @@ impl Compiler<'_> {
             });
         }
     }
-    fn slot(&mut self, t: &[Token<'_>], location: Location) -> Option<crate::schema::Slot> {
+    fn slot(&mut self, t: Tokens<'_, '_>, location: Location) -> Option<crate::schema::Slot> {
         use crate::schema::{Range, Slot};
         let name = self.sym(t.get(1)?.text);
         let raw = t.get(2)?.text;
@@ -1798,7 +1798,7 @@ impl Compiler<'_> {
             "kind" => Range::Kind,
             "purpose" => Range::Purpose,
             "one" => Range::Words(
-                t[4.min(t.len())..]
+                t.slice(4.min(t.len())..)
                     .iter()
                     .filter(|t| t.text != "|")
                     .map(|t| self.sym(t.text))
@@ -1806,7 +1806,7 @@ impl Compiler<'_> {
             ),
             unit if is_unit(unit) => Range::Amount(Some(self.sym(unit))),
             _ => Range::Kinds(
-                t[2..]
+                t.slice(2..)
                     .iter()
                     .take_while(|t| !matches!(t.text, "optional" | "some" | "many" | "by"))
                     .filter(|t| t.text != "|")
@@ -1866,11 +1866,13 @@ impl Compiler<'_> {
                 continue;
             }
             let mut split = 1;
-            while split + 1 < w.len() && decimal(w[split].text).is_err() && !is_unit(w[split].text)
+            while split + 1 < w.len()
+                && decimal(w.at(split).text).is_err()
+                && !is_unit(w.at(split).text)
             {
                 split += 1;
             }
-            let Ok(year) = w[0].text.parse::<i32>() else {
+            let Ok(year) = w.at(0).text.parse::<i32>() else {
                 self.error(
                     Code::Syntax,
                     row_location,
@@ -1878,9 +1880,9 @@ impl Compiler<'_> {
                 );
                 continue;
             };
-            if let Some(value) = self.parameter_value(&w[split..], row_location) {
+            if let Some(value) = self.parameter_value(w.slice(split..), row_location) {
                 let keys: SmallVec<[Sym; 2]> =
-                    w[1..split].iter().map(|t| self.sym(t.text)).collect();
+                    w.slice(1..split).iter().map(|t| self.sym(t.text)).collect();
                 let version = (year, rows.len() as u32);
                 if let Some(versions) = variants.get_mut(keys.as_slice()) {
                     versions.push(version);
@@ -1905,19 +1907,20 @@ impl Compiler<'_> {
     }
     fn parameter_value(
         &mut self,
-        tokens: &[Token<'_>],
+        tokens: Tokens<'_, '_>,
         location: Location,
     ) -> Option<ParameterValue> {
         if tokens.iter().any(|token| token.text == "|")
-            || tokens.len() == 3 && tokens[2].text.ends_with('%')
+            || tokens.len() == 3 && tokens.at(2).text.ends_with('%')
         {
             let mut brackets = Vec::new();
             let mut unit = None;
             for row in tokens.split(|token| token.text == "|") {
                 let parsed = (|| {
-                    let [floor, commodity, rate] = row else {
+                    if row.len() != 3 {
                         return None;
-                    };
+                    }
+                    let (floor, commodity, rate) = (row.at(0), row.at(1), row.at(2));
                     let floor = decimal(floor.text).ok()?;
                     let rate = decimal(rate.text).ok()?;
                     let found = self.sym(commodity.text);
@@ -1946,11 +1949,11 @@ impl Compiler<'_> {
                 }
             };
         }
-        let value = if tokens.len() == 2 && is_unit(tokens[1].text) {
+        let value = if tokens.len() == 2 && is_unit(tokens.at(1).text) {
             let (amount, _) = self.amount(tokens, location)?;
             Term::Value(crate::expr::Value::Number(amount.value, amount.unit))
         } else if tokens.len() == 1
-            && let Ok(number) = decimal(tokens[0].text)
+            && let Ok(number) = decimal(tokens.at(0).text)
         {
             Term::Value(crate::expr::Value::Number(number, Sym(0)))
         } else {
@@ -2016,7 +2019,7 @@ impl Compiler<'_> {
                 file,
                 span: doc.nodes[child].span,
             };
-            match words[0].text {
+            match words.at(0).text {
                 "on" => {
                     rule.trigger = match words.get(1).map(|word| word.text) {
                         Some("in") => Trigger::In,
@@ -2080,8 +2083,8 @@ impl Compiler<'_> {
         }
         self.book.rules.push(rule);
     }
-    fn rule_step(&mut self, words: &[Token<'_>], location: Location, steps: &mut Vec<RuleStep>) {
-        if matches!(words[0].text, "require" | "warn") {
+    fn rule_step(&mut self, words: Tokens<'_, '_>, location: Location, steps: &mut Vec<RuleStep>) {
+        if matches!(words.at(0).text, "require" | "warn") {
             let message_at = words.iter().position(|word| word.kind == Kind::String);
             let otherwise = words.iter().position(|word| word.text == "else");
             let end = message_at
@@ -2090,16 +2093,16 @@ impl Compiler<'_> {
                 .min()
                 .unwrap_or(words.len());
             let message = message_at
-                .and_then(|at| serde_json::from_str::<String>(words[at].text).ok())
+                .and_then(|at| serde_json::from_str::<String>(words.at(at).text).ok())
                 .map(|text| self.sym(&text));
             let index = steps.len();
             let start = index + 1;
             steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
-                    test: self.expression(joined(&words[1..end])),
+                    test: self.expression(joined(words.slice(1..end))),
                     message,
-                    warning: words[0].text == "warn",
+                    warning: words.at(0).text == "warn",
                     otherwise: start..start,
                 },
             });
@@ -2107,7 +2110,8 @@ impl Compiler<'_> {
                 let end = message_at
                     .filter(|&message| message > at)
                     .unwrap_or(words.len());
-                if let Some(mut instruction) = self.instruction(&words[at + 1..end], location) {
+                if let Some(mut instruction) = self.instruction(words.slice(at + 1..end), location)
+                {
                     if matches!(
                         instruction,
                         Instruction::When { .. } | Instruction::Let { .. }
@@ -2132,21 +2136,21 @@ impl Compiler<'_> {
             steps.push(RuleStep { location, kind });
         }
     }
-    fn instruction(&mut self, words: &[Token<'_>], location: Location) -> Option<Instruction> {
+    fn instruction(&mut self, words: Tokens<'_, '_>, location: Location) -> Option<Instruction> {
         let parsed = (|| {
-            Some(match words.first()?.text {
+            Some(match words.get(0)?.text {
                 "when" | "unless" => Instruction::When {
-                    test: self.expression(joined(&words[1..])),
-                    unless: words[0].text == "unless",
+                    test: self.expression(joined(words.slice(1..))),
+                    unless: words.at(0).text == "unless",
                 },
                 "let" if words.get(2)?.text == "=" => Instruction::Let {
                     name: self.sym(words.get(1)?.text),
-                    expression: self.expression(joined(&words[3..])),
+                    expression: self.expression(joined(words.slice(3..))),
                 },
                 "count" => {
                     let at = words.iter().position(|word| word.text == "as")?;
                     Instruction::Count {
-                        expression: self.expression(joined(&words[1..at])),
+                        expression: self.expression(joined(words.slice(1..at))),
                         name: self.sym(words.get(at + 1)?.text.trim_start_matches('#')),
                     }
                 }
@@ -2159,7 +2163,7 @@ impl Compiler<'_> {
                         .map(|word| self.sym(word.text))
                         .unwrap_or(Sym(0));
                     Instruction::Owe {
-                        expression: self.expression(joined(&words[1..at])),
+                        expression: self.expression(joined(words.slice(1..at))),
                         to: self.sym(words.get(at + 1)?.text),
                         purpose,
                         penalty: false,
@@ -2170,12 +2174,12 @@ impl Compiler<'_> {
                                 .skip(at + 1)
                                 .find(|(_, word)| word.text == "as")
                                 .map_or(words.len(), |(at, _)| at);
-                            self.expression(joined(&words[at + 1..end]))
+                            self.expression(joined(words.slice(at + 1..end)))
                         }),
                     }
                 }
-                "derive" => Instruction::Derive(self.derived(&words[1..], location)?),
-                "consume" => Instruction::Consume(self.expression(joined(&words[1..]))),
+                "derive" => Instruction::Derive(self.derived(words.slice(1..), location)?),
+                "consume" => Instruction::Consume(self.expression(joined(words.slice(1..)))),
                 "carry" => {
                     let to = words.iter().position(|word| word.text == "to")?;
                     let within = words.iter().position(|word| word.text == "within")?;
@@ -2183,8 +2187,8 @@ impl Compiler<'_> {
                         return None;
                     }
                     Instruction::Carry {
-                        expression: self.expression(joined(&words[1..to])),
-                        unit: self.expression(joined(&words[to + 1..within])),
+                        expression: self.expression(joined(words.slice(1..to))),
+                        unit: self.expression(joined(words.slice(to + 1..within))),
                         within: CalendarSpan::parse(words.get(within + 1)?.text)?,
                     }
                 }
@@ -2206,7 +2210,7 @@ impl Compiler<'_> {
             file,
             span: doc.nodes[node].span,
         };
-        let Some(flow) = self.derived(&words[1..], location) else {
+        let Some(flow) = self.derived(words.slice(1..), location) else {
             return;
         };
         let anchor = self.anchor(file, words);
@@ -2224,7 +2228,7 @@ impl Compiler<'_> {
             location,
         });
     }
-    fn derived(&mut self, words: &[Token<'_>], location: Location) -> Option<DerivedFlow> {
+    fn derived(&mut self, words: Tokens<'_, '_>, location: Location) -> Option<DerivedFlow> {
         let arrow = words
             .iter()
             .position(|token| matches!(token.text, "->" | "<-"));
@@ -2236,9 +2240,9 @@ impl Compiler<'_> {
             );
             return None;
         };
-        let mut from = (arrow == 1).then(|| self.sym(words[0].text));
-        let mut to = Some(self.sym(words[arrow + 1].text));
-        if words[arrow].text == "<-" {
+        let mut from = (arrow == 1).then(|| self.sym(words.at(0).text));
+        let mut to = Some(self.sym(words.at(arrow + 1).text));
+        if words.at(arrow).text == "<-" {
             std::mem::swap(&mut from, &mut to);
         }
         let end = words
@@ -2250,21 +2254,22 @@ impl Compiler<'_> {
             .and_then(|token| token.text.strip_prefix('#'))
             .map(|text| self.purpose_sym(text))
             .unwrap_or(Sym(0));
-        let object = words[end..]
+        let object = words
+            .slice(end..)
             .windows(2)
-            .find(|pair| pair[0].text == "of")
-            .map(|pair| self.sym(pair[1].text))
+            .find(|pair| pair.at(0).text == "of")
+            .map(|pair| self.sym(pair.at(1).text))
             .unwrap_or(Sym(0));
         Some(DerivedFlow {
             from,
             to,
-            amount: self.expression(joined(&words[arrow + 2..end])),
+            amount: self.expression(joined(words.slice(arrow + 2..end))),
             purpose,
             object,
             location,
         })
     }
-    fn link(&mut self, docs: &[&Document<'_>]) {
+    fn link(&mut self, docs: &[Document<'_>]) {
         let mut expressions = Vec::new();
         for rule in &self.book.rules {
             for step in &rule.steps {
@@ -2581,7 +2586,7 @@ impl Compiler<'_> {
                 for (index, token) in words.iter().enumerate() {
                     let declaration = index == 1
                         && matches!(
-                            words[0].text,
+                            words.at(0).text,
                             "account"
                                 | "entity"
                                 | "asset"
@@ -2591,14 +2596,14 @@ impl Compiler<'_> {
                                 | "contract"
                         );
                     let space = if token.text.starts_with('#')
-                        || declaration && words[0].text == "purpose"
+                        || declaration && words.at(0).text == "purpose"
                     {
                         Namespace::Purpose
-                    } else if index > 0 && words[index - 1].text == ":"
-                        || declaration && words[0].text == "kind"
+                    } else if index > 0 && words.at(index - 1).text == ":"
+                        || declaration && words.at(0).text == "kind"
                     {
                         Namespace::Kind
-                    } else if declaration && words[0].text == "contract" {
+                    } else if declaration && words.at(0).text == "contract" {
                         Namespace::Contract
                     } else {
                         Namespace::Value
@@ -2629,7 +2634,7 @@ impl Compiler<'_> {
         }
     }
 }
-fn joined(tokens: &[Token<'_>]) -> String {
+fn joined(tokens: Tokens<'_, '_>) -> String {
     tokens.iter().map(|t| t.text).collect::<Vec<_>>().join(" ")
 }
 fn is_unit(text: &str) -> bool {

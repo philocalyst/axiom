@@ -1,0 +1,72 @@
+{
+  "baseline": {
+    "many": {
+      "median_us": 104930.0,
+      "min_us": 86649,
+      "allocations": 12022,
+      "reallocations": 24,
+      "bytes": 6528033,
+      "retained": 6427121,
+      "contracts": 12000,
+      "claims": 0,
+      "kept": 12000
+    },
+    "recurring": {
+      "median_us": 27518.0,
+      "min_us": 26795,
+      "allocations": 1222,
+      "reallocations": 21,
+      "bytes": 4510513,
+      "retained": 4496001,
+      "contracts": 1200,
+      "claims": 0,
+      "kept": 12000
+    },
+    "claims": {
+      "median_us": 156295.5,
+      "min_us": 150297,
+      "allocations": 2421,
+      "reallocations": 7618,
+      "bytes": 15443849,
+      "retained": 5150193,
+      "contracts": 1200,
+      "claims": 2400,
+      "kept": 12000
+    }
+  },
+  "candidate": {
+    "many": {
+      "median_us": 40943.5,
+      "min_us": 39085,
+      "allocations": 12022,
+      "reallocations": 24,
+      "bytes": 6720033,
+      "retained": 6427121,
+      "contracts": 12000,
+      "claims": 0,
+      "kept": 12000
+    },
+    "recurring": {
+      "median_us": 22218.0,
+      "min_us": 21615,
+      "allocations": 1222,
+      "reallocations": 21,
+      "bytes": 4529713,
+      "retained": 4496001,
+      "contracts": 1200,
+      "claims": 0,
+      "kept": 12000
+    },
+    "claims": {
+      "median_us": 176964.0,
+      "min_us": 158111,
+      "allocations": 2421,
+      "reallocations": 7618,
+      "bytes": 15463049,
+      "retained": 5150193,
+      "contracts": 1200,
+      "claims": 2400,
+      "kept": 12000
+    }
+  }
+}

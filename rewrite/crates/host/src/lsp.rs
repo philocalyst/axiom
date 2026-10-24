@@ -3,7 +3,7 @@
 use super::project;
 use anyhow::{Context, Result};
 use axiom_kernel::{Anchor, Day, Location, Severity, Snapshot, Sort, Source, Sym};
-use axiom_syntax::{Document, Span};
+use axiom_syntax::Span;
 use lsp_server::{Connection, ErrorCode, Message, Notification, ReqQueue, Request, Response};
 use lsp_types as lsp;
 use ropey::Rope;
@@ -382,20 +382,25 @@ impl Server {
     fn reload(&mut self) -> Result<()> {
         let mut sources = project::source_files(&self.root)?;
         for buffer in self.buffers.values() {
-            sources.retain(|s| s.path != buffer.path);
-            sources.push(axiom_kernel::Source::new(
-                &buffer.path,
-                buffer.rope.to_string(),
-            ));
+            let text = buffer.rope.to_string();
+            match sources.binary_search_by(|source| source.path().cmp(&buffer.path)) {
+                Ok(at) => sources[at].set_text(text),
+                Err(at) => sources.insert(at, Source::new(buffer.path.as_str(), text)),
+            }
+        }
+        for source in &mut sources {
+            source.reuse_from(&self.sources);
         }
         self.sources = sources;
         Ok(())
     }
     fn replace_buffer(&mut self, path: &str, text: String) {
-        if let Some(source) = self.sources.iter_mut().find(|s| s.path == path) {
-            source.text = text.into();
-        } else {
-            self.sources.push(Source::new(path, text));
+        match self
+            .sources
+            .binary_search_by(|source| source.path().cmp(path))
+        {
+            Ok(at) => self.sources[at].set_text(text),
+            Err(at) => self.sources.insert(at, Source::new(path, text)),
         }
     }
     fn request(&self, r: &Request, snapshot: &Snapshot) -> Result<Value> {
@@ -411,10 +416,10 @@ impl Server {
                 let (file, source) = book
                     .all_sources()
                     .enumerate()
-                    .find(|(_, source)| source.path == path)
+                    .find(|(_, source)| source.path() == path)
                     .context("unknown source")?;
                 return Ok(
-                    json!({"text":source.text,"languageId":"axiom","readOnly":file >= book.sources.len()}),
+                    json!({"text":source.text(),"languageId":"axiom","readOnly":file >= book.sources.len()}),
                 );
             }
             "workspace/symbol" => {
@@ -465,11 +470,11 @@ impl Server {
         let (file, source) = book
             .all_sources()
             .enumerate()
-            .find(|(_, s)| s.path == path)
+            .find(|(_, s)| s.path() == path)
             .context("unknown document")?;
-        let fallback = Rope::from_str(&source.text);
+        let fallback = Rope::from_str(source.text());
         let rope = self.buffers.get(uri).map_or(&fallback, |b| &b.rope);
-        let doc = Document::parse(&source.text);
+        let doc = source.document();
         let position = r
             .params
             .get("position")
@@ -607,11 +612,11 @@ impl Server {
                 let mut changes = BTreeMap::<String, Vec<Value>>::new();
                 for reference in book.references.iter().filter(|r| r.name == name) {
                     let source = &book.sources[reference.location.file as usize];
-                    let rope = Rope::from_str(&source.text);
-                    let original = &source.text[reference.location.span.range()];
+                    let rope = Rope::from_str(source.text());
+                    let original = &source.text()[reference.location.span.range()];
                     let prefix = if original.starts_with('#') { "#" } else { "" };
                     changes
-                        .entry(self.uri(&source.path)?)
+                        .entry(self.uri(source.path())?)
                         .or_default()
                         .push(json!({
                             "range": span_range(&rope, reference.location.span),
@@ -637,12 +642,12 @@ impl Server {
                 Ok(json!(symbols))
             }
             "textDocument/formatting" => {
-                let formatted = project::format(&source.text);
-                if formatted == source.text.as_ref() {
+                let formatted = project::format(source.text());
+                if formatted == source.text() {
                     return Ok(json!([]));
                 }
                 Ok(json!([{
-                    "range": span_range(rope, Span::new(0, source.text.len())),
+                    "range": span_range(rope, Span::new(0, source.text().len())),
                     "newText": formatted,
                 }]))
             }
@@ -652,7 +657,7 @@ impl Server {
                     .iter()
                     .filter_map(|node| {
                         let start = byte_to_position(rope, node.span.start as usize)?;
-                        let last = doc.nodes.get(node.end.checked_sub(1)?)?;
+                        let last = doc.nodes.get(node.subtree_end().checked_sub(1)?)?;
                         let end = byte_to_position(rope, last.span.end.saturating_sub(1) as usize)?;
                         (end.line > start.line).then(|| {
                             json!({
@@ -666,7 +671,7 @@ impl Server {
             "textDocument/semanticTokens/full" => {
                 let mut data = Vec::<u32>::new();
                 let (mut previous_line, mut previous_column) = (0, 0);
-                for token in &doc.tokens {
+                for token in doc.tokens().iter() {
                     let mut start = token.span.start as usize;
                     // Ropey recognizes Unicode line separators as well as CRLF.
                     // Every encoded token must fit within one UTF-16 line.
@@ -685,7 +690,7 @@ impl Server {
                                 delta_line,
                                 delta_column,
                                 text.encode_utf16().count() as u32,
-                                semantic_kind(token),
+                                semantic_kind(&token),
                                 0,
                             ]);
                             previous_line = pos.line;
@@ -719,8 +724,8 @@ impl Server {
                         let mut changes = BTreeMap::<String, Vec<Value>>::new();
                         for edit in &fix.edits {
                             let source = &book.sources[edit.file as usize];
-                            let rope = Rope::from_str(&source.text);
-                            changes.entry(self.uri(&source.path)?).or_default().push(json!({
+                            let rope = Rope::from_str(source.text());
+                            changes.entry(self.uri(source.path())?).or_default().push(json!({
                                 "range": span_range(&rope, edit.edit.span), "newText": edit.edit.text,
                             }));
                         }
@@ -733,7 +738,7 @@ impl Server {
                 let params: lsp::InlayHintParams = serde_json::from_value(r.params.clone())?;
                 let hints: Vec<_> = book.events.iter()
                     .filter(|e| e.location.file as usize == file && e.purpose != Sym(0))
-                    .filter(|e| !source.text[e.location.span.range()].contains('#'))
+                    .filter(|e| !source.text()[e.location.span.range()].contains('#'))
                     .filter_map(|e| {
                         let position = byte_to_position(rope, e.location.span.end.saturating_sub(1) as usize)?;
                         (position >= params.range.start && position <= params.range.end).then(|| json!({
@@ -786,14 +791,14 @@ impl Server {
         let Some(source) = snapshot.book().source(location.file) else {
             return Value::Null;
         };
-        let rope = Rope::from_str(&source.text);
-        json!({"uri":self.uri(&source.path).unwrap_or_default(),"range":span_range(&rope,location.span)})
+        let rope = Rope::from_str(source.text());
+        json!({"uri":self.uri(source.path()).unwrap_or_default(),"range":span_range(&rope,location.span)})
     }
     fn diagnostics(&self, snapshot: &Snapshot) -> Result<Vec<Notification>> {
         let mut notifications = Vec::new();
         for (file, source) in snapshot.book().all_sources().enumerate() {
-            let uri = self.uri(&source.path)?;
-            let rope = Rope::from_str(&source.text);
+            let uri = self.uri(source.path())?;
+            let rope = Rope::from_str(source.text());
             let diagnostics: Vec<_> = snapshot
                 .run()
                 .diagnostics
@@ -946,5 +951,110 @@ fn semantic_kind(token: &axiom_syntax::Token<'_>) -> u32 {
         0
     } else {
         2
+    }
+}
+
+#[cfg(test)]
+mod source_cache_tests {
+    use super::*;
+
+    #[test]
+    fn server_sources_share_cold_worker_parse_and_fork_only_the_edited_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
+        std::fs::write(root.join("a.ax"), "account checking : bank\n  holds USD\n").unwrap();
+        std::fs::write(root.join("b.ax"), "account savings : bank\n").unwrap();
+        let at = "2026-01-31".parse().unwrap();
+        let mut server = Arc::new(Server {
+            root: root.clone(),
+            sources: vec![
+                Source::new("a.ax", "account checking : bank\n  holds USD\n"),
+                Source::new("b.ax", "account savings : bank\n"),
+            ],
+            at,
+            versioned_edits: false,
+            buffers: BTreeMap::new(),
+        });
+        // Work captures an Arc<Server> before its cloned Sources are compiled.
+        let view = Arc::clone(&server);
+        let snapshot = Snapshot::new(view.sources.clone(), at);
+        let parsed = snapshot.book().sources[0].document().lexemes.as_ptr();
+        assert_eq!(parsed, server.sources[0].document().lexemes.as_ptr());
+        let request = Request::new(
+            1.into(),
+            "textDocument/foldingRange".into(),
+            json!({
+                "textDocument": {"uri": url::Url::from_file_path(root.join("a.ax")).unwrap().as_str()}
+            }),
+        );
+        let first = server.request(&request, &snapshot).unwrap();
+        assert_eq!(first, server.request(&request, &snapshot).unwrap());
+        Arc::make_mut(&mut server).replace_buffer("b.ax", "account reserve : bank\n".into());
+        let next = Snapshot::new(server.sources.clone(), at);
+        assert_eq!(parsed, next.book().sources[0].document().lexemes.as_ptr());
+        assert!(view.sources[1].text().contains("savings"));
+        assert!(server.sources[1].text().contains("reserve"));
+        assert_ne!(
+            snapshot.book().sources[1].document().lexemes.as_ptr(),
+            next.book().sources[1].document().lexemes.as_ptr()
+        );
+        let buffer_uri = url::Url::from_file_path(root.join("b.ax"))
+            .unwrap()
+            .to_string();
+        Arc::make_mut(&mut server).buffers.insert(
+            buffer_uri,
+            Buffer {
+                rope: Rope::from_str("account reserve : bank\n"),
+                version: 2,
+                path: "b.ax".into(),
+            },
+        );
+        let edited_parse = server.sources[1].document().lexemes.as_ptr();
+        std::fs::write(root.join("c.ax"), "account external : bank\n").unwrap();
+        let watched = Notification::new(
+            "workspace/didChangeWatchedFiles".into(),
+            json!({"changes":[{"uri":url::Url::from_file_path(root.join("c.ax")).unwrap().as_str(),"type":1}]}),
+        );
+        assert!(Arc::make_mut(&mut server).notification(&watched).unwrap());
+        assert_eq!(server.sources[0].document().lexemes.as_ptr(), parsed);
+        assert_eq!(server.sources[1].document().lexemes.as_ptr(), edited_parse);
+        assert!(server.sources[1].text().contains("reserve"));
+        let refreshed = Snapshot::new(server.sources.clone(), at);
+        assert_eq!(refreshed.book().sources.len(), 3);
+        assert_eq!(
+            refreshed.book().sources[0].document().lexemes.as_ptr(),
+            parsed
+        );
+        assert_eq!(
+            refreshed.book().sources[1].document().lexemes.as_ptr(),
+            edited_parse
+        );
+
+        assert!(
+            server
+                .sources
+                .windows(2)
+                .all(|pair| pair[0].path() < pair[1].path())
+        );
+        // A real disk change replaces the first owner while preserving the second.
+        std::fs::write(root.join("a.ax"), "account checking : bank\n  holds EUR\n").unwrap();
+        let watched = Notification::new(
+            "workspace/didChangeWatchedFiles".into(),
+            json!({
+                "changes":[{"uri":url::Url::from_file_path(root.join("a.ax")).unwrap().as_str(),"type":2}]
+            }),
+        );
+        assert!(Arc::make_mut(&mut server).notification(&watched).unwrap());
+        let final_snapshot = Snapshot::new(server.sources.clone(), at);
+        assert_ne!(
+            final_snapshot.book().sources[0].document().lexemes.as_ptr(),
+            parsed
+        );
+        assert_eq!(
+            final_snapshot.book().sources[1].document().lexemes.as_ptr(),
+            edited_parse
+        );
+        assert!(view.sources[0].text().contains("USD"));
+        assert!(server.sources[0].text().contains("EUR"));
     }
 }

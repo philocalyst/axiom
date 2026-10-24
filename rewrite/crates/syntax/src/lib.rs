@@ -1,9 +1,15 @@
-//! A lossless, flat syntax index. Every lexeme borrows the caller's source.
+//! A lossless, flat syntax index. Lexemes store source spans, never string pointers.
 //!
 //! The index stores ranges rather than owned words or recursive boxes. Traversing
 //! siblings skips an entire subtree in one step; printing is the original slice.
 use serde::{Deserialize, Serialize};
-use std::ops::Range;
+use std::{
+    borrow::Cow,
+    num::NonZeroU32,
+    ops::Range,
+    slice::SliceIndex,
+    sync::{Arc, OnceLock},
+};
 use winnow::{ModalResult, Parser, combinator::alt, token::take_while};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -42,9 +48,23 @@ pub struct Token<'s> {
 pub struct Node {
     pub span: Span,
     pub indent: u32,
-    pub tokens: Range<usize>,
-    pub parent: Option<usize>,
-    pub end: usize,
+    tokens: Range<u32>,
+    parent: Option<NonZeroU32>,
+    end: u32,
+}
+impl Node {
+    /// Return the token slice in the indexing type used by `Document::words` callers.
+    pub fn token_range(&self) -> Range<usize> {
+        self.tokens.start as usize..self.tokens.end as usize
+    }
+    /// Return the parent node's zero-based index, if this is an indented node.
+    pub fn parent_index(&self) -> Option<usize> {
+        self.parent.map(|parent| parent.get() as usize - 1)
+    }
+    /// Return the exclusive end index of this node's subtree.
+    pub const fn subtree_end(&self) -> usize {
+        self.end as usize
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Issue {
@@ -52,21 +72,168 @@ pub struct Issue {
     pub message: String,
 }
 
+/// A source-independent token descriptor. Text is recovered only when requested.
+#[derive(Clone, Copy, Debug)]
+pub struct Lexeme {
+    pub span: Span,
+    pub kind: Kind,
+}
+
+/// A source-aware slice view. Tokens are returned by value; no token array is built.
+/// The source lifetime is independent so a returned token can outlive this view.
+#[derive(Clone, Copy, Debug)]
+pub struct Tokens<'a, 's> {
+    source: &'s str,
+    lexemes: &'a [Lexeme],
+}
+impl<'a, 's> Tokens<'a, 's> {
+    pub fn len(self) -> usize {
+        self.lexemes.len()
+    }
+    pub fn is_empty(self) -> bool {
+        self.lexemes.is_empty()
+    }
+    pub fn get(self, at: usize) -> Option<Token<'s>> {
+        self.lexemes.get(at).map(|lexeme| self.token(*lexeme))
+    }
+    pub fn at(self, at: usize) -> Token<'s> {
+        self.token(self.lexemes[at])
+    }
+    pub fn slice(self, range: impl SliceIndex<[Lexeme], Output = [Lexeme]>) -> Self {
+        Self {
+            source: self.source,
+            lexemes: &self.lexemes[range],
+        }
+    }
+    pub fn iter(self) -> impl DoubleEndedIterator<Item = Token<'s>> + ExactSizeIterator {
+        self.lexemes.iter().map(move |lexeme| self.token(*lexeme))
+    }
+    pub fn split(
+        self,
+        mut predicate: impl FnMut(Token<'s>) -> bool,
+    ) -> impl DoubleEndedIterator<Item = Self> {
+        self.lexemes
+            .split(move |lexeme| predicate(self.token(*lexeme)))
+            .map(move |lexemes| Self {
+                source: self.source,
+                lexemes,
+            })
+    }
+    pub fn windows(self, size: usize) -> impl DoubleEndedIterator<Item = Self> + ExactSizeIterator {
+        self.lexemes.windows(size).map(move |lexemes| Self {
+            source: self.source,
+            lexemes,
+        })
+    }
+    fn token(self, lexeme: Lexeme) -> Token<'s> {
+        Token {
+            text: &self.source[lexeme.span.range()],
+            span: lexeme.span,
+            kind: lexeme.kind,
+        }
+    }
+}
+
+/// Owns arrays for standalone parsing or borrows all arrays from an OwnedDocument.
 #[derive(Debug)]
 pub struct Document<'s> {
     pub source: &'s str,
-    pub tokens: Vec<Token<'s>>,
-    pub nodes: Vec<Node>,
-    pub issues: Vec<Issue>,
+    pub lexemes: Cow<'s, [Lexeme]>,
+    pub nodes: Cow<'s, [Node]>,
+    pub issues: Cow<'s, [Issue]>,
 }
 impl<'s> Document<'s> {
     pub fn parse(source: &'s str) -> Self {
-        let mut doc = Self {
+        let Parsed {
+            lexemes,
+            nodes,
+            issues,
+        } = Parsed::parse(source);
+        Self {
             source,
-            tokens: Vec::new(),
-            nodes: Vec::new(),
-            issues: Vec::new(),
-        };
+            lexemes: Cow::Owned(lexemes),
+            nodes: Cow::Owned(nodes),
+            issues: Cow::Owned(issues),
+        }
+    }
+    pub fn tokens(&self) -> Tokens<'_, 's> {
+        Tokens {
+            source: self.source,
+            lexemes: &self.lexemes,
+        }
+    }
+    pub fn words(&self, node: usize) -> Tokens<'_, 's> {
+        self.tokens().slice(self.nodes[node].token_range())
+    }
+    pub fn children(&self, node: usize) -> Children<'_> {
+        Children {
+            nodes: &self.nodes,
+            next: node + 1,
+            end: self.nodes[node].subtree_end(),
+        }
+    }
+    pub fn roots(&self) -> Children<'_> {
+        Children {
+            nodes: &self.nodes,
+            next: 0,
+            end: self.nodes.len(),
+        }
+    }
+    pub fn text(&self, span: Span) -> &'s str {
+        &self.source[span.range()]
+    }
+    pub fn token_at(&self, offset: u32) -> Option<Token<'s>> {
+        let at = self.lexemes.partition_point(|t| t.span.end <= offset);
+        self.tokens().get(at).filter(|t| t.span.contains(offset))
+    }
+}
+
+/// An owned source paired with its span arrays; no field borrows another field.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OwnedDocument {
+    source: Arc<str>,
+    #[serde(skip)]
+    parsed: OnceLock<Parsed>,
+}
+impl OwnedDocument {
+    pub fn new(source: Arc<str>) -> Self {
+        Self {
+            source,
+            parsed: OnceLock::new(),
+        }
+    }
+    pub fn parse(source: Arc<str>) -> Self {
+        let parsed = Parsed::parse(&source);
+        Self {
+            source,
+            parsed: OnceLock::from(parsed),
+        }
+    }
+    pub fn source(&self) -> &Arc<str> {
+        &self.source
+    }
+    pub fn view(&self) -> Document<'_> {
+        let parsed = self.parsed.get_or_init(|| Parsed::parse(&self.source));
+        Document {
+            source: &self.source,
+            lexemes: Cow::Borrowed(&parsed.lexemes),
+            nodes: Cow::Borrowed(&parsed.nodes),
+            issues: Cow::Borrowed(&parsed.issues),
+        }
+    }
+}
+
+// Both public parsing entry points use this one parser and the unchanged lexer.
+#[derive(Debug, Default)]
+struct Parsed {
+    lexemes: Vec<Lexeme>,
+    nodes: Vec<Node>,
+    issues: Vec<Issue>,
+}
+impl Parsed {
+    fn parse(source: &str) -> Self {
+        let mut doc = Self::default();
         if source.len() > u32::MAX as usize {
             doc.issues.push(Issue {
                 span: Span::default(),
@@ -83,7 +250,7 @@ impl<'s> Document<'s> {
                 !line.is_empty() && !line.starts_with("//")
             })
             .count();
-        doc.tokens.reserve(lines.saturating_mul(8));
+        doc.lexemes.reserve(lines.saturating_mul(8));
         doc.nodes.reserve(lines);
         let mut stack: Vec<usize> = Vec::with_capacity(8);
         let mut start = 0;
@@ -95,17 +262,17 @@ impl<'s> Document<'s> {
             if start == end {
                 continue;
             }
-            doc.line(start, end, &mut stack);
+            doc.line(source, start, end, &mut stack);
             start = end;
         }
         let end = doc.nodes.len();
         for node in stack {
-            doc.nodes[node].end = end;
+            doc.nodes[node].end = source_index(end);
         }
         doc
     }
-    fn line(&mut self, start: usize, end: usize, stack: &mut Vec<usize>) {
-        let line = &self.source[start..end];
+    fn line(&mut self, source: &str, start: usize, end: usize, stack: &mut Vec<usize>) {
+        let line = &source[start..end];
         let indent = line
             .bytes()
             .take_while(|b| matches!(b, b' ' | b'\t'))
@@ -116,7 +283,7 @@ impl<'s> Document<'s> {
                 message: "indent with spaces; tabs do not have a fixed width".into(),
             });
         }
-        let first = self.tokens.len();
+        let first = self.lexemes.len();
         let mut input = &line[indent..];
         let mut brackets = [0_u8; 128];
         let mut depth = 0_usize;
@@ -166,8 +333,7 @@ impl<'s> Document<'s> {
                         }
                         _ => {}
                     }
-                    self.tokens.push(Token {
-                        text,
+                    self.lexemes.push(Lexeme {
                         kind,
                         span: Span::new(at, at + text.len()),
                     });
@@ -181,7 +347,7 @@ impl<'s> Document<'s> {
                 }
             }
         }
-        if first == self.tokens.len() {
+        if first == self.lexemes.len() {
             return;
         }
         if depth != 0 {
@@ -195,43 +361,23 @@ impl<'s> Document<'s> {
             .is_some_and(|&n| self.nodes[n].indent >= indent as u32)
         {
             let n = stack.pop().unwrap();
-            self.nodes[n].end = self.nodes.len();
+            self.nodes[n].end = source_index(self.nodes.len());
         }
         let n = self.nodes.len();
         self.nodes.push(Node {
             span: Span::new(start, end),
             indent: indent as u32,
-            tokens: first..self.tokens.len(),
-            parent: stack.last().copied(),
-            end: n + 1,
+            tokens: source_index(first)..source_index(self.lexemes.len()),
+            parent: stack
+                .last()
+                .copied()
+                .map(|parent| NonZeroU32::new(source_index(parent + 1)).unwrap()),
+            end: source_index(n + 1),
         });
         stack.push(n);
     }
-    pub fn words(&self, node: usize) -> &[Token<'s>] {
-        &self.tokens[self.nodes[node].tokens.clone()]
-    }
-    pub fn children(&self, node: usize) -> Children<'_> {
-        Children {
-            nodes: &self.nodes,
-            next: node + 1,
-            end: self.nodes[node].end,
-        }
-    }
-    pub fn roots(&self) -> Children<'_> {
-        Children {
-            nodes: &self.nodes,
-            next: 0,
-            end: self.nodes.len(),
-        }
-    }
-    pub fn text(&self, span: Span) -> &'s str {
-        &self.source[span.range()]
-    }
-    pub fn token_at(&self, offset: u32) -> Option<&Token<'s>> {
-        let at = self.tokens.partition_point(|t| t.span.end <= offset);
-        self.tokens.get(at).filter(|t| t.span.contains(offset))
-    }
 }
+
 pub struct Children<'a> {
     nodes: &'a [Node],
     next: usize,
@@ -244,9 +390,15 @@ impl Iterator for Children<'_> {
             return None;
         }
         let at = self.next;
-        self.next = self.nodes[at].end;
+        self.next = self.nodes[at].subtree_end();
         Some(at)
     }
+}
+
+/// Source bytes bound token and node counts. This checked conversion is only at
+/// parser writes; read accessors widen the stored indices without rechecking.
+fn source_index(index: usize) -> u32 {
+    u32::try_from(index).expect("source byte bound keeps syntax indices within u32")
 }
 
 fn quoted<'s>(input: &mut &'s str) -> ModalResult<&'s str> {

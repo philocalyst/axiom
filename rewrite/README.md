@@ -58,7 +58,7 @@ let diagnostics = &book.run().diagnostics;
 let balances = book.query(&Query::default());
 ```
 
-`Snapshot` owns its source bytes through `Arc<str>`, protects its cached inputs behind `book()`, `at()` and `revision()` accessors, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Symbol IDs belong to one compiled book and must not be reused after recompilation.
+`Snapshot` owns immutable Sources with shared lazy span syntax, protects its cached inputs behind `book()`, `at()` and `revision()` accessors, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Source access uses `path()`, `text()` and `document()`; unchanged clones and editor reloads share parsed arrays. Cached arrays live as long as retained source versions. Symbol IDs belong to one compiled book and must not be reused after recompilation.
 
 ## Structure and evidence
 
