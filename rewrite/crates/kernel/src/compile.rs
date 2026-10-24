@@ -76,6 +76,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         duplicates: HashMap::with_capacity(nodes),
         terms: BTreeMap::new(),
         calendar_checks: Vec::new(),
+        deposits: Vec::new(),
     };
     c.book.scopes = closure
         .scopes
@@ -125,6 +126,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     c.parameter_scopes();
     c.loan_indexes();
     c.link(&docs);
+    c.check_deposits();
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
     crate::pattern::source::compile(&mut c.book, &docs, &closure.active);
     c.book
@@ -162,6 +164,13 @@ struct Compiler<'a> {
     duplicates: HashMap<[u8; 16], u32>,
     terms: BTreeMap<(Sym, Sym), Vec<crate::temporal::Layer<Term>>>,
     calendar_checks: Vec<(Sym, Anchor, Cadence, Location)>,
+    deposits: Vec<Deposit>,
+}
+struct Deposit {
+    promise: usize,
+    amount: Quantity,
+    holding: Option<Sym>,
+    location: Location,
 }
 impl Compiler<'_> {
     fn expression(&mut self, text: String) -> ExprId {
@@ -1093,6 +1102,18 @@ impl Compiler<'_> {
                         }
                     }
                 }
+                if [e.quantity, e.received]
+                    .into_iter()
+                    .flatten()
+                    .any(|q| q.value < Money::ZERO)
+                {
+                    self.error(
+                        Code::InvalidAmount,
+                        location,
+                        "amounts carry no sign; reverse the arrow for a refund",
+                    );
+                    return;
+                }
                 // A one-ended exchange settles both commodities at its holding.
                 let one_ended = e.from == Sym(0) || e.to == Sym(0);
                 if e.action == Action::Exchange && one_ended {
@@ -1764,6 +1785,10 @@ impl Compiler<'_> {
             .and_then(|i| t.get(i + 1))
             .map(|t| self.sym(t.text))
             .unwrap_or_else(|| self.sym(t.at(1).text));
+        let diagnostics = self.book.diagnostics.len();
+        let mut components = Vec::new();
+        let mut schedule = None;
+        let mut deposit = false;
         let mut loan_term = None;
         let mut p = Promise {
             name,
@@ -1797,6 +1822,7 @@ impl Compiler<'_> {
             };
             let mut w = words;
             if matches!(w.at(0).text, "->" | "<-") {
+                components.push(child);
                 continue;
             }
             match w.at(0).text {
@@ -1901,6 +1927,39 @@ impl Compiler<'_> {
                     self.error(Code::Syntax, loc, "loan options belong under the loan line");
                     continue;
                 }
+                "deposit" => {
+                    if deposit {
+                        self.error(Code::Duplicate, loc, "a contract has only one deposit");
+                    }
+                    deposit = true;
+                    let parsed = self.amount(w.slice(1..), loc).and_then(|(amount, used)| {
+                        let rest = w.slice(1 + used..);
+                        if amount.value <= Money::ZERO || doc.children(child).next().is_some() {
+                            return None;
+                        }
+                        let holding = match rest.len() {
+                            0 => None,
+                            2 if rest.at(0).text == "into" => Some(self.sym(rest.at(1).text)),
+                            _ => return None,
+                        };
+                        Some(Deposit {
+                            promise: self.book.promises.len(),
+                            amount,
+                            holding,
+                            location: loc,
+                        })
+                    });
+                    if let Some(parsed) = parsed {
+                        self.deposits.push(parsed);
+                    } else {
+                        self.error(
+                            Code::InvalidAmount,
+                            loc,
+                            "write `deposit POSITIVE AMOUNT UNIT [into ACCOUNT]`",
+                        );
+                    }
+                    continue;
+                }
                 "about" => w = w.slice(1..),
                 "law" => {
                     self.rule(doc, file, child, name);
@@ -1911,6 +1970,41 @@ impl Compiler<'_> {
                     continue;
                 }
                 _ => {}
+            }
+            // A schedule owns the header; its items and declaration facts do not.
+            let first = w.at(0).text;
+            let schedule_line = (decimal(first).is_ok()
+                || matches!(
+                    first,
+                    "empty"
+                        | "daily"
+                        | "weekly"
+                        | "monthly"
+                        | "quarterly"
+                        | "yearly"
+                        | "every"
+                        | "twice"
+                        | "("
+                ))
+                && w.iter().any(|token| {
+                    matches!(
+                        token.text,
+                        "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "every"
+                    )
+                });
+            if !schedule_line && !first.starts_with('#') {
+                if matches!(first, "+" | "-" | "empty") || decimal(first).is_ok() {
+                    components.push(child);
+                }
+                continue;
+            }
+            if schedule_line && schedule.replace(child).is_some() {
+                self.error(
+                    Code::Unsupported,
+                    loc,
+                    "independent contract schedules need distinct occurrence streams",
+                );
+                continue;
             }
             if let Some((amount, used)) = self.amount(w, loc) {
                 p.amount = amount;
@@ -1984,11 +2078,10 @@ impl Compiler<'_> {
                 "a contract needs a schedule `from ACCOUNT` or `into ACCOUNT`",
             );
         }
-        let legs: Vec<_> = doc
-            .children(node)
-            .filter(|&child| matches!(doc.words(child).at(0).text, "->" | "<-"))
-            .collect();
-        if !legs.is_empty() {
+        let valid = !self.book.diagnostics[diagnostics..]
+            .iter()
+            .any(|d| d.severity == Severity::Error);
+        if !components.is_empty() || !valid {
             let mut header = Event::at(
                 p.start,
                 if p.incoming { p.party } else { p.holding },
@@ -2000,7 +2093,9 @@ impl Compiler<'_> {
             header.quantity = Some(p.amount);
             header.purpose = p.purpose;
             header.object = p.object;
-            p.template = Some(self.compound(doc, file, &header, &legs, true, None));
+            let template = self.compound(doc, file, &header, &components, true, None);
+            self.book.flows[template as usize].valid &= valid;
+            p.template = Some(template);
         }
         p.on.sort_unstable_by_key(|day| day.order());
         p.on.dedup();
@@ -2025,6 +2120,72 @@ impl Compiler<'_> {
             }
         }
         self.book.promises.push(p);
+    }
+    fn check_deposits(&mut self) {
+        for deposit in std::mem::take(&mut self.deposits) {
+            let promise = &self.book.promises[deposit.promise];
+            let written = deposit.holding.unwrap_or(promise.holding);
+            let holding = self
+                .book
+                .resolve_name(self.book.text(written), None)
+                .ok()
+                .flatten();
+            let problem = match holding {
+                None => Some((Code::UnknownName, "deposit holding is missing or ambiguous")),
+                Some(holding)
+                    if !self
+                        .book
+                        .definitions
+                        .get(&holding)
+                        .is_some_and(|d| d.sort == Sort::Account)
+                        && !self.book.owners.contains(&holding) =>
+                {
+                    Some((
+                        Code::WrongKind,
+                        "a deposit is held in an account or owner's holding",
+                    ))
+                }
+                Some(holding) if self.book.owner(holding) != self.book.owner(promise.holding) => {
+                    Some((
+                        Code::WrongKind,
+                        "the deposit holding belongs to another owner",
+                    ))
+                }
+                Some(holding)
+                    if self.book.property(holding, "holds").is_some_and(|units| {
+                        !units
+                            .split(|c: char| c.is_whitespace() || c == ',')
+                            .any(|unit| unit == self.book.text(deposit.amount.unit))
+                    }) =>
+                {
+                    Some((
+                        Code::UnitMismatch,
+                        "the deposit holding does not accept this unit",
+                    ))
+                }
+                _ => None,
+            };
+            if let Some((code, message)) = problem {
+                self.error(code, deposit.location, message);
+                let template = match self.book.promises[deposit.promise].template {
+                    Some(template) => template,
+                    None => {
+                        let template = self.book.flows.len() as u32;
+                        self.book.flows.push(crate::flow::Flow {
+                            parts: self.book.parts.len()..self.book.parts.len(),
+                            implicit_remainder: true,
+                            valid: false,
+                            total: None,
+                            has_targets: false,
+                            has_legs: false,
+                        });
+                        template
+                    }
+                };
+                self.book.flows[template as usize].valid = false;
+                *self.book.promises.template_mut(deposit.promise) = Some(template);
+            }
+        }
     }
     fn loan_options(&mut self, doc: &Document<'_>, file: u32, node: usize, loan: &mut Loan) {
         let (mut prepay, mut resets) = (false, false);

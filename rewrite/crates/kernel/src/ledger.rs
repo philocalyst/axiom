@@ -3272,6 +3272,9 @@ impl<'book> Fold<'book> {
             )
         })?;
         let p = &self.book.promises[index];
+        if !self.book.valid_promise(p) {
+            return Ok(());
+        }
         let due = match loans::ContractAction::resolve(self.book, p, e)? {
             loans::ContractAction::Start(start) => return self.begin_loan(index, start),
             loans::ContractAction::Installment(due) => due,

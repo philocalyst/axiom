@@ -514,6 +514,9 @@ pub(crate) fn compile(book: &Book) -> (LoanSchedules, Vec<Diagnostic>) {
 impl Fold<'_> {
     pub(super) fn begin_loan(&mut self, index: usize, start: LoanStart<'_>) -> Result<(), Fault> {
         let promise = &self.book.promises[index];
+        if !self.book.valid_promise(promise) {
+            return Ok(());
+        }
         let loan = promise.loan.as_ref().unwrap();
         let (event, state) = match start {
             LoanStart::Reconstructed(day) => {

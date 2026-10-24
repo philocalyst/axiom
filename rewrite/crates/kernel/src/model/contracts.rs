@@ -29,6 +29,9 @@ impl Contracts {
     pub fn get(&self, name: Sym) -> Option<&Promise> {
         self.index_of(name).map(|index| &self.rows[index])
     }
+    pub(crate) fn template_mut(&mut self, index: usize) -> &mut Option<u32> {
+        &mut self.rows[index].template
+    }
     pub(crate) fn endpoints_mut(
         &mut self,
     ) -> impl Iterator<Item = (&mut Sym, &mut Sym, &mut Sym, super::Location)> {

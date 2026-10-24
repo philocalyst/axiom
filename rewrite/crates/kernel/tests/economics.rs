@@ -622,7 +622,8 @@ proptest::proptest! {
         let mut source = String::from("account a : bank\naccount b : bank\nopening 2026-01-01\n  a 100 USD\n");
         for cents in amounts {
             let value = Money::new(cents, 2);
-            writeln!(source, "2026-01-02 a -> b {value} USD").unwrap();
+            let (from, to) = if cents < 0 { ("b", "a") } else { ("a", "b") };
+            writeln!(source, "2026-01-02 {from} -> {to} {} USD", value.abs()).unwrap();
         }
         let s = snapshot(&source);
         clean(&s);

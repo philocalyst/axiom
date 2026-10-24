@@ -1361,14 +1361,20 @@ impl Book {
             .property_at(subject, "active", day)
             .is_some_and(|value| value.inactive(self))
     }
+    pub(crate) fn valid_promise(&self, promise: &Promise) -> bool {
+        promise
+            .template
+            .is_none_or(|id| self.flows[id as usize].valid)
+    }
     pub fn scheduled_days<'a>(
         &'a self,
         promise: &'a Promise,
         from: Day,
         until: Day,
     ) -> impl Iterator<Item = Day> + 'a {
+        let valid = self.valid_promise(promise);
         self.property_segments(promise.name, "active", from, until)
-            .filter(|(_, _, value)| !value.is_some_and(|value| value.inactive(self)))
+            .filter(move |(_, _, value)| valid && !value.is_some_and(|value| value.inactive(self)))
             .flat_map(move |(from, until, _)| promise.due_days(from, until))
     }
     /// Financial occurrence support is finite for loans and shared by monitors
@@ -1379,6 +1385,7 @@ impl Book {
         from: Day,
         until: Day,
     ) -> impl Iterator<Item = Day> + 'a {
+        let valid = self.valid_promise(promise);
         let schedule = self.loan_schedule(promise.name);
         schedule
             .into_iter()
@@ -1396,6 +1403,7 @@ impl Book {
                     .into_iter()
                     .flat_map(move |_| self.scheduled_days(promise, from, until)),
             )
+            .filter(move |_| valid)
     }
     /// One line identifies one nearest owed day; ties choose the earlier day.
     pub fn keeps(&self, promise: &Promise, day: Day) -> Option<Day> {
