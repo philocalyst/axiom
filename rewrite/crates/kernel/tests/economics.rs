@@ -170,8 +170,8 @@ fn partial_pending_settlements_and_returns_keep_auditable_balances() {
     );
     clean(&s);
     assert_eq!(balance(&s, "checking", "USD"), money("200"));
-    assert_eq!(s.run().pending[0].remaining, money("100"));
-    assert_eq!(s.run().pending[0].settled, Money::ZERO);
+    assert_eq!(s.run().payments[0].remaining(), money("100"));
+    assert_eq!(s.run().payments[0].settled(), Money::ZERO);
 }
 #[test]
 fn a_payment_reduces_only_the_claim_it_names_first() {

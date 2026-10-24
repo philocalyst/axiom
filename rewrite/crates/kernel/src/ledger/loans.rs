@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn future_openings_are_absent_from_prepared_and_early_live_state() {
         let book = book();
-        let (mut fold, _) = prepare(&book, day("2026-02-01"), &[], None);
+        let (mut fold, _) = prepare(&book, day("2026-02-01"), &[], None, false);
         assert!(fold.run.loans.is_empty());
         assert!(fold.run.positions.is_empty());
         fold.advance(std::iter::empty(), day("2026-01-14"), false, false);

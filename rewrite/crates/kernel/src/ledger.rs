@@ -45,7 +45,8 @@ pub use holdings::{Holding, HoldingKind};
 pub(crate) use loans::LoanSchedules;
 pub(crate) use loans::compile as compile_loans;
 pub use loans::{LoanEntry, LoanEntryKind, LoanSchedule};
-mod pending;
+mod payment;
+pub(crate) use payment::Controls;
 mod realization;
 mod reconciliation;
 pub use reconciliation::{Disposition, Statement};
@@ -340,6 +341,12 @@ pub struct Settlement {
     pub amount: Money,
     pub cause: Option<Anchor>,
 }
+impl Settlement {
+    pub fn source(&self) -> Anchor {
+        self.cause.unwrap_or(self.payment)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Kept {
     pub contract: Sym,
@@ -536,30 +543,43 @@ impl<'a> Iterator for HistoryChanges<'a> {
     }
 }
 #[derive(Clone, Debug)]
-pub struct Pending {
-    pub event: Event,
-    pub remaining: Money,
-    pub settled: Money,
-    pub voided: bool,
+pub struct Payment {
+    event: Event,
+    state: PaymentState,
 }
-#[derive(Clone, Copy)]
-struct PendingState {
-    remaining: Money,
-    settled: Money,
-    voided: bool,
+/// A payment's committed lifecycle; observing it cannot mutate the source motion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaymentState {
+    Deferred { remaining: Money, settled: Money },
+    Posted,
+    Returned,
+    Voided,
 }
-impl Pending {
-    fn state(&self) -> PendingState {
-        PendingState {
-            remaining: self.remaining,
-            settled: self.settled,
-            voided: self.voided,
+impl Payment {
+    pub fn event(&self) -> &Event {
+        &self.event
+    }
+    pub fn remaining(&self) -> Money {
+        match self.state {
+            PaymentState::Deferred { remaining, .. } => remaining,
+            _ => Money::ZERO,
         }
     }
-    fn restore(&mut self, state: PendingState) {
-        self.remaining = state.remaining;
-        self.settled = state.settled;
-        self.voided = state.voided;
+    pub fn settled(&self) -> Money {
+        match self.state {
+            PaymentState::Deferred { settled, .. } => settled,
+            PaymentState::Posted => self.event.quantity.map_or(Money::ZERO, |q| q.value),
+            _ => Money::ZERO,
+        }
+    }
+    pub fn voided(&self) -> bool {
+        matches!(self.state, PaymentState::Voided)
+    }
+    pub const fn state(&self) -> PaymentState {
+        self.state
+    }
+    fn restore(&mut self, state: PaymentState) {
+        self.state = state;
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -651,7 +671,7 @@ pub struct Run {
     pub effects: Journal<Effect>,
     pub diagnostics: Vec<Diagnostic>,
     pub histories: Histories,
-    pub pending: Vec<Pending>,
+    pub payments: Vec<Payment>,
     pub rates: Rates,
     pub tallies: BTreeMap<TallyKey, Money>,
     pub kept: Journal<Kept>,
@@ -824,7 +844,7 @@ enum Undo {
     RestoreFree(u32),
     RemoveFree,
     Claim(usize, Money),
-    Pending(usize, PendingState),
+    Payment(usize, PaymentState),
     Rate((Sym, Sym), usize),
     Tally(TallyKey, Option<Money>),
     Loan(Sym, Option<LoanState>),
@@ -844,7 +864,7 @@ struct Checkpoint {
     realizations: usize,
     adjustments: usize,
     claims: usize,
-    pending: usize,
+    payments: usize,
     effects: usize,
     settlements: usize,
     written_off: usize,
@@ -876,6 +896,7 @@ struct Fold<'b> {
     /// Every occurrence up to this frontier has been adjudicated once.
     progress: Vec<PromiseProgress>,
     undo: Vec<Undo>,
+    controls: payment::Controls,
 }
 fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
     if let Some(quantity) = event
@@ -935,7 +956,7 @@ pub fn evaluate(book: &Book, at: Day) -> Run {
 }
 /// The forecast supplies additional planned events to precisely the same fold.
 pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans: bool) -> Run {
-    let (mut fold, resolved) = prepare(book, at, additional, None);
+    let (mut fold, resolved) = prepare(book, at, additional, None, plans);
     let authored = resolved.as_deref().unwrap_or(&book.events);
     fold.advance(merge_events(authored, additional), at, plans, false);
     fold.monitor();
@@ -948,6 +969,7 @@ fn prepare<'b>(
     at: Day,
     additional: &[Event],
     prefix: Option<Day>,
+    plans: bool,
 ) -> (Fold<'b>, Option<Vec<Event>>) {
     let capacity = book.events.len().saturating_add(additional.len());
     let history_capacity = prefix.map_or(capacity, |through| {
@@ -974,7 +996,7 @@ fn prepare<'b>(
             effects: Journal::default(),
             diagnostics: book.diagnostics.clone(),
             histories: Histories::default(),
-            pending: Vec::new(),
+            payments: Vec::new(),
             rates: BTreeMap::new(),
             tallies: BTreeMap::new(),
             kept: Journal::default(),
@@ -989,6 +1011,7 @@ fn prepare<'b>(
         unsolved: BTreeMap::new(),
         progress: vec![PromiseProgress::default(); book.promises.len()],
         undo: Vec::with_capacity(32),
+        controls: payment::Controls::new(&book.events, additional, plans),
     };
     let (agenda, diagnostics) = calendar::Agenda::compile(book, additional, at);
     f.agenda = agenda;
@@ -1009,12 +1032,13 @@ fn prepare<'b>(
     for rates in f.run.rates.values_mut() {
         rates.sort_by_key(|r| r.0);
     }
-    let resolved = crate::inference::resolve(book, at);
+    let resolved = crate::inference::resolve_with_controls(book, at, &f.controls);
     if let Some((_, diagnostics)) = &resolved {
         f.run.diagnostics.extend(diagnostics.clone());
     }
     for event in resolved.as_ref().map_or(&book.events, |(events, _)| events) {
         if event.unknown
+            && !f.controls.voids(event)
             && event.mode != Mode::Planned
             && let Some(quantity) = event.quantity
         {
@@ -1044,7 +1068,7 @@ pub(crate) struct Continuation<'b> {
 }
 impl<'b> Continuation<'b> {
     pub fn new(book: &'b Book, start: Day, at: Day, additional: &[Event]) -> Self {
-        let (mut fold, resolved) = prepare(book, at, additional, Some(start));
+        let (mut fold, resolved) = prepare(book, at, additional, Some(start), true);
         let resolved: Option<Arc<[Event]>> = resolved.map(Arc::from);
         let authored = resolved.as_deref().unwrap_or(&book.events);
         let split = authored.partition_point(|event| event.day <= start);
@@ -1078,6 +1102,16 @@ impl<'b> Continuation<'b> {
         }
     }
     pub fn with_events<R>(&mut self, additional: &[Event], read: impl FnOnce(&Run) -> R) -> R {
+        // A newly introduced control can target an untracked historical source.
+        // Changed/removed same-day controls can also invalidate the prefix.
+        if !self.fold.controls.matches_additional(additional) {
+            return read(&evaluate_events(
+                self.fold.book,
+                self.fold.run.at,
+                additional,
+                true,
+            ));
+        }
         // Empty branch buffers clone without allocating; each worker reserves
         // its suffix once, rather than pinning future capacity in the prefix.
         self.fold.changes.reserve(self.change_capacity);
@@ -1163,7 +1197,7 @@ impl Fold<'_> {
             realizations: self.run.realizations.len(),
             adjustments: self.run.adjustments.len(),
             claims: self.run.claims.len(),
-            pending: self.run.pending.len(),
+            payments: self.run.payments.len(),
             effects: self.run.effects.len(),
             settlements: self.run.settlements.len(),
             written_off: self.run.written_off.len(),
@@ -1185,7 +1219,7 @@ impl Fold<'_> {
                     self.run.parcels.free.pop();
                 }
                 Undo::Claim(i, value) => self.run.claims[i].remaining = value,
-                Undo::Pending(i, state) => self.run.pending[i].restore(state),
+                Undo::Payment(i, state) => self.run.payments[i].restore(state),
                 Undo::Rate(key, index) => {
                     if let Some(values) = self.run.rates.get_mut(&key) {
                         values.remove(index);
@@ -1234,7 +1268,7 @@ impl Fold<'_> {
         self.run.realizations.truncate(mark.realizations);
         self.run.adjustments.truncate(mark.adjustments);
         self.run.claims.truncate(mark.claims);
-        self.run.pending.truncate(mark.pending);
+        self.run.payments.truncate(mark.payments);
         self.run.effects.truncate(mark.effects);
         self.run.settlements.truncate(mark.settlements);
         self.run.written_off.truncate(mark.written_off);
@@ -1314,6 +1348,14 @@ impl Fold<'_> {
         self.record_claim(index, day, origin);
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
+        // Suppression is a committed transition, never a prediction from a code.
+        if self.run.payments.iter().any(|payment| {
+            payment.event.anchor == e.anchor
+                && payment.event.mode == Mode::Posted
+                && payment.voided()
+        }) {
+            return Ok(());
+        }
         match e.action {
             Action::Opening => {
                 match self
@@ -1329,13 +1371,13 @@ impl Fold<'_> {
             Action::Compound(id) => self.compound(e, id),
             Action::Transfer | Action::Exchange => {
                 if e.mode == Mode::Pending {
-                    self.run.pending.push(
-                        Pending::new(e.clone(), |unit| self.book.precision(unit))
+                    self.run.payments.push(
+                        Payment::new(e.clone(), |unit| self.book.precision(unit))
                             .map_err(|error| Fault::new(error.code(), error.to_string()))?,
                     );
                     Ok(())
                 } else {
-                    self.post(e, Money::ZERO)
+                    self.post_controlled(e, Money::ZERO)
                 }
             }
             Action::Price => {
@@ -1454,11 +1496,11 @@ impl Fold<'_> {
                 let mut arrival = event.clone();
                 arrival.to = owner;
                 arrival.purpose = header.purpose;
-                self.post(&arrival, Money::ZERO)?;
+                self.post_controlled(&arrival, Money::ZERO)?;
                 event.from = owner;
             }
             if Some(index) == exchange && event.mode != Mode::Pending {
-                self.post(&event, exchange_cost)?;
+                self.post_controlled(&event, exchange_cost)?;
             } else if Some(index) == exchange && !exchange_cost.is_zero() {
                 return Err(Fault::new(
                     Code::Unsupported,
@@ -1713,6 +1755,24 @@ impl Fold<'_> {
                     .parcels
                     .remove(&mut self.run.positions, take.index, &mut self.undo);
             }
+        }
+        Ok(())
+    }
+    fn post_controlled(&mut self, e: &Event, cost: Money) -> Result<(), Fault> {
+        if e.mode != Mode::Posted || !self.controls.tracks(e) {
+            return self.post(e, cost);
+        }
+        let source = oriented(e)?;
+        let before = self.run.postings.len();
+        self.post(&source, cost)?;
+        if !source.unknown
+            && (self.run.postings.len() > before
+                || source.quantity.is_some_and(|q| q.value.is_zero()))
+        {
+            self.run.payments.push(
+                Payment::new(source.into_owned(), |unit| self.book.precision(unit))
+                    .map_err(|error| Fault::new(error.code(), error.to_string()))?,
+            );
         }
         Ok(())
     }
@@ -2265,7 +2325,7 @@ impl Fold<'_> {
                 payment: e.anchor,
                 day: e.day,
                 amount: paid,
-                cause: e.cause,
+                cause: self.controls.settlement_cause(e),
             });
             self.record_claim(i, e.day, origin);
         }
@@ -2278,12 +2338,7 @@ impl Fold<'_> {
         payment: Anchor,
     ) -> Result<(), Fault> {
         let mut net = BTreeMap::<Anchor, Money>::new();
-        for settlement in self
-            .run
-            .settlements
-            .iter()
-            .filter(|s| s.cause == Some(cause))
-        {
+        for settlement in self.run.settlements.iter().filter(|s| s.source() == cause) {
             let value = net.entry(settlement.claim).or_default();
             *value = value
                 .checked_add(settlement.amount)
@@ -2326,28 +2381,43 @@ impl Fold<'_> {
         Ok(())
     }
     fn lifecycle(&mut self, e: &Event) -> Result<(), Fault> {
-        let index = self
-            .run
-            .pending
-            .iter()
-            .position(|p| p.event.codes.contains(&e.from))
-            .ok_or_else(|| {
-                Fault::new(
-                    Code::UnknownName,
-                    "this code does not name an earlier pending flow",
-                )
-            })?;
-        self.undo
-            .push(Undo::Pending(index, self.run.pending[index].state()));
-        let book = self.book;
-        if let Some(posted) = self.run.pending[index]
-            .apply(e, |unit| book.precision(unit))
-            .map_err(|error| Fault::new(error.code(), error.to_string()))?
-        {
-            self.post(&posted, Money::ZERO)?;
-            if posted.reversal {
-                self.reverse_settlements(posted.cause.unwrap(), e.day, e.anchor)?;
+        for source in self.controls.early(e) {
+            if !self
+                .run
+                .payments
+                .iter()
+                .any(|payment| payment.event.anchor == source.anchor)
+            {
+                self.run.payments.push(
+                    Payment::new(source.clone(), |unit| self.book.precision(unit))
+                        .map_err(|error| Fault::new(error.code(), error.to_string()))?,
+                );
             }
+        }
+        let mut found = false;
+        for index in 0..self.run.payments.len() {
+            if !self.run.payments[index].event.codes.contains(&e.from) {
+                continue;
+            }
+            found = true;
+            self.undo
+                .push(Undo::Payment(index, self.run.payments[index].state()));
+            let book = self.book;
+            if let Some(posted) = self.run.payments[index]
+                .apply(e, |unit| book.precision(unit))
+                .map_err(|error| Fault::new(error.code(), error.to_string()))?
+            {
+                self.post(&posted, Money::ZERO)?;
+                if posted.reversal {
+                    self.reverse_settlements(posted.cause.unwrap(), e.day, e.anchor)?;
+                }
+            }
+        }
+        if !found {
+            return Err(Fault::new(
+                Code::UnknownName,
+                "this code does not name an earlier successful payment",
+            ));
         }
         Ok(())
     }
@@ -2450,7 +2520,7 @@ impl Fold<'_> {
         }
         match p.template {
             Some(id) => self.compound(&event, id),
-            None => self.post(&event, Money::ZERO),
+            None => self.post_controlled(&event, Money::ZERO),
         }?;
         self.contract_rules(p, &event, supplied_from)?;
         Ok(())
@@ -2764,14 +2834,14 @@ mod continuation_tests {
             .map(|(name, state)| (name, state.payments, state.rate, state.payment))
             .collect();
         let pending: Vec<_> = run
-            .pending
+            .payments
             .iter()
             .map(|value| {
                 (
                     value.event.anchor,
-                    value.remaining,
-                    value.settled,
-                    value.voided,
+                    value.remaining(),
+                    value.settled(),
+                    value.voided(),
                 )
             })
             .collect();
@@ -2950,6 +3020,74 @@ mod continuation_tests {
                     .filter(|d| d.code == Code::MissingPrice)
                     .count(),
                 usize::from(amount == 1000)
+            );
+        }
+    }
+    #[test]
+    fn new_removed_and_changed_controls_cannot_reuse_an_incomplete_prefix() {
+        let source = "account checking : bank\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-03 checking <- client 100 USD ^receipt\n2026-01-05 ^receipt returned\n";
+        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let index = book
+            .events
+            .iter()
+            .position(|e| e.action == Action::Returned)
+            .unwrap();
+        let returned = book.events.remove(index);
+        let expected = evaluate_events(
+            &book,
+            day("2026-01-31"),
+            std::slice::from_ref(&returned),
+            true,
+        );
+        let unchanged = evaluate_events(&book, day("2026-01-31"), &[], true);
+        let mut cold = Continuation::new(&book, day("2026-01-04"), day("2026-01-31"), &[]);
+        assert!(cold.fold.run.payments.is_empty());
+        for _ in 0..2 {
+            assert_eq!(
+                cold.with_events(std::slice::from_ref(&returned), observable),
+                observable(&expected)
+            );
+            assert_eq!(cold.with_events(&[], observable), observable(&unchanged));
+        }
+        let mut prepared = Continuation::new(
+            &book,
+            day("2026-01-04"),
+            day("2026-01-31"),
+            std::slice::from_ref(&returned),
+        );
+        assert_eq!(
+            prepared.with_events(&[], observable),
+            observable(&unchanged)
+        );
+        assert_eq!(
+            prepared.with_events(std::slice::from_ref(&returned), observable),
+            observable(&expected)
+        );
+        let mut early = returned.clone();
+        early.day = day("2026-01-03");
+        let voided = evaluate_events(&book, day("2026-01-31"), std::slice::from_ref(&early), true);
+        assert_eq!(
+            prepared.with_events(std::slice::from_ref(&early), observable),
+            observable(&voided)
+        );
+        assert_eq!(
+            prepared.with_events(std::slice::from_ref(&returned), observable),
+            observable(&expected)
+        );
+    }
+
+    #[test]
+    fn controlled_split_return_restores_raw_history_and_claims_between_branches() {
+        let source = "account checking : bank\npurpose fees : spending\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 60 USD\n  -> vendor 40 USD #fees\n2026-01-25 ^payment returned\n";
+        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let split = book.events.partition_point(|e| e.day <= day("2026-01-21"));
+        let program: Vec<_> = book.events.drain(split..).collect();
+        let mut branch = Continuation::new(&book, day("2026-01-21"), day("2026-01-31"), &program);
+        for events in [&program[..], &[][..], &program[..], &[][..]] {
+            let expected = evaluate_events(&book, day("2026-01-31"), events, true);
+            assert_eq!(
+                branch.with_events(events, observable),
+                observable(&expected)
             );
         }
     }

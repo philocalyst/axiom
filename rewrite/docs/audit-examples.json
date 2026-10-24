@@ -109,19 +109,17 @@
     {
       "project": "examples/10-budgeter",
       "exit_code": 1,
-      "errors": 6,
+      "errors": 2,
       "diagnostics": {
         "Assertion": 4,
-        "Inference": 4,
-        "Missed": 3,
-        "UnknownName": 1
+        "Missed": 3
       },
       "samples": [
-        "settlement does not name a known pending occurrence",
-        "settlement does not name a known pending occurrence",
-        "settlement does not name a known pending occurrence",
-        "statement not checked: an earlier flow has an unresolved amount",
-        "accepted unexplained gap of -107.60 USD in checking"
+        "accepted unexplained gap of -27.60 USD in checking",
+        "savings is 5300 USD; statement says 4200.00 (new difference -1100.00; total difference -1100.00)",
+        "accepted unexplained gap of -14.00 USD in wallet",
+        "savings is 5850 USD; statement says 4263.75 (new difference -486.25; total difference -1586.25)",
+        "flights has 1 missed occurrences since 2026-03-10"
       ]
     },
     {

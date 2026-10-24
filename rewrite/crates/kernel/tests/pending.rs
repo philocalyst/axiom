@@ -30,8 +30,8 @@ opening 2026-01-01
     );
     clean(&book);
     assert_eq!(book.run().postings[0].quantity.value, money("20"));
-    assert_eq!(book.run().pending[0].remaining, Money::ZERO);
-    assert_eq!(book.run().pending[0].settled, money("30"));
+    assert_eq!(book.run().payments[0].remaining(), Money::ZERO);
+    assert_eq!(book.run().payments[0].settled(), money("30"));
 }
 
 #[test]
@@ -51,8 +51,8 @@ opening 2026-01-01
     );
     clean(&book);
     let run = book.run();
-    assert_eq!(run.pending[0].remaining, Money::ZERO);
-    assert_eq!(run.pending[0].settled, money("10"));
+    assert_eq!(run.payments[0].remaining(), Money::ZERO);
+    assert_eq!(run.payments[0].settled(), money("10"));
     let broker = book.book().names.get("broker").unwrap();
     let unit = book.book().names.get("ABC").unwrap();
     assert_eq!(run.balance(broker, unit, book.at()), money("3"));
@@ -81,7 +81,7 @@ fn a_control_amount_must_use_the_pending_occurrences_unit() {
             .any(|diagnostic| diagnostic.code == Code::UnitMismatch)
     );
     assert!(book.run().postings.is_empty());
-    assert_eq!(book.run().pending[0].remaining, money("30"));
+    assert_eq!(book.run().payments[0].remaining(), money("30"));
 }
 
 #[test]

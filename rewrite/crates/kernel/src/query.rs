@@ -391,14 +391,17 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         sum.checked_add(run.parcels.quantity[i])
                     });
                 let pending = run
-                    .pending
+                    .payments
                     .iter()
                     .filter(|pending| {
-                        pending.event.from == p.key.account
-                            && !pending.voided
-                            && pending.event.quantity.is_some_and(|q| q.unit == p.key.unit)
+                        pending.event().from == p.key.account
+                            && !pending.voided()
+                            && pending
+                                .event()
+                                .quantity
+                                .is_some_and(|q| q.unit == p.key.unit)
                     })
-                    .try_fold(Money::ZERO, |sum, p| sum.checked_add(p.remaining));
+                    .try_fold(Money::ZERO, |sum, p| sum.checked_add(p.remaining()));
                 let available = tied
                     .zip(pending)
                     .and_then(|(tied, pending)| p.balance.checked_sub(tied)?.checked_sub(pending));

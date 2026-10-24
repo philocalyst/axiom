@@ -1,18 +1,27 @@
 //! Sparse incidence equations, only for explicitly unknown amounts. Normal books
 //! never enter this module. Exact rational elimination cannot turn a cycle into
 //! an invented balancing entry; a free variable remains a diagnostic.
-use crate::ledger::Pending;
+use crate::ledger::{Controls, Payment};
 use crate::linear::{Equation, add_term, rational};
 use crate::{Action, Book, Code, Day, Diagnostic, Event, Gap, Mode, Money, Quantity, Sym};
 use num_bigint::BigInt;
 use num_rational::BigRational as Rational;
 use std::collections::BTreeMap;
 pub fn resolve(book: &Book, at: Day) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
+    let controls = Controls::new(&book.events, &[], false);
+    resolve_with_controls(book, at, &controls)
+}
+pub(crate) fn resolve_with_controls(
+    book: &Book,
+    at: Day,
+    controls: &Controls,
+) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
     let mut units = BTreeMap::<Sym, Vec<usize>>::new();
     for (index, event) in book.events.iter().enumerate() {
         if event.day <= at
             && event.mode != Mode::Planned
             && event.unknown
+            && !controls.voids(event)
             && let Some(q) = event.quantity
         {
             units.entry(q.unit).or_default().push(index);
@@ -23,7 +32,7 @@ pub fn resolve(book: &Book, at: Day) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
     }
     let units: Vec<_> = units.into_iter().collect();
     let solved = crate::map(&units, |(unit, variables)| {
-        solve_unit(book, *unit, variables, at)
+        solve_unit(book, *unit, variables, at, controls)
     });
     let mut events = book.events.clone();
     let mut diagnostics = Vec::new();
@@ -69,11 +78,31 @@ fn incidence(
         }
     }
 }
+struct Payments<'a> {
+    controls: &'a Controls,
+    states: Vec<(Payment, Option<usize>)>,
+}
+impl Payments<'_> {
+    fn record(
+        &mut self,
+        event: &Event,
+        column: Option<usize>,
+        book: &Book,
+    ) -> Result<(), &'static str> {
+        if event.mode == Mode::Pending || self.controls.tracks(event) {
+            let payment = Payment::new(event.clone(), |unit| book.precision(unit))
+                .map_err(|_| "an unresolved pending amount needs a causal settlement constraint")?;
+            self.states.push((payment, column));
+        }
+        Ok(())
+    }
+}
 fn project(
     book: &Book,
     event: &Event,
     positions: &mut BTreeMap<Sym, Equation>,
     unit: Sym,
+    mut payments: Option<&mut Payments<'_>>,
 ) -> Result<(), &'static str> {
     if event.mode != Mode::Posted {
         return Ok(());
@@ -155,7 +184,7 @@ fn project(
         }
         for value in bound {
             let event = value.event(&header);
-            project(book, &event, positions, unit)?;
+            project(book, &event, positions, unit, payments.as_deref_mut())?;
         }
         return Ok(());
     }
@@ -166,6 +195,9 @@ fn project(
     // that dollars and securities are the same scalar.
     incidence(book, positions, header.from, Sym(0), out, unit, None);
     incidence(book, positions, Sym(0), header.to, received, unit, None);
+    if let Some(payments) = payments {
+        payments.record(&header, None, book)?;
+    }
     Ok(())
 }
 fn solve_unit(
@@ -173,6 +205,7 @@ fn solve_unit(
     unit: Sym,
     variables: &[usize],
     at: Day,
+    controls: &Controls,
 ) -> Vec<(usize, Result<Money, &'static str>)> {
     let columns: BTreeMap<usize, usize> = variables
         .iter()
@@ -182,27 +215,19 @@ fn solve_unit(
         .collect();
     let mut positions = BTreeMap::<Sym, Equation>::new();
     let mut rows = Vec::new();
-    let mut pending = Vec::<Pending>::new();
+    let mut payments = Payments {
+        controls,
+        states: Vec::new(),
+    };
     for (index, event) in book.events.iter().enumerate().filter(|(_, e)| e.day <= at) {
-        if event.mode == Mode::Planned {
+        if event.mode == Mode::Planned || controls.voids(event) {
             continue;
         }
         if matches!(event.action, Action::Transfer | Action::Exchange)
             && event.mode == Mode::Pending
         {
-            match Pending::new(event.clone(), |unit| book.precision(unit)) {
-                Ok(deferred) => pending.push(deferred),
-                Err(_) => return variables
-                    .iter()
-                    .map(|&index| {
-                        (
-                            index,
-                            Err(
-                                "an unresolved pending amount needs a causal settlement constraint",
-                            ),
-                        )
-                    })
-                    .collect(),
+            if let Err(error) = payments.record(event, None, book) {
+                return variables.iter().map(|&index| (index, Err(error))).collect();
             }
             continue;
         }
@@ -228,7 +253,12 @@ fn solve_unit(
                         unit,
                         columns.get(&index).copied(),
                     );
-                } else if let Err(error) = project(book, event, &mut positions, unit) {
+                    if let Err(error) = payments.record(event, columns.get(&index).copied(), book) {
+                        return variables.iter().map(|&index| (index, Err(error))).collect();
+                    }
+                } else if let Err(error) =
+                    project(book, event, &mut positions, unit, Some(&mut payments))
+                {
                     return variables.iter().map(|&index| (index, Err(error))).collect();
                 }
             }
@@ -256,28 +286,36 @@ fn solve_unit(
                 position.value = rational(expected);
             }
             Action::Exchange | Action::Compound(_) | Action::Keep => {
-                if let Err(error) = project(book, event, &mut positions, unit) {
+                if let Err(error) = project(book, event, &mut positions, unit, Some(&mut payments))
+                {
                     return variables.iter().map(|&index| (index, Err(error))).collect();
                 }
             }
             Action::Settle | Action::Returned | Action::Void => {
-                let movement = pending
-                    .iter_mut()
-                    .find(|pending| pending.event.codes.contains(&event.from))
-                    .ok_or("settlement does not name a known pending occurrence")
-                    .and_then(|pending| {
-                        pending.apply(event, |unit| book.precision(unit)).map_err(
-                            |_| "pending settlement cannot be resolved in the amount constraints",
-                        )
-                    });
-                match movement {
-                    Ok(Some(movement)) => {
-                        if let Err(error) = project(book, &movement, &mut positions, unit) {
-                            return variables.iter().map(|&index| (index, Err(error))).collect();
-                        }
+                for (payment, column) in &mut payments.states {
+                    if !payment.event().codes.contains(&event.from) {
+                        continue;
                     }
-                    Ok(None) => {}
-                    Err(error) => {
+                    // Invalid controls remain fold diagnostics; they cannot poison unrelated holes.
+                    let Ok(Some(movement)) = payment.apply(event, |unit| book.precision(unit))
+                    else {
+                        continue;
+                    };
+                    if column.is_some() {
+                        // This is the original variable with reversed incidence, never a zero guess.
+                        if let Some(quantity) = movement.quantity {
+                            incidence(
+                                book,
+                                &mut positions,
+                                movement.from,
+                                movement.to,
+                                quantity,
+                                unit,
+                                *column,
+                            );
+                        }
+                    } else if let Err(error) = project(book, &movement, &mut positions, unit, None)
+                    {
                         return variables.iter().map(|&index| (index, Err(error))).collect();
                     }
                 }

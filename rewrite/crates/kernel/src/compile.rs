@@ -1002,6 +1002,17 @@ impl Compiler<'_> {
             "returned" => {
                 e.action = Action::Returned;
                 at += 1;
+                if let Some(extra) = t.get(at) {
+                    self.error(
+                        Code::Syntax,
+                        Location {
+                            file,
+                            span: extra.span,
+                        },
+                        "a returned control takes no amount or trailing fields",
+                    );
+                    return;
+                }
             }
             "split" => {
                 e.action = Action::Split;
