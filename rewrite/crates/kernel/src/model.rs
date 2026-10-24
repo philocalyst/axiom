@@ -303,7 +303,6 @@ pub enum Action {
     Change,
     End,
     Waive,
-    Filed,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ExchangeKind {
@@ -720,6 +719,22 @@ impl Loan {
     }
 }
 #[derive(Clone, Debug)]
+pub struct FiledLine {
+    pub name: Sym,
+    pub quantity: Quantity,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub struct Filed {
+    pub day: Day,
+    pub system: Sym,
+    pub year: i32,
+    pub owner: Sym,
+    pub lines: Box<[FiledLine]>,
+    pub anchor: Anchor,
+    pub location: Location,
+}
+#[derive(Clone, Debug)]
 pub struct Budget {
     pub purpose: Sym,
     pub limit: Quantity,
@@ -788,6 +803,7 @@ pub enum Instruction {
     },
     Check {
         test: ExprId,
+        read_period: crate::expr::ReadPeriod,
         message: Option<Sym>,
         warning: bool,
         otherwise: std::ops::Range<usize>,
@@ -1095,6 +1111,7 @@ pub struct Book {
     pub promises: Contracts,
     pub(crate) loan_schedules: crate::ledger::LoanSchedules,
     pub budgets: Vec<Budget>,
+    pub filed: Vec<Filed>,
     pub rules: Vec<Rule>,
     pub parameters: BTreeMap<Sym, Parameter>,
     pub references: Vec<Reference>,

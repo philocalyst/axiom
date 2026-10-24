@@ -57,6 +57,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             promises: Contracts::default(),
             loan_schedules: Default::default(),
             budgets: Vec::new(),
+            filed: Vec::new(),
             rules: Vec::new(),
             parameters: BTreeMap::new(),
             references: Vec::with_capacity(tokens),
@@ -605,7 +606,9 @@ impl Compiler<'_> {
                 }
                 continue;
             }
-            if matches!(words.at(0).text, "law" | "also" | "share" | "known-as") {
+            if matches!(words.at(0).text, "law" | "also" | "share" | "known-as")
+                || sort == Sort::Purpose && words.at(0).text == "budget"
+            {
                 continue;
             }
             let key = self.sym(words.at(0).text);
@@ -713,6 +716,14 @@ impl Compiler<'_> {
                             match doc.words(child).at(0).text {
                                 "law" => self.rule(doc, file, child, subject),
                                 "also" => self.also(doc, file, child, subject),
+                                "budget" if first == "purpose" => self.budget(
+                                    doc.words(child),
+                                    Location {
+                                        file,
+                                        span: doc.nodes[child].span,
+                                    },
+                                    Some(subject),
+                                ),
                                 _ => {
                                     let words = doc.words(child);
                                     if let Some(property) = self
@@ -735,7 +746,7 @@ impl Compiler<'_> {
                     }
                 }
                 "contract" => self.promise(doc, file, node),
-                "budget" => self.budget(t, location),
+                "budget" => self.budget(t, location, None),
                 "param" => self.parameter(doc, file, node),
                 "law" => self.rule(doc, file, node, Sym(0)),
                 "opening" => {
@@ -1256,7 +1267,8 @@ impl Compiler<'_> {
                 e.action = Action::Waive;
             }
             "filed" => {
-                e.action = Action::Filed;
+                self.filed(doc, file, node, &e, t.slice(1..));
+                return;
             }
             "" => {}
             _ => {
@@ -1311,6 +1323,122 @@ impl Compiler<'_> {
             }
         }
         self.book.events.push(e);
+    }
+    fn filed(
+        &mut self,
+        doc: &Document<'_>,
+        file: u32,
+        node: usize,
+        header: &Event,
+        words: Tokens<'_, '_>,
+    ) {
+        let (day, location) = (header.day, header.location);
+        let Some(system) = self
+            .book
+            .names
+            .get(&format!("@system/{}", words.at(0).text))
+        else {
+            self.error(
+                Code::UnknownName,
+                location,
+                "a filed return needs a declared system",
+            );
+            return;
+        };
+        let Some(year) = words
+            .get(2)
+            .filter(|word| word.text.len() == 4)
+            .and_then(|word| word.text.parse::<i32>().ok())
+            .filter(|&year| Day::ymd(year, 1, 1).is_some())
+        else {
+            self.error(
+                Code::InvalidDate,
+                location,
+                "a filed return needs a four-digit year",
+            );
+            return;
+        };
+        let notes = |words: Tokens<'_, '_>| {
+            words.iter().all(|word| {
+                word.kind == Kind::String || word.text.starts_with('^') && word.text.len() > 1
+            })
+        };
+        if !notes(words.slice(3..)) {
+            self.error(
+                Code::Syntax,
+                location,
+                "a filed return takes SYSTEM filed YEAR and literal tally lines",
+            );
+            return;
+        }
+        let currency = self
+            .book
+            .scopes
+            .iter()
+            .enumerate()
+            .filter(|(_, scope)| **scope == system)
+            .find_map(|(file, _)| {
+                let doc = self.source(file as u32).document();
+                doc.roots().find_map(|node| {
+                    let words = doc.words(node);
+                    (words.at(0).text == "currency")
+                        .then(|| self.book.names.get(words.at(1).text))
+                        .flatten()
+                })
+            })
+            .unwrap_or(self.book.base);
+        let start = self.book.diagnostics.len();
+        let mut lines = Vec::new();
+        for child in doc.children(node) {
+            let words = doc.words(child);
+            let location = Location {
+                file,
+                span: doc.nodes[child].span,
+            };
+            if words.get(1).is_some_and(|word| word.text == "?") {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "a filed tally needs a literal amount",
+                );
+                continue;
+            }
+            if let Some((mut quantity, used)) = self.amount(words.slice(1..), location) {
+                if words.at(1).text == "empty" {
+                    quantity.unit = currency;
+                }
+                if !notes(words.slice(used + 1..)) || doc.children(child).next().is_some() {
+                    self.error(
+                        Code::Syntax,
+                        location,
+                        "a filed tally needs a name and literal amount",
+                    );
+                } else {
+                    lines.push(FiledLine {
+                        name: self.sym(words.at(0).text),
+                        quantity,
+                        location,
+                    });
+                }
+            } else {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "a filed tally needs a literal amount",
+                );
+            }
+        }
+        if self.book.diagnostics.len() == start {
+            self.book.filed.push(Filed {
+                day,
+                system,
+                year,
+                owner: self.book.names.get("me").unwrap(),
+                lines: lines.into_boxed_slice(),
+                anchor: header.anchor,
+                location,
+            });
+        }
     }
     fn term_change(&mut self, event: &Event, tokens: Tokens<'_, '_>) {
         let until = tokens.iter().position(|t| t.text == "until");
@@ -2337,8 +2465,9 @@ impl Compiler<'_> {
             }
         }
     }
-    fn budget(&mut self, t: Tokens<'_, '_>, location: Location) {
-        if t.len() < 4 {
+    fn budget(&mut self, t: Tokens<'_, '_>, location: Location, subject: Option<Sym>) {
+        let at = if subject.is_some() { 1 } else { 2 };
+        if t.len() < at + 2 {
             self.error(
                 Code::Syntax,
                 location,
@@ -2346,8 +2475,9 @@ impl Compiler<'_> {
             );
             return;
         }
-        let purpose = self.purpose_sym(t.at(1).text.trim_start_matches('#'));
-        if let Some((limit, _)) = self.amount(t.slice(2..), location) {
+        let purpose =
+            subject.unwrap_or_else(|| self.purpose_sym(t.at(1).text.trim_start_matches('#')));
+        if let Some((limit, _)) = self.amount(t.slice(at..), location) {
             self.book.budgets.push(Budget {
                 purpose,
                 limit,
@@ -2697,7 +2827,20 @@ impl Compiler<'_> {
                         Some("out") => Trigger::Out,
                         Some("gain") => Trigger::Gain,
                         Some("spend") => Trigger::Spend,
-                        _ => Trigger::Post,
+                        Some("flow") => Trigger::Post,
+                        _ => {
+                            self.error(
+                                Code::Syntax,
+                                Location {
+                                    file,
+                                    span: words
+                                        .get(1)
+                                        .map_or(doc.nodes[child].span, |word| word.span),
+                                },
+                                "unknown law trigger; use on in, out, gain, spend or flow",
+                            );
+                            return;
+                        }
                     }
                 }
                 "each" => {
@@ -2734,7 +2877,7 @@ impl Compiler<'_> {
                     }
                 }
                 "always" => rule.trigger = Trigger::Always,
-                _ => self.rule_step(words, location, &mut rule.steps),
+                _ => self.rule_step(doc, file, child, &mut rule.steps),
             }
         }
         let derives = rule
@@ -2754,7 +2897,12 @@ impl Compiler<'_> {
         }
         self.book.rules.push(rule);
     }
-    fn rule_step(&mut self, words: Tokens<'_, '_>, location: Location, steps: &mut Vec<RuleStep>) {
+    fn rule_step(&mut self, doc: &Document<'_>, file: u32, node: usize, steps: &mut Vec<RuleStep>) {
+        let words = doc.words(node);
+        let location = Location {
+            file,
+            span: doc.nodes[node].span,
+        };
         if matches!(words.at(0).text, "require" | "warn") {
             let (program, used) = match crate::expr::Program::expression_prefix(
                 self.written(words.slice(1..), location.file).to_owned(),
@@ -2780,6 +2928,10 @@ impl Compiler<'_> {
                 );
                 return;
             }
+            if after_message != 0 && tail.get(1).is_some() {
+                self.error(Code::Syntax, location, "a message ends a require");
+                return;
+            }
             let test = self.parsed_expression(program, words.slice(1..end), location.file);
             let message_at = tail
                 .iter()
@@ -2789,26 +2941,74 @@ impl Compiler<'_> {
                 .iter()
                 .position(|word| word.text == "else")
                 .map(|at| at + end);
-            let message = message_at
+            let mut message = message_at
                 .and_then(|at| serde_json::from_str::<String>(words.at(at).text).ok())
                 .map(|text| self.sym(&text));
+            for child in doc.children(node) {
+                let child_words = doc.words(child);
+                let child_location = Location {
+                    file,
+                    span: doc.nodes[child].span,
+                };
+                if words.at(0).text != "require" || child_words.at(0).text != "else" {
+                    self.error(
+                        Code::Syntax,
+                        child_location,
+                        "a require child must start with else",
+                    );
+                    return;
+                }
+                if message.is_some() {
+                    self.error(
+                        Code::Syntax,
+                        child_location,
+                        "a message ends a require; put it after the last else",
+                    );
+                    return;
+                }
+                message = child_words
+                    .iter()
+                    .find(|word| word.kind == Kind::String)
+                    .and_then(|word| serde_json::from_str::<String>(word.text).ok())
+                    .map(|text| self.sym(&text));
+            }
             let index = steps.len();
             let start = index + 1;
+            let read_period = self.book.expression(test).program().map_or(
+                crate::expr::ReadPeriod::Day,
+                crate::expr::Program::read_period,
+            );
             steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
                     test,
+                    read_period,
                     message,
                     warning: words.at(0).text == "warn",
                     otherwise: start..start,
                 },
             });
-            if let Some(at) = otherwise {
-                let end = message_at
-                    .filter(|&message| message > at)
-                    .unwrap_or(words.len());
-                if let Some(mut instruction) = self.instruction(words.slice(at + 1..end), location)
-                {
+            // A reparation is one existing effect, whether written inline or as a child.
+            // As in the reference executor, later alternatives do not form a chain.
+            let reparation = otherwise
+                .map(|at| (words.slice(at + 1..), location))
+                .or_else(|| {
+                    doc.children(node).next().map(|child| {
+                        (
+                            doc.words(child).slice(1..),
+                            Location {
+                                file,
+                                span: doc.nodes[child].span,
+                            },
+                        )
+                    })
+                });
+            if let Some((effect, location)) = reparation {
+                let end = effect
+                    .iter()
+                    .position(|word| word.kind == Kind::String)
+                    .unwrap_or(effect.len());
+                if let Some(mut instruction) = self.instruction(effect.slice(..end), location) {
                     if matches!(
                         instruction,
                         Instruction::When { .. } | Instruction::Let { .. }

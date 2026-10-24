@@ -1,0 +1,11 @@
+base USD
+entity vendor
+account checking
+  law auditlaw
+    on out
+    let fine = 3 USD
+    require 1 < 0
+      else owe fine to vendor as auditfirst
+opening 2026-01-01
+  checking 100 USD
+2026-01-05 checking -> vendor 20 USD

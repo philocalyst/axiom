@@ -66,7 +66,7 @@ fn funding_laws_see_the_whole_balanced_start() {
 fn a_reconstructed_opening_is_invisible_to_earlier_laws() {
     let s = snapshot(
         &format!(
-            "{LOAN}law early\n  on 2026-01-10\n  count me.balance as observed\n  require me.balance == 0 USD \"future debt leaked\"\nopening 2026-02-01\n  checking 1000 USD\n"
+            "{LOAN}law early\n  by 2026-01-10\n  count me.balance as observed\n  require me.balance == 0 USD \"future debt leaked\"\nopening 2026-02-01\n  checking 1000 USD\n"
         ),
         "2026-02-01",
     );

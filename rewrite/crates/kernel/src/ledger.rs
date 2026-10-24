@@ -579,6 +579,14 @@ pub enum EffectKind {
     Penalty,
     Owe,
 }
+pub type LimitKey = (usize, usize, Sym, Day);
+#[derive(Clone, Copy, Debug)]
+pub struct LimitRead {
+    pub owner: Sym,
+    pub day: Day,
+    pub until: Day,
+    pub comparison: crate::expr::Comparison,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct TallyKey {
     pub owner: Sym,
@@ -863,6 +871,7 @@ pub struct Run {
     pub settlements: Journal<Settlement>,
     pub written_off: Journal<WriteOff>,
     pub effects: Journal<Effect>,
+    pub limits: BTreeMap<LimitKey, LimitRead>,
     pub diagnostics: Vec<Diagnostic>,
     pub histories: Histories,
     pub payments: Vec<Payment>,
@@ -1111,6 +1120,7 @@ enum Undo {
     Carry(Anchor, Option<PendingCarry>),
     Promise(usize, PromiseProgress),
     AssetPart(usize, AssetPart),
+    Limit(LimitKey, Option<LimitRead>),
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
@@ -1313,6 +1323,7 @@ fn initialize<'b>(
             settlements: Journal::default(),
             written_off: Journal::default(),
             effects: Journal::default(),
+            limits: BTreeMap::new(),
             diagnostics: book.diagnostics.clone(),
             histories: Histories::default(),
             payments: Vec::new(),
@@ -1580,6 +1591,13 @@ impl<'book> Fold<'book> {
         self.agenda.next = mark.agenda;
         for undo in self.undo.drain(mark.undo..).rev() {
             match undo {
+                Undo::Limit(key, previous) => {
+                    if let Some(previous) = previous {
+                        self.run.limits.insert(key, previous);
+                    } else {
+                        self.run.limits.remove(&key);
+                    }
+                }
                 Undo::Position(i, p) => self.run.positions[i] = p,
                 Undo::Parcel(i, p) => self.run.parcels.restore(i, p),
                 Undo::RestoreFree(i) => self.run.parcels.free.push(i),
@@ -1798,10 +1816,6 @@ impl<'book> Fold<'book> {
             Action::Split => self.split(e),
             Action::Waive if self.book.text(e.from).starts_with('^') => self.write_off(e),
             Action::Change | Action::End | Action::Waive => Ok(()),
-            Action::Filed => Err(Fault::new(
-                Code::Unsupported,
-                "filed-return amendment tracking is not implemented in this revision",
-            )),
         }
     }
     fn computed_event<'e>(&self, event: &'e Event) -> Result<std::borrow::Cow<'e, Event>, Fault> {
@@ -4362,6 +4376,70 @@ mod computed_source_tests {
         assert_eq!(
             run.balance(book.names.get("checking").unwrap(), book.base, run.at),
             Money::from(65)
+        );
+    }
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+    #[test]
+    fn limit_witnesses_restore_after_compound_failure_and_worker_reuse() {
+        let source = "commodity ABC : security\naccount checking : bank\n  law ceiling\n    on out\n    warn total(out, month) <= 100 USD\nopening 2026-01-01\n  checking 100 ABC basis 100 USD\n2026-01-01 ABC = 1 USD\n2026-01-02 checking -> vendor 10 ABC\n2026-01-03 checking -> 260 ABC\n  -> vendor 20 ABC\n  -> other 240 ABC\n2026-02-01 checking -> vendor 20 ABC\n";
+        let book = crate::compile(vec![Source::new("limits.ax", source)]);
+        let at = "2026-01-02".parse().unwrap();
+        let until = "2026-02-02".parse().unwrap();
+        let full = evaluate(&book, until);
+        assert_eq!(full.limits.len(), 2);
+        assert_eq!(
+            full.limits
+                .values()
+                .map(|read| read.comparison.counted.value)
+                .collect::<Vec<_>>(),
+            [Money::from(10), Money::from(20)]
+        );
+        let expected = format!("{:?}", full.limits);
+        let mut prefix = Continuation::new(&book, at, until, &[]);
+        let mut worker = prefix.clone();
+        assert_eq!(
+            prefix.with_events(&[], |run| format!("{:?}", run.limits)),
+            expected
+        );
+        assert_eq!(
+            worker.with_events(&[], |run| format!("{:?}", run.limits)),
+            expected
+        );
+        assert_eq!(
+            worker.with_events(&[], |run| format!("{:?}", run.limits)),
+            expected
+        );
+    }
+    #[test]
+    fn a_worker_keeps_the_normalized_same_day_witness() {
+        let book = crate::compile(vec![Source::new(
+            "limits-fx.ax",
+            include_str!("../tests/fixtures/limits-fx.ax"),
+        )]);
+        let at = "2026-01-01".parse().unwrap();
+        let until = "2026-01-31".parse().unwrap();
+        let expected = format!("{:?}", evaluate(&book, until).limits);
+        let mut prefix = Continuation::new(&book, at, until, &[]);
+        let mut worker = prefix.clone();
+        for _ in 0..2 {
+            assert_eq!(
+                worker.with_events(&[], |run| {
+                    assert_eq!(
+                        run.limits.values().next().unwrap().comparison.counted.value,
+                        Money::from(3)
+                    );
+                    format!("{:?}", run.limits)
+                }),
+                expected
+            );
+        }
+        assert_eq!(
+            prefix.with_events(&[], |run| format!("{:?}", run.limits)),
+            expected
         );
     }
 }

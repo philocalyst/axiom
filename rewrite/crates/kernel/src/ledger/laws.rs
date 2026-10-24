@@ -649,12 +649,55 @@ impl Fold<'_> {
                 }
                 Instruction::Check {
                     test,
+                    read_period,
                     otherwise,
                     warning,
                     message,
-                } => match evaluate(test, locals, &self.run).and_then(Value::truth) {
-                    Ok(true) => next = otherwise.end,
-                    Ok(false) => {
+                } => match book.expression(*test).check(&Context::new(
+                    book,
+                    &self.run,
+                    event,
+                    frame,
+                    locals,
+                    asset_part.as_ref(),
+                )) {
+                    Ok(read) => {
+                        // Zero floors are balance invariants, excluded from Limits.
+                        // Check them normally without retaining unused report state.
+                        if let Some(comparison) = read
+                            .comparison
+                            .filter(|read| !read.floor || !read.counted.value.is_zero())
+                        {
+                            let context = Context::new(
+                                book,
+                                &self.run,
+                                event,
+                                frame,
+                                locals,
+                                asset_part.as_ref(),
+                            );
+                            let (from, until) = read_period.window(
+                                if event.period_end || *read_period == expr::ReadPeriod::Tally {
+                                    event.covers.map_or(event.day, |covers| covers.0)
+                                } else {
+                                    event.day
+                                },
+                            );
+                            let key = (frame.binding.rule, step, subject, from);
+                            let value = LimitRead {
+                                owner: context.owner(),
+                                day: event.day,
+                                until,
+                                comparison,
+                            };
+                            let previous = self.run.limits.insert(key, value);
+                            self.undo.push(Undo::Limit(key, previous));
+                        }
+                        if read.passes {
+                            next = otherwise.end;
+                            continue;
+                        }
+
                         if !otherwise.is_empty() {
                             continue;
                         }

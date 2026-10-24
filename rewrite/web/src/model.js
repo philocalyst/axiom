@@ -4,6 +4,7 @@ export const views = [
   ['available', 'Pulse'],
   ['register', 'Ledger'],
   ['budget', 'Plan'],
+  ['limits', 'Limits'],
   ['balance', 'Positions'],
   ['lots', 'Holdings'],
   ['parts', 'Cost components'],

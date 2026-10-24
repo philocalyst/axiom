@@ -401,6 +401,74 @@ pub struct Program {
     nodes: Vec<Node>,
     root: u32,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadPeriod {
+    Day,
+    Week,
+    Month,
+    Year,
+    Tally,
+    Ever,
+}
+impl ReadPeriod {
+    pub(crate) fn window(self, day: Day) -> (Day, Day) {
+        match self {
+            Self::Day => (day, day),
+            Self::Week => {
+                let from = day.week_start();
+                (from, from.add_days(6).unwrap_or(Day::MAX))
+            }
+            Self::Month => {
+                let from = day.month_start();
+                (
+                    from,
+                    from.add_months(1)
+                        .and_then(|next| next.add_days(-1))
+                        .unwrap_or(Day::MAX),
+                )
+            }
+            Self::Year | Self::Tally => (
+                day.year_start(),
+                Day::ymd(day.year(), 12, 31).unwrap_or(Day::MAX),
+            ),
+            Self::Ever => (Day::MIN, Day::MAX),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Comparison {
+    pub counted: Quantity,
+    pub limit: Quantity,
+    pub floor: bool,
+}
+impl Comparison {
+    fn amounts(op: Operator, left: Value, right: Value) -> Option<Self> {
+        let amount = |value| match value {
+            Value::Number(value, unit, _) | Value::Any(value, unit, _) => {
+                Some(Quantity::new(value, unit))
+            }
+            _ => None,
+        };
+        let zero = |value| matches!(value, Value::Zero | Value::Empty);
+        let (left, right) = match (amount(left), amount(right)) {
+            (Some(left), Some(right)) => (left, right),
+            (Some(left), None) if zero(right) => (left, Quantity::new(Money::ZERO, left.unit)),
+            (None, Some(right)) if zero(left) => (Quantity::new(Money::ZERO, right.unit), right),
+            _ => return None,
+        };
+        let floor = matches!(op, Operator::Gt | Operator::Ge);
+        let (counted, limit) = if floor { (right, left) } else { (left, right) };
+        Some(Self {
+            counted,
+            limit,
+            floor,
+        })
+    }
+}
+pub(crate) struct CheckEvaluation {
+    pub passes: bool,
+    pub comparison: Option<Comparison>,
+}
 /// Stable index into one book's compiled expressions; unrelated to audit anchors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ExprId(pub(crate) u32);
@@ -436,6 +504,9 @@ impl Expression {
     }
     pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
         self.program().map_err(Clone::clone)?.evaluate(env)
+    }
+    pub(crate) fn check(&self, env: &impl Environment) -> Result<CheckEvaluation, Error> {
+        self.program().map_err(Clone::clone)?.check(env)
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -633,6 +704,96 @@ impl Program {
             },
             used,
         ))
+    }
+    pub(crate) fn read_period(&self) -> ReadPeriod {
+        let mut periods = self.nodes.iter().filter_map(|node| {
+            let Node::Call {
+                name,
+                args,
+                index: false,
+            } = node
+            else {
+                return None;
+            };
+            match &self.source[name.range()] {
+                "tally" => Some(ReadPeriod::Tally),
+                "total" => Some(
+                    args.iter()
+                        .find_map(|&arg| match &self.nodes[arg as usize] {
+                            Node::Name(name) => match &self.source[name.range()] {
+                                "week" => Some(ReadPeriod::Week),
+                                "month" => Some(ReadPeriod::Month),
+                                "year" => Some(ReadPeriod::Year),
+                                "ever" => Some(ReadPeriod::Ever),
+                                _ => None,
+                            },
+                            _ => None,
+                        })
+                        .unwrap_or(ReadPeriod::Ever),
+                ),
+                _ => None,
+            }
+        });
+        periods
+            .next()
+            .filter(|first| periods.all(|period| period == *first))
+            .unwrap_or(ReadPeriod::Day)
+    }
+    pub(crate) fn static_cap(
+        &self,
+        env: &impl Environment,
+        period: ReadPeriod,
+    ) -> Option<Quantity> {
+        let Node::Binary(Operator::Lt | Operator::Le, left, right) = self.nodes[self.root as usize]
+        else {
+            return None;
+        };
+        let Node::Call {
+            name,
+            args,
+            index: false,
+        } = &self.nodes[left as usize]
+        else {
+            return None;
+        };
+        if args.len() > 2
+            || !matches!(self.nodes[right as usize], Node::Number(..))
+            || &self.source[name.range()] != "total"
+            || !matches!(period, ReadPeriod::Month | ReadPeriod::Year)
+        {
+            return None;
+        }
+        match self.node(right, env, 1).ok()? {
+            Value::Number(value, unit, _) => Some(Quantity::new(value, unit)),
+            _ => None,
+        }
+    }
+    fn check(&self, env: &impl Environment) -> Result<CheckEvaluation, Error> {
+        env.enter()?;
+        let result = (|| {
+            let (value, comparison) = match self.nodes[self.root as usize] {
+                Node::Binary(
+                    op @ (Operator::Lt | Operator::Le | Operator::Gt | Operator::Ge),
+                    left,
+                    right,
+                ) => {
+                    let left = self.node(left, env, 1)?;
+                    let right = self.node(right, env, 1)?;
+                    let (left, right) = comparison_values(left, right, env)?;
+                    (
+                        binary(op, left, right, env)?,
+                        Comparison::amounts(op, left, right),
+                    )
+                }
+                _ => (self.node(self.root, env, 0)?, None),
+            };
+            Ok(CheckEvaluation {
+                passes: value.truth()?,
+                comparison,
+            })
+        })();
+        env.leave();
+        result
     }
     pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
         env.enter()?;
@@ -1116,6 +1277,16 @@ fn neutral(a: Value, b: Value) -> Result<(Value, Value), Error> {
     ))
 }
 
+// A dynamic comparison uses its right operand's commodity. Retain that
+// same pair for a check witness, including the one actual FX conversion.
+fn comparison_values(a: Value, b: Value, env: &impl Environment) -> Result<(Value, Value), Error> {
+    match (a, b) {
+        (Value::Any(_, from, _), Value::Any(_, unit, precision)) if from != unit => {
+            Ok((Value::Any(a.money_in(b, env)?, unit, precision), b))
+        }
+        _ => Ok((a, b)),
+    }
+}
 fn numeric(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Value, Error> {
     use Operator::*;
     let (Some(ad), Some(bd)) = (a.dimension(), b.dimension()) else {
@@ -1142,6 +1313,11 @@ fn numeric(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<V
     }
     .ok_or(Error::Type("units differ; convert explicitly"))?;
     if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | UpTo) {
+        let (a, b) = if matches!(op, UpTo) {
+            (a, b)
+        } else {
+            comparison_values(a, b, env)?
+        };
         let order = if let (Some(a), Some(b)) = (a.factor(), b.factor()) {
             a.cmp(&b)
         } else {
@@ -1286,5 +1462,81 @@ mod index_namespace_tests {
                 .any(|(_, name, hint)| name == "year" && matches!(hint, NameHint::Lookup))
         );
         assert_eq!(call.tally_reads().collect::<Vec<_>>(), ["year"]);
+    }
+}
+
+#[cfg(test)]
+mod check_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct Reads(RefCell<Vec<String>>);
+    impl Environment for Reads {
+        fn name(&self, name: &str) -> Result<Value, Error> {
+            self.0.borrow_mut().push(name.into());
+            match name {
+                "foreign" => return Ok(Value::Any(Money::ONE, Sym(2), 2)),
+                "limit" => return Ok(Value::Any(Money::ONE, Sym(1), 2)),
+                _ => {}
+            }
+            let value = match name {
+                "counted" => 30,
+                "cap" => 20,
+                _ => return Err(Error::Unknown(name.into())),
+            };
+            Ok(Value::amount(Quantity::new(Money::from(value), Sym(1)), 2))
+        }
+        fn call(&self, name: &str, _: &[Value]) -> Result<Value, Error> {
+            self.0.borrow_mut().push(name.into());
+            if name == "value" {
+                Ok(Value::Number(Money::from(2), Sym(1), 2))
+            } else {
+                Err(Error::Unknown(name.into()))
+            }
+        }
+        fn symbol(&self, _: &str) -> Option<Sym> {
+            None
+        }
+        fn is_a(&self, _: Sym, _: Sym) -> bool {
+            false
+        }
+    }
+    #[test]
+    fn check_returns_the_operands_it_actually_evaluated_once() {
+        let env = Reads(RefCell::new(Vec::new()));
+        let result = Expression::compile("counted <= cap").check(&env).unwrap();
+        assert!(!result.passes);
+        let compared = result.comparison.unwrap();
+        assert_eq!(compared.counted.value, Money::from(30));
+        assert_eq!(compared.limit.value, Money::from(20));
+        assert_eq!(&*env.0.borrow(), &["counted", "cap"]);
+    }
+    #[test]
+    fn check_keeps_boolean_laziness_and_left_to_right_errors() {
+        let env = Reads(RefCell::new(Vec::new()));
+        let result = Expression::compile("false and missing <= cap")
+            .check(&env)
+            .unwrap();
+        assert!(!result.passes);
+        assert!(result.comparison.is_none());
+        assert!(env.0.borrow().is_empty());
+        assert!(
+            matches!(Expression::compile("missing <= cap").check(&env), Err(Error::Unknown(name)) if name == "missing")
+        );
+        assert_eq!(&*env.0.borrow(), &["missing"]);
+    }
+    #[test]
+    fn a_dynamic_check_captures_the_same_single_conversion_as_evaluation() {
+        let expression = Expression::compile("foreign <= limit");
+        let env = Reads(RefCell::new(Vec::new()));
+        let result = expression.check(&env).unwrap();
+        assert!(!result.passes);
+        let compared = result.comparison.unwrap();
+        assert_eq!(compared.counted, Quantity::new(Money::from(2), Sym(1)));
+        assert_eq!(compared.limit, Quantity::new(Money::ONE, Sym(1)));
+        assert_eq!(&*env.0.borrow(), &["foreign", "limit", "value"]);
+        env.0.borrow_mut().clear();
+        assert_eq!(expression.evaluate(&env).unwrap(), Value::Bool(false));
+        assert_eq!(&*env.0.borrow(), &["foreign", "limit", "value"]);
     }
 }

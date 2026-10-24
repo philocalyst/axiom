@@ -1,0 +1,15 @@
+use us
+base USD
+account checking : bank
+  law ceiling
+    on out
+    warn total(out, month) <= 20 USD
+entity vendor
+purpose supplies : spending
+  budget 20 USD monthly
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 checking -> vendor 30 USD #supplies
+2026-04-15 us filed 2025
+  wages 124200 USD
+  tax-withheld 11952 USD

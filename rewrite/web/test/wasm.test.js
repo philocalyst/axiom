@@ -161,3 +161,78 @@ test('claim recognition shares source facts across laws, flow and budgets', asyn
     ledger.free();
   }
 });
+
+test('filed provenance and limit readings share the kernel query surface', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/filed-limits.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-01-31');
+  try {
+    ledger.load(JSON.stringify([{ path: 'filed-limits.ax', text: source }]));
+    assert.ok(JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'));
+    const query = (view, extra = {}) =>
+      JSON.parse(ledger.query(JSON.stringify({ view, ...extra })));
+    const limits = query('limits');
+    assert.equal(limits.rows.length, 2);
+    assert.deepEqual(
+      limits.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value.value),
+      ['30', '20', '-10', '30', '20', '-10'],
+    );
+    assert.equal(limits.cells.filter((cell) => cell.value === '150%').length, 2);
+    assert.ok(limits.rows.every((row) => row.location !== null));
+    const why = query('why', { target: 'filed-limits.ax:13' });
+    assert.equal(why.rows.length, 1);
+    assert.equal(why.cells[1].value, 'filed: 2025 for us by me');
+    assert.equal(why.rows[0].location.span.start, source.indexOf('2026-04-15'));
+  } finally {
+    ledger.free();
+  }
+});
+
+test('dynamic limit readings retain the actual same-day comparison', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/limits-fx.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-01-31');
+  try {
+    ledger.load(JSON.stringify([{ path: 'limits-fx.ax', text }]));
+    const table = JSON.parse(ledger.query(JSON.stringify({ view: 'limits' })));
+    assert.deepEqual(
+      table.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
+      [
+        { value: '3', unit: 'USD' },
+        { value: '1', unit: 'USD' },
+        { value: '-2', unit: 'USD' },
+      ],
+    );
+    assert.equal(table.cells[6].value, '300%');
+  } finally {
+    ledger.free();
+  }
+});
+
+test('nested require reparations share ordered locals and the normal effect path', async () => {
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/nested-else.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-01-31');
+  try {
+    ledger.load(JSON.stringify([{ path: 'nested-else.ax', text }]));
+    assert.ok(JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'));
+    const tax = JSON.parse(ledger.query(JSON.stringify({ view: 'tax' })));
+    assert.deepEqual(
+      tax.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
+      [{ value: '3', unit: 'USD' }],
+    );
+    assert.ok(tax.cells.some((cell) => cell.value === 'auditfirst'));
+    const diagnostics = JSON.parse(ledger.query(JSON.stringify({ view: 'diagnostics' })));
+    assert.ok(diagnostics.cells.some((cell) => cell.value === '3 USD owed to vendor as auditfirst, due 2026-01-05'));
+  } finally {
+    ledger.free();
+  }
+});

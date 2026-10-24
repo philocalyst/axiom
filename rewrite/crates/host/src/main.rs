@@ -68,6 +68,9 @@ enum Command {
     Contracts,
     Streams,
     Budget,
+    Limits {
+        year: Option<i32>,
+    },
     Tax {
         year: Option<i32>,
     },
@@ -307,6 +310,13 @@ fn run() -> Result<()> {
         Command::Contracts => View::Contracts,
         Command::Streams => View::Streams,
         Command::Budget => View::Budget,
+        Command::Limits { year } => {
+            if let Some(year) = year {
+                query.from = Day::ymd(year, 1, 1);
+                query.until = Day::ymd(year, 12, 31);
+            }
+            View::Limits
+        }
         Command::Tax { year } => {
             if let Some(year) = year {
                 query.from = Day::ymd(year, 1, 1);

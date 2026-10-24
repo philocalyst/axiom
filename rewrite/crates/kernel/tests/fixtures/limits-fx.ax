@@ -1,0 +1,14 @@
+base USD
+kind limited : bank
+  has ceiling amount
+  ceiling 1 USD
+  law cap
+    on out
+    require amount <= self.ceiling
+account checking : limited
+entity vendor
+2026-01-01 EUR = 2 USD
+opening 2026-01-01
+  checking 2 EUR
+2026-01-02 checking -> vendor 1 EUR
+2026-01-02 EUR = 3 USD
