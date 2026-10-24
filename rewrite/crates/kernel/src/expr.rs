@@ -431,12 +431,21 @@ pub(crate) enum NameHint<'a> {
     Parameter(&'a str),
     Literal,
     Lookup,
+    ParameterLookup,
 }
 impl Program {
     /// Structural name context for source binding; evaluation still uses the
     /// same nodes and Environment. No second expression representation is built.
     pub(crate) fn name_hints(&self) -> impl Iterator<Item = (Span, &str, NameHint<'_>)> {
         self.nodes.iter().enumerate().filter_map(|(index, node)| {
+            if let Node::Call { name, index, .. } = node {
+                let text = &self.source[name.range()];
+                return (*index || Builtin::lookup(text).is_none()).then_some((
+                    *name,
+                    text,
+                    NameHint::ParameterLookup,
+                ));
+            }
             let (Node::Name(span) | Node::Supplied(span) | Node::Number(_, span)) = node else {
                 return None;
             };
@@ -470,11 +479,12 @@ impl Program {
                     } => {
                         let at = args.iter().position(|&child| child as usize == index)?;
                         let function = &self.source[name.range()];
-                        if Builtin::lookup(function)
-                            .and_then(|builtin| {
-                                builtin.literal_argument(at, &self.source[span.range()])
-                            })
-                            .is_some()
+                        if !*indexed
+                            && Builtin::lookup(function)
+                                .and_then(|builtin| {
+                                    builtin.literal_argument(at, &self.source[span.range()])
+                                })
+                                .is_some()
                         {
                             Some(NameHint::Lookup)
                         } else if *indexed && at > 0 {
@@ -503,7 +513,12 @@ impl Program {
     }
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| {
-            let Node::Call { name, args, .. } = node else {
+            let Node::Call {
+                name,
+                args,
+                index: false,
+            } = node
+            else {
                 return None;
             };
             if &self.source[name.range()] != "tally" {
@@ -639,9 +654,11 @@ impl Program {
                 let values: smallvec::SmallVec<[Value; 4]> = args
                     .iter()
                     .enumerate()
-                    .map(|(index, &a)| {
-                        if let Node::Name(span) = self.nodes[a as usize]
-                            && let Some(value) = env.literal_argument(function, index, text(span))
+                    .map(|(argument, &a)| {
+                        if !*index
+                            && let Node::Name(span) = self.nodes[a as usize]
+                            && let Some(value) =
+                                env.literal_argument(function, argument, text(span))
                         {
                             return Ok(value);
                         }
@@ -1161,4 +1178,27 @@ pub(crate) fn minimum(
         unreachable!()
     };
     Ok(if less == maximum { right } else { left })
+}
+
+#[cfg(test)]
+mod index_namespace_tests {
+    use super::*;
+    #[test]
+    fn index_neither_claims_builtin_literals_nor_registers_tally_reads() {
+        for name in ["tally", "total"] {
+            let program = Program::compile(&format!("{name}[year]")).unwrap();
+            assert!(
+                program
+                    .name_hints()
+                    .any(|(_, name, hint)| name == "year" && matches!(hint, NameHint::Plain))
+            );
+            assert_eq!(program.tally_reads().count(), 0);
+        }
+        let call = Program::compile("tally(year)").unwrap();
+        assert!(
+            call.name_hints()
+                .any(|(_, name, hint)| name == "year" && matches!(hint, NameHint::Lookup))
+        );
+        assert_eq!(call.tally_reads().collect::<Vec<_>>(), ["year"]);
+    }
 }

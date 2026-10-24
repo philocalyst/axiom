@@ -1730,3 +1730,146 @@ fn stdio_dotted_local_navigation_and_rename_use_the_entire_binding() {
     }
     client.finish();
 }
+
+#[test]
+fn stdio_parameters_navigate_imports_and_outline_real_tables() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("systems")).unwrap();
+    let path = directory.path().join("axiom.ax");
+    let table_path = directory.path().join("systems/fees.ax");
+    let text = "use std\r\nuse fees\r\nuse us\r\naccount checking : bank\r\n  law inspect\r\n    on in\r\n    count charge[year] as observed\r\n2026-01-02 checking <- client 10 USD\r\n2026-01-03 checking -> vendor charge[year]\r\n";
+    let table = "system fees\r\nparam charge\r\n  2026 1 USD\r\n";
+    std::fs::write(&path, text).unwrap();
+    std::fs::write(&table_path, table).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let table_uri = url::Url::from_file_path(&table_path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    let position =
+        byte_to_position(&Rope::from_str(text), text.find("charge[").unwrap() + 2).unwrap();
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":position}}));
+    let target: lsp_types::Location =
+        serde_json::from_value(client.response(2)["result"].clone()).unwrap();
+    assert_eq!(target.uri.as_str(), table_uri);
+    assert!(service_text(table, target.range).starts_with("param charge"));
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"textDocument":{"uri":uri},"position":position,"context":{"includeDeclaration":true}}}));
+    let references: Vec<lsp_types::Location> =
+        serde_json::from_value(client.response(3)["result"].clone()).unwrap();
+    assert_eq!(references.len(), 3);
+    for reference in references {
+        assert_eq!(
+            service_text(
+                if reference.uri.as_str() == uri {
+                    text
+                } else {
+                    table
+                },
+                reference.range
+            ),
+            "charge"
+        );
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":uri},"position":position}}));
+    assert_eq!(client.response(4)["result"].as_array().unwrap().len(), 2);
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":table_uri}}}));
+    let response = client.response(5);
+    assert_eq!(response["result"][0]["name"], "charge");
+    let range = serde_json::from_value(response["result"][0]["selectionRange"].clone()).unwrap();
+    assert_eq!(service_text(table, range), "charge");
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":position,"newName":"fee"}}));
+    let response = client.response(6);
+    assert_eq!(
+        response["result"]["changes"][&uri]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        response["result"]["changes"][&table_uri]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let source_call = text.rfind("charge[").unwrap();
+    let help_position = byte_to_position(&Rope::from_str(text), source_call + 7).unwrap();
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":7,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":help_position}}));
+    assert!(
+        client.response(7)["result"]["signatures"][0]["label"]
+            .as_str()
+            .unwrap()
+            .starts_with("charge[")
+    );
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":8,"method":"axiom/source","params":{"uri":"axiom:/systems/us.ax"}}));
+    let response = client.response(8);
+    let source = response["result"]["text"].as_str().unwrap();
+    let declaration = source.find("\nparam ").unwrap() + 7;
+    let position = byte_to_position(&Rope::from_str(source), declaration).unwrap();
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":9,"method":"textDocument/definition","params":{"textDocument":{"uri":"axiom:/systems/us.ax"},"position":position}}));
+    assert_eq!(client.response(9)["result"]["uri"], "axiom:/systems/us.ax");
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":10,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"axiom:/systems/us.ax"},"position":position}}));
+    assert!(client.response(10)["result"].is_null());
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"axiom:/systems/us.ax"},"position":position,"newName":"fee"}}));
+    assert_eq!(client.response(11)["error"]["code"], -32602);
+    client.finish();
+}
+
+#[test]
+fn pending_parameter_rename_retains_utf16_binding_and_captured_version() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    std::fs::write(&path, "").unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let root = url::Url::from_directory_path(directory.path())
+        .unwrap()
+        .to_string();
+    let mut original = "use std\r\nparam 𐐀\r\n  2026 1 USD\r\naccount river : bank\r\n  law inspect\r\n    on in\r\n    count 𐐀[year] as observed\r\n".to_owned();
+    for index in 0..8_000 {
+        original.push_str(&format!("account account{index} : bank\r\n"));
+    }
+    let position = byte_to_position(
+        &Rope::from_str(&original),
+        original.find("𐐀[year]").unwrap(),
+    )
+    .unwrap();
+    let current = "// 🦀\nuse std\nparam fresh\n  2026 2 USD\n";
+    let responses = exchange(vec![
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}},"rootUri":root}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":42,"text":original}}}),
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":position,"newName":"drop"}}),
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":position,"newName":"seed"}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":43},"contentChanges":[{"text":current}]}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":44},"contentChanges":[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":4}},"text":"invalid"}]}}),
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"axiom/source","params":{"uri":uri}}),
+        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}),
+        serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let response = |id| responses.iter().find(|value| value["id"] == id).unwrap();
+    assert_eq!(response(2)["error"]["code"], -32800);
+    assert_eq!(responses.iter().filter(|value| value["id"] == 2).count(), 1);
+    let edit = &response(3)["result"]["documentChanges"][0];
+    assert_eq!(
+        edit["textDocument"],
+        serde_json::json!({"uri":uri,"version":42})
+    );
+    let edits: Vec<lsp_types::TextEdit> = serde_json::from_value(edit["edits"].clone()).unwrap();
+    assert_eq!(edits.len(), 2);
+    for edit in edits {
+        assert_eq!(service_text(&original, edit.range), "𐐀");
+        assert_eq!(edit.range.end.character - edit.range.start.character, 2);
+        assert_eq!(edit.new_text, "seed");
+    }
+    assert_eq!(response(4)["result"]["text"], current);
+    let edited = responses
+        .iter()
+        .position(|value| value["method"] == "window/logMessage")
+        .unwrap();
+    assert!(edited < responses.iter().position(|value| value["id"] == 3).unwrap());
+    for value in &responses[edited + 1..] {
+        if value["method"] == "textDocument/publishDiagnostics" && value["params"]["uri"] == uri {
+            assert_eq!(value["params"]["version"], 43);
+        }
+    }
+}

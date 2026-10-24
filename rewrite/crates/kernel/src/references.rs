@@ -88,7 +88,9 @@ fn add(refs: &mut Vec<Reference>, name: Option<Sym>, kind: ReferenceKind, locati
         ReferenceKind::Literal => Literal,
         ReferenceKind::LateBound => LateBound(name),
         ReferenceKind::Unresolved => Unresolved(name),
-        ReferenceKind::Local => unreachable!("local references require a declaration origin"),
+        ReferenceKind::Local | ReferenceKind::Parameter => {
+            unreachable!("scoped references require an explicit binding target")
+        }
     };
     refs.push(Reference { target, location });
 }
@@ -302,6 +304,19 @@ pub(crate) fn compile(
             });
             let expressions = &sites[begin..end];
             let names = hints(book, expressions, words);
+            let evaluation_site = if in_law {
+                rule.map_or(EvaluationSite::CallerDependentTerm, |rule| {
+                    EvaluationSite::Law(rule.trigger)
+                })
+            } else if property
+                || change.is_some()
+                || parent.is_some_and(|parent| parent.at(0).text == "param")
+            {
+                EvaluationSite::CallerDependentTerm
+            } else {
+                EvaluationSite::OrdinarySource
+            };
+            let scope = rule.map_or(book.scopes[file], |rule| rule.scope);
             for (index, token) in words.iter().enumerate() {
                 if token.kind != Kind::Word {
                     continue;
@@ -358,6 +373,52 @@ pub(crate) fn compile(
                     span.start == token.span.start
                         || span.start == token.span.start + 1 && token.text.starts_with('-')
                 });
+                if first == "param" && index == 1 {
+                    if let Ok(parameter) = book.parameter_in(book.scopes[file], token.text)
+                        && parameter.location
+                            == (Location {
+                                file: file as u32,
+                                span: doc.nodes[node].span,
+                            })
+                    {
+                        refs.push(Reference {
+                            target: ReferenceTarget::ParameterDeclaration(parameter.name),
+                            location: Location {
+                                file: file as u32,
+                                span: token.span,
+                            },
+                        });
+                    } else {
+                        add(
+                            &mut refs,
+                            None,
+                            ReferenceKind::Literal,
+                            Location {
+                                file: file as u32,
+                                span: token.span,
+                            },
+                        );
+                    }
+                    continue;
+                }
+                if let Some(&(span, name, NameHint::ParameterLookup)) = parsed {
+                    let target = if matches!(evaluation_site, EvaluationSite::CallerDependentTerm) {
+                        ReferenceTarget::ParameterLateBound
+                    } else {
+                        book.parameter_in(scope, name)
+                            .map_or(ReferenceTarget::ParameterUnresolved, |parameter| {
+                                ReferenceTarget::ParameterUse(parameter.name)
+                            })
+                    };
+                    refs.push(Reference {
+                        target,
+                        location: Location {
+                            file: file as u32,
+                            span,
+                        },
+                    });
+                    continue;
+                }
                 let expression =
                     in_law && index > 0 && !label && !local_decl && !matches!(first, "on")
                         || property && !entity_property && !word_property
@@ -455,18 +516,6 @@ pub(crate) fn compile(
                                 locals.iter().rev().find(|(local, _)| *local == name)?;
                             Some((name, start, span))
                         });
-                    let evaluation_site = if in_law {
-                        rule.map_or(EvaluationSite::CallerDependentTerm, |rule| {
-                            EvaluationSite::Law(rule.trigger)
-                        })
-                    } else if property
-                        || change.is_some()
-                        || parent.is_some_and(|parent| parent.at(0).text == "param")
-                    {
-                        EvaluationSite::CallerDependentTerm
-                    } else {
-                        EvaluationSite::OrdinarySource
-                    };
                     let context =
                         ContextName::lookup(text).map(|name| name.availability(evaluation_site));
                     if matches!(hint, NameHint::Lookup) {

@@ -854,6 +854,51 @@ impl Parameter {
         Some((row, &self.rows[row as usize]))
     }
 }
+/// A view of a declaration already owned by the book. Parameters and ordinary
+/// values have distinct bindings even when their interned spellings coincide.
+#[derive(Clone, Copy, Debug)]
+pub enum Declaration<'a> {
+    Definition(&'a Definition),
+    Parameter(&'a Parameter),
+}
+impl Declaration<'_> {
+    pub fn binding(self) -> Binding {
+        match self {
+            Self::Definition(d) => Binding::Global(d.name),
+            Self::Parameter(p) => Binding::Parameter(p.name),
+        }
+    }
+    pub fn name(self) -> Sym {
+        match self {
+            Self::Definition(d) => d.name,
+            Self::Parameter(p) => p.name,
+        }
+    }
+    pub fn location(self) -> Location {
+        match self {
+            Self::Definition(d) => d.location,
+            Self::Parameter(p) => p.location,
+        }
+    }
+    pub fn is_authored(self) -> bool {
+        match self {
+            Self::Definition(d) => d.anchor != Anchor::default(),
+            Self::Parameter(_) => true,
+        }
+    }
+    pub fn identifier(self, book: &Book) -> Option<Location> {
+        let location = self.location();
+        let source = book.source(location.file)?;
+        let doc = source.document();
+        let node = doc
+            .nodes
+            .partition_point(|node| node.span.start < location.span.start);
+        (doc.nodes.get(node)?.span.start == location.span.start).then_some(Location {
+            file: location.file,
+            span: doc.words(node).get(1)?.span,
+        })
+    }
+}
 #[derive(Clone, Debug)]
 pub enum ParameterValue {
     Scalar(Term),
@@ -880,6 +925,7 @@ pub enum ReferenceKind {
     Qualifier,
     ImplicitKind,
     Local,
+    Parameter,
     Literal,
     LateBound,
     Unresolved,
@@ -907,9 +953,14 @@ pub struct LocalOrigin {
 pub enum Binding {
     Global(Sym),
     Local(LocalOrigin),
+    Parameter(Sym),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReferenceTarget {
+    ParameterDeclaration(Sym),
+    ParameterUse(Sym),
+    ParameterLateBound,
+    ParameterUnresolved,
     Declaration(Sym),
     Use(Sym),
     Qualifier(Sym),
@@ -928,6 +979,7 @@ pub struct Reference {
     pub location: Location,
 }
 impl Reference {
+    /// The global symbol, if any. Use binding() for local and parameter identity.
     pub fn symbol(&self) -> Option<Sym> {
         use ReferenceTarget::*;
         match self.target {
@@ -941,23 +993,27 @@ impl Reference {
         match self.target {
             Declaration(_) => ReferenceKind::Declaration,
             Use(_) => ReferenceKind::Use,
+            ParameterDeclaration(_) | ParameterUse(_) => ReferenceKind::Parameter,
             Qualifier(_) => ReferenceKind::Qualifier,
             ImplicitKind(_) => ReferenceKind::ImplicitKind,
             LocalDeclaration(_) | LocalUse(_) => ReferenceKind::Local,
             Literal => ReferenceKind::Literal,
-            LateBound(_) => ReferenceKind::LateBound,
-            Unresolved(_) => ReferenceKind::Unresolved,
+            LateBound(_) | ParameterLateBound => ReferenceKind::LateBound,
+            Unresolved(_) | ParameterUnresolved => ReferenceKind::Unresolved,
         }
     }
     pub fn is_declaration(&self) -> bool {
         matches!(
             self.target,
-            ReferenceTarget::Declaration(_) | ReferenceTarget::LocalDeclaration(_)
+            ReferenceTarget::Declaration(_)
+                | ReferenceTarget::LocalDeclaration(_)
+                | ReferenceTarget::ParameterDeclaration(_)
         )
     }
     pub fn binding(&self) -> Option<Binding> {
         use ReferenceTarget::*;
         match self.target {
+            ParameterDeclaration(name) | ParameterUse(name) => Some(Binding::Parameter(name)),
             Declaration(name) | Use(name) | Qualifier(name) | ImplicitKind(name) => {
                 Some(Binding::Global(name))
             }
@@ -1066,18 +1122,31 @@ impl Book {
             .iter()
             .filter(move |r| r.binding() == Some(binding))
     }
-    pub fn binding_declaration(&self, binding: Binding) -> Option<Location> {
+    /// Borrow the existing canonical declaration; no second symbol store is built.
+    pub fn declaration(&self, binding: Binding) -> Option<Declaration<'_>> {
         match binding {
-            Binding::Global(name) => self
-                .definitions
-                .get(&name)
-                .filter(|d| d.anchor != Anchor::default())
-                .map(|d| d.location),
-            Binding::Local(_) => self
+            Binding::Global(name) => self.definitions.get(&name).map(Declaration::Definition),
+            Binding::Parameter(name) => self.parameters.get(&name).map(Declaration::Parameter),
+            Binding::Local(_) => None,
+        }
+    }
+    pub fn declarations(&self) -> impl Iterator<Item = Declaration<'_>> {
+        self.definitions
+            .values()
+            .map(Declaration::Definition)
+            .chain(self.parameters.values().map(Declaration::Parameter))
+            .filter(|declaration| declaration.is_authored())
+    }
+    pub fn binding_declaration(&self, binding: Binding) -> Option<Location> {
+        if let Binding::Local(_) = binding {
+            return self
                 .references_to(binding)
                 .find(|r| r.is_declaration())
-                .map(|r| r.location),
+                .map(|r| r.location);
         }
+        self.declaration(binding)
+            .filter(|d| d.is_authored())
+            .map(|d| d.location())
     }
     /// Resolve the same scoped table used by a law's indexed/call lookup.
     /// Imported ambiguity is explicit; a caller must supply its actual scope.
@@ -1098,6 +1167,47 @@ impl Book {
         self.parameters
             .get(&sym)
             .ok_or_else(|| crate::expr::Error::Unknown(name.into()))
+    }
+    /// Resolve a written call through its canonical reference, or its surviving
+    /// law/source occasion while an editor is completing the arguments.
+    pub fn parameter_at(&self, at: Location) -> Option<&Parameter> {
+        if let Some(reference) = self.reference_at(at.file, at.span.start) {
+            match reference.target {
+                ReferenceTarget::ParameterDeclaration(name)
+                | ReferenceTarget::ParameterUse(name) => return self.parameters.get(&name),
+                ReferenceTarget::ParameterLateBound | ReferenceTarget::ParameterUnresolved => {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        let source = self.source(at.file)?;
+        let name = source.text().get(at.span.range())?;
+        let doc = source.document();
+        let mut node = doc
+            .nodes
+            .partition_point(|node| node.span.start <= at.span.start)
+            .checked_sub(1)?;
+        loop {
+            let start = doc.nodes[node].span.start;
+            if let Some(rule) = self
+                .rules
+                .iter()
+                .find(|rule| rule.location.file == at.file && rule.location.span.start == start)
+            {
+                return self.parameter_in(rule.scope, name).ok();
+            }
+            if self
+                .events
+                .iter()
+                .any(|event| event.location.file == at.file && event.location.span.start == start)
+            {
+                return self
+                    .parameter_in(*self.scopes.get(at.file as usize)?, name)
+                    .ok();
+            }
+            node = doc.nodes[node].parent_index()?;
+        }
     }
     pub(crate) fn bound_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
         self.address_names.bound(&self.names, text, day)

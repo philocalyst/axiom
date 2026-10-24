@@ -33,7 +33,7 @@ pub(super) fn builtin_at(doc: &Document<'_>, span: Span) -> Option<Builtin> {
 }
 struct Call<'a> {
     delimiter: &'a str,
-    name: Option<&'a str>,
+    name: Option<axiom_syntax::Token<'a>>,
     argument: usize,
 }
 pub(super) fn signature(
@@ -52,15 +52,13 @@ pub(super) fn signature(
     {
         match token.text {
             "(" | "[" => {
-                let name = previous
-                    .filter(|token| {
-                        token.kind == Kind::Word
-                            && ![
-                                "of", "and", "or", "not", "if", "then", "else", "up", "to", "is",
-                            ]
-                            .contains(&token.text)
-                    })
-                    .map(|token| token.text);
+                let name = previous.filter(|token| {
+                    token.kind == Kind::Word
+                        && ![
+                            "of", "and", "or", "not", "if", "then", "else", "up", "to", "is",
+                        ]
+                        .contains(&token.text)
+                });
                 calls.push(Call {
                     delimiter: token.text,
                     name,
@@ -91,12 +89,12 @@ pub(super) fn signature(
         return None;
     }
     let call = calls.iter().rev().find(|call| call.name.is_some())?;
-    let name = call.name?;
+    let name = call.name?.text;
     let builtin = (call.delimiter == "(")
         .then(|| Builtin::lookup(name))
         .flatten();
     let Some(builtin) = builtin else {
-        return parameter_signature(book, file, doc, node, call);
+        return parameter_signature(book, file, call);
     };
     let info = builtin.signature();
     let active = if call.argument < info.parameters.len() {
@@ -125,23 +123,13 @@ pub(super) fn signature(
         active_parameter: active,
     })
 }
-fn parameter_signature(
-    book: &Book,
-    file: u32,
-    doc: &Document<'_>,
-    mut node: usize,
-    call: &Call<'_>,
-) -> Option<lsp::SignatureHelp> {
-    let scope = loop {
-        if let Some(rule) = book.rules.iter().find(|rule| {
-            rule.location.file == file && rule.location.span.start == doc.nodes[node].span.start
-        }) {
-            break rule.scope;
-        }
-        node = doc.nodes[node].parent_index()?;
-    };
-    let name = call.name?;
-    let parameter = book.parameter_in(scope, name).ok()?;
+fn parameter_signature(book: &Book, file: u32, call: &Call<'_>) -> Option<lsp::SignatureHelp> {
+    let token = call.name?;
+    let name = token.text;
+    let parameter = book.parameter_at(axiom_kernel::Location {
+        file,
+        span: token.span,
+    })?;
     let unit = match parameter.dimension {
         Some(Dim::Number) => "number".into(),
         Some(Dim::Of(unit)) => book.text(unit).to_owned(),

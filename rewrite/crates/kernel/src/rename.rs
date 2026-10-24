@@ -1,8 +1,8 @@
 //! Semantic source edits. Recompilation proves that every existing reference
 //! and declaration keeps its binding before an editor receives a workspace edit.
 use crate::{
-    Anchor, Binding, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot,
-    Sort, Span, Sym,
+    Binding, Book, Edit, FileEdit, Location, Namespace, ReferenceKind, Severity, Snapshot, Sort,
+    Span, Sym,
 };
 use std::collections::BTreeMap;
 
@@ -18,19 +18,12 @@ pub struct RenameError(&'static str);
 type Result<T> = std::result::Result<T, RenameError>;
 
 fn declaration(book: &Book, name: Sym) -> Option<(u32, Span)> {
-    let definition = book.definitions.get(&name)?;
-    if definition.anchor == Anchor::default() {
+    let declaration = book.declaration(Binding::Global(name))?;
+    if !declaration.is_authored() {
         return None;
     }
-    let source = book.source(definition.location.file)?;
-    let doc = source.document();
-    let node = doc
-        .nodes
-        .partition_point(|node| node.span.start < definition.location.span.start);
-    if doc.nodes.get(node)?.span.start != definition.location.span.start {
-        return None;
-    }
-    Some((definition.location.file, doc.words(node).get(1)?.span))
+    let identifier = declaration.identifier(book)?;
+    Some((identifier.file, identifier.span))
 }
 fn annotation(book: &Book, name: Sym) -> Option<(u32, u32)> {
     let (file, span) = declaration(book, name)?;
@@ -132,7 +125,8 @@ fn word_collision(book: &Book, name: Sym) -> bool {
                             return false;
                         }
                         match hint {
-                            crate::expr::NameHint::Parameter(_) => false,
+                            crate::expr::NameHint::Parameter(_)
+                            | crate::expr::NameHint::ParameterLookup => false,
                             crate::expr::NameHint::Compare {
                                 other,
                                 membership: false,
@@ -171,6 +165,25 @@ impl Snapshot {
             .ok_or(RenameError("unknown source"))?;
         let placeholder = &source.text()[reference.location.span.range()];
         match binding {
+            Binding::Parameter(name) => {
+                let declaration = book
+                    .declaration(binding)
+                    .ok_or(RenameError("unknown parameter"))?;
+                if declaration.location().file as usize >= book.sources.len() {
+                    return Err(RenameError("shipped-system parameters cannot be renamed"));
+                }
+                let leaf = book.text(name).rsplit("::").next().unwrap();
+                if book.references.iter().any(|reference| {
+                    matches!(reference.target, crate::ReferenceTarget::ParameterLateBound)
+                        && book.source(reference.location.file).is_some_and(|source| {
+                            &source.text()[reference.location.span.range()] == leaf
+                        })
+                }) {
+                    return Err(RenameError(
+                        "parameter lookup depends on its caller's scope",
+                    ));
+                }
+            }
             Binding::Local(origin) => {
                 if origin.file as usize >= book.sources.len() {
                     return Err(RenameError("shipped-system bindings cannot be renamed"));
@@ -182,12 +195,11 @@ impl Snapshot {
                 }
             }
             Binding::Global(name) => {
-                let definition = book
-                    .definitions
-                    .get(&name)
+                let declaration = book
+                    .declaration(binding)
                     .ok_or(RenameError("unresolved names cannot be renamed"))?;
-                if definition.anchor == Anchor::default()
-                    || definition.location.file as usize >= book.sources.len()
+                if !declaration.is_authored()
+                    || declaration.location().file as usize >= book.sources.len()
                 {
                     return Err(RenameError(
                         "built-in and shipped-system symbols cannot be renamed",
@@ -225,6 +237,9 @@ impl Snapshot {
     /// captures, ambiguous aliases and changes to unrelated canonical bindings.
     pub fn rename(&self, at: Location, new_name: &str) -> Result<Vec<FileEdit>> {
         let target = self.prepare_rename(at)?;
+        if let Binding::Parameter(name) = target.binding {
+            return rename_parameter(self, name, new_name);
+        }
         let Binding::Global(name) = target.binding else {
             return rename_local(self, target, new_name);
         };
@@ -359,13 +374,65 @@ impl Snapshot {
             names.insert(name, new);
         }
         let next = Snapshot::new(apply(book, &edits)?, self.at());
-        validate(book, next.book(), &names, &edits)?;
+        validate(book, next.book(), &names, &BTreeMap::new(), &edits)?;
         Ok(edits)
     }
+}
+fn rename_parameter(snapshot: &Snapshot, name: Sym, leaf: &str) -> Result<Vec<FileEdit>> {
+    if leaf.is_empty()
+        || !leaf
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-".contains(c))
+    {
+        return Err(RenameError(
+            "parameter name must contain only letters, digits, _ and -",
+        ));
+    }
+    let book = snapshot.book();
+    let old = book.text(name);
+    let full = old
+        .rsplit_once("::")
+        .map_or_else(|| leaf.to_string(), |(scope, _)| format!("{scope}::{leaf}"));
+    if full == old {
+        return Ok(Vec::new());
+    }
+    if book
+        .names
+        .get_in(Namespace::Value, &full)
+        .is_some_and(|name| book.parameters.contains_key(&name))
+    {
+        return Err(RenameError("parameter name already has a declaration"));
+    }
+    let edits: Vec<_> = book
+        .references_to(Binding::Parameter(name))
+        .map(|reference| FileEdit {
+            file: reference.location.file,
+            edit: Edit {
+                span: reference.location.span,
+                text: leaf.into(),
+            },
+        })
+        .collect();
+    if edits
+        .iter()
+        .any(|edit| edit.file as usize >= book.sources.len())
+    {
+        return Err(RenameError("rename would edit a shipped system"));
+    }
+    let next = Snapshot::new(apply(book, &edits)?, snapshot.at());
+    validate(
+        book,
+        next.book(),
+        &BTreeMap::new(),
+        &BTreeMap::from([(name, full)]),
+        &edits,
+    )?;
+    Ok(edits)
 }
 fn caller_dependent(book: &Book, name: &str) -> bool {
     book.references.iter().any(|r| {
         r.kind() == ReferenceKind::LateBound
+            && !matches!(r.target, crate::ReferenceTarget::ParameterLateBound)
             && book
                 .source(r.location.file)
                 .is_some_and(|source| &source.text()[r.location.span.range()] == name)
@@ -407,7 +474,13 @@ fn rename_local(
         })
         .collect();
     let next = Snapshot::new(apply(book, &edits)?, snapshot.at());
-    validate(book, next.book(), &BTreeMap::new(), &edits)?;
+    validate(
+        book,
+        next.book(),
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &edits,
+    )?;
     Ok(edits)
 }
 
@@ -456,6 +529,7 @@ fn validate(
     book: &Book,
     next: &Book,
     names: &BTreeMap<Sym, String>,
+    parameters: &BTreeMap<Sym, String>,
     edits: &[FileEdit],
 ) -> Result<()> {
     let relocation = Relocation::new(edits);
@@ -872,6 +946,35 @@ fn validate(
     if book.definitions.len() != next.definitions.len() {
         return Err(RenameError("rename collides with a declaration"));
     }
+    if book.parameters.len() != next.parameters.len() {
+        return Err(RenameError("rename changes parameter declarations"));
+    }
+    for parameter in book.parameters.values() {
+        let name = parameters
+            .get(&parameter.name)
+            .map_or(book.text(parameter.name), String::as_str);
+        let new = next
+            .names
+            .get_in(Namespace::Value, name)
+            .and_then(|name| next.parameters.get(&name))
+            .ok_or(RenameError("rename loses a parameter"))?;
+        if parameter
+            .dimension
+            .map(|dim| dim.map(|unit| mapped(book, names, unit)))
+            != new.dimension.map(|dim| dim.map(|unit| key(next, unit)))
+            || parameter.rows.len() != new.rows.len()
+            || parameter.variants.len() != new.variants.len()
+            || parameter.variants.iter().any(|(keys, versions)| {
+                let keys: Option<smallvec::SmallVec<[Sym; 2]>> = keys
+                    .iter()
+                    .map(|&key| next.names.get_in(key.namespace(), book.text(key)))
+                    .collect();
+                keys.is_none_or(|keys| new.variants.get(keys.as_slice()) != Some(versions))
+            })
+        {
+            return Err(RenameError("rename changes parameter rows or keys"));
+        }
+    }
     for reference in &book.references {
         if reference.kind() == ReferenceKind::ImplicitKind {
             continue;
@@ -895,6 +998,15 @@ fn validate(
             return Err(RenameError(
                 "rename captures a local, literal or unresolved name",
             ));
+        }
+        if let Some(Binding::Parameter(name)) = reference.binding() {
+            let expected = parameters
+                .get(&name)
+                .map_or(book.text(name), String::as_str);
+            if !matches!(new.binding(), Some(Binding::Parameter(name)) if next.text(name) == expected)
+            {
+                return Err(RenameError("rename changes a parameter lookup's scope"));
+            }
         }
         if let Some(Binding::Local(origin)) = reference.binding() {
             let expected = crate::LocalOrigin {

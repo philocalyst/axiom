@@ -3,7 +3,7 @@
 use super::project;
 mod services;
 use anyhow::{Context, Result};
-use axiom_kernel::{Anchor, Binding, Day, Location, Severity, Snapshot, Sort, Source, Sym};
+use axiom_kernel::{Binding, Day, Declaration, Location, Severity, Snapshot, Sort, Source, Sym};
 use axiom_syntax::Span;
 use lsp_server::{Connection, ErrorCode, Message, Notification, ReqQueue, Request, Response};
 use lsp_types as lsp;
@@ -773,15 +773,12 @@ impl Server {
             "workspace/symbol" => {
                 let p: lsp::WorkspaceSymbolParams = serde_json::from_value(r.params.clone())?;
                 let symbols: Vec<_> = book
-                    .definitions
-                    .values()
-                    .filter(|d| {
-                        d.anchor != Anchor::default() && book.text(d.name).contains(&p.query)
-                    })
+                    .declarations()
+                    .filter(|d| book.text(d.name()).contains(&p.query))
                     .map(|d| {
                         json!({
-                            "name": book.text(d.name), "kind": symbol_kind(d.sort),
-                            "location": self.location(snapshot, d.location),
+                            "name": book.text(d.name()), "kind": declaration_kind(d),
+                            "location": self.location(snapshot, d.location()),
                         })
                     })
                     .collect();
@@ -924,6 +921,14 @@ impl Server {
                         "\n\nFact code identifies **{motions} authored motions**."
                     ));
                 }
+                if let Some(Binding::Parameter(name)) = binding {
+                    let parameter = &book.parameters[&name];
+                    text.push_str(&format!(
+                        "\n\nDated parameter `{}` ({} rows).",
+                        book.text(name),
+                        parameter.rows.len()
+                    ));
+                }
                 if let Some(d) = definition {
                     text.push_str(&format!("\n\n{:?} : `{}`", d.sort, book.text(d.kind)));
                     for (key, property) in &d.properties {
@@ -1047,19 +1052,16 @@ impl Server {
                 Ok(serde_json::to_value(highlights)?)
             }
             "textDocument/documentSymbol" => {
-                let symbols: Vec<_> = book
-                    .definitions
-                    .values()
-                    .filter(|d| d.location.file as usize == file && d.anchor != Anchor::default())
+                let symbols: Vec<_> = book.declarations()
+                    .filter(|d| d.location().file as usize == file)
                     .map(|d| {
+                        let name = match d { Declaration::Parameter(_) => book.text(d.name()).rsplit("::").next().unwrap(), _ => book.text(d.name()) };
                         json!({
-                            "name": book.text(d.name), "detail": book.text(d.kind),
-                            "kind": symbol_kind(d.sort),
-                            "range": span_range(rope, d.location.span),
-                            "selectionRange": span_range(rope, d.location.span),
+                            "name": name, "kind": declaration_kind(d),
+                            "range": span_range(rope, d.location().span),
+                            "selectionRange": span_range(rope, d.identifier(book).map_or(d.location().span, |at| at.span)),
                         })
-                    })
-                    .collect();
+                    }).collect();
                 Ok(json!(symbols))
             }
             "textDocument/formatting" => {
@@ -1291,6 +1293,12 @@ fn span_range(rope: &Rope, span: Span) -> lsp::Range {
         byte_to_position(rope, span.start as usize).unwrap_or_default(),
         byte_to_position(rope, (span.end as usize).min(rope.len_bytes())).unwrap_or_default(),
     )
+}
+fn declaration_kind(declaration: Declaration<'_>) -> u32 {
+    match declaration {
+        Declaration::Definition(d) => symbol_kind(d.sort),
+        Declaration::Parameter(_) => 14,
+    }
 }
 fn symbol_kind(sort: Sort) -> u32 {
     match sort {
