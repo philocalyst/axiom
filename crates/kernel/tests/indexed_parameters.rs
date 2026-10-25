@@ -52,8 +52,10 @@ fn indexed_builtin_spellings_read_contextual_and_local_years() {
 }
 #[test]
 fn ordinary_builtin_calls_keep_fixed_arguments_beside_indexed_tables() {
+    // Physical totals put recognition fourth; written empty keeps the original
+    // subject boundary while the third slot is reserved for an optional Kind.
     let s = snapshot(
-        "param total\n  2026 1 USD\n  2027 2 USD\naccount river : bank\n  law inspect\n    on in\n    let year = 2027\n    count 5 USD as observed\n    let observed = 99 USD\n    count tally(observed) as read-tally\n    count total(in, year, cash) as read-total\n    count total[year] as read-table\n2026-01-02 river <- client 10 USD\n",
+        "param total\n  2026 1 USD\n  2027 2 USD\naccount river : bank\n  law inspect\n    on in\n    let year = 2027\n    count 5 USD as observed\n    let observed = 99 USD\n    count tally(observed) as read-tally\n    count total(in, year, empty, cash) as read-total\n    count total[year] as read-table\n2026-01-02 river <- client 10 USD\n",
     );
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     assert_eq!(counted(&s, "read-tally"), Money::from(5));

@@ -12,7 +12,7 @@ mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
 mod number;
 mod temporal;
-pub(crate) use builtin::ArgumentLookup;
+pub(crate) use builtin::{ArgumentLookup, ArgumentRole};
 pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
 pub use temporal::{TemporalFunction, TemporalRead, TemporalWindow};
@@ -319,6 +319,8 @@ pub enum Error {
     Unavailable(String),
     #[error("numeric amount is not available")]
     UnknownAmount(Sym),
+    #[error("a physical total needs a kind or written empty before recognition")]
+    ExpectedKind,
     #[error("exact scalar exceeds signed 64-bit numerator or denominator capacity")]
     ScalarCapacity,
     #[error("arithmetic overflow or division by zero")]
@@ -334,9 +336,19 @@ pub enum NameRole {
     Expression,
     Pattern,
     Unit,
+    Kind,
     System,
     Residence,
     Parameter,
+}
+impl NameRole {
+    /// Expected Kind literals precede lexical/input values; other roles keep
+    /// their existing lookup rules. All binding consumers use this precedence.
+    pub(crate) fn literal(self, names: &crate::Names, text: &str) -> Option<Sym> {
+        (self == Self::Kind)
+            .then(|| names.get_in(crate::Namespace::Kind, text))
+            .flatten()
+    }
 }
 pub trait Environment {
     fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
@@ -605,6 +617,20 @@ pub(crate) struct NameUse<'a> {
     program: &'a Program,
 }
 impl<'a> NameUse<'a> {
+    /// Whether this use can read a lexical/input/context value after its
+    /// expected namespace has been checked. Fixed literals cannot capture one.
+    pub(crate) fn reads_value(self, names: &crate::Names) -> bool {
+        matches!(
+            self.kind,
+            NameUseKind::Value {
+                role: NameRole::Expression | NameRole::Kind | NameRole::Residence,
+                ..
+            }
+        ) && match self.kind {
+            NameUseKind::Value { role, .. } => role.literal(names, self.text()).is_none(),
+            _ => false,
+        }
+    }
     pub fn span(self) -> Span {
         match self.program.nodes[self.node as usize] {
             Node::Name(span)
@@ -685,9 +711,20 @@ impl Program {
                     pending.push((*a, plain));
                 }
                 Node::If { condition, yes, no } => {
-                    for child in [no, yes, condition] {
-                        pending.push((*child, plain));
-                    }
+                    let result = if matches!(
+                        kind,
+                        NameUseKind::Value {
+                            role: NameRole::Kind,
+                            ..
+                        }
+                    ) {
+                        kind
+                    } else {
+                        plain
+                    };
+                    pending.push((*no, result));
+                    pending.push((*yes, result));
+                    pending.push((*condition, plain));
                 }
                 Node::IsAny { value, choices } => {
                     pending.extend(choices.iter().rev().map(|&child| (child, pattern)));
@@ -718,23 +755,22 @@ impl Program {
                 } => {
                     let function = &self.source[name.range()];
                     let builtin = (!indexed).then(|| Builtin::lookup(function)).flatten();
+                    let plan = builtin.map(|builtin| self.call_plan(builtin, args));
                     if *indexed || builtin.is_none() {
                         emit(NameUseKind::ParameterLookup);
                     }
                     for (at, &child) in args.iter().enumerate().rev() {
-                        let kind = match self.word_span(child) {
-                            Some(span) => {
-                                if let Some(lookup) = builtin.and_then(|b| {
-                                    b.literal_argument(at, &self.source[span.range()])
-                                }) {
-                                    NameUseKind::Lookup(lookup)
-                                } else if (*indexed || builtin.is_none()) && at > 0 {
-                                    NameUseKind::Value {
-                                        role: NameRole::Expression,
-                                        key: Some(function),
-                                    }
-                                } else {
-                                    plain
+                        let word = self.word_span(child).map(|span| &self.source[span.range()]);
+                        let kind = match plan.map(|plan| plan.role(at, word)) {
+                            Some(ArgumentRole::Kind) => NameUseKind::Value {
+                                role: NameRole::Kind,
+                                key: None,
+                            },
+                            Some(ArgumentRole::Literal(lookup)) => NameUseKind::Lookup(lookup),
+                            _ if (*indexed || builtin.is_none()) && at > 0 && word.is_some() => {
+                                NameUseKind::Value {
+                                    role: NameRole::Expression,
+                                    key: Some(function),
                                 }
                             }
                             _ => plain,
@@ -771,6 +807,13 @@ impl Program {
         });
         next
     }
+    fn call_plan(&self, builtin: Builtin, args: &[u32]) -> builtin::CallPlan {
+        builtin.plan(
+            args.first()
+                .and_then(|&node| self.word_span(node))
+                .map(|span| &self.source[span.range()]),
+        )
+    }
     fn word_span(&self, node: u32) -> Option<Span> {
         match self.nodes[node as usize] {
             Node::Name(span) | Node::Bool(_, span) => Some(span),
@@ -804,28 +847,11 @@ impl Program {
                 _ => {}
             }
         }
-        for node in &self.nodes {
-            let Node::Call {
-                name,
-                args,
-                index: false,
-            } = node
-            else {
-                continue;
-            };
-            let Some(builtin) = Builtin::lookup(&self.source[name.range()]) else {
-                continue;
-            };
-            for (at, &arg) in args.iter().enumerate() {
-                if let Node::Name(span) = self.nodes[arg as usize]
-                    && builtin
-                        .literal_argument(at, &self.source[span.range()])
-                        .is_some()
-                {
-                    names.intern(&self.source[span.range()]);
-                }
+        self.visit_name_uses(|usage| {
+            if matches!(usage.kind, NameUseKind::Lookup(_)) {
+                names.intern(usage.text());
             }
-        }
+        });
     }
     pub(crate) fn reads_total(&self) -> bool {
         self.nodes.iter().any(|node| matches!(node, Node::Call { name, index: false, .. } if &self.source[name.range()] == "total"))
@@ -1007,10 +1033,25 @@ impl Program {
         value
     }
     fn node(&self, index: u32, env: &impl Environment, depth: u16) -> Result<Value, Error> {
+        self.node_in(index, env, depth, NameRole::Expression)
+    }
+    fn node_in(
+        &self,
+        index: u32,
+        env: &impl Environment,
+        depth: u16,
+        role: NameRole,
+    ) -> Result<Value, Error> {
         if depth > 128 {
             return Err(Error::Depth);
         }
         let text = |s: Span| &self.source[s.range()];
+        if role == NameRole::Kind
+            && let Some(span) = self.word_span(index)
+            && let Some(value) = env.lookup(text(span), role)?
+        {
+            return Ok(value);
+        }
         match &self.nodes[index as usize] {
             Node::Zero => Ok(Value::Zero),
             Node::Scalar(value) => Ok(Value::Scalar(*value)),
@@ -1040,7 +1081,7 @@ impl Program {
                 } else {
                     no
                 };
-                self.node(*branch, env, depth + 1)
+                self.node_in(*branch, env, depth + 1, role)
             }
             Node::IsAny { value, choices } => {
                 let value = self.node(*value, env, depth + 1)?;
@@ -1116,16 +1157,22 @@ impl Program {
                     return env.temporal(read, current);
                 }
                 let function = text(*name);
+                let plan = (!indexed)
+                    .then(|| Builtin::lookup(function))
+                    .flatten()
+                    .map(|builtin| self.call_plan(builtin, args));
                 let values: smallvec::SmallVec<[Value; 4]> = args
                     .iter()
                     .enumerate()
                     .map(|(argument, &a)| {
+                        let role =
+                            plan.map(|plan| plan.role(argument, self.word_span(a).map(text)));
+                        if matches!(role, Some(ArgumentRole::Kind)) {
+                            return self.node_in(a, env, depth + 1, NameRole::Kind);
+                        }
                         if let Some(span) = self.word_span(a) {
                             let name = text(span);
-                            if !*indexed
-                                && Builtin::lookup(function)
-                                    .and_then(|builtin| builtin.literal_argument(argument, name))
-                                    .is_some()
+                            if matches!(role, Some(ArgumentRole::Literal(_)))
                                 && let Some(value) =
                                     env.literal_argument(function, false, argument, name)
                             {
@@ -1920,5 +1967,70 @@ mod check_tests {
         env.0.borrow_mut().clear();
         assert_eq!(expression.evaluate(&env).unwrap(), Value::Bool(false));
         assert_eq!(&*env.0.borrow(), &["foreign", "limit", "value"]);
+    }
+}
+
+#[cfg(test)]
+mod kind_plan_tests {
+    use super::*;
+    use std::cell::RefCell;
+    struct Reads(RefCell<Vec<String>>);
+    impl Environment for Reads {
+        fn lookup(&self, name: &str, role: NameRole) -> Result<Option<Value>, Error> {
+            self.0.borrow_mut().push(format!("{role:?}:{name}"));
+            Ok(match name {
+                "in" => Some(Value::Name(Sym(1))),
+                "month" => Some(Value::Name(Sym(2))),
+                _ => None,
+            })
+        }
+        fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
+            self.0.borrow_mut().push(name.into());
+            Ok(match name {
+                "choose" => Value::Bool(true),
+                "kind" => Value::Name(Sym(3)),
+                "total" => args[2],
+                _ => panic!("unchosen branch was evaluated"),
+            })
+        }
+        fn symbol(&self, _: &str) -> Option<Sym> {
+            None
+        }
+        fn is_a(&self, _: Sym, _: Sym) -> bool {
+            false
+        }
+    }
+    #[test]
+    fn conditional_kind_arguments_evaluate_each_selected_operand_once() {
+        let program =
+            Program::compile("total(in, month, if choose() then kind() else missing())").unwrap();
+        let reads = Reads(RefCell::new(Vec::new()));
+        assert_eq!(program.evaluate(&reads), Ok(Value::Name(Sym(3))));
+        assert_eq!(
+            &*reads.0.borrow(),
+            &[
+                "Expression:in",
+                "Expression:month",
+                "choose",
+                "kind",
+                "total"
+            ]
+        );
+        let program =
+            Program::compile("total(in, month, if condition then cash else selected)").unwrap();
+        let mut roles = Vec::new();
+        program.visit_name_uses(|usage| {
+            if let NameUseKind::Value { role, .. } = usage.kind {
+                roles.push((usage.text().to_owned(), role));
+            }
+        });
+        assert_eq!(
+            roles,
+            [
+                ("condition".into(), NameRole::Expression),
+                ("cash".into(), NameRole::Kind),
+                ("selected".into(), NameRole::Kind)
+            ]
+        );
     }
 }

@@ -470,6 +470,29 @@ impl Resolver<'_, '_> {
                 ));
                 valid = false;
             }
+            if matches!(
+                use_.kind,
+                NameUseKind::Value {
+                    role: NameRole::Kind,
+                    ..
+                }
+            ) {
+                let code = match target {
+                    ReferenceTarget::Use(name) if name.namespace() != Namespace::Kind => {
+                        Some(Code::WrongKind)
+                    }
+                    ReferenceTarget::Unresolved(_) => Some(Code::UnknownName),
+                    _ => None,
+                };
+                if let Some(code) = code {
+                    diagnostics.push(Diagnostic::error(
+                        code,
+                        at,
+                        "expected a kind in this total argument",
+                    ));
+                    valid = false;
+                }
+            }
             if location.file as usize >= authored
                 && let ReferenceTarget::Use(name) = target
             {
@@ -513,6 +536,9 @@ impl Resolver<'_, '_> {
         use ReferenceTarget::*;
         let known = book.names.get_in(Namespace::Value, text);
         let late = || (LateBound(known.unwrap_or(Sym(0))), leaf);
+        if let Some(kind) = role.literal(&book.names, raw) {
+            return (Use(kind), at);
+        }
         if raw.starts_with('#') {
             return (
                 book.names

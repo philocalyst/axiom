@@ -3371,13 +3371,7 @@ impl Compiler<'_> {
             if let Ok(program) = self.book.expression(id).program() {
                 program.visit_name_uses(|usage| {
                     if unavailable.is_none()
-                        && matches!(
-                            usage.kind,
-                            crate::expr::NameUseKind::Value {
-                                role: crate::expr::NameRole::Expression,
-                                ..
-                            }
-                        )
+                        && usage.reads_value(&self.book.names)
                         && crate::expr::ContextName::lookup(usage.text()).is_some_and(|name| {
                             name.availability(crate::expr::EvaluationSite::Budget)
                                 == crate::expr::Availability::Unavailable
@@ -4075,18 +4069,14 @@ impl Compiler<'_> {
                         let mut unavailable = None;
                         if let Ok(program) = self.book.expression(expression).program() {
                             program.visit_name_uses(|usage| {
-                                if matches!(
-                                    usage.kind,
-                                    crate::expr::NameUseKind::Value {
-                                        role: crate::expr::NameRole::Expression,
-                                        ..
-                                    }
-                                ) && crate::expr::ContextName::lookup(usage.text()).is_some_and(
-                                    |name| {
-                                        name.availability(crate::expr::EvaluationSite::Deadline)
-                                            == crate::expr::Availability::Unavailable
-                                    },
-                                ) {
+                                if usage.reads_value(&self.book.names)
+                                    && crate::expr::ContextName::lookup(usage.text()).is_some_and(
+                                        |name| {
+                                            name.availability(crate::expr::EvaluationSite::Deadline)
+                                                == crate::expr::Availability::Unavailable
+                                        },
+                                    )
+                                {
                                     unavailable.get_or_insert_with(|| usage.text().to_owned());
                                 }
                             });

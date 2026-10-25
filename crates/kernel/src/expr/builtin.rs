@@ -40,8 +40,8 @@ builtins! {
         "Construct a valid calendar date from three exact integers.";
     Value: "value", "value(amount, unit)", ["amount", "unit"], false,
         "Convert an amount into the target commodity using prices at the event date. Missing prices are errors.";
-    Total: "total", "total(target, window = ever, recognition = accrual)", ["target", "window", "recognition"], false,
-        "Sum in, out, gain or a purpose over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates.";
+    Total: "total", "total(purpose, window = ever, recognition = accrual)", ["purpose", "window", "recognition"], false,
+        "Sum a purpose or gain over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates. Physical in/out totals take an optional Kind before recognition.";
     Peak: "peak", "peak(value, window)", ["value", "window"], false,
         "The greatest value observed in a month, year or ever, including intraday changes.";
     Low: "low", "low(value, window)", ["value", "window"], false,
@@ -93,11 +93,102 @@ impl Builtin {
                         "in" | "out" | "gain" | "week" | "month" | "year" | "ever"
                     )
                     || index == 1 && matches!(name, "week" | "month" | "year" | "ever")
-                    || index == 2 && matches!(name, "cash" | "accrual" | "accrual-rounded") =>
+                    || (1..=3).contains(&index)
+                        && matches!(name, "cash" | "accrual" | "accrual-rounded") =>
             {
                 Some(ArgumentLookup::Value)
             }
             _ => None,
+        }
+    }
+}
+
+/// One overload plan for evaluation and authored name uses. Direction selectors
+/// choose the physical overload; a Kind operand is never guessed from its text.
+#[derive(Clone, Copy)]
+pub(crate) struct CallPlan {
+    builtin: Builtin,
+    pub kind: Option<usize>,
+    pub recognition: usize,
+    pub shorthand: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) enum ArgumentRole {
+    Expression,
+    Kind,
+    Literal(ArgumentLookup),
+}
+impl CallPlan {
+    pub fn role(self, index: usize, name: Option<&str>) -> ArgumentRole {
+        if self.kind == Some(index) {
+            return ArgumentRole::Kind;
+        }
+        if self.builtin == Builtin::Total && index > 0 {
+            let literal = name.is_some_and(|name| {
+                if index == self.recognition {
+                    name.parse::<crate::recognition::Recognition>().is_ok()
+                } else {
+                    !self.shorthand
+                        && index == 1
+                        && matches!(name, "week" | "month" | "year" | "ever")
+                }
+            });
+            return if literal {
+                ArgumentRole::Literal(ArgumentLookup::Value)
+            } else {
+                ArgumentRole::Expression
+            };
+        }
+        name.and_then(|name| self.builtin.literal_argument(index, name))
+            .map_or(ArgumentRole::Expression, ArgumentRole::Literal)
+    }
+}
+impl Builtin {
+    pub(crate) fn plan(self, first: Option<&str>) -> CallPlan {
+        let physical = self == Self::Total && matches!(first, Some("in" | "out"));
+        let shorthand =
+            self == Self::Total && matches!(first, Some("week" | "month" | "year" | "ever"));
+        CallPlan {
+            builtin: self,
+            kind: physical.then_some(2),
+            recognition: if physical {
+                3
+            } else if shorthand {
+                1
+            } else {
+                2
+            },
+            shorthand,
+        }
+    }
+    pub fn signatures(self) -> impl Iterator<Item = Signature> {
+        std::iter::once(self.signature()).chain((self == Self::Total).then_some([
+            Signature {
+                name: "total",
+                label: "total(in | out, window = ever, kind = empty, recognition = accrual)",
+                parameters: &["in | out", "window", "kind", "recognition"],
+                documentation: "Without a Kind, consolidate the subject boundary. With a Kind, count matching members' receipt/disposal volumes for the current owner, including internal transfers. Use written empty before an explicit fourth recognition policy. A known Kind literal precedes ordinary locals.",
+                variadic: false,
+            },
+            Signature {
+                name: "total",
+                label: "total(window = ever, recognition = accrual)",
+                parameters: &["window", "recognition"],
+                documentation: "Sum the current legal purpose with an optional recognition policy.",
+                variadic: false,
+            },
+        ]).into_iter().flatten())
+    }
+    /// Signature selection shares the evaluator's overload selector. This also
+    /// works for incomplete editor calls, before a full Program can be compiled.
+    pub fn signature_index(self, first: Option<&str>) -> usize {
+        let plan = self.plan(first);
+        if plan.kind.is_some() {
+            1
+        } else if plan.shorthand {
+            2
+        } else {
+            0
         }
     }
 }

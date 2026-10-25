@@ -788,6 +788,19 @@ impl CountedAt {
             Self::Claim { owner, .. } => owner,
         }
     }
+    /// The declared kind of a physical account or canonical legal claim tab.
+    pub fn kind(self, book: &crate::Book) -> Option<crate::Sym> {
+        match self {
+            Self::Account(account) => book
+                .definitions
+                .get(&account)
+                .map(|definition| definition.kind),
+            Self::Claim { incoming, .. } => book.names.get_in(
+                crate::Namespace::Kind,
+                if incoming { "claim" } else { "debt-claim" },
+            ),
+        }
+    }
     pub fn is_claim(self, book: &crate::Book) -> bool {
         match self {
             Self::Account(account) => book.is_claim(account),

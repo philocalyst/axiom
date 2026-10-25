@@ -1467,10 +1467,10 @@ impl Fold<'_> {
     }
     fn rule_error(&mut self, rule: &Rule, error: expr::Error) {
         self.run.diagnostics.push(Diagnostic::error(
-            if matches!(error, expr::Error::UnknownAmount(_)) {
-                Code::Inference
-            } else {
-                Code::Law
+            match error {
+                expr::Error::UnknownAmount(_) => Code::Inference,
+                expr::Error::ExpectedKind => Code::WrongKind,
+                _ => Code::Law,
             },
             rule.location,
             format!("{}: {error}", self.book.text(rule.name)),
@@ -2130,18 +2130,10 @@ impl<'a> Context<'a> {
         match (value, field) {
             (Value::Place(place), field) => match field {
                 "owner" => Ok(Value::Subject(place.owner(self.book))),
-                "kind" => {
-                    let kind = if place.is_debt(self.book) {
-                        "debt-claim"
-                    } else {
-                        "claim"
-                    };
-                    self.book
-                        .names
-                        .get_in(Namespace::Kind, kind)
-                        .map(Value::Name)
-                        .ok_or(expr::Error::Type("claim tab kind is unavailable"))
-                }
+                "kind" => place
+                    .kind(self.book)
+                    .map(Value::Name)
+                    .ok_or(expr::Error::Type("claim tab kind is unavailable")),
                 "balance" | "basis" => self.inventory_value(
                     self.inventory.value(
                         self.book,
@@ -2444,7 +2436,9 @@ impl<'a> Context<'a> {
                 .min();
             return receiver.into_iter().chain(residence).min();
         }
-        if role != expr::NameRole::Expression {
+        if !matches!(role, expr::NameRole::Expression | expr::NameRole::Kind)
+            || role.literal(&self.book.names, text).is_some()
+        {
             return None;
         }
         let (head, fields) = text
@@ -2620,7 +2614,22 @@ impl<'a> Context<'a> {
         Ok(self.amount(total, unit))
     }
     fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
-        let shorthand = args.first().is_some_and(|value| matches!(value, Value::Name(name) if matches!(self.book.text(*name), "week" | "month" | "year" | "ever")));
+        let plan = expr::Builtin::Total.plan(args.first().and_then(|value| {
+            if let Value::Name(name) = value {
+                Some(self.book.text(*name))
+            } else {
+                None
+            }
+        }));
+        let shorthand = plan.shorthand;
+        if args.len() > plan.recognition + 1 {
+            return Err(expr::Error::Type("too many total arguments"));
+        }
+        let kind = match plan.kind.and_then(|index| args.get(index)) {
+            None | Some(Value::Zero) => None,
+            Some(Value::Name(kind)) if kind.namespace() == Namespace::Kind => Some(*kind),
+            _ => return Err(expr::Error::ExpectedKind),
+        };
         let target = if shorthand {
             Value::Name(self.read.map_or_else(
                 || self.focus().map_or(self.subject(), |focus| focus.purpose),
@@ -2680,7 +2689,7 @@ impl<'a> Context<'a> {
         };
         let name = self.book.text(target);
         let policy = args
-            .get(if shorthand { 1 } else { 2 })
+            .get(plan.recognition)
             .map(|value| match value {
                 Value::Name(name) => self.book.text(*name).parse(),
                 _ => Err("recognition policy must be a name"),
@@ -2695,8 +2704,20 @@ impl<'a> Context<'a> {
                 }
             });
         let target = match name {
-            "in" => purpose::Target::In(self.subject()),
-            "out" => purpose::Target::Out(self.subject()),
+            "in" => kind.map_or_else(
+                || purpose::Target::In(self.subject()),
+                |kind| purpose::Target::InKind {
+                    owner: self.owner(),
+                    kind,
+                },
+            ),
+            "out" => kind.map_or_else(
+                || purpose::Target::Out(self.subject()),
+                |kind| purpose::Target::OutKind {
+                    owner: self.owner(),
+                    kind,
+                },
+            ),
             "gain" => purpose::Target::Gain,
             _ => purpose::Target::Purpose {
                 owner: self.owner(),
@@ -2919,6 +2940,9 @@ impl Environment for Context<'_> {
         self.depth.set(self.depth.get().saturating_sub(1));
     }
     fn lookup(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
+        if role == expr::NameRole::Kind {
+            return Ok(role.literal(&self.book.names, text).map(Value::Name));
+        }
         let purpose = text.starts_with('#');
         let text = text.trim_start_matches('#');
         if purpose {
@@ -3489,5 +3513,33 @@ mod subscription_phase_tests {
                 Some(start)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod kind_argument_tests {
+    use super::*;
+    #[test]
+    fn absent_historical_or_numeric_knowledge_cannot_select_an_unfiltered_total() {
+        let book = crate::compile(vec![Source::new(
+            "kinds.ax",
+            "account checking\n  law inspect\n    on in\n    count total(in, month) as seen\n2026-01-01 checking <- client 10 USD\n",
+        )]);
+        let run = evaluate(&book, "2026-01-31".parse().unwrap());
+        let context = Context::at(&book, &run, None, book.events.last().unwrap());
+        let prefix = [
+            Value::Name(book.names.get("in").unwrap()),
+            Value::Name(book.names.get("month").unwrap()),
+        ];
+        for invalid in [Value::Empty, Value::UnknownAmount(book.base)] {
+            assert_eq!(
+                context.total(&[prefix[0], prefix[1], invalid]),
+                Err(expr::Error::ExpectedKind)
+            );
+        }
+        assert_eq!(
+            context.total(&[prefix[0], prefix[1], Value::Zero]),
+            context.total(&prefix)
+        );
     }
 }

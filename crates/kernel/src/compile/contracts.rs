@@ -1,7 +1,7 @@
 //! Scoped occurrence expressions bind to declared inputs while their parsed
 //! syntax stays shared with every other use of the same expression text.
 use super::*;
-use crate::expr::{NameRole, NameUseKind};
+
 impl Compiler<'_> {
     pub(super) fn has_input(&self, name: &str) -> bool {
         let Some(schema) = self.input_scope else {
@@ -35,13 +35,7 @@ impl Compiler<'_> {
         let mut bindings = SmallVec::<[InputBinding; 4]>::new();
         let mut references = SmallVec::<[Reference; 4]>::new();
         program.visit_name_uses(|usage| {
-            if !matches!(
-                usage.kind,
-                NameUseKind::Value {
-                    role: NameRole::Expression,
-                    ..
-                }
-            ) {
+            if !usage.reads_value(&self.book.names) {
                 return;
             }
             let text = usage.text();

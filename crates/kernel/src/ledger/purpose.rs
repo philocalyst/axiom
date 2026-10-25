@@ -9,6 +9,8 @@ pub(super) enum Target {
     Purpose { owner: Sym, purpose: Sym },
     In(Sym),
     Out(Sym),
+    InKind { owner: Sym, kind: Sym },
+    OutKind { owner: Sym, kind: Sym },
     Gain,
 }
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -97,11 +99,11 @@ impl Window {
                     )?;
                 }
             }
-            Target::In(subject) | Target::Out(subject) => {
+            Target::In(_) | Target::Out(_) | Target::InKind { .. } | Target::OutKind { .. } => {
                 let measure = match fact {
                     Fact::Posted(id) => run.postings[id.0].measure(
                         run,
-                        if matches!(self.target, Target::In(_)) {
+                        if matches!(self.target, Target::In(_) | Target::InKind { .. }) {
                             End::Incoming
                         } else {
                             End::Outgoing
@@ -115,13 +117,23 @@ impl Window {
                     _ => return Ok(()),
                 };
                 let (from, to) = fact.places(run).unwrap();
-                let inside = |place: Place| place.within_subject(book, subject, measure.occurred);
-                let incoming = matches!(self.target, Target::In(_));
-                if if incoming {
-                    inside(to) && !inside(from)
-                } else {
-                    inside(from) && !inside(to)
-                } {
+                let incoming = matches!(self.target, Target::In(_) | Target::InKind { .. });
+                let (end, other) = if incoming { (to, from) } else { (from, to) };
+                let selected = match self.target {
+                    Target::In(subject) | Target::Out(subject) => {
+                        end.within_subject(book, subject, measure.occurred)
+                            && !other.within_subject(book, subject, measure.occurred)
+                    }
+                    Target::InKind { owner, kind } | Target::OutKind { owner, kind } => {
+                        end != other
+                            && end.owner(book) == owner
+                            && end
+                                .kind(book)
+                                .is_some_and(|found| book.is_a(found, book.text(kind)))
+                    }
+                    _ => unreachable!("physical total target"),
+                };
+                if selected {
                     read(measure, 1)?;
                 }
             }

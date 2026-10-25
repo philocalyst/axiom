@@ -1,0 +1,31 @@
+use std
+base USD
+entity me : person
+entity jordan : person
+entity employer
+kind branch : bank
+account checking : bank
+  owner me
+  law inspect
+    on in
+    let selected = self.kind
+    count total(in, month, if 1 == 1 then selected else cash) as observed
+account savings : bank
+  owner me
+account broker : branch
+  owner me
+account joint : bank
+  owner me 60%, jordan 40%
+account other : bank
+  owner jordan
+account cash : cash
+  owner me
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 employer -> checking 40 USD
+2026-01-03 employer -> savings 30 USD
+2026-01-04 employer -> broker 25 USD
+2026-01-05 employer -> other 200 USD
+2026-01-06 employer -> cash 100 USD
+2026-01-07 checking -> savings 10 USD
+2026-01-08 employer -> checking 20 USD

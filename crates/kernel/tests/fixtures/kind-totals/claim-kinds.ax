@@ -1,0 +1,18 @@
+use std
+base USD
+entity me : person
+  law inspect
+    by 2026-01-31
+    count total(in, month, claim) as claims-in
+    count total(out, month, claim) as claims-out
+    count total(out, month, debt-claim) as debts-out
+entity client
+entity vendor
+account checking : bank
+  owner me
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 client owes me 30 USD ^invoice
+2026-01-03 checking <- client 10 USD
+2026-01-04 me owes vendor 20 USD ^bill
+2026-01-05 checking -> vendor 5 USD

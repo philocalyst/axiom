@@ -1894,3 +1894,52 @@ fn pending_parameter_rename_retains_utf16_binding_and_captured_version() {
         }
     }
 }
+
+#[test]
+fn stdio_kind_totals_share_conditional_navigation_and_overload_help() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let text = "use std\npurpose kind-meals : spending\naccount cash : cash\naccount checking : bank\n  law inspect\n    on in\n    let cash = 1 USD\n    let selected = self.kind\n    count total(in, month, if true then cash else selected) as observed\n    count cash as ordinary\n    count total(in, month, empty, cash) as physical-policy\n    count total(#kind-meals, month, cash) as legal-policy\n    count total(month, cash) as current-policy\n2026-01-01 checking <- client 10 USD\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    for (id, needle, expected_line, virtual_kind) in [
+        (2, "then ca", 0, true),
+        (3, "else sele", 7, false),
+        (4, "    count ca", 6, false),
+    ] {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":service_position(text,needle)}}));
+        let target: lsp_types::Location =
+            serde_json::from_value(client.response(id)["result"].clone()).unwrap();
+        if virtual_kind {
+            assert!(target.uri.as_str().contains("std.ax"));
+        } else {
+            assert_eq!(target.uri.as_str(), uri);
+            assert_eq!(target.range.start.line, expected_line);
+        }
+    }
+    for (id, needle, signature, argument) in [
+        (5, "total(in, month, ", 1, 2),
+        (6, "total(in, month, empty, ", 1, 3),
+        (7, "total(#kind-meals, month, ", 0, 2),
+        (8, "total(month, ", 2, 1),
+    ] {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":service_position(text,needle)}}));
+        let help: lsp_types::SignatureHelp =
+            serde_json::from_value(client.response(id)["result"].clone()).unwrap();
+        assert_eq!(help.signatures.len(), 3);
+        assert_eq!(help.active_signature, Some(signature));
+        assert_eq!(help.active_parameter, Some(argument));
+        assert!(help.signatures[1].label.contains("kind = empty"));
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":service_position(text,"    count ca"),"newName":"ordinary-cash"}}));
+    let response = client.response(9);
+    let edits: Vec<lsp_types::TextEdit> =
+        serde_json::from_value(response["result"]["changes"][&uri].clone()).unwrap();
+    assert_eq!(edits.len(), 2);
+    assert!(
+        edits
+            .iter()
+            .all(|edit| [6, 9].contains(&edit.range.start.line))
+    );
+}
