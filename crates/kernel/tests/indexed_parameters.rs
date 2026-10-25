@@ -11,7 +11,7 @@ fn snapshot(body: &str) -> Snapshot {
 fn counted(snapshot: &Snapshot, name: &str) -> Money {
     snapshot
         .run()
-        .counted(snapshot.book().names.get(name).unwrap(), 2026)
+        .counted(snapshot.book().names().get(name).unwrap(), 2026)
         .unwrap()
 }
 #[test]
@@ -33,7 +33,7 @@ fn indexed_builtin_spellings_read_contextual_and_local_years() {
                 Money::from(if local { 2 } else { 1 })
             );
             if local {
-                let start = s.book().sources[0].text().find("year = 2027").unwrap() as u32;
+                let start = s.book().sources()[0].text().find("year = 2027").unwrap() as u32;
                 let at = Location {
                     file: 0,
                     span: Span { start, end: start },
@@ -41,7 +41,7 @@ fn indexed_builtin_spellings_read_contextual_and_local_years() {
                 let edits = s.rename(at, "period").unwrap();
                 assert_eq!(edits.len(), 2);
                 let edits: Vec<_> = edits.into_iter().map(|edit| edit.edit).collect();
-                let text = axiom_syntax::apply(s.book().sources[0].text(), &edits).unwrap();
+                let text = axiom_syntax::apply(s.book().sources()[0].text(), &edits).unwrap();
                 assert!(text.contains(&format!("{name}[period]")));
                 let n = Snapshot::new(vec![Source::new("book.ax", text)], s.at());
                 assert!(!n.run().has_errors(), "{:?}", n.run().diagnostics);

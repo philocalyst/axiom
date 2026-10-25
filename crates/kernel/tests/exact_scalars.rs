@@ -24,7 +24,7 @@ fn exact_scalar_laws_match_the_executed_reference_at_quantum_boundaries() {
         ("yen-even-high", "2"),
         ("division-tie", "0.02"),
     ] {
-        let name = snapshot.book().names.get(name).unwrap();
+        let name = snapshot.book().names().get(name).unwrap();
         assert_eq!(
             snapshot.run().counted(name, 2026).unwrap_or(Money::ZERO),
             scalar::decimal(expected).unwrap()
@@ -47,7 +47,7 @@ fn full_capacity_amounts_do_not_become_bounded_scalars() {
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("huge").unwrap(), 2026),
+            .counted(snapshot.book().names().get("huge").unwrap(), 2026),
         Some(Money::MAX)
     );
     let source = "account checking : bank\nlaw capacity\n  on in\n  let scalar = 79228162514264337593543950335\n  count scalar as invalid\n2026-01-02 checking <- customer 1 USD\n";

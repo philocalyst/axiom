@@ -11,7 +11,7 @@ fn balance(snapshot: &Snapshot, name: &str) -> Money {
     let book = snapshot.book();
     snapshot
         .run()
-        .balance(book.names.get(name).unwrap(), book.base, snapshot.at())
+        .balance(book.names().get(name).unwrap(), book.base(), snapshot.at())
 }
 #[test]
 fn posted_returns_are_terminal_and_never_become_deferred_reserves() {
@@ -77,7 +77,7 @@ fn same_day_or_early_return_voids_the_source_without_posting_it() {
         );
         assert!(!run.run().has_errors(), "{:?}", run.run().diagnostics);
         assert_eq!(balance(&run, "checking"), Money::from(1000));
-        let client = run.book().names.get("client").unwrap();
+        let client = run.book().names().get("client").unwrap();
         assert!(
             run.run()
                 .postings
@@ -106,24 +106,19 @@ fn a_return_reopens_exact_direct_and_split_claim_settlements() {
 }
 #[test]
 fn a_failed_original_motion_cannot_create_a_return() {
-    let mut book = compile(vec![Source::new(
+    let book = compile(vec![Source::new(
         "test.ax",
         format!(
-            "{BASE}2026-01-02 checking <- client 100 USD ^payment\n2026-01-05 ^payment returned\n"
+            "{BASE}2026-01-02 checking <- client {} USD ^payment\n2026-01-05 ^payment returned\n",
+            Money::MAX
         ),
     )]);
-    let source = book
-        .events
-        .iter_mut()
-        .find(|e| !e.codes.is_empty())
-        .unwrap();
-    source.quantity.as_mut().unwrap().value = Money::MAX;
     let at: Day = "2026-01-31".parse().unwrap();
     let run = evaluate(&book, at);
     assert!(run.diagnostics.iter().any(|d| d.code == Code::Overflow));
     assert!(run.payments.is_empty());
     assert_eq!(
-        run.balance(book.names.get("checking").unwrap(), book.base, at),
+        run.balance(book.names().get("checking").unwrap(), book.base(), at),
         Money::from(1000)
     );
 }
@@ -237,40 +232,4 @@ fn failed_group_return_cannot_void_a_future_source_with_the_same_code() {
     assert_eq!(balance(&run, "checking"), Money::from(1240));
     assert_eq!(run.run().claims[0].remaining(run.run()), Money::ZERO);
     assert!(run.run().payments.iter().all(|p| !p.voided()));
-}
-
-#[test]
-fn invalid_core_return_quantities_cannot_commit_source_suppression() {
-    for wrong_unit in [false, true] {
-        let mut book = compile(vec![Source::new(
-            "test.ax",
-            format!(
-                "{BASE}commodity ABC : security\n2026-01-05 checking <- client 100 USD ^payment\n2026-01-02 ^payment returned\n"
-            ),
-        )]);
-        let unit = if wrong_unit {
-            book.names.get("ABC").unwrap()
-        } else {
-            book.base
-        };
-        let control = book
-            .events
-            .iter_mut()
-            .find(|e| e.action == axiom_kernel::Action::Returned)
-            .unwrap();
-        control.quantity = Some(axiom_kernel::Quantity::new(Money::from(-10), unit));
-        let at = "2026-01-31".parse().unwrap();
-        let run = evaluate(&book, at);
-        assert_eq!(
-            run.balance(book.names.get("checking").unwrap(), book.base, at),
-            Money::from(1100)
-        );
-        assert!(run.diagnostics.iter().any(|d| d.code
-            == if wrong_unit {
-                Code::UnitMismatch
-            } else {
-                Code::InvalidAmount
-            }));
-        assert!(run.payments.iter().all(|p| !p.voided()));
-    }
 }

@@ -116,14 +116,14 @@ pub struct ImportOptions<'a> {
 pub fn import_options<'a>(snapshot: &'a Snapshot) -> ImportOptions<'a> {
     let book = snapshot.book();
     let mut accounts: Vec<_> = book
-        .definitions
+        .definitions()
         .values()
         .filter(|definition| definition.sort == Sort::Account)
         .map(|definition| book.text(definition.name))
         .collect();
     accounts.sort_unstable();
     let mut formats: Vec<&'a str> = builtin_formats().collect();
-    formats.extend(book.formats.keys().map(|name| book.text(*name)));
+    formats.extend(book.formats().keys().map(|name| book.text(*name)));
     formats.sort_unstable();
     formats.dedup();
     ImportOptions { accounts, formats }

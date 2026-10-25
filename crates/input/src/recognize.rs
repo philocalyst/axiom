@@ -80,7 +80,12 @@ impl<'a> Recognizer<'a> {
         let mut literals = Vec::new();
         let mut prefix_entries = Vec::new();
         let mut floating = Vec::new();
-        for (&owner, id) in book.patterns.owners.iter().map(|(owner, id)| (owner, *id)) {
+        for (&owner, id) in book
+            .patterns()
+            .owners
+            .iter()
+            .map(|(owner, id)| (owner, *id))
+        {
             if book.text(owner) == "me" {
                 continue;
             }
@@ -90,7 +95,7 @@ impl<'a> Recognizer<'a> {
                 pattern: Some(id),
                 own: None,
             });
-            if let Some(mut prefixes) = starts(book, book.patterns.body(id), 0) {
+            if let Some(mut prefixes) = starts(book, book.patterns().body(id), 0) {
                 prefixes.sort_unstable_by_key(|s| s.len());
                 let mut cover: Vec<&str> = Vec::new();
                 for prefix in prefixes {
@@ -111,7 +116,7 @@ impl<'a> Recognizer<'a> {
             }
         }
         for definition in book
-            .definitions
+            .definitions()
             .values()
             .filter(|d| matches!(d.sort, Sort::Account | Sort::Entity) && book.text(d.name) != "me")
         {
@@ -141,7 +146,7 @@ impl<'a> Recognizer<'a> {
             .ascii_case_insensitive(true)
             .build(literals)?;
         let codes = book
-            .code_rules
+            .code_rules()
             .iter()
             .flat_map(|r| r.known_as.iter().copied())
             .collect();
@@ -288,7 +293,7 @@ impl<'a> Recognizer<'a> {
             )
         });
         let payee = |hit: &Hit| {
-            hit.parts[0].filter(|_| self.book.definitions[&owner(hit)].sort != Sort::Account)
+            hit.parts[0].filter(|_| self.book.definitions()[&owner(hit)].sort != Sort::Account)
         };
         let inside = |hit: &Hit| {
             hits.iter().any(|other| {
@@ -362,7 +367,7 @@ fn starts<'a>(book: &'a Book, mut ops: &[Op], depth: usize) -> Option<Vec<&'a st
             let text = book.text(sym);
             (!text.is_empty()).then(|| vec![text])
         }
-        Op::Call(id) => starts(book, book.patterns.body(id), depth + 1),
+        Op::Call(id) => starts(book, book.patterns().body(id), depth + 1),
         Op::Capture { len, .. } | Op::Repeat { min: 1, len, .. } => {
             starts(book, rest.get(..len as usize)?, depth + 1)
         }
@@ -431,7 +436,7 @@ pub(super) fn adopt(
             .context("captured original needs currency and amount")?;
         let (unit, value) = text.split_at(split);
         let unit = book
-            .commodities
+            .commodities()
             .keys()
             .find(|&&sym| book.text(sym).eq_ignore_ascii_case(unit))
             .context("captured original has unknown currency")?;
@@ -537,7 +542,7 @@ impl Recognizer<'_> {
                         Ok(Recognized {
                             who: Some(who),
                             via: memo.who.as_ref().ok().and_then(|r| r.who).filter(|&via| {
-                                via != who && self.book.definitions[&via].sort != Sort::Account
+                                via != who && self.book.definitions()[&via].sort != Sort::Account
                             }),
                         })
                     } else {

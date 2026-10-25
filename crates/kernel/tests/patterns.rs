@@ -5,17 +5,19 @@ use axiom_kernel::{
 fn book(source: &str) -> Book {
     let b = compile(vec![Source::new("patterns.ax", source)]);
     assert!(
-        !b.diagnostics.iter().any(|d| d.severity == Severity::Error),
+        !b.diagnostics()
+            .iter()
+            .any(|d| d.severity == Severity::Error),
         "{:#?}",
-        b.diagnostics
+        b.diagnostics()
     );
     b
 }
 fn matched(source: &str, name: &str, memo: &str) -> Option<pattern::Found> {
     let b = book(source);
     let id = b
-        .patterns
-        .named(b.names.get_in(Namespace::Pattern, name).unwrap())
+        .patterns()
+        .named(b.names().get_in(Namespace::Pattern, name).unwrap())
         .unwrap();
     Scratch::default().match_at(&b, id, memo, 0)
 }
@@ -31,8 +33,8 @@ fn ordered_choice_commits_and_repeat_is_possessive() {
 fn forward_calls_repeat_capture_history_and_literal_weight() {
     let b = book("pattern p = (code:leaf)+ end\npattern leaf = \"X\" digit\n");
     let id = b
-        .patterns
-        .named(b.names.get_in(Namespace::Pattern, "p").unwrap())
+        .patterns()
+        .named(b.names().get_in(Namespace::Pattern, "p").unwrap())
         .unwrap();
     let mut scratch = Scratch::default();
     let found = scratch.match_at(&b, id, "x1X2x3", 0).unwrap();
@@ -46,8 +48,8 @@ fn forward_calls_repeat_capture_history_and_literal_weight() {
 fn unicode_classes_anchors_and_empty_progress() {
     let b = book("pattern p = start code:letter+ digit any end\npattern q = (start*)+ \"a\"\n");
     let id = b
-        .patterns
-        .named(b.names.get_in(Namespace::Pattern, "p").unwrap())
+        .patterns()
+        .named(b.names().get_in(Namespace::Pattern, "p").unwrap())
         .unwrap();
     let mut s = Scratch::default();
     assert_eq!(s.match_at(&b, id, "Éé2🙂", 0).unwrap().end, 9);
@@ -69,7 +71,9 @@ fn cycles_bad_syntax_missing_calls_and_unsupported_owners_are_diagnostics() {
     ] {
         let b = compile(vec![Source::new("bad.ax", text)]);
         assert!(
-            b.diagnostics.iter().any(|d| d.severity == Severity::Error),
+            b.diagnostics()
+                .iter()
+                .any(|d| d.severity == Severity::Error),
             "{text}"
         );
     }
@@ -79,16 +83,16 @@ fn pattern_namespace_never_captures_generic_names() {
     let b =
         book("pattern lone = \"lone\"\nentity foo\npattern foo = \"f\"\npattern usefoo = foo\n");
     assert!(
-        b.names
+        b.names()
             .get("lone")
             .is_none_or(|s| s.namespace() != Namespace::Pattern)
     );
-    let foo = b.names.get("foo").unwrap();
+    let foo = b.names().get("foo").unwrap();
     assert_eq!(foo.namespace(), Namespace::Value);
-    let p = b.names.get_in(Namespace::Pattern, "foo").unwrap();
+    let p = b.names().get_in(Namespace::Pattern, "foo").unwrap();
     assert_ne!(foo, p);
     assert!(
-        b.references
+        b.references()
             .iter()
             .any(|r| r.symbol() == Some(p) && r.kind() == ReferenceKind::Use)
     );
@@ -96,9 +100,9 @@ fn pattern_namespace_never_captures_generic_names() {
 #[test]
 fn repeated_known_as_and_comma_lists_compile_in_written_order() {
     let b = book("entity merchant\n  known-as \"a\", \"b\"\n  known-as \"c\"\n");
-    assert_eq!(b.patterns.owners.len(), 3);
+    assert_eq!(b.patterns().owners.len(), 3);
     let mut s = Scratch::default();
-    for ((_, id), memo) in b.patterns.owners.iter().zip(["a", "b", "c"]) {
+    for ((_, id), memo) in b.patterns().owners.iter().zip(["a", "b", "c"]) {
         assert!(s.match_at(&b, *id, memo, 0).is_some());
     }
 }
@@ -107,7 +111,7 @@ fn typed_inline_and_nested_code_filters_share_one_model() {
     let b = book(
         "account checking : bank\ncode invoice-* on checking\n  on bank\n  known-as code:(\"INV-\" digit+)\n",
     );
-    let rule = &b.code_rules[0];
+    let rule = &b.code_rules()[0];
     assert_eq!(rule.patterns(&b).collect::<Vec<_>>(), ["invoice-*"]);
     assert!(matches!(
         rule.on.as_slice(),
@@ -134,7 +138,7 @@ fn pattern_rename_changes_only_bound_calls_and_declaration() {
         )
         .unwrap();
     let applied = axiom_syntax::apply(
-        snapshot.book().sources[0].text(),
+        snapshot.book().sources()[0].text(),
         &edits.iter().map(|e| e.edit.clone()).collect::<Vec<_>>(),
     )
     .unwrap();
@@ -150,9 +154,11 @@ fn scoped_named_calls_are_forward_bound_and_ambiguous_imports_fail() {
         Source::new("beta.ax", "system beta\npattern token = \"B\"\n"),
     ]);
     assert!(
-        b.diagnostics.iter().any(|d| d.code == Code::AmbiguousName),
+        b.diagnostics()
+            .iter()
+            .any(|d| d.code == Code::AmbiguousName),
         "{:?}",
-        b.diagnostics
+        b.diagnostics()
     );
     let b = compile(vec![
         Source::new(
@@ -163,13 +169,15 @@ fn scoped_named_calls_are_forward_bound_and_ambiguous_imports_fail() {
         Source::new("beta.ax", "system beta\npattern token = \"B\"\n"),
     ]);
     assert!(
-        !b.diagnostics.iter().any(|d| d.severity == Severity::Error),
+        !b.diagnostics()
+            .iter()
+            .any(|d| d.severity == Severity::Error),
         "{:?}",
-        b.diagnostics
+        b.diagnostics()
     );
     let id = b
-        .patterns
-        .named(b.names.get_in(Namespace::Pattern, "p").unwrap())
+        .patterns()
+        .named(b.names().get_in(Namespace::Pattern, "p").unwrap())
         .unwrap();
     assert!(Scratch::default().match_at(&b, id, "LOCAL", 0).is_some());
 }
@@ -202,14 +210,14 @@ fn call_depth_validation_is_bounded_and_anonymous_wrappers_do_not_count_as_named
     }
     source.push_str("pattern p10000 = \"X\"\n");
     let b = compile(vec![Source::new("deep.ax", source)]);
-    assert!(b.diagnostics.iter().any(|d| d.code == Code::Cycle));
+    assert!(b.diagnostics().iter().any(|d| d.code == Code::Cycle));
 }
 
 #[test]
 fn code_filter_whitespace_is_lexical_and_malformed_rules_do_not_silently_widen() {
     let b = book("account checking : bank\ncode receipt-* on\tchecking\n");
     assert!(matches!(
-        b.code_rules[0].on.as_slice(),
+        b.code_rules()[0].on.as_slice(),
         [CodeScope::Place(_)]
     ));
     for source in [
@@ -221,7 +229,9 @@ fn code_filter_whitespace_is_lexical_and_malformed_rules_do_not_silently_widen()
     ] {
         let b = compile(vec![Source::new("bad.ax", source)]);
         assert!(
-            b.diagnostics.iter().any(|d| d.severity == Severity::Error),
+            b.diagnostics()
+                .iter()
+                .any(|d| d.severity == Severity::Error),
             "{source}"
         );
     }
@@ -234,7 +244,7 @@ fn multiple_code_globs_borrow_one_source_span_with_shared_scopes() {
         "code rent-* shared-* trip-* loan-*\n  on checking bank\n",
     ] {
         let b = book(&format!("account checking : bank\n{header}"));
-        let rule = &b.code_rules[0];
+        let rule = &b.code_rules()[0];
         assert_eq!(
             rule.patterns(&b).collect::<Vec<_>>(),
             ["rent-*", "shared-*", "trip-*", "loan-*"]
@@ -243,7 +253,7 @@ fn multiple_code_globs_borrow_one_source_span_with_shared_scopes() {
             rule.on.as_slice(),
             [CodeScope::Place(_), CodeScope::Kind(_)]
         ));
-        let source = b.sources[rule.location.file as usize].text();
+        let source = b.sources()[rule.location.file as usize].text();
         let mut end = rule.location.span.start as usize;
         for pattern in rule.patterns(&b) {
             let offset = source[end..].find(pattern).unwrap() + end;
@@ -262,11 +272,11 @@ fn code_scope_address_components_follow_the_shared_account_binding_when_renamed(
     );
     assert!(
         !s.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.severity == Severity::Error),
         "{:?}",
-        s.book().diagnostics
+        s.book().diagnostics()
     );
     let start = text.find("acme : org").unwrap() as u32;
     let edits = s

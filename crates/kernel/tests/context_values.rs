@@ -8,7 +8,7 @@ fn snapshot(source: &str) -> Snapshot {
 fn counted(snapshot: &Snapshot, line: &str) -> Money {
     snapshot
         .book()
-        .names
+        .names()
         .get(line)
         .and_then(|line| snapshot.run().counted(line, 2026))
         .unwrap_or_default()
@@ -66,8 +66,8 @@ fn explicit_payee_and_custody_keep_the_declared_party() {
     assert_eq!(counted(&s, "read-payee"), Money::ONE);
     assert_eq!(
         s.run().balance(
-            s.book().names.get("reserve").unwrap(),
-            s.book().base,
+            s.book().names().get("reserve").unwrap(),
+            s.book().base(),
             s.at()
         ),
         Money::ONE
@@ -112,7 +112,7 @@ fn checks_parse_description_text_before_the_optional_message() {
     );
     assert!(
         bad.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::Syntax)
     );

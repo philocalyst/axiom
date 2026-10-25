@@ -402,7 +402,7 @@ impl Identities {
 fn identities(snapshot: &Snapshot) -> Identities {
     let book = snapshot.book();
     let mut controls: Vec<_> = book
-        .events
+        .events()
         .iter()
         .filter(|event| {
             matches!(
@@ -419,7 +419,7 @@ fn identities(snapshot: &Snapshot) -> Identities {
     // Only controlled spellings need edges. Their untracked movement sources
     // need small state rows too: one invalid member invalidates the whole group.
     let mut aliases = Vec::new();
-    for event in &book.events {
+    for event in book.events() {
         let mut motion = None;
         for id in event
             .codes
@@ -649,7 +649,7 @@ pub fn preview_statements<'a>(
     let candidate = validation_candidate(snapshot, &out.text);
     if let Some(problem) = candidate
         .book()
-        .diagnostics
+        .diagnostics()
         .iter()
         .find(|d| d.severity == axiom_kernel::Severity::Error)
     {
@@ -728,30 +728,30 @@ mod tests {
         ];
         let snapshot = Snapshot::new(sources.clone(), "2026-01-31".parse().unwrap());
         let candidate = validation_candidate(&snapshot, "2026-01-05 checking <- ? 1.25 TOKEN\n");
-        assert_eq!(candidate.book().sources.len(), sources.len() + 1);
+        assert_eq!(candidate.book().sources().len(), sources.len() + 1);
         for authored in &sources {
             let kept = candidate
                 .book()
-                .sources
+                .sources()
                 .iter()
                 .find(|source| source.path() == authored.path())
                 .unwrap();
             assert_eq!(kept.text(), authored.text());
         }
         for name in ["checking", "savings"] {
-            let id = candidate.book().names.get(name).unwrap();
-            assert!(candidate.book().definitions.contains_key(&id));
+            let id = candidate.book().names().get(name).unwrap();
+            assert!(candidate.book().definitions().contains_key(&id));
         }
         for unit in ["TOKEN", "COIN"] {
-            let id = candidate.book().names.get(unit).unwrap();
-            assert!(candidate.book().commodities.contains_key(&id));
+            let id = candidate.book().names().get(unit).unwrap();
+            assert!(candidate.book().commodities().contains_key(&id));
         }
         let paths: BTreeSet<_> = candidate
             .book()
-            .sources
+            .sources()
             .iter()
             .map(|source| source.path())
             .collect();
-        assert_eq!(paths.len(), candidate.book().sources.len());
+        assert_eq!(paths.len(), candidate.book().sources().len());
     }
 }

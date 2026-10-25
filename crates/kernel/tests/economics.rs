@@ -15,8 +15,8 @@ fn snapshot(text: &str) -> Snapshot {
 }
 fn balance(s: &Snapshot, account: &str, unit: &str) -> Money {
     s.run().balance(
-        s.book().names.get(account).unwrap(),
-        s.book().names.get(unit).unwrap(),
+        s.book().names().get(account).unwrap(),
+        s.book().names().get(unit).unwrap(),
         s.at(),
     )
 }
@@ -54,7 +54,7 @@ fn transfers_conserve_value_and_namespaces_do_not_alias() {
     clean(&s);
     assert_eq!(balance(&s, "brokerage", "USD"), money("70"));
     assert_eq!(balance(&s, "savings", "USD"), money("30"));
-    let names = &s.book().names;
+    let names = &s.book().names();
     assert_ne!(
         names.get_in(Namespace::Kind, "brokerage"),
         names.get_in(Namespace::Value, "brokerage")
@@ -84,7 +84,7 @@ fn lot_transfer_keeps_cost_and_acquisition_and_fifo_sale_is_exact() {
             s.run().positions[s.run().parcels.position[i] as usize]
                 .key
                 .unit
-                == s.book().names.get("ABC").unwrap()
+                == s.book().names().get("ABC").unwrap()
         })
         .collect();
     assert_eq!(live.len(), 1);
@@ -223,7 +223,7 @@ fn restricted_money_keeps_its_tie_through_transfers() {
         .run()
         .parcels
         .live()
-        .filter(|&i| s.run().parcels.tie[i] == s.book().names.get("grant").unwrap())
+        .filter(|&i| s.run().parcels.tie[i] == s.book().names().get("grant").unwrap())
         .map(|i| s.run().parcels.quantity[i])
         .sum::<Money>();
     assert_eq!(tied, money("100"));
@@ -247,7 +247,7 @@ fn source_hash_and_anchors_have_different_jobs() {
         "// a comment\naccount checking : bank\n2026-01-01 checking <- acme 20 USD ^pay\n",
     );
     assert_ne!(a.revision(), b.revision());
-    assert_eq!(a.book().events[0].anchor, b.book().events[0].anchor);
+    assert_eq!(a.book().events()[0].anchor, b.book().events()[0].anchor);
 }
 #[test]
 fn edits_are_atomic_versioned_and_undoable() {
@@ -271,7 +271,7 @@ fn edits_are_atomic_versioned_and_undoable() {
     assert_ne!(change.before, change.after);
     assert!(session.apply(original.revision(), &[]).is_err());
     assert_eq!(
-        original.book().sources[0].text(),
+        original.book().sources()[0].text(),
         "account checking : bank\n"
     );
     assert!(session.undo());
@@ -286,9 +286,9 @@ fn preview_replaces_the_file_without_duplicate_declarations() {
         "account checking : bank\n2026-01-01 checking <- acme 10 USD\n",
     );
     clean(&p);
-    assert_eq!(p.book().sources.len(), 1);
+    assert_eq!(p.book().sources().len(), 1);
     assert_eq!(balance(&p, "checking", "USD"), money("10"));
-    assert!(s.book().events.is_empty());
+    assert!(s.book().events().is_empty());
 }
 #[test]
 fn dates_recur_from_the_original_calendar_day() {
@@ -298,7 +298,11 @@ fn dates_recur_from_the_original_calendar_day() {
     let days: Vec<_> = s
         .book()
         .scheduled_days(
-            s.book().promises.regular(&s.book().promises[0]).unwrap().1,
+            s.book()
+                .promises()
+                .regular(&s.book().promises()[0])
+                .unwrap()
+                .1,
             day("2026-01-01"),
             day("2026-12-31"),
         )
@@ -418,8 +422,12 @@ fn prebook_loan_opening_uses_the_remaining_schedule() {
     );
     clean(&s);
     assert_eq!(balance(&s, "checking", "USD"), money("100"));
-    let loan = s.book().names.get_in(Namespace::Contract, "loan").unwrap();
-    assert_eq!(s.run().balance(loan, s.book().base, s.at()), Money::ZERO);
+    let loan = s
+        .book()
+        .names()
+        .get_in(Namespace::Contract, "loan")
+        .unwrap();
+    assert_eq!(s.run().balance(loan, s.book().base(), s.at()), Money::ZERO);
 }
 #[test]
 fn kind_slots_validate_required_roles_and_types() {
@@ -432,13 +440,13 @@ fn kind_slots_validate_required_roles_and_types() {
     );
     assert!(
         bad.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::MissingRole)
     );
     assert!(
         bad.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::WrongKind)
     );
@@ -522,7 +530,7 @@ fn hifo_uses_exact_cost_ranking_and_prorata_conserves_small_quanta() {
             .filter(|&i| s.run().positions[s.run().parcels.position[i] as usize]
                 .key
                 .unit
-                == s.book().names.get("ABC").unwrap())
+                == s.book().names().get("ABC").unwrap())
             .map(|i| s.run().parcels.basis[i])
             .sum::<Money>(),
         money("300")
@@ -543,7 +551,7 @@ fn openings_preserve_basis_and_do_not_trigger_income_laws() {
     assert_eq!(s.run().postings.len(), 1);
     assert_eq!(s.run().postings[0].basis, money("50"));
     assert_eq!(s.run().postings[0].gain, money("30"));
-    let opening = Snapshot::new(s.book().sources.clone(), day("2026-01-01"));
+    let opening = Snapshot::new(s.book().sources().to_vec(), day("2026-01-01"));
     assert!(opening.run().tallies.is_empty());
     assert!(
         s.run()

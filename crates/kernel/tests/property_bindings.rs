@@ -6,7 +6,7 @@ fn snapshot(text: &str) -> Snapshot {
     )
 }
 fn at(s: &Snapshot, needle: &str) -> Location {
-    let start = s.book().sources[0].text().find(needle).unwrap() as u32;
+    let start = s.book().sources()[0].text().find(needle).unwrap() as u32;
     Location {
         file: 0,
         span: Span { start, end: start },
@@ -21,19 +21,19 @@ fn overwritten_properties_keep_their_own_authored_name_spans() {
     let offset = at(&s, "delegate discarded").span.start + 9;
     let reference = s.book().reference_at(0, offset).unwrap();
     assert_eq!(
-        s.book().sources[0]
+        s.book().sources()[0]
             .text()
             .get(reference.location.span.range()),
         Some("discarded")
     );
     assert_eq!(
         reference.binding(),
-        Some(Binding::Global(s.book().names.get("discarded").unwrap()))
+        Some(Binding::Global(s.book().names().get("discarded").unwrap()))
     );
     assert!(s.rename(reference.location, "retired").is_ok());
     assert_eq!(
         s.book()
-            .property(s.book().names.get("checking").unwrap(), "delegate"),
+            .property(s.book().names().get("checking").unwrap(), "delegate"),
         Some("replacement")
     );
 }
@@ -57,11 +57,11 @@ fn forward_commodity_precision_is_still_known_before_constant_folding() {
         "account checking : bank\n  fraction 1 TOKEN / 3\ncommodity TOKEN : commodity\n  precision 4\n2026-01-01 TOKEN = 1 USD\n2026-01-02 checking <- buyer checking.fraction\n",
     );
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
-    let token = s.book().names.get("TOKEN").unwrap();
+    let token = s.book().names().get("TOKEN").unwrap();
     assert_eq!(s.book().precision(token), 4);
     assert_eq!(
         s.run()
-            .balance(s.book().names.get("checking").unwrap(), token, s.at()),
+            .balance(s.book().names().get("checking").unwrap(), token, s.at()),
         Money::new(3333, 4)
     );
 }
@@ -77,7 +77,7 @@ fn unitless_contract_inputs_keep_their_own_binding_namespace() {
     assert!(matches!(reference.binding(), Some(Binding::Input(_))));
     assert_eq!(
         s.book()
-            .references
+            .references()
             .iter()
             .filter(|r| r.location.span.start == position)
             .count(),
@@ -93,7 +93,7 @@ fn residence_names_do_not_acquire_a_global_entity_binding() {
     );
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     let edits = s.rename(at(&s, "us : org"), "state").unwrap();
-    let source = &s.book().sources[0];
+    let source = &s.book().sources()[0];
     let text = axiom_syntax::apply(
         source.text(),
         &edits.into_iter().map(|e| e.edit).collect::<Vec<_>>(),

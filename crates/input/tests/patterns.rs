@@ -132,7 +132,7 @@ fn original_money_is_typed_and_matches_an_authored_motion_without_changing_it() 
     let o = p.records.get(0).unwrap().original.unwrap();
     assert_eq!(o.unit, "EUR");
     assert_eq!(o.amount.to_string(), "-11");
-    assert!(s.book().sources[0].text().contains("client 11 EUR"));
+    assert!(s.book().sources()[0].text().contains("client 11 EUR"));
 }
 #[test]
 fn original_exact_beats_primary_near_but_primary_near_beats_original_nearer() {
@@ -164,7 +164,7 @@ fn original_links_reject_changed_primary_or_explicit_original_and_allow_missing_
             preview(&s, &format!("{first}{changed}")).is_err(),
             "{changed}"
         );
-        assert!(s.book().sources[0].text().contains("client 11 EUR"));
+        assert!(s.book().sources()[0].text().contains("client 11 EUR"));
     }
     let p = preview(&s, &format!("{first}2026-01-05,-12,,enriched,a,,USD\n")).unwrap();
     assert_eq!((p.added, p.duplicates), (0, 2));

@@ -121,59 +121,7 @@ fn sorted_multi_file_events_keep_their_exact_templates() {
         assert_eq!(event.quantity, Some(claim.source.amount));
     }
 }
-#[test]
-fn projected_parts_share_only_their_own_occurrence_group() {
-    let snapshot = snapshot(
-        "entity client\npurpose work : income\n2026-01-02 client owes me ^invoice\n  100 USD #work ^first\n  50 USD #work ^second\n",
-        "2026-01-03",
-    );
-    let mut book = snapshot.book().clone();
-    let header = book
-        .events
-        .iter()
-        .find(|event| matches!(event.action, Action::ClaimItems(_)))
-        .unwrap()
-        .clone();
-    let Action::ClaimItems(flow) = header.action else {
-        unreachable!()
-    };
-    let parts = book.flows[flow as usize].parts.clone();
-    for day in ["2026-02-02", "2026-03-02"] {
-        for part in &book.parts[parts.clone()] {
-            let axiom_kernel::flow::Amount::Exact(quantity) = part.amount else {
-                unreachable!()
-            };
-            let mut event = axiom_kernel::flow::Bound {
-                part: Some(part),
-                quantity,
-                received: None,
-                from: header.from,
-                to: header.to,
-            }
-            .event(&header);
-            event.action = Action::Claim;
-            event.day = day.parse().unwrap();
-            let template = book.source_template(part.source.unwrap()).unwrap();
-            event.source = template.projected_source().unwrap();
-            book.events.push(event);
-        }
-    }
-    let run = axiom_kernel::ledger::evaluate(&book, "2026-03-03".parse().unwrap());
-    assert!(!run.has_errors(), "{:?}", run.diagnostics);
-    assert_eq!(run.claims.len(), 6);
-    let groups: Vec<_> = run
-        .claims
-        .iter()
-        .map(|claim| run.source_group(&book, claim.source.provenance))
-        .collect();
-    assert_eq!(groups[0], groups[1]);
-    assert_eq!(groups[2], groups[3]);
-    assert_eq!(groups[4], groups[5]);
-    assert_ne!(groups[0], groups[2]);
-    assert_ne!(groups[2], groups[4]);
-    assert_ne!(run.claims[0].source.anchor, run.claims[2].source.anchor);
-    assert_ne!(run.claims[2].source.anchor, run.claims[4].source.anchor);
-}
+
 #[test]
 fn actual_motion_borrows_both_commodity_operands_and_keeps_deferred_source_day() {
     let snapshot = snapshot(
@@ -237,4 +185,67 @@ fn authored_history_excludes_returned_originals_and_coalesces_partial_pending_pa
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn owned_books_keep_warmed_source_indexes_and_templates_across_clone_and_recompile() {
+    use axiom_kernel::ledger::Place;
+    let (book, authored, checking) = {
+        let book = compile(vec![
+            Source::new("late.ax", "2026-03-04 checking <- client 30 USD ^late\n"),
+            Source::new(
+                "early.ax",
+                "use std\nbase USD\naccount checking : bank\nentity client\n2026-01-02 checking <- client 10 USD ^early\n",
+            ),
+        ]);
+        assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
+        let checking = Place::Account(book.names().get("checking").unwrap());
+        // Warm the OnceLock before cloning; the original owner then goes away.
+        let authored = book.last_touching(checking).unwrap().id();
+        (book.clone(), authored, checking)
+    };
+    let original = book.last_touching(checking).unwrap();
+    assert_eq!(original.id(), authored);
+    assert_eq!(original.header.day, "2026-03-04".parse().unwrap());
+    assert!(
+        book.source(original.header.location.file)
+            .unwrap()
+            .text()
+            .contains("^late")
+    );
+    let SourceRef::Compiled(site) = original.header.source.reference() else {
+        panic!("authored event must carry its compiled source site")
+    };
+    let Some(SourceTemplate::Event(template)) = book.source_template(site) else {
+        panic!("canonical event site must survive an owned clone")
+    };
+    assert!(std::ptr::eq(template, original.header));
+
+    let mut edited_sources = book.sources().to_vec();
+    edited_sources
+        .iter_mut()
+        .find(|s| s.path() == "late.ax")
+        .unwrap()
+        .set_text("2026-02-03 checking <- client 20 USD ^edited\n");
+    let edited = compile(edited_sources);
+    let edited_place = Place::Account(edited.names().get("checking").unwrap());
+    assert_eq!(
+        edited.last_touching(edited_place).unwrap().header.day,
+        "2026-02-03".parse().unwrap()
+    );
+    assert_eq!(
+        book.last_touching(checking).unwrap().header.day,
+        "2026-03-04".parse().unwrap()
+    );
+    let run = evaluate(&book, "2026-03-05".parse().unwrap());
+    assert!(!run.has_errors(), "{:?}", run.diagnostics);
+    assert_eq!(run.postings.len(), 2);
+    for posting in &run.postings {
+        let Some(SourceTemplate::Event(event)) = run.source_template(&book, posting.provenance)
+        else {
+            panic!("each posting must retain its exact canonical authored event")
+        };
+        assert_eq!(event.day, posting.day);
+        assert_eq!(event.quantity, Some(posting.quantity));
+    }
 }

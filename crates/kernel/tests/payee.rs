@@ -13,9 +13,9 @@ fn ordinary_payee_is_compiled_before_physical_routing_and_explicit_via_wins() {
     let book = book(
         "2026-01-02 checking -> vendor 12 USD via intermediary\n2026-01-03 vendor -> checking 12 USD\n2026-01-04 checking -> reserve 12 USD\n",
     );
-    assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+    assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
     let actual: Vec<_> = book
-        .events
+        .events()
         .iter()
         .map(|e| book.text(e.attribution.payee))
         .collect();
@@ -26,12 +26,12 @@ fn compound_components_inherit_via_and_can_override_it() {
     let book = book(
         "2026-01-02 checking -> vendor 12 USD via intermediary\n  10 USD #fee\n  2 USD #fee via processor\n",
     );
-    assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
-    let header = &book.events[0];
+    assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
+    let header = &book.events()[0];
     let Action::Compound(id) = header.action else {
         panic!("expected compound")
     };
-    let parts = &book.parts[book.flows[id as usize].parts.clone()];
+    let parts = &book.parts()[book.flows()[id as usize].parts.clone()];
     assert_eq!(book.text(header.attribution.payee), "intermediary");
     assert_eq!(
         parts
@@ -46,18 +46,18 @@ fn via_requires_an_entity_and_statement_via_keeps_its_gap_meaning() {
     let invalid = book("2026-01-02 checking -> vendor 12 USD via reserve\n");
     assert!(
         invalid
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::WrongKind)
     );
     let statement = book("2026-01-02 checking = 12 USD via vendor\n");
     assert!(
-        statement.diagnostics.is_empty(),
+        statement.diagnostics().is_empty(),
         "{:?}",
-        statement.diagnostics
+        statement.diagnostics()
     );
-    assert!(matches!(statement.events[0].gap, Gap::Via(_)));
-    assert_eq!(statement.events[0].attribution.payee, Sym(0));
+    assert!(matches!(statement.events()[0].gap, Gap::Via(_)));
+    assert_eq!(statement.events()[0].attribution.payee, Sym(0));
 }
 #[test]
 fn rename_updates_explicit_and_inferred_payee_bindings() {
@@ -84,7 +84,7 @@ fn rename_updates_explicit_and_inferred_payee_bindings() {
     assert!(rewritten.contains("via processor"));
     let renamed = compile(vec![Source::new("book.ax", rewritten)]);
     assert_eq!(
-        renamed.text(renamed.events[0].attribution.payee),
+        renamed.text(renamed.events()[0].attribution.payee),
         "processor"
     );
 }

@@ -37,11 +37,11 @@ impl Binding {
             .as_deref()
             .or(statement_unit)
             .or_else(|| book.property(account, "unit"))
-            .unwrap_or(book.text(book.base));
+            .unwrap_or(book.text(book.base()));
         let unit = book
-            .names
+            .names()
             .get(unit)
-            .filter(|name| book.commodities.contains_key(name))
+            .filter(|name| book.commodities().contains_key(name))
             .with_context(|| format!("unknown statement unit `{unit}`"))?;
         Ok(Self { account, unit })
     }
@@ -100,9 +100,9 @@ impl Bound {
                 .as_ref()
                 .map(|original| {
                     let unit = book
-                        .names
+                        .names()
                         .get_in(axiom_kernel::Namespace::Value, &original.unit)
-                        .filter(|name| book.commodities.contains_key(name))
+                        .filter(|name| book.commodities().contains_key(name))
                         .context("unknown original currency")?;
                     ensure!(
                         original.amount.is_zero()
@@ -150,7 +150,7 @@ impl Bound {
     }
 }
 fn is_account(book: &Book, name: Sym) -> bool {
-    book.definitions
+    book.definitions()
         .get(&name)
         .is_some_and(|definition| definition.sort == Sort::Account)
 }
@@ -282,7 +282,7 @@ impl Inventory {
         // A new settlement must name one eligible source, rather than silently
         // multicast to another pending source that the statement did not match.
         let mut aliases: Vec<_> = book
-            .events
+            .events()
             .iter()
             .filter(|event| {
                 event.mode == Mode::Pending

@@ -12,8 +12,8 @@ fn money(text: &str) -> Money {
 }
 fn cash(s: &Snapshot) -> Money {
     s.run().balance(
-        s.book().names.get("checking").unwrap(),
-        s.book().base,
+        s.book().names().get("checking").unwrap(),
+        s.book().base(),
         s.at(),
     )
 }
@@ -100,7 +100,7 @@ fn regular_and_standing_schedules_have_distinct_occurrence_identity() {
         [
             (StreamKind::Regular, "2026-01-01".into()),
             (
-                StreamKind::Standing(s.book().names.get("VTI").unwrap()),
+                StreamKind::Standing(s.book().names().get("VTI").unwrap()),
                 "2026-01-15".into()
             )
         ]
@@ -258,7 +258,7 @@ fn declaration_inputs_are_real_editor_bindings_without_capturing_other_scopes() 
     clean(&s);
     let declaration = s
         .book()
-        .references
+        .references()
         .iter()
         .find(|r| matches!(r.target, ReferenceTarget::InputDeclaration(_)))
         .unwrap();
@@ -297,11 +297,11 @@ fn an_input_does_not_create_a_global_value_in_an_unrelated_law() {
     );
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::ZERO)
     );
     assert_eq!(cash(&s), money("99881.40"));
-    let water = s.book().names.get("water").unwrap();
+    let water = s.book().names().get("water").unwrap();
     assert_eq!(s.book().references_to(Binding::Global(water)).count(), 0);
 }
 #[test]

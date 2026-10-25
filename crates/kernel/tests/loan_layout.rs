@@ -16,7 +16,7 @@ fn snapshot(case: &str) -> Snapshot {
 fn symbol(snapshot: &Snapshot, name: &str) -> Sym {
     snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, name)
         .unwrap()
 }
@@ -26,7 +26,7 @@ fn decimal(text: &str) -> Money {
 #[test]
 fn same_day_rate_written_excess_and_authored_principal_keep_their_order() {
     let snapshot = snapshot("same-day");
-    assert!(snapshot.book().diagnostics.is_empty());
+    assert!(snapshot.book().diagnostics().is_empty());
     let loan = symbol(&snapshot, "home-loan");
     let rows = snapshot.book().loan_schedule(loan).unwrap().entries();
     assert!(matches!(rows[0].kind, LoanEntryKind::Rate));
@@ -53,7 +53,7 @@ fn same_day_rate_written_excess_and_authored_principal_keep_their_order() {
 #[test]
 fn first_qualifying_written_amount_uses_resolved_due_day() {
     let snapshot = snapshot("early-late-written");
-    assert!(snapshot.book().diagnostics.is_empty());
+    assert!(snapshot.book().diagnostics().is_empty());
     let rows = snapshot
         .book()
         .loan_schedule(symbol(&snapshot, "home-loan"))
@@ -66,7 +66,7 @@ fn first_qualifying_written_amount_uses_resolved_due_day() {
 #[test]
 fn one_compound_routes_distinct_inputs_to_both_contracts() {
     let snapshot = snapshot("known-multi-compound");
-    assert!(snapshot.book().diagnostics.is_empty());
+    assert!(snapshot.book().diagnostics().is_empty());
     for (name, prepaid, payments) in [("home-loan", 100, 2), ("second", 50, 3)] {
         let schedule = snapshot
             .book()
@@ -80,7 +80,7 @@ fn one_compound_routes_distinct_inputs_to_both_contracts() {
 #[test]
 fn a_dynamic_compound_does_not_contribute_its_constant_looking_part() {
     let snapshot = snapshot("partially-dynamic-compound");
-    assert!(snapshot.book().diagnostics.is_empty());
+    assert!(snapshot.book().diagnostics().is_empty());
     let schedule = snapshot
         .book()
         .loan_schedule(symbol(&snapshot, "home-loan"))
@@ -101,7 +101,7 @@ fn principal_uses_arrived_unit_and_oriented_destination_without_self_transfers()
         ("modes-and-unknown", 50),
     ] {
         let snapshot = snapshot(case);
-        assert!(snapshot.book().diagnostics.is_empty());
+        assert!(snapshot.book().diagnostics().is_empty());
         let rows = snapshot
             .book()
             .loan_schedule(symbol(&snapshot, "home-loan"))
@@ -118,8 +118,8 @@ fn principal_uses_arrived_unit_and_oriented_destination_without_self_transfers()
 #[test]
 fn failed_rows_are_discarded_without_corrupting_adjacent_contracts() {
     let snapshot = snapshot("interleaved-reprice-overflow");
-    assert_eq!(snapshot.book().diagnostics.len(), 1);
-    assert_eq!(snapshot.book().diagnostics[0].code, Code::Overflow);
+    assert_eq!(snapshot.book().diagnostics().len(), 1);
+    assert_eq!(snapshot.book().diagnostics()[0].code, Code::Overflow);
     assert!(
         snapshot
             .book()
@@ -149,8 +149,8 @@ fn failed_rows_are_discarded_without_corrupting_adjacent_contracts() {
 #[test]
 fn a_duplicate_loan_cannot_turn_the_first_ordinary_contract_into_a_loan() {
     let snapshot = snapshot("duplicate-nonloan");
-    assert_eq!(snapshot.book().diagnostics.len(), 1);
-    assert_eq!(snapshot.book().diagnostics[0].code, Code::Duplicate);
+    assert_eq!(snapshot.book().diagnostics().len(), 1);
+    assert_eq!(snapshot.book().diagnostics()[0].code, Code::Duplicate);
     assert!(
         snapshot
             .book()
@@ -162,12 +162,12 @@ fn a_duplicate_loan_cannot_turn_the_first_ordinary_contract_into_a_loan() {
 #[test]
 fn an_out_of_capacity_scalar_rejects_the_change_and_preserves_the_prior_rate() {
     let snapshot = snapshot("interleaved-failed");
-    assert_eq!(snapshot.book().diagnostics.len(), 1);
-    let diagnostic = &snapshot.book().diagnostics[0];
+    assert_eq!(snapshot.book().diagnostics().len(), 1);
+    let diagnostic = &snapshot.book().diagnostics()[0];
     assert_eq!(diagnostic.code, Code::Overflow);
     assert!(diagnostic.message.contains("exact scalar"));
     assert!(diagnostic.message.contains("64-bit"));
-    let source = &snapshot.book().sources[0];
+    let source = &snapshot.book().sources()[0];
     assert!(source.text()[diagnostic.location.span.range()].contains("now at"));
     for (name, principal) in [("first", 300), ("failed", 300), ("last", 600)] {
         let schedule = snapshot

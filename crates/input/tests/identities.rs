@@ -171,7 +171,7 @@ fn editing_a_known_zero_to_an_unresolved_receipt_cannot_become_a_duplicate_zero(
     let code = generated.text.split_whitespace().last().unwrap();
     let receipt = edited
         .book()
-        .events
+        .events()
         .iter()
         .find(|event| event.codes.iter().any(|id| edited.book().text(*id) == code))
         .unwrap();
@@ -184,7 +184,7 @@ fn editing_a_known_zero_to_an_unresolved_receipt_cannot_become_a_duplicate_zero(
     assert_eq!(
         edited
             .book()
-            .sources
+            .sources()
             .iter()
             .find(|source| source.path() == "bank.ax")
             .unwrap()

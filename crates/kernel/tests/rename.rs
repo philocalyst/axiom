@@ -8,7 +8,7 @@ fn snapshot(text: &str) -> Snapshot {
     )
 }
 fn at(snapshot: &Snapshot, text: &str) -> Location {
-    let start = snapshot.book().sources[0].text().find(text).unwrap() as u32;
+    let start = snapshot.book().sources()[0].text().find(text).unwrap() as u32;
     Location {
         file: 0,
         span: Span { start, end: start },
@@ -18,7 +18,7 @@ fn changed(snapshot: &Snapshot, at: Location, name: &str) -> Snapshot {
     let edits = snapshot.rename(at, name).unwrap();
     let sources = snapshot
         .book()
-        .sources
+        .sources()
         .iter()
         .enumerate()
         .map(|(file, s)| {
@@ -46,12 +46,12 @@ fn account_leaf_rename_preserves_prefix_kind_roles_and_field_roots() {
     assert!(b.is_a(name, "pension"));
     assert_eq!(b.property(name, "employer"), Some("acme"));
     assert!(
-        b.sources[0]
+        b.sources()[0]
             .text()
             .contains("account me/acme/retirement : pension")
     );
-    assert!(b.sources[0].text().contains("me/retirement.balance"));
-    assert_eq!(n.run().balance(name, b.base, n.at()), Money::from(10));
+    assert!(b.sources()[0].text().contains("me/retirement.balance"));
+    assert_eq!(n.run().balance(name, b.base(), n.at()), Money::from(10));
 }
 #[test]
 fn kind_rename_materializes_implicit_dependencies_without_renaming_account_leaves() {
@@ -61,11 +61,11 @@ fn kind_rename_materializes_implicit_dependencies_without_renaming_account_leave
     let n = changed(&s, at(&s, "pension : asset"), "retirement");
     let b = n.book();
     assert!(
-        b.sources[0]
+        b.sources()[0]
             .text()
             .contains("account me/acme/pension : retirement")
     );
-    assert!(b.sources[0].text().contains("account other : retirement"));
+    assert!(b.sources()[0].text().contains("account other : retirement"));
     let p = b.resolve_name("me/pension", None).unwrap().unwrap();
     assert!(b.is_a(p, "retirement"));
 }
@@ -76,11 +76,11 @@ fn entity_rename_updates_bound_address_components_and_lexical_roles() {
     );
     let n = changed(&s, at(&s, "acme : org"), "company");
     let b = n.book();
-    assert!(b.sources[0].text().contains("account me/company/pension"));
-    assert!(b.sources[0].text().contains("company/pension 10 USD"));
+    assert!(b.sources()[0].text().contains("account me/company/pension"));
+    assert!(b.sources()[0].text().contains("company/pension 10 USD"));
     let p = b.resolve_name("me/pension", None).unwrap().unwrap();
     assert_eq!(b.property(p, "employer"), Some("company"));
-    let explicit = b.names.get("explicit").unwrap();
+    let explicit = b.names().get("explicit").unwrap();
     assert!(
         matches!(b.property_at(explicit,"employer",n.at()),Some(PropertyRef::Value(expr::Value::Name(name))) if b.text(name)=="company")
     );
@@ -91,7 +91,7 @@ fn entity_named_family_does_not_rename_schema_words_or_ordered_locals() {
         "entity family : household\nkind plan : asset\n  has coverage one of family | self-only\naccount family/savings : plan\n  coverage family\n  law inspect\n    on in\n    let family = 1 USD\n    count family as observed\nopening 2026-01-01\n  savings 10 USD\n",
     );
     let n = changed(&s, at(&s, "family : household"), "house");
-    let text = n.book().sources[0].text();
+    let text = n.book().sources()[0].text();
     assert!(text.contains("account house/savings"));
     assert!(text.contains("coverage family"));
     assert!(text.contains("one of family | self-only"));
@@ -132,17 +132,17 @@ fn contract_endpoints_and_supplied_formula_reads_share_the_component_binding() {
     );
     let n = changed(&s, at(&s, "pension\ncontract"), "retirement");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("-> me/retirement 40% of ([me/retirement]")
     );
     assert!(
         n.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .all(|d| d.severity != Severity::Error),
         "{:?}",
-        n.book().diagnostics
+        n.book().diagnostics()
     );
     let a = s.book().resolve_name("me/pension", None).unwrap().unwrap();
     let b = n
@@ -151,8 +151,8 @@ fn contract_endpoints_and_supplied_formula_reads_share_the_component_binding() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        s.run().balance(a, s.book().base, s.at()),
-        n.run().balance(b, n.book().base, n.at())
+        s.run().balance(a, s.book().base(), s.at()),
+        n.run().balance(b, n.book().base(), n.at())
     );
 }
 #[test]
@@ -164,7 +164,7 @@ fn parameter_keys_and_function_names_are_not_entity_uses() {
     assert!(s.rename(at(&s, "family : household"), "house").is_err());
     let n = changed(&s, at(&s, "min : org"), "minimum");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("require min(1, 2) == 1")
     );
@@ -176,14 +176,14 @@ fn one_account_rename_keeps_other_owners_and_bare_kind_names_bound() {
     );
     let n = changed(&s, at(&s, "pension\n  law"), "retirement");
     let b = n.book();
-    assert!(b.sources[0].text().contains("require self is pension"));
+    assert!(b.sources()[0].text().contains("require self is pension"));
     assert!(
-        b.sources[0]
+        b.sources()[0]
             .text()
             .contains("account jordan/bluefin/pension")
     );
     let p = b.resolve_name("jordan/pension", None).unwrap().unwrap();
-    assert_eq!(n.run().balance(p, b.base, n.at()), Money::from(20));
+    assert_eq!(n.run().balance(p, b.base(), n.at()), Money::from(20));
 }
 #[test]
 fn named_period_arguments_keep_their_literal_meaning() {
@@ -191,12 +191,12 @@ fn named_period_arguments_keep_their_literal_meaning() {
         "entity month : org\naccount cash : bank\n  law inspect\n    on in\n    count straight-line(100 USD, 1y, 2026-01-01, month) as observed\n2026-01-02 cash <- donor 1 USD\n",
     );
     let n = changed(&s, at(&s, "month : org"), "calendar");
-    assert!(n.book().sources[0].text().contains("2026-01-01, month)"));
+    assert!(n.book().sources()[0].text().contains("2026-01-01, month)"));
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         n.run()
-            .counted(n.book().names.get("observed").unwrap(), 2026)
+            .counted(n.book().names().get("observed").unwrap(), 2026)
     );
 }
 #[test]
@@ -207,7 +207,7 @@ fn lexical_names_cannot_turn_prices_into_statements_or_statements_into_prices() 
     assert!(s.rename(at(&s, "HOME : commodity"), "home").is_err());
     assert!(s.rename(at(&s, "cash : bank"), "CASH").is_err());
     let n = changed(&s, at(&s, "HOME : commodity"), "HOUSE");
-    assert_eq!(n.book().events[0].action, Action::Price);
+    assert_eq!(n.book().events()[0].action, Action::Price);
 }
 #[test]
 fn ordered_alias_initializers_bind_the_value_before_the_new_local() {
@@ -216,7 +216,7 @@ fn ordered_alias_initializers_bind_the_value_before_the_new_local() {
     );
     let n = changed(&s, at(&s, "acme : org"), "company");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("let acme = company\n    require acme is org")
     );
@@ -228,12 +228,12 @@ fn trigger_words_are_not_global_entity_references() {
         "entity in : org\naccount cash : bank\n  law inspect\n    on in\n    count amount as observed\n2026-01-02 cash <- donor 10 USD\n",
     );
     let n = changed(&s, at(&s, "in : org"), "inside");
-    assert!(n.book().sources[0].text().contains("on in\n"));
+    assert!(n.book().sources()[0].text().contains("on in\n"));
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         n.run()
-            .counted(n.book().names.get("observed").unwrap(), 2026)
+            .counted(n.book().names().get("observed").unwrap(), 2026)
     );
 }
 #[test]
@@ -243,7 +243,7 @@ fn reparation_endpoints_and_formula_names_keep_their_distinct_source_spans() {
     );
     let n = changed(&s, at(&s, "charity : org"), "foundation");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("owe amount to foundation")
     );
@@ -262,12 +262,16 @@ fn conditional_bare_balance_and_literal_authored_owner_endpoints_stay_distinct()
     );
     let n = changed(&s, at(&s, "balance : org"), "remainder");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("require balance != empty")
     );
     let n = changed(&s, at(&s, "owner : owner"), "donor");
-    assert!(n.book().sources[0].text().contains("cash <- donor 10 USD"));
+    assert!(
+        n.book().sources()[0]
+            .text()
+            .contains("cash <- donor 10 USD")
+    );
 }
 #[test]
 fn required_role_names_in_kind_laws_are_fields_before_global_entities() {
@@ -276,7 +280,7 @@ fn required_role_names_in_kind_laws_are_fields_before_global_entities() {
     );
     let n = changed(&s, at(&s, "employer : employer"), "sponsor");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("derive employer -> owner 1 USD")
     );
@@ -288,11 +292,11 @@ fn future_schedule_endpoints_are_preserved_even_without_any_historical_position(
     );
     assert!(s.run().positions.is_empty());
     let n = changed(&s, at(&s, "checking : bank"), "wallet");
-    assert!(n.book().sources[0].text().contains("from wallet #tax"));
-    assert_eq!(s.book().promises.len(), n.book().promises.len());
-    assert!(n.book().promises.iter().all(|promise| {
+    assert!(n.book().sources()[0].text().contains("from wallet #tax"));
+    assert_eq!(s.book().promises().len(), n.book().promises().len());
+    assert!(n.book().promises().iter().all(|promise| {
         n.book()
-            .promises
+            .promises()
             .streams(promise)
             .all(|(_, stream)| n.book().text(stream.header.holding) == "wallet")
     }));
@@ -304,13 +308,13 @@ fn bare_budget_purposes_and_opaque_code_patterns_use_their_own_namespaces() {
     );
     let n = changed(&s, at(&s, "journeys : spending"), "vacation");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("budget vacation 10 USD")
     );
     let n = changed(&s, at(&s, "client : client"), "customer");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("code client\n  on bank")
     );
@@ -328,12 +332,12 @@ fn cardinality_words_remain_literal_when_a_kind_shares_their_spelling() {
     );
     let n = changed(&s, at(&s, "optional : asset"), "reserve");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("has employer org optional")
     );
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("account checking : reserve")
     );
@@ -350,7 +354,7 @@ fn structural_relations_that_still_evaluate_in_callers_are_guarded() {
     );
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(1))
     );
     assert!(s.rename(at(&s, "family : household"), "house").is_err());
@@ -367,8 +371,8 @@ fn owner_rename_preserves_ordered_financial_cent_boundaries() {
     assert_eq!(
         n.book().text(
             n.book()
-                .ownership
-                .owners_of(n.book().names.get("shared").unwrap())[1]
+                .ownership()
+                .owners_of(n.book().names().get("shared").unwrap())[1]
                 .owner
         ),
         "jules"

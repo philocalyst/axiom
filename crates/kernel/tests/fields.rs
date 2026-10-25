@@ -16,7 +16,7 @@ fn fields_follow_aliases_and_chains_through_account_entity_unit_and_date_values(
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("observed").unwrap(), 2026),
+            .counted(snapshot.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(100)),
     );
 }
@@ -32,8 +32,8 @@ fn a_debt_invariant_reads_positive_owed_amount_while_inventory_remains_negative(
     );
     assert_eq!(
         snapshot.run().balance(
-            snapshot.book().names.get("card").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("card").unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         Money::from(-80),

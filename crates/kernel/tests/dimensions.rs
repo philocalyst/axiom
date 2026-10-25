@@ -109,11 +109,11 @@ fn typed_parameter_source_matches_original_reference_effects() {
     let book = compile(vec![source]);
     assert!(
         !book
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.severity == Severity::Error),
         "{:?}",
-        book.diagnostics
+        book.diagnostics()
     );
     let run = evaluate(&book, Day::ymd(2026, 6, 30).unwrap());
     assert!(
@@ -175,12 +175,12 @@ fn source_quantum_empty_and_static_input_cases_match_reference() {
             assert_eq!(
                 snapshot
                     .run()
-                    .counted(snapshot.book().names.get(line).unwrap(), 2026),
+                    .counted(snapshot.book().names().get(line).unwrap(), 2026),
                 Some(scalar::decimal(amount).unwrap())
             );
         }
-        assert!(snapshot.book().names.get("USD/MI").is_none());
-        assert!(snapshot.book().names.get("USD/TOK").is_none());
+        assert!(snapshot.book().names().get("USD/MI").is_none());
+        assert!(snapshot.book().names().get("USD/TOK").is_none());
     }
     assert_eq!(
         eval("any + empty").unwrap(),
@@ -204,7 +204,7 @@ fn rejected_parameter_rows_preserve_previous_dimensions_and_values() {
     assert_eq!(
         snapshot
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .filter(|d| d.severity == Severity::Error)
             .count(),
@@ -213,11 +213,11 @@ fn rejected_parameter_rows_preserve_previous_dimensions_and_values() {
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("preserved").unwrap(), 2026),
+            .counted(snapshot.book().names().get("preserved").unwrap(), 2026),
         Some(Money::new(3080, 2))
     );
-    assert!(snapshot.book().names.get("USD/MI").is_none());
-    assert!(snapshot.book().names.get("USD/KWH").is_none());
+    assert!(snapshot.book().names().get("USD/MI").is_none());
+    assert!(snapshot.book().names().get("USD/KWH").is_none());
 }
 #[test]
 fn property_dimensions_survive_the_datum_boundary_including_temporal_values() {
@@ -236,7 +236,7 @@ fn property_dimensions_survive_the_datum_boundary_including_temporal_values() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get("property").unwrap(), 2026),
+                .counted(snapshot.book().names().get("property").unwrap(), 2026),
             Some(Money::new(3080, 2))
         );
         let amended = format!("{text}\n2026-01-01 checking now price 0.80\n");
@@ -249,10 +249,10 @@ fn property_dimensions_survive_the_datum_boundary_including_temporal_values() {
         assert_eq!(
             amended
                 .run()
-                .counted(amended.book().names.get("property").unwrap(), 2026),
+                .counted(amended.book().names().get("property").unwrap(), 2026),
             Some(Money::new(3520, 2))
         );
-        assert!(snapshot.book().names.get("USD/MI").is_none());
+        assert!(snapshot.book().names().get("USD/MI").is_none());
     }
 }
 #[test]
@@ -261,14 +261,14 @@ fn unit_tokens_cannot_bind_locals_and_compound_prices_cannot_be_posted() {
     assert!(
         snapshot
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::Syntax && d.message.contains("commodity symbol"))
     );
     let snapshot =
         source("use std\naccount checking : bank\n2026-01-02 checking <- customer 1 USD/MI\n");
     assert!(snapshot.run().has_errors());
-    assert!(snapshot.book().names.get("USD/MI").is_none());
+    assert!(snapshot.book().names().get("USD/MI").is_none());
 }
 #[test]
 fn explicit_conversions_preserve_the_original_guard_reparation_and_directional_intents() {
@@ -321,7 +321,7 @@ fn explicit_conversions_preserve_the_original_guard_reparation_and_directional_i
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get(name).unwrap(), 2026),
+                .counted(snapshot.book().names().get(name).unwrap(), 2026),
             Some(Money::from(100))
         );
     }
@@ -338,14 +338,14 @@ fn declared_dimension_components_resolve_after_forward_declarations() {
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("exact").unwrap(), 2026),
+            .counted(snapshot.book().names().get("exact").unwrap(), 2026),
         Some(Money::ONE)
     );
     let invalid = source(&text.replace("commodity TOK : measure\n", ""));
     assert!(
         invalid
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::UnitMismatch)
     );
@@ -362,7 +362,7 @@ fn dynamic_comparisons_use_the_right_quantum_and_sums_use_the_left_quantum() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get(name).unwrap(), 2026),
+                .counted(snapshot.book().names().get(name).unwrap(), 2026),
             Some(scalar::decimal(amount).unwrap())
         );
     }

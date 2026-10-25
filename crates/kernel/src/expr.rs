@@ -499,7 +499,9 @@ pub enum Expression {
     Invalid { source: Box<str>, error: Error },
 }
 impl Expression {
-    pub(crate) fn compile(text: &str) -> Self {
+    /// Compile an owned standalone expression, retaining syntax errors for evaluation.
+    /// This does not add names or expression handles to a compiled [`crate::Book`].
+    pub fn compile(text: &str) -> Self {
         match Program::compile(text) {
             Ok(program) => Self::Program(program),
             Err(error) => Self::Invalid {

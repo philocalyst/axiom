@@ -19,11 +19,11 @@ fn reviewed_document_creation_is_versioned_and_undoes_as_one_change() {
         )
         .unwrap();
     let imported = session.snapshot();
-    assert_eq!(imported.book().sources.len(), 2);
-    assert_eq!(original.book().sources.len(), 1);
-    let checking = imported.book().names.get("checking").unwrap();
+    assert_eq!(imported.book().sources().len(), 2);
+    assert_eq!(original.book().sources().len(), 1);
+    let checking = imported.book().names().get("checking").unwrap();
     assert_eq!(
-        imported.run().balance(checking, imported.book().base, at),
+        imported.run().balance(checking, imported.book().base(), at),
         Money::from(90)
     );
     assert!(matches!(
@@ -33,8 +33,8 @@ fn reviewed_document_creation_is_versioned_and_undoes_as_one_change() {
     assert_eq!(session.snapshot().revision(), change.after);
     assert!(session.undo());
     assert_eq!(session.snapshot().revision(), original.revision());
-    assert_eq!(session.snapshot().book().sources.len(), 1);
+    assert_eq!(session.snapshot().book().sources().len(), 1);
     assert!(session.redo());
     assert_eq!(session.snapshot().revision(), change.after);
-    assert_eq!(session.snapshot().book().sources.len(), 2);
+    assert_eq!(session.snapshot().book().sources().len(), 2);
 }

@@ -8,8 +8,8 @@ fn book(source: &str) -> Snapshot {
 }
 fn balance(snapshot: &Snapshot) -> Money {
     snapshot.run().balance(
-        snapshot.book().names.get("checking").unwrap(),
-        snapshot.book().base,
+        snapshot.book().names().get("checking").unwrap(),
+        snapshot.book().base(),
         snapshot.at(),
     )
 }
@@ -53,8 +53,8 @@ opening 2026-01-05\n  broker 2 ABC basis 8 USD\n\
         snapshot.run().diagnostics
     );
     assert_eq!(balance(&snapshot), Money::from(5));
-    let broker = snapshot.book().names.get("broker").unwrap();
-    let unit = snapshot.book().names.get("ABC").unwrap();
+    let broker = snapshot.book().names().get("broker").unwrap();
+    let unit = snapshot.book().names().get("ABC").unwrap();
     assert_eq!(
         snapshot.run().balance(broker, unit, snapshot.at()),
         Money::ZERO
@@ -219,36 +219,6 @@ fn inference_skips_the_posted_member_and_keeps_its_affine_observation() {
         .find(|p| p.day.to_string() == "2026-01-05")
         .unwrap();
     assert_eq!(posted.quantity.value, Money::from(12));
-}
-
-#[test]
-fn an_invalid_early_return_retains_no_provisional_copy_of_the_future_source() {
-    use axiom_kernel::{Action, Quantity, compile, evaluate};
-    let mut compiled = compile(vec![Source::new(
-        "book.ax",
-        format!(
-            "{BASE}2026-01-05 checking <- client 12 USD ^payment\n2026-01-02 ^payment returned\n2026-01-06 ^payment returned\n"
-        ),
-    )]);
-    let control = compiled
-        .events
-        .iter_mut()
-        .find(|e| e.action == Action::Returned)
-        .unwrap();
-    control.quantity = Some(Quantity::new(Money::from(-1), compiled.base));
-    let at = "2026-01-31".parse().unwrap();
-    let run = evaluate(&compiled, at);
-    assert_eq!(
-        run.balance(compiled.names.get("checking").unwrap(), compiled.base, at),
-        Money::from(100)
-    );
-    assert_eq!(run.payments.len(), 1);
-    assert_eq!(run.diagnostics.len(), 1);
-    assert_eq!(run.diagnostics[0].code, Code::InvalidAmount);
-    assert_eq!(
-        run.payments[0].state(),
-        axiom_kernel::ledger::PaymentState::Returned
-    );
 }
 
 #[test]

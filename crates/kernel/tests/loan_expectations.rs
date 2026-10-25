@@ -22,11 +22,11 @@ fn raw(snapshot: &Snapshot, name: &str) -> Money {
     let symbol = if name == "home-loan" {
         snapshot
             .book()
-            .names
+            .names()
             .get_in(Namespace::Contract, name)
             .unwrap()
     } else {
-        snapshot.book().names.get(name).unwrap()
+        snapshot.book().names().get(name).unwrap()
     };
     snapshot
         .run()
@@ -62,7 +62,7 @@ fn reference_support_is_independent_of_observed_debt_and_includes_direct_prepaym
         assert_eq!(raw(&snapshot, "home-loan"), money(debt), "{case}");
         let loan = snapshot
             .book()
-            .names
+            .names()
             .get_in(Namespace::Contract, "home-loan")
             .unwrap();
         assert_eq!(
@@ -99,7 +99,7 @@ fn expected_amounts_do_not_recast_from_a_zero_observed_opening() {
     let snapshot = book("zero-authored-opening");
     let loan = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     let steps: Vec<_> = snapshot
@@ -216,7 +216,7 @@ fn one_day_window_preserves_payment_before_prepayment_without_erasing_the_due() 
     let snapshot = book("payoff-on-due-day");
     let name = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     let schedule = snapshot.book().loan_schedule(name).unwrap();
@@ -239,7 +239,7 @@ fn dated_rate_precedes_principal_prepayment_before_the_first_due() {
     let snapshot = Snapshot::new(vec![Source::new("book.ax", text)], day("2026-06-30"));
     let loan = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     let steps: Vec<_> = snapshot
@@ -278,7 +278,7 @@ fn finite_payments_conserve_a_principal_smaller_than_the_normal_quantum_payment(
     assert_eq!(raw(&snapshot, "checking"), Money::ZERO);
     let loan = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     assert_eq!(
@@ -304,7 +304,7 @@ fn a_later_rate_change_preserves_a_prepayments_shortened_term() {
     let snapshot = Snapshot::new(vec![Source::new("book.ax", text)], day("2026-06-30"));
     let loan = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     let steps: Vec<_> = snapshot
@@ -334,13 +334,13 @@ fn duplicate_contract_rows_do_not_replace_the_first_expected_loan_program() {
     );
     let name = snapshot
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     assert!(
         snapshot
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::Duplicate)
     );

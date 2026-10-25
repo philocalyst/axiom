@@ -22,7 +22,7 @@ fn zero_and_sibling_clauses_use_the_first_due_at_the_current_place() {
         for claim in &snapshot.run().claims {
             let terms = claim.terms(snapshot.book(), snapshot.run()).unwrap();
             assert_eq!(terms.due.unwrap().to_string(), "2026-02-01");
-            assert_eq!(terms.payee, snapshot.book().names.get("client"));
+            assert_eq!(terms.payee, snapshot.book().names().get("client"));
         }
     }
 }
@@ -87,7 +87,7 @@ fn monitor_claim_terms_keep_the_contract_party_and_original_due_day() {
     );
     let claim = &snapshot.run().claims[0];
     let terms = claim.terms(snapshot.book(), snapshot.run()).unwrap();
-    assert_eq!(terms.payee, snapshot.book().names.get("client"));
+    assert_eq!(terms.payee, snapshot.book().names().get("client"));
     assert_eq!(terms.due.unwrap().to_string(), "2026-01-01");
 }
 

@@ -9,15 +9,15 @@ fn a_conserved_part_keeps_its_bearing_owner_and_optional_payee() {
         "2026-01-31".parse().unwrap(),
     );
     let book = snapshot.book();
-    let mut header = book.events[0].clone();
-    header.attribution.owner = book.names.get("me").unwrap();
-    header.attribution.payee = book.names.get("vendor").unwrap();
-    let mut part = book.parts[0].clone();
-    part.attribution.owner = book.names.get("studio").unwrap();
+    let mut header = book.events()[0].clone();
+    header.attribution.owner = book.names().get("me").unwrap();
+    header.attribution.payee = book.names().get("vendor").unwrap();
+    let mut part = book.parts()[0].clone();
+    part.attribution.owner = book.names().get("studio").unwrap();
     part.attribution.payee = Sym(0);
     let bound = Bound {
         part: Some(&part),
-        quantity: Quantity::new(Money::from(20), book.base),
+        quantity: Quantity::new(Money::from(20), book.base()),
         received: None,
         from: header.from,
         to: header.to,

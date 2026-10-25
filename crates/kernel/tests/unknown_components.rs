@@ -89,8 +89,8 @@ fn balance(s: &Snapshot, account: &str, amount: i32, unit: &str) {
     let b = s.book();
     assert_eq!(
         s.run().balance(
-            b.names.get(account).unwrap(),
-            b.names.get(unit).unwrap(),
+            b.names().get(account).unwrap(),
+            b.names().get(unit).unwrap(),
             s.at()
         ),
         Money::from(amount),
@@ -117,7 +117,9 @@ fn observed_hole_units_keep_their_real_source_binding() {
     let reference = snapshot.book().reference_at(0, offset).unwrap();
     assert_eq!(
         reference.binding(),
-        Some(Binding::Global(snapshot.book().names.get("TOKEN").unwrap()))
+        Some(Binding::Global(
+            snapshot.book().names().get("TOKEN").unwrap()
+        ))
     );
     assert_eq!(&text[reference.location.span.range()], "TOKEN");
 }
@@ -231,7 +233,7 @@ fn commodities_are_independent_and_pending_is_a_component_mode_override() {
     balance(&s, "checking", 88, "EUR");
     let s = snap("known-pending-part-only");
     assert_eq!(
-        s.book().parts.iter().map(|p| p.mode).collect::<Vec<_>>(),
+        s.book().parts().iter().map(|p| p.mode).collect::<Vec<_>>(),
         [None, Some(Mode::Pending)]
     );
     assert!(snap("pending-part").run().has_errors());
@@ -270,7 +272,7 @@ fn idle_templates_are_not_authored_payment_declarations() {
         "book.ax",
         "base USD\naccount checking\nentity vendor\ncontract dormant with vendor\n  12 USD monthly on 1 from checking\n  + 2 USD ^idle\n",
     )]);
-    assert!(!b.parts.is_empty());
+    assert!(!b.parts().is_empty());
     assert_eq!(b.authored_sources().filter(|s| s.part.is_some()).count(), 0);
 }
 

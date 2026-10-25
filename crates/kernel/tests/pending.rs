@@ -53,8 +53,8 @@ opening 2026-01-01
     let run = book.run();
     assert_eq!(run.payments[0].remaining(), Money::ZERO);
     assert_eq!(run.payments[0].settled(), money("10"));
-    let broker = book.book().names.get("broker").unwrap();
-    let unit = book.book().names.get("ABC").unwrap();
+    let broker = book.book().names().get("broker").unwrap();
+    let unit = book.book().names().get("ABC").unwrap();
     assert_eq!(run.balance(broker, unit, book.at()), money("3"));
     assert_eq!(
         run.parcels

@@ -17,7 +17,7 @@ fn cold_worker_clones_share_syntax_and_edits_preserve_old_snapshots() {
     ];
     // The server captures a cold clone before the worker initializes any parse.
     let worker = Snapshot::new(server.clone(), at);
-    let original = &worker.book().sources[0];
+    let original = &worker.book().sources()[0];
     assert_eq!(
         server[0].document().lexemes.as_ptr(),
         original.document().lexemes.as_ptr()
@@ -25,14 +25,14 @@ fn cold_worker_clones_share_syntax_and_edits_preserve_old_snapshots() {
     let next = worker.preview("b.ax", "account reserve : bank\n");
     assert_eq!(
         original.document().lexemes.as_ptr(),
-        next.book().sources[0].document().lexemes.as_ptr()
+        next.book().sources()[0].document().lexemes.as_ptr()
     );
     assert_ne!(
-        worker.book().sources[1].document().lexemes.as_ptr(),
-        next.book().sources[1].document().lexemes.as_ptr()
+        worker.book().sources()[1].document().lexemes.as_ptr(),
+        next.book().sources()[1].document().lexemes.as_ptr()
     );
-    assert!(worker.book().sources[1].text().contains("savings"));
-    assert!(next.book().sources[1].text().contains("reserve"));
+    assert!(worker.book().sources()[1].text().contains("savings"));
+    assert!(next.book().sources()[1].text().contains("reserve"));
     let mut session = Session::new(server.clone(), at);
     let old = session.snapshot();
     session.reload(
@@ -43,8 +43,8 @@ fn cold_worker_clones_share_syntax_and_edits_preserve_old_snapshots() {
     );
     let reloaded = session.snapshot();
     assert_eq!(
-        old.book().sources[0].document().lexemes.as_ptr(),
-        reloaded.book().sources[0].document().lexemes.as_ptr()
+        old.book().sources()[0].document().lexemes.as_ptr(),
+        reloaded.book().sources()[0].document().lexemes.as_ptr()
     );
     // A mutable returned view owns any arrays it edits; it cannot corrupt the cache.
     let mut view = server[0].document();

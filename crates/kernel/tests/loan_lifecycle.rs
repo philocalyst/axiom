@@ -12,13 +12,13 @@ fn balance(s: &Snapshot, name: &str) -> Money {
     s.run().balance(
         if name == "loan" {
             s.book()
-                .names
+                .names()
                 .get_in(Namespace::Contract, "home-loan")
                 .unwrap()
         } else {
-            s.book().names.get(name).unwrap()
+            s.book().names().get(name).unwrap()
         },
-        s.book().base,
+        s.book().base(),
         s.at(),
     )
 }
@@ -36,7 +36,7 @@ fn funding_is_a_balanced_start_not_a_scheduled_installment() {
     assert_eq!(
         s.run().loans[&s
             .book()
-            .names
+            .names()
             .get_in(Namespace::Contract, "home-loan")
             .unwrap()]
             .payments,
@@ -46,7 +46,7 @@ fn funding_is_a_balanced_start_not_a_scheduled_installment() {
     assert_eq!(
         s.run().postings[0].from.label(),
         s.book()
-            .names
+            .names()
             .get_in(Namespace::Contract, "home-loan")
             .unwrap()
     );
@@ -73,17 +73,17 @@ fn a_reconstructed_opening_is_invisible_to_earlier_laws() {
     clean(&s);
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::ZERO)
     );
     assert_eq!(balance(&s, "loan"), money("-300"));
     assert_eq!(
         s.run().balance(
             s.book()
-                .names
+                .names()
                 .get_in(Namespace::Contract, "home-loan")
                 .unwrap(),
-            s.book().base,
+            s.book().base(),
             day("2026-01-14")
         ),
         Money::ZERO
@@ -117,10 +117,9 @@ fn written_debt_opening_replaces_reconstruction_and_does_not_advance_cash() {
     assert_eq!(balance(&s, "checking"), money("900"));
     assert_eq!(s.run().kept.len(), 1);
     assert!(
-        s.run()
-            .postings
-            .iter()
-            .all(|post| post.to != ledger::Place::Account(s.book().names.get("checking").unwrap()))
+        s.run().postings.iter().all(
+            |post| post.to != ledger::Place::Account(s.book().names().get("checking").unwrap())
+        )
     );
 }
 #[test]
@@ -155,15 +154,15 @@ fn unpriced_funding_keeps_balanced_native_cash_and_debt() {
             .iter()
             .any(|diagnostic| diagnostic.code == Code::MissingPrice)
     );
-    let eur = s.book().names.get("EUR").unwrap();
+    let eur = s.book().names().get("EUR").unwrap();
     let loan = s
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap();
     assert_eq!(
         s.run()
-            .balance(s.book().names.get("checking").unwrap(), eur, s.at()),
+            .balance(s.book().names().get("checking").unwrap(), eur, s.at()),
         money("300")
     );
     assert_eq!(s.run().balance(loan, eur, s.at()), money("-300"));

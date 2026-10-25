@@ -12,7 +12,7 @@ fn book(lines: &str) -> Snapshot {
     )
 }
 fn location(snapshot: &Snapshot, text: &str) -> Location {
-    let start = snapshot.book().sources[0].text().find(text).unwrap() as u32;
+    let start = snapshot.book().sources()[0].text().find(text).unwrap() as u32;
     Location {
         file: 0,
         span: Span { start, end: start },
@@ -20,8 +20,8 @@ fn location(snapshot: &Snapshot, text: &str) -> Location {
 }
 fn balance(snapshot: &Snapshot, account: &str) -> Money {
     snapshot.run().balance(
-        snapshot.book().names.get(account).unwrap(),
-        snapshot.book().base,
+        snapshot.book().names().get(account).unwrap(),
+        snapshot.book().base(),
         snapshot.at(),
     )
 }
@@ -30,8 +30,9 @@ fn renamed(snapshot: &Snapshot, at: Location, name: &str) -> Snapshot {
     let edits: Vec<_> = edits.into_iter().map(|edit| edit.edit).collect();
     Snapshot::new(
         vec![
-            snapshot.book().sources[0]
-                .with_text(axiom_syntax::apply(snapshot.book().sources[0].text(), &edits).unwrap()),
+            snapshot.book().sources()[0].with_text(
+                axiom_syntax::apply(snapshot.book().sources()[0].text(), &edits).unwrap(),
+            ),
         ],
         snapshot.at(),
     )
@@ -97,7 +98,7 @@ fn unavailable_context_names_cannot_fall_through_to_globals() {
             snapshot.run().diagnostics
         );
         // Select the authored operand, rather than the declaration preceding it.
-        let offset = snapshot.book().sources[0].text().rfind(value).unwrap() as u32;
+        let offset = snapshot.book().sources()[0].text().rfind(value).unwrap() as u32;
         assert!(
             snapshot
                 .book()
@@ -109,7 +110,11 @@ fn unavailable_context_names_cannot_fall_through_to_globals() {
     }
     let snapshot = book("account river : bank\n2026-01-02 checking -> savings 25% of balance\n");
     let changed = renamed(&snapshot, location(&snapshot, "river : bank"), "harbor");
-    assert!(changed.book().sources[0].text().contains("25% of balance"));
+    assert!(
+        changed.book().sources()[0]
+            .text()
+            .contains("25% of balance")
+    );
     let assertion = book("2026-01-02 checking = 100% of balance\n");
     assert!(
         assertion
@@ -140,14 +145,14 @@ fn dotted_local_identity_precedes_receiver_decomposition() {
             "{:?}",
             snapshot.run().diagnostics
         );
-        let start = snapshot.book().sources[0]
+        let start = snapshot.book().sources()[0]
             .text()
             .find(&format!("{name} as observed"))
             .unwrap() as u32;
         let reference = snapshot.book().reference_at(0, start).unwrap();
         assert!(matches!(reference.binding(), Some(Binding::Local(_))));
         assert_eq!(
-            &snapshot.book().sources[0].text()[reference.location.span.range()],
+            &snapshot.book().sources()[0].text()[reference.location.span.range()],
             name
         );
         assert_eq!(
@@ -159,7 +164,7 @@ fn dotted_local_identity_precedes_receiver_decomposition() {
         );
         let global = renamed(&snapshot, location(&snapshot, "river : bank"), "harbor");
         assert!(
-            global.book().sources[0]
+            global.book().sources()[0]
                 .text()
                 .contains(&format!("count {name} as observed"))
         );
@@ -169,7 +174,7 @@ fn dotted_local_identity_precedes_receiver_decomposition() {
         );
         let local = renamed(&snapshot, reference.location, "seed");
         assert!(
-            local.book().sources[0]
+            local.book().sources()[0]
                 .text()
                 .contains("let seed = 1 USD\n    count seed as observed")
         );

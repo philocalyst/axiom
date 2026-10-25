@@ -26,13 +26,13 @@ fn patterns_bypass_locals_but_expression_names_keep_lexical_precedence() {
         assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
         assert_eq!(
             s.run()
-                .counted(s.book().names.get("meta").unwrap(), 2026)
+                .counted(s.book().names().get("meta").unwrap(), 2026)
                 .unwrap_or_default(),
             Money::from(expected)
         );
         // The journal endpoint still selects the entity in the value namespace.
-        if let Some(client) = s.book().names.get_in(Namespace::Value, "client") {
-            assert_eq!(s.book().definitions[&client].sort, Sort::Entity);
+        if let Some(client) = s.book().names().get_in(Namespace::Value, "client") {
+            assert_eq!(s.book().definitions()[&client].sort, Sort::Entity);
         }
     }
     let s = snapshot(include_str!("fixtures/name-roles/is-unknown-local.ax"));
@@ -70,7 +70,7 @@ fn indexed_builtin_names_keep_parameter_argument_roles() {
     );
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026)
+            .counted(s.book().names().get("observed").unwrap(), 2026)
             .unwrap_or_default(),
         Money::ZERO
     );
@@ -86,7 +86,7 @@ fn boolean_spellings_resolve_locals_while_empty_stays_a_literal() {
         assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
         assert_eq!(
             s.run()
-                .counted(s.book().names.get("observed").unwrap(), 2026),
+                .counted(s.book().names().get("observed").unwrap(), 2026),
             Some(Money::from(expected))
         );
     }
@@ -113,7 +113,7 @@ fn boolean_spellings_use_parameters_and_entities_but_patterns_bypass_locals() {
         assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
         assert_eq!(
             s.run()
-                .counted(s.book().names.get("observed").unwrap(), 2026),
+                .counted(s.book().names().get("observed").unwrap(), 2026),
             Some(Money::from(amount))
         );
     }
@@ -123,34 +123,4 @@ fn boolean_spellings_use_parameters_and_entities_but_patterns_bypass_locals() {
     assert!(s.run().has_errors());
     // Static invalid-law rejection belongs to the compiler binding producer.
     // This test proves Pattern lookup cannot capture the local false binding.
-}
-
-#[test]
-fn interning_alone_never_introduces_an_expression_or_property_binding() {
-    for condition in ["water == water", "owner.saved == owner.saved"] {
-        let mut book = compile(vec![Source::new(
-            "book.ax",
-            format!(
-                "base USD\nentity donor-party\nentity me\n  saved water\naccount checking\n  law inspect\n    on in\n    require {condition}\n2026-01-02 donor-party -> checking 1 USD\n"
-            ),
-        )]);
-        book.names.intern("water");
-        let run = evaluate(&book, "2026-12-31".parse().unwrap());
-        assert!(
-            run.diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.message.contains("unknown value `water`")),
-            "{:?}",
-            run.diagnostics
-        );
-    }
-    let s = snapshot(
-        "base USD\nentity donor-party\nentity me\n  saved water\naccount checking\n  law inspect\n    on in\n    let water = 1 USD\n    count owner.saved as observed\n2026-01-02 donor-party -> checking 1 USD\n",
-    );
-    assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
-    assert_eq!(
-        s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
-        Some(Money::ONE)
-    );
 }

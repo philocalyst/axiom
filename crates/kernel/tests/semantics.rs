@@ -17,8 +17,8 @@ fn snapshot(text: &str, at: &str) -> Snapshot {
 }
 fn balance(book: &Snapshot, account: &str) -> Money {
     book.run().balance(
-        book.book().names.get(account).unwrap(),
-        book.book().base,
+        book.book().names().get(account).unwrap(),
+        book.book().base(),
         book.at(),
     )
 }
@@ -177,12 +177,12 @@ fn temporary_loan_rate_reverts_to_the_declared_rate() {
     assert_eq!(balance(&book, "checking"), -money("3"));
     let loan = book
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "loan")
         .unwrap();
     assert_eq!(book.run().loans[&loan].rate, Money::ZERO);
     assert_eq!(
-        book.run().balance(loan, book.book().base, book.at()),
+        book.run().balance(loan, book.book().base(), book.at()),
         Money::ZERO
     );
 }
@@ -380,7 +380,7 @@ fn gain_recognition_uses_disposal_date_not_expense_coverage() {
         "2026-12-31",
     );
     clean(&book);
-    let line = book.book().names.get("realized").unwrap();
+    let line = book.book().names().get("realized").unwrap();
     assert_eq!(book.run().counted(line, 2025).unwrap(), money("10"));
     assert_eq!(book.run().counted(line, 2026).unwrap(), Money::ZERO);
 }
@@ -402,7 +402,7 @@ fn law_and_report_choose_the_same_explicit_recognition_policy() {
         panic!("amount")
     };
     assert_eq!(value, -money("0.01"));
-    let line = book.book().names.get("allocated").unwrap();
+    let line = book.book().names().get("allocated").unwrap();
     assert_eq!(book.run().counted(line, 2026).unwrap(), money("0.01"));
     let cash = book.query(&Query {
         view: View::Flow,
@@ -459,11 +459,11 @@ fn named_weekdays_and_annual_dates_anchor_the_calendar_instead_of_the_start_day(
         );
         let snapshot = snapshot(&source, until);
         clean(&snapshot);
-        let promise = &snapshot.book().promises[0];
+        let promise = &snapshot.book().promises()[0];
         let actual: Vec<_> = snapshot
             .book()
             .scheduled_days(
-                snapshot.book().promises.regular(promise).unwrap().1,
+                snapshot.book().promises().regular(promise).unwrap().1,
                 day(from),
                 day(until),
             )
@@ -531,11 +531,11 @@ fn changed_roles_obey_the_same_declared_ranges_as_initial_roles() {
     );
     assert!(
         book.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::WrongKind)
     );
-    let account = book.book().names.get("retirement").unwrap();
+    let account = book.book().names().get("retirement").unwrap();
     assert_eq!(
         book.book()
             .property_at(account, "beneficiary", book.at())
@@ -569,61 +569,6 @@ fn ended_accounts_refuse_later_flows_without_mutating_balances() {
 }
 
 #[test]
-fn inherited_temporal_terms_and_local_precedence_share_schedule_boundaries() {
-    let mut book = snapshot(
-        "account checking : bank\ncontract rent with landlord\n  100 USD monthly on 1 from checking\n  from 2026-01-01\n",
-        "2026-03-31",
-    ).book().clone();
-    let name = book.promises[0].name;
-    let parent = book.definitions[&name].kind;
-    let key = book.names.get("active").unwrap();
-    let layer = |from, until, value| Layer {
-        from: day(from),
-        until: day(until),
-        value: Term::Value(expr::Value::Bool(value)),
-        location: Location::default(),
-        anchor: Anchor::default(),
-    };
-    book.terms.insert(
-        (parent, key),
-        Temporal::compile(vec![layer("2026-02-01", "2026-02-28", false)]).unwrap(),
-    );
-    let schedule = |book: &Book| {
-        book.scheduled_days(
-            book.promises.regular(&book.promises[0]).unwrap().1,
-            day("2026-01-01"),
-            day("2026-03-31"),
-        )
-        .collect::<Vec<_>>()
-    };
-    assert_eq!(schedule(&book), [day("2026-01-01"), day("2026-03-01")]);
-    book.terms.insert(
-        (name, key),
-        Temporal::compile(vec![layer("2026-02-01", "2026-02-01", true)]).unwrap(),
-    );
-    assert_eq!(
-        schedule(&book),
-        [day("2026-01-01"), day("2026-02-01"), day("2026-03-01")]
-    );
-    assert!(!book.active_at(name, day("2026-02-02")));
-    let active = book.compile_expression("true");
-    book.definitions.get_mut(&name).unwrap().properties.insert(
-        key,
-        Property {
-            value: active,
-            location: Location::default(),
-        },
-    );
-    assert!(book.active_at(name, day("2026-02-02")));
-    // The child's static value hides the parent's February boundaries entirely.
-    let segments: Vec<_> = book
-        .property_segments(name, "active", day("2026-02-02"), Day::MAX)
-        .collect();
-    assert_eq!(segments.len(), 1);
-    assert_eq!(segments[0].1, Day::MAX);
-}
-
-#[test]
 fn loan_reconstruction_and_authored_installments_have_identical_economics() {
     let terms = "account checking : bank\ncontract loan with lender\n  loan 300 USD on 2026-01-01 at 0% over 3m\n  monthly on 1 from checking\n2026-01-15 loan now at 12% until 2026-04-01\n";
     let complete = snapshot(
@@ -635,21 +580,21 @@ fn loan_reconstruction_and_authored_installments_have_identical_economics() {
     clean(&backfilled);
     let debt = complete
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "loan")
         .unwrap();
     let other_debt = backfilled
         .book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "loan")
         .unwrap();
     assert_eq!(
         complete
             .run()
-            .balance(debt, complete.book().base, complete.at()),
+            .balance(debt, complete.book().base(), complete.at()),
         backfilled
             .run()
-            .balance(other_debt, backfilled.book().base, backfilled.at())
+            .balance(other_debt, backfilled.book().base(), backfilled.at())
     );
     assert_eq!(
         complete.run().loans[&debt].payments,
@@ -709,11 +654,11 @@ fn invalid_expression_changes_leave_the_previous_property_visible() {
     );
     assert!(
         book.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::Syntax)
     );
-    let checking = book.book().names.get("checking").unwrap();
+    let checking = book.book().names().get("checking").unwrap();
     assert_eq!(
         book.book()
             .property_at(checking, "limit", book.at())

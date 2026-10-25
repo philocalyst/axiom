@@ -42,7 +42,7 @@ fn an_obligation_only_title_is_not_a_cash_holding() {
     );
     let book = snapshot.book();
     let run = snapshot.run();
-    assert!(!book.owned(book.names.get("studio").unwrap()));
+    assert!(!book.owned(book.names().get("studio").unwrap()));
     assert_eq!(run.claims[0].remaining(run), money("100"));
     assert!(matches!(
         run.positions[0].key.place,
@@ -146,13 +146,13 @@ fn failed_derived_motion_rewinds_only_descendant_inventory() {
     assert!(
         run.positions
             .iter()
-            .all(|position| position.key.unit == snapshot.book().base)
+            .all(|position| position.key.unit == snapshot.book().base())
     );
     assert_eq!(run.claims[0].remaining(run), money("100"));
     assert_eq!(
         run.balance(
-            snapshot.book().names.get("checking").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("checking").unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         money("900")
@@ -264,8 +264,8 @@ fn returning_funding_uses_the_same_relief_and_plain_shortfall_path() {
         assert_eq!(run.plain_cash(p), money(debt));
         assert_eq!(
             run.balance(
-                snapshot.book().names.get("checking").unwrap(),
-                snapshot.book().base,
+                snapshot.book().names().get("checking").unwrap(),
+                snapshot.book().base(),
                 snapshot.at()
             ),
             money(cash)
@@ -305,8 +305,8 @@ fn explicit_payable_overpayment_return_restores_the_original_bill_and_retires_cr
     assert_eq!(run.plain_cash(p), Money::ZERO);
     assert_eq!(
         run.balance(
-            snapshot.book().names.get("checking").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("checking").unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         money("1000")
@@ -459,18 +459,18 @@ fn returned_motion_swaps_actual_operands_and_fires_a_second_physical_law_occasio
         let reverse = &run.postings[1];
         assert_eq!(reverse.quantity.value, money(expected_reverse));
         assert_eq!(reverse.received(run).value, money("10"));
-        assert_eq!(reverse.received(run).unit, book.base);
+        assert_eq!(reverse.received(run).unit, book.base());
         assert_eq!(reverse.from, run.postings[0].to);
         assert_eq!(reverse.to, run.postings[0].from);
         assert_eq!(
             run.balance(
-                book.names.get("checking").unwrap(),
-                book.base,
+                book.names().get("checking").unwrap(),
+                book.base(),
                 snapshot.at()
             ),
             money("100")
         );
-        let observed = book.names.get("seen-z").unwrap();
+        let observed = book.names().get("seen-z").unwrap();
         assert_eq!(
             run.effects.iter()
                 .filter(|count| count.kind == ledger::EffectKind::Count && count.purpose == observed)

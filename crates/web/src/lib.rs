@@ -50,14 +50,14 @@ impl Ledger {
         self.session.snapshot().revision().to_owned()
     }
     pub fn sources(&self) -> Result<String, JsValue> {
-        serde_json::to_string(&self.session.snapshot().book().sources).map_err(error)
+        serde_json::to_string(&self.session.snapshot().book().sources()).map_err(error)
     }
     /// Includes immutable system modules for navigation. Export and persistence
     /// use `sources`, which contains only the user's authored documents.
     pub fn documents(&self) -> Result<String, JsValue> {
         let snapshot = self.session.snapshot();
         let documents: Vec<_> = snapshot.book().all_sources().enumerate().map(|(file, source)| {
-            serde_json::json!({"file":file,"path":source.path(),"text":source.text(),"readOnly":file >= snapshot.book().sources.len()})
+            serde_json::json!({"file":file,"path":source.path(),"text":source.text(),"readOnly":file >= snapshot.book().sources().len()})
         }).collect();
         serde_json::to_string(&documents).map_err(error)
     }
@@ -89,7 +89,7 @@ impl Ledger {
         let snapshot = self.session.snapshot();
         let source = snapshot
             .book()
-            .sources
+            .sources()
             .iter()
             .find(|source| source.path() == path)
             .ok_or_else(|| error("formatting needs an authored document"))?;

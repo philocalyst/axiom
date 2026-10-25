@@ -127,9 +127,9 @@ impl StatementFormat {
     pub fn named(snapshot: &Snapshot, name: &str) -> Result<Self> {
         if let Some(format) = snapshot
             .book()
-            .names
+            .names()
             .get(name)
-            .and_then(|name| snapshot.book().formats.get(&name))
+            .and_then(|name| snapshot.book().formats().get(&name))
         {
             return Self::compile(name, &format.fields);
         }

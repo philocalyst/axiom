@@ -41,10 +41,10 @@ fn budget_parameters_and_qualified_funding_keep_their_source_bindings() {
     assert_eq!(
         reference.binding(),
         Some(Binding::Global(
-            current.book().names.get("employer/checking").unwrap()
+            current.book().names().get("employer/checking").unwrap()
         ))
     );
-    let cap = current.book().names.get("cap").unwrap();
+    let cap = current.book().names().get("cap").unwrap();
     assert_eq!(
         current
             .book()
@@ -90,7 +90,7 @@ fn temporary_allowances_restore_and_carry_actual_legal_owner_usage() {
         "{:?}",
         snapshot.run().diagnostics
     );
-    let budget = &snapshot.book().budgets[0];
+    let budget = &snapshot.book().budgets()[0];
     let Allowance::Amount(feb) = budget.at("2026-02-20".parse().unwrap()).unwrap().allowance else {
         panic!("literal allowance")
     };
@@ -184,11 +184,11 @@ fn budget_context_rejects_motion_inputs_even_when_unused() {
     assert!(
         snapshot
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code == Code::WrongKind)
     );
-    assert!(snapshot.book().budgets.is_empty());
+    assert!(snapshot.book().budgets().is_empty());
 }
 #[test]
 fn comparison_windows_choose_finest_live_total_and_ignore_a_fixed_tally_year() {
@@ -252,7 +252,7 @@ fn a_budget_warns_once_per_window_and_keeps_reading_after_recovery() {
         .filter(|diagnostic| diagnostic.code == Code::OverBudget)
         .collect();
     assert_eq!(warnings.len(), 1);
-    let source = snapshot.book().sources[0].text();
+    let source = snapshot.book().sources()[0].text();
     assert!(
         source[warnings[0].location.span.range()]
             .trim_start()

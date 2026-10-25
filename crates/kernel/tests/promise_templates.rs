@@ -13,7 +13,7 @@ fn snapshot(text: &str) -> Snapshot {
 }
 fn balance(s: &Snapshot, name: &str) -> Money {
     s.run()
-        .balance(s.book().names.get(name).unwrap(), s.book().base, s.at())
+        .balance(s.book().names().get(name).unwrap(), s.book().base(), s.at())
 }
 fn clean(s: &Snapshot) {
     assert!(!s.run().has_errors(), "{:#?}", s.run().diagnostics);
@@ -34,8 +34,8 @@ fn items_keep_the_header_and_use_the_shared_conservation_program() {
             s.book()
                 .stream_amount(
                     s.book()
-                        .promises
-                        .regular(s.book().promises.iter().next().unwrap())
+                        .promises()
+                        .regular(s.book().promises().iter().next().unwrap())
                         .unwrap()
                         .1,
                     s.at()
@@ -86,11 +86,11 @@ fn deposits_validate_the_canonical_holding_without_posting_it() {
     clean(&s);
     assert_eq!(balance(&s, "checking"), Money::from(9900));
     assert_eq!(balance(&s, "assets/savings"), Money::ZERO);
-    let promise = s.book().promises.iter().next().unwrap();
+    let promise = s.book().promises().iter().next().unwrap();
     assert_eq!(
         s.book().text(
             s.book()
-                .promises
+                .promises()
                 .regular(promise)
                 .unwrap()
                 .1
@@ -101,7 +101,7 @@ fn deposits_validate_the_canonical_holding_without_posting_it() {
         "auditbase"
     );
     assert!(s.book().property(promise.name, "deposit").is_some());
-    let source = &s.book().sources[0];
+    let source = &s.book().sources()[0];
     let start = source.text().find("savings\n").unwrap() as u32;
     let edits = s
         .rename(
@@ -155,10 +155,10 @@ fn invalid_deposit_does_not_generate_a_missed_receivable_or_reconstructed_loan()
         assert!(s.run().loans.is_empty());
         let name = s
             .book()
-            .names
+            .names()
             .get_in(Namespace::Contract, "auditplan")
             .unwrap();
-        assert_eq!(s.run().balance(name, s.book().base, s.at()), Money::ZERO);
+        assert_eq!(s.run().balance(name, s.book().base(), s.at()), Money::ZERO);
     }
 }
 #[test]

@@ -13,9 +13,9 @@ pub fn import_source(
 ) -> Result<Import> {
     let declaration = snapshot
         .book()
-        .names
+        .names()
         .get(name)
-        .and_then(|n| snapshot.book().source_specs.get(&n))
+        .and_then(|n| snapshot.book().source_specs().get(&n))
         .with_context(|| format!("unknown read source `{name}`"))?;
     ensure!(
         !declaration.fields.contains_key("run"),

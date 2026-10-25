@@ -9,8 +9,8 @@ fn tally(snapshot: &Snapshot, owner: &str, line: &str) -> Money {
     snapshot
         .run()
         .tally(
-            snapshot.book().names.get(owner).unwrap(),
-            snapshot.book().names.get(line).unwrap(),
+            snapshot.book().names().get(owner).unwrap(),
+            snapshot.book().names().get(line).unwrap(),
             2026,
         )
         .unwrap()
@@ -67,9 +67,12 @@ fn open_requires_an_authored_exact_code_even_when_a_law_never_fires() {
             "base USD\nentity me\n  law inspect\n    each year\n    count open({argument}) as observed\n"
         ));
         assert!(
-            s.book().diagnostics.iter().any(|d| d.code == Code::Syntax),
+            s.book()
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == Code::Syntax),
             "{argument}: {:?}",
-            s.book().diagnostics
+            s.book().diagnostics()
         );
     }
 }

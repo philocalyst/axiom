@@ -111,8 +111,8 @@ fn intraday_changes_survive_end_of_day_coalescing() {
         ]
     );
     let p = s.run().index[&ledger::PositionKey {
-        place: axiom_kernel::ledger::Place::Account(s.book().names.get("checking").unwrap()),
-        unit: s.book().base,
+        place: axiom_kernel::ledger::Place::Account(s.book().names().get("checking").unwrap()),
+        unit: s.book().base(),
     }];
     assert_eq!(s.run().histories.at(p, d("2024-12-31")), m("0"));
     assert_eq!(s.run().histories.at(p, d("2025-01-01")), m("75"));
@@ -255,7 +255,7 @@ fn equal_amount_postings_with_one_anchor_have_distinct_typed_history_origins() {
     let run = s.run();
     assert_eq!(run.postings[1].anchor, run.postings[2].anchor);
     assert_eq!(run.postings[1].quantity, run.postings[2].quantity);
-    let checking = s.book().names.get("checking").unwrap();
+    let checking = s.book().names().get("checking").unwrap();
     let origins: Vec<_> = run
         .histories
         .changes()

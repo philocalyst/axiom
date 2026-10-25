@@ -1163,46 +1163,190 @@ impl PropertyRef {
         }
     }
 }
+/// An owned, compiled source graph. Construct it with [`crate::compile`].
+///
+/// Collections are borrowed so source-site indexes and lazy source lookups keep
+/// their canonical identities for the lifetime of the book, including its clones.
+/// Recompile edited [`Source`] values to change the graph. Compile independent
+/// query programs with [`crate::expr::Program::compile`] or
+/// [`crate::expr::Expression::compile`].
+///
+/// Even an owned book cannot reorder its canonical events:
+/// ```compile_fail,E0596
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.events().swap(0, 1);
+/// ```
+/// Parts and their source metadata are also borrowed:
+/// ```compile_fail,E0594
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.parts()[0].source = None;
+/// ```
+/// Definitions cannot be replaced after dependent indexes are compiled:
+/// ```compile_fail,E0596
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.definitions().clear();
+/// ```
+/// Names cannot be interned into the compiled graph:
+/// ```compile_fail,E0596
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.names().intern("new-name");
+/// ```
+/// Source bytes remain consistent with compiled spans:
+/// ```compile_fail,E0596
+/// let mut book = axiom_kernel::compile(vec![axiom_kernel::Source::new("book.ax", "")]);
+/// book.sources()[0].set_text("changed");
+/// ```
+/// Canonical storage cannot be replaced through fields:
+/// ```compile_fail,E0616
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.events = Vec::new();
+/// ```
+/// Expression handles belong to compilation, not a mutable public arena:
+/// ```compile_fail,E0624
+/// let mut book = axiom_kernel::compile(Vec::new());
+/// book.compile_expression("1 + 2");
+/// ```
+/// Construction belongs to the compiler:
+/// ```compile_fail,E0451
+/// let book = axiom_kernel::Book { ..axiom_kernel::compile(Vec::new()) };
+/// ```
 #[derive(Debug, Clone)]
 pub struct Book {
     pub(crate) address_names: crate::addresses::Index,
-    pub sources: Vec<Source>,
-    pub libraries: Vec<&'static Source>,
-    pub scopes: Vec<Sym>,
-    pub imports: BTreeMap<Sym, Vec<Sym>>,
-    pub parameter_scope: BTreeMap<(Sym, Sym), Option<Sym>>,
-    pub formats: BTreeMap<Sym, SourceFormat>,
-    pub source_specs: BTreeMap<Sym, SourceFormat>,
-    pub code_rules: Vec<CodeRule>,
-    pub patterns: crate::pattern::Programs,
-    pub names: Names,
-    pub base: Sym,
-    pub definitions: BTreeMap<Sym, Definition>,
-    pub commodities: BTreeMap<Sym, Commodity>,
-    pub events: Vec<Event>,
-    pub source_sites: Vec<crate::provenance::SourceSite>,
+    pub(crate) sources: Vec<Source>,
+    pub(crate) libraries: Vec<&'static Source>,
+    pub(crate) scopes: Vec<Sym>,
+    pub(crate) imports: BTreeMap<Sym, Vec<Sym>>,
+    pub(crate) parameter_scope: BTreeMap<(Sym, Sym), Option<Sym>>,
+    pub(crate) formats: BTreeMap<Sym, SourceFormat>,
+    pub(crate) source_specs: BTreeMap<Sym, SourceFormat>,
+    pub(crate) code_rules: Vec<CodeRule>,
+    pub(crate) patterns: crate::pattern::Programs,
+    pub(crate) names: Names,
+    pub(crate) base: Sym,
+    pub(crate) definitions: BTreeMap<Sym, Definition>,
+    pub(crate) commodities: BTreeMap<Sym, Commodity>,
+    pub(crate) events: Vec<Event>,
+    pub(crate) source_sites: Vec<crate::provenance::SourceSite>,
     pub(crate) source_index: std::sync::OnceLock<crate::provenance::SourceIndex>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
-    pub flows: Vec<crate::flow::Flow>,
-    pub parts: Vec<crate::flow::Part>,
-    pub promises: Contracts,
+    pub(crate) flows: Vec<crate::flow::Flow>,
+    pub(crate) parts: Vec<crate::flow::Part>,
+    pub(crate) promises: Contracts,
     pub(crate) loan_schedules: crate::ledger::LoanSchedules,
-    pub budgets: Vec<Budget>,
-    pub filed: Vec<Filed>,
-    pub rules: Vec<Rule>,
-    pub parameters: BTreeMap<Sym, Parameter>,
-    pub references: Vec<Reference>,
-    pub diagnostics: Vec<Diagnostic>,
-    pub relaxed: bool,
-    pub expressions: Vec<crate::expr::Expression>,
-    pub taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
-    pub owners: BTreeSet<Sym>,
-    pub ownership: crate::ownership::Ownership,
-    pub residences: Vec<crate::governance::Residence>,
-    pub governance: crate::governance::Index,
-    pub terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
+    pub(crate) budgets: Vec<Budget>,
+    pub(crate) filed: Vec<Filed>,
+    pub(crate) rules: Vec<Rule>,
+    pub(crate) parameters: BTreeMap<Sym, Parameter>,
+    pub(crate) references: Vec<Reference>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) relaxed: bool,
+    pub(crate) expressions: Vec<crate::expr::Expression>,
+    pub(crate) taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
+    pub(crate) owners: BTreeSet<Sym>,
+    pub(crate) ownership: crate::ownership::Ownership,
+    pub(crate) residences: Vec<crate::governance::Residence>,
+    pub(crate) governance: crate::governance::Index,
+    pub(crate) terms: BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>>,
 }
 impl Book {
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+    pub fn libraries(&self) -> &[&'static Source] {
+        &self.libraries
+    }
+    pub fn scopes(&self) -> &[Sym] {
+        &self.scopes
+    }
+    pub fn imports(&self) -> &BTreeMap<Sym, Vec<Sym>> {
+        &self.imports
+    }
+    pub fn parameter_scope(&self) -> &BTreeMap<(Sym, Sym), Option<Sym>> {
+        &self.parameter_scope
+    }
+    pub fn formats(&self) -> &BTreeMap<Sym, SourceFormat> {
+        &self.formats
+    }
+    pub fn source_specs(&self) -> &BTreeMap<Sym, SourceFormat> {
+        &self.source_specs
+    }
+    pub fn code_rules(&self) -> &[CodeRule] {
+        &self.code_rules
+    }
+    pub fn patterns(&self) -> &crate::pattern::Programs {
+        &self.patterns
+    }
+    pub fn names(&self) -> &Names {
+        &self.names
+    }
+    pub fn base(&self) -> Sym {
+        self.base
+    }
+    pub fn definitions(&self) -> &BTreeMap<Sym, Definition> {
+        &self.definitions
+    }
+    pub fn commodities(&self) -> &BTreeMap<Sym, Commodity> {
+        &self.commodities
+    }
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+    pub fn source_sites(&self) -> &[crate::provenance::SourceSite] {
+        &self.source_sites
+    }
+    pub fn flows(&self) -> &[crate::flow::Flow] {
+        &self.flows
+    }
+    pub fn parts(&self) -> &[crate::flow::Part] {
+        &self.parts
+    }
+    pub fn promises(&self) -> &Contracts {
+        &self.promises
+    }
+    pub fn budgets(&self) -> &[Budget] {
+        &self.budgets
+    }
+    pub fn filed(&self) -> &[Filed] {
+        &self.filed
+    }
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+    pub fn parameters(&self) -> &BTreeMap<Sym, Parameter> {
+        &self.parameters
+    }
+    pub fn references(&self) -> &[Reference] {
+        &self.references
+    }
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+    pub fn relaxed(&self) -> bool {
+        self.relaxed
+    }
+    pub fn expressions(&self) -> &[crate::expr::Expression] {
+        &self.expressions
+    }
+    pub fn taxonomy(&self) -> &BTreeMap<Sym, std::ops::Range<u32>> {
+        &self.taxonomy
+    }
+    pub fn owners(&self) -> &BTreeSet<Sym> {
+        &self.owners
+    }
+    pub fn ownership(&self) -> &crate::ownership::Ownership {
+        &self.ownership
+    }
+    pub fn residences(&self) -> &[crate::governance::Residence] {
+        &self.residences
+    }
+    pub fn governance(&self) -> &crate::governance::Index {
+        &self.governance
+    }
+    pub fn terms(&self) -> &BTreeMap<(Sym, Sym), crate::temporal::Temporal<Term>> {
+        &self.terms
+    }
+
     pub(crate) fn computed_amounts(&self, anchor: Anchor) -> &[ComputedAmount] {
         let start = self
             .computed_amounts
@@ -1374,7 +1518,7 @@ impl Book {
     }
     /// Add a program to this book. Invalid syntax stays a deferred evaluation
     /// error; callers choose where to report compilation diagnostics.
-    pub fn compile_expression(&mut self, text: &str) -> ExprId {
+    pub(crate) fn compile_expression(&mut self, text: &str) -> ExprId {
         self.store_expression(crate::expr::Expression::compile(text))
     }
     pub(crate) fn store_expression(&mut self, mut expression: crate::expr::Expression) -> ExprId {
@@ -1676,3 +1820,6 @@ impl Book {
         hash.finalize().to_hex().to_string()
     }
 }
+
+#[cfg(test)]
+mod tests;

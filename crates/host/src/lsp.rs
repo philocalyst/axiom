@@ -767,7 +767,7 @@ impl Server {
                     .find(|(_, source)| source.path() == path)
                     .context("unknown source")?;
                 return Ok(
-                    json!({"text":source.text(),"languageId":"axiom","readOnly":file >= book.sources.len()}),
+                    json!({"text":source.text(),"languageId":"axiom","readOnly":file >= book.sources().len()}),
                 );
             }
             "workspace/symbol" => {
@@ -863,7 +863,7 @@ impl Server {
             Some(Binding::Global(name)) => Some(name),
             _ => None,
         };
-        let definition = name.and_then(|name| book.definitions.get(&name));
+        let definition = name.and_then(|name| book.definitions().get(&name));
         let rename_at = at.map(|at| Location {
             file: file as u32,
             span: Span {
@@ -871,7 +871,7 @@ impl Server {
                 end: at as u32,
             },
         });
-        if file >= book.sources.len()
+        if file >= book.sources().len()
             && matches!(
                 r.method.as_str(),
                 "textDocument/formatting" | "textDocument/codeAction"
@@ -882,7 +882,7 @@ impl Server {
         match r.method.as_str() {
             "textDocument/completion" => {
                 let mut items: Vec<_> = book
-                    .definitions
+                    .definitions()
                     .values()
                     .map(|d| {
                         json!({
@@ -922,7 +922,7 @@ impl Server {
                     ));
                 }
                 if let Some(Binding::Parameter(name)) = binding {
-                    let parameter = &book.parameters[&name];
+                    let parameter = &book.parameters()[&name];
                     text.push_str(&format!(
                         "\n\nDated parameter `{}` ({} rows).",
                         book.text(name),
@@ -1012,7 +1012,7 @@ impl Server {
                 let edits = snapshot.rename(at, new)?;
                 let mut changes = BTreeMap::<String, Vec<Value>>::new();
                 for edit in edits {
-                    let source = &book.sources[edit.file as usize];
+                    let source = &book.sources()[edit.file as usize];
                     let rope = Rope::from_str(source.text());
                     changes
                         .entry(self.uri(source.path())?)
@@ -1140,13 +1140,13 @@ impl Server {
                         if fix
                             .edits
                             .iter()
-                            .any(|edit| edit.file as usize >= book.sources.len())
+                            .any(|edit| edit.file as usize >= book.sources().len())
                         {
                             continue;
                         }
                         let mut changes = BTreeMap::<String, Vec<Value>>::new();
                         for edit in &fix.edits {
-                            let source = &book.sources[edit.file as usize];
+                            let source = &book.sources()[edit.file as usize];
                             let rope = Rope::from_str(source.text());
                             changes.entry(self.uri(source.path())?).or_default().push(json!({
                                 "range": span_range(&rope, edit.edit.span), "newText": edit.edit.text,
@@ -1159,7 +1159,7 @@ impl Server {
             }
             "textDocument/inlayHint" => {
                 let params: lsp::InlayHintParams = serde_json::from_value(r.params.clone())?;
-                let hints: Vec<_> = book.events.iter()
+                let hints: Vec<_> = book.events().iter()
                     .filter(|e| e.location.file as usize == file && e.attribution.purpose != Sym(0))
                     .filter(|e| !source.text()[e.location.span.range()].contains('#'))
                     .filter_map(|e| {
@@ -1403,7 +1403,7 @@ mod source_cache_tests {
         // Work captures an Arc<Server> before its cloned Sources are compiled.
         let view = Arc::clone(&server);
         let snapshot = Snapshot::new(view.sources.clone(), at);
-        let parsed = snapshot.book().sources[0].document().lexemes.as_ptr();
+        let parsed = snapshot.book().sources()[0].document().lexemes.as_ptr();
         assert_eq!(parsed, server.sources[0].document().lexemes.as_ptr());
         let request = Request::new(
             1.into(),
@@ -1416,12 +1416,12 @@ mod source_cache_tests {
         assert_eq!(first, server.request(&request, &snapshot).unwrap());
         Arc::make_mut(&mut server).replace_buffer("b.ax", "account reserve : bank\n".into());
         let next = Snapshot::new(server.sources.clone(), at);
-        assert_eq!(parsed, next.book().sources[0].document().lexemes.as_ptr());
+        assert_eq!(parsed, next.book().sources()[0].document().lexemes.as_ptr());
         assert!(view.sources[1].text().contains("savings"));
         assert!(server.sources[1].text().contains("reserve"));
         assert_ne!(
-            snapshot.book().sources[1].document().lexemes.as_ptr(),
-            next.book().sources[1].document().lexemes.as_ptr()
+            snapshot.book().sources()[1].document().lexemes.as_ptr(),
+            next.book().sources()[1].document().lexemes.as_ptr()
         );
         let buffer_uri = url::Url::from_file_path(root.join("b.ax"))
             .unwrap()
@@ -1445,13 +1445,13 @@ mod source_cache_tests {
         assert_eq!(server.sources[1].document().lexemes.as_ptr(), edited_parse);
         assert!(server.sources[1].text().contains("reserve"));
         let refreshed = Snapshot::new(server.sources.clone(), at);
-        assert_eq!(refreshed.book().sources.len(), 3);
+        assert_eq!(refreshed.book().sources().len(), 3);
         assert_eq!(
-            refreshed.book().sources[0].document().lexemes.as_ptr(),
+            refreshed.book().sources()[0].document().lexemes.as_ptr(),
             parsed
         );
         assert_eq!(
-            refreshed.book().sources[1].document().lexemes.as_ptr(),
+            refreshed.book().sources()[1].document().lexemes.as_ptr(),
             edited_parse
         );
 
@@ -1472,11 +1472,17 @@ mod source_cache_tests {
         assert!(Arc::make_mut(&mut server).notification(&watched).unwrap());
         let final_snapshot = Snapshot::new(server.sources.clone(), at);
         assert_ne!(
-            final_snapshot.book().sources[0].document().lexemes.as_ptr(),
+            final_snapshot.book().sources()[0]
+                .document()
+                .lexemes
+                .as_ptr(),
             parsed
         );
         assert_eq!(
-            final_snapshot.book().sources[1].document().lexemes.as_ptr(),
+            final_snapshot.book().sources()[1]
+                .document()
+                .lexemes
+                .as_ptr(),
             edited_parse
         );
         assert!(view.sources[0].text().contains("USD"));

@@ -11,8 +11,8 @@ fn book(lines: &str) -> Snapshot {
 
 fn balance(snapshot: &Snapshot, account: &str, unit: &str) -> Money {
     snapshot.run().balance(
-        snapshot.book().names.get(account).unwrap(),
-        snapshot.book().names.get(unit).unwrap(),
+        snapshot.book().names().get(account).unwrap(),
+        snapshot.book().names().get(unit).unwrap(),
         snapshot.at(),
     )
 }
@@ -146,7 +146,7 @@ fn a_computed_amount_does_not_consume_its_object_clause() {
     let posted = snapshot.run().postings.iter().next().unwrap();
     assert_eq!(
         posted.attribution.object,
-        snapshot.book().names.get("machine").unwrap()
+        snapshot.book().names().get("machine").unwrap()
     );
     assert_eq!(posted.quantity.value, Money::from(10));
 }

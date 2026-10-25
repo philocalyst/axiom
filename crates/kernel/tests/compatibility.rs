@@ -11,8 +11,8 @@ fn snapshot(source: &str) -> Snapshot {
 }
 fn balance(book: &Snapshot, account: &str) -> Money {
     book.run().balance(
-        book.book().names.get(account).unwrap(),
-        book.book().base,
+        book.book().names().get(account).unwrap(),
+        book.book().base(),
         book.at(),
     )
 }
@@ -179,10 +179,13 @@ fn inference_projects_contracts_compounds_and_exchanges_through_shared_primitive
         .find(|p| p.day == day("2026-03-02"))
         .unwrap();
     assert_eq!(inferred.quantity.value, money("300"));
-    let shares = book.book().names.get("ABC").unwrap();
+    let shares = book.book().names().get("ABC").unwrap();
     assert_eq!(
-        book.run()
-            .balance(book.book().names.get("broker").unwrap(), shares, book.at()),
+        book.run().balance(
+            book.book().names().get("broker").unwrap(),
+            shares,
+            book.at()
+        ),
         money("2")
     );
 }
@@ -235,26 +238,26 @@ fn shipped_modules_are_cached_read_only_sources_with_real_declarations() {
     let first =
         snapshot("use std\naccount checking : bank\n2026-01-01 checking <- employer 100 USD\n");
     clean(&first);
-    assert_eq!(first.book().sources.len(), 1);
-    assert_eq!(first.book().libraries.len(), 1);
+    assert_eq!(first.book().sources().len(), 1);
+    assert_eq!(first.book().libraries().len(), 1);
     assert!(
         first
             .book()
-            .names
+            .names()
             .get_in(Namespace::Kind, "deposit")
             .is_some()
     );
     assert!(
         first
             .book()
-            .formats
-            .contains_key(&first.book().names.get("ofx").unwrap())
+            .formats()
+            .contains_key(&first.book().names().get("ofx").unwrap())
     );
     assert_eq!(first.book().source(1).unwrap().path(), "@systems/std.ax");
     let second = snapshot("use std\naccount checking : bank\n");
     assert!(std::ptr::eq(
-        first.book().libraries[0],
-        second.book().libraries[0]
+        first.book().libraries()[0],
+        second.book().libraries()[0]
     ));
 }
 
@@ -286,13 +289,13 @@ fn local_modules_override_shipped_sources_and_parameters_are_scoped() {
         day("2026-03-31"),
     );
     clean(&book);
-    assert!(book.book().libraries.is_empty());
+    assert!(book.book().libraries().is_empty());
     for (line, expected) in [("alpha-line", "30"), ("beta-line", "60")] {
-        let name = book.book().names.get(line).unwrap();
+        let name = book.book().names().get(line).unwrap();
         assert_eq!(book.run().counted(name, 2026).unwrap(), money(expected));
     }
-    let plain = book.book().names.get("limit").unwrap();
-    assert_eq!(book.book().parameter_scope[&(Sym(0), plain)], None);
+    let plain = book.book().names().get("limit").unwrap();
+    assert_eq!(book.book().parameter_scope()[&(Sym(0), plain)], None);
 }
 
 #[test]
@@ -315,12 +318,12 @@ fn every_shipped_module_parses_through_the_actual_expression_compiler() {
     let book = snapshot(&source);
     let syntax: Vec<_> = book
         .book()
-        .diagnostics
+        .diagnostics()
         .iter()
         .filter(|d| matches!(d.code, Code::Syntax | Code::UnknownProperty))
         .collect();
     assert!(syntax.is_empty(), "{syntax:?}");
-    assert_eq!(book.book().libraries.len(), modules::LIBRARIES.len());
+    assert_eq!(book.book().libraries().len(), modules::LIBRARIES.len());
 }
 
 #[test]
@@ -335,7 +338,7 @@ fn compiled_schedules_preserve_year_keys_and_round_each_bracket() {
         ("joint-tax", "40"),
         ("cents-tax", "0"),
     ] {
-        let name = book.book().names.get(name).unwrap();
+        let name = book.book().names().get(name).unwrap();
         assert_eq!(book.run().counted(name, 2026).unwrap(), money(expected));
     }
 }
@@ -349,7 +352,7 @@ fn indexed_parameter_versions_preserve_later_restatements_and_exact_keys() {
     for (name, expected) in [("joint-tax", "15"), ("prior-tax", "5")] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(name).unwrap(), 2026)
+                .counted(book.book().names().get(name).unwrap(), 2026)
                 .unwrap(),
             money(expected)
         );
@@ -363,12 +366,12 @@ fn paired_exchange_quotes_price_the_asset_and_validate_both_sides() {
         "{source}2026-01-03 broker 2 ABC -> cash 40 USD @ 20 USD\n"
     ));
     clean(&book);
-    let unit = book.book().names.get("ABC").unwrap();
+    let unit = book.book().names().get("ABC").unwrap();
     let value = |at| {
         book.run()
             .convert(
                 Quantity::new(Money::from(8), unit),
-                book.book().base,
+                book.book().base(),
                 day(at),
             )
             .unwrap()
@@ -384,8 +387,8 @@ fn paired_exchange_quotes_price_the_asset_and_validate_both_sides() {
     assert_eq!(balance(&invalid, "cash"), Money::ZERO);
     assert_eq!(
         invalid.run().balance(
-            invalid.book().names.get("broker").unwrap(),
-            invalid.book().names.get("ABC").unwrap(),
+            invalid.book().names().get("broker").unwrap(),
+            invalid.book().names().get("ABC").unwrap(),
             invalid.at()
         ),
         money("10")
@@ -405,7 +408,7 @@ fn unary_negation_can_touch_a_name_property_or_call_without_breaking_hyphens() {
     ] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(name).unwrap(), 2026)
+                .counted(book.book().names().get(name).unwrap(), 2026)
                 .unwrap(),
             money(expected)
         );
@@ -498,7 +501,7 @@ account checking : observed
     clean(&book);
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("observed").unwrap(), 2026),
+            .counted(book.book().names().get("observed").unwrap(), 2026),
         Some(money("10"))
     );
     assert_eq!(balance(&book, "checking"), money("8"));
@@ -522,13 +525,13 @@ law ordered
     for line in ["first", "observed"] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(line).unwrap(), 2026),
+                .counted(book.book().names().get(line).unwrap(), 2026),
             Some(Money::ONE)
         );
     }
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("unreachable").unwrap(), 2026),
+            .counted(book.book().names().get("unreachable").unwrap(), 2026),
         Some(Money::ZERO)
     );
 }
@@ -632,7 +635,7 @@ fn overlapping_residences_are_additive_inclusive_and_do_not_duplicate_system_anc
     for (name, expected) in [("national", "7"), ("west", "3"), ("east", "6")] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(name).unwrap(), 2026)
+                .counted(book.book().names().get(name).unwrap(), 2026)
                 .unwrap(),
             money(expected)
         );
@@ -657,7 +660,7 @@ fn imports_alone_do_not_create_residence_and_internal_household_transfers_do_not
     clean(&book);
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("income").unwrap(), 2026)
+            .counted(book.book().names().get("income").unwrap(), 2026)
             .unwrap(),
         money("100")
     );
@@ -694,7 +697,7 @@ fn dynamic_directional_amounts_require_an_explicit_conversion() {
     for name in ["paid", "shares"] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(name).unwrap(), 2026),
+                .counted(book.book().names().get(name).unwrap(), 2026),
             Some(money("100"))
         );
     }
@@ -719,11 +722,11 @@ fn a_closing_in_the_next_year_reads_recognition_and_same_day_payments_before_it_
     assert!(before.run().claims.is_empty());
     let book = Snapshot::new(sources(), day("2026-04-15"));
     clean(&book);
-    let owner = book.book().names.get("me").unwrap();
+    let owner = book.book().names().get("me").unwrap();
     for name in ["wages", "assessed"] {
         assert_eq!(
             book.run()
-                .tally(owner, book.book().names.get(name).unwrap(), 2025),
+                .tally(owner, book.book().names().get(name).unwrap(), 2025),
             Some(money("3550"))
         );
     }
@@ -758,18 +761,18 @@ fn personal_limits_read_personal_tallies_and_households_read_each_member_once() 
         day("2026-12-31"),
     );
     clean(&book);
-    let contributed = book.book().names.get("contributed").unwrap();
+    let contributed = book.book().names().get("contributed").unwrap();
     for (name, expected) in [("alex", "500"), ("jordan", "500"), ("family", "1000")] {
         assert_eq!(
             book.run()
-                .tally(book.book().names.get(name).unwrap(), contributed, 2026),
+                .tally(book.book().names().get(name).unwrap(), contributed, 2026),
             Some(money(expected))
         );
     }
     assert_eq!(book.run().counted(contributed, 2026), Some(money("1000")));
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("reported").unwrap(), 2026),
+            .counted(book.book().names().get("reported").unwrap(), 2026),
         Some(money("1000"))
     );
     let tax = book.query(&query::Query {
@@ -808,7 +811,7 @@ fn arbitrary_deadline_days_and_leap_closings_do_not_need_month_end_ticks() {
     clean(&leap);
     assert_eq!(
         leap.run()
-            .counted(leap.book().names.get("closed").unwrap(), 2024),
+            .counted(leap.book().names().get("closed").unwrap(), 2024),
         Some(Money::ONE)
     );
 }
@@ -823,7 +826,7 @@ fn opening_balances_do_not_start_period_laws() {
         day("2026-12-31"),
     );
     clean(&book);
-    let line = book.book().names.get("closed").unwrap();
+    let line = book.book().names().get("closed").unwrap();
     assert_eq!(book.run().counted(line, 2025), Some(Money::ZERO));
     assert_eq!(book.run().counted(line, 2026), Some(Money::ZERO));
 }
@@ -861,7 +864,7 @@ fn legal_dependencies_determine_count_order_across_source_files() {
     for (name, expected) in [("a", "10"), ("b", "20"), ("c", "21")] {
         assert_eq!(
             book.run()
-                .counted(book.book().names.get(name).unwrap(), 2026),
+                .counted(book.book().names().get(name).unwrap(), 2026),
             Some(money(expected))
         );
     }
@@ -878,7 +881,7 @@ fn dependency_diagnostics_identify_a_cycle_without_accusing_a_downstream_reader(
     );
     let cycles: Vec<_> = book
         .book()
-        .diagnostics
+        .diagnostics()
         .iter()
         .filter(|diagnostic| diagnostic.code == Code::Cycle)
         .collect();
@@ -906,7 +909,7 @@ fn a_finite_residence_starts_a_period_without_an_economic_posting() {
     clean(&book);
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("checked").unwrap(), 2026),
+            .counted(book.book().names().get("checked").unwrap(), 2026),
         Some(Money::ONE)
     );
 }
@@ -918,7 +921,7 @@ fn a_household_membership_cycle_is_diagnosed_before_legal_binding() {
     );
     assert!(
         book.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code == Code::Cycle
                 && diagnostic.message.contains("membership"))
@@ -931,6 +934,6 @@ fn owner_calendar_age_and_zero_are_typed_rule_values() {
         "entity me : person\n  born 1966-07-02\n  filing joint\naccount checking : bank\nparam rates\n  2026 single 0 USD 20%\n  2026 joint 0 USD 10%\nlaw calculate\n  on in\n  when owner.age >= 59y6m\n  when owner.age < 60y\n  when day >= date(year, 1, 2)\n  count progressive(rates[year, owner.filing], max(amount, empty)) as tax\n  count value(tally(missing), USD) as missing\n2026-01-01 checking <- client 100 USD\n2026-01-02 checking <- client 100 USD\n",
     );
     clean(&book);
-    let tax = book.book().names.get("tax").unwrap();
+    let tax = book.book().names().get("tax").unwrap();
     assert_eq!(book.run().counted(tax, 2026).unwrap(), money("10"));
 }

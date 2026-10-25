@@ -13,10 +13,10 @@ fn long_authored_expression_keeps_navigation_and_rename_without_stack_overflow()
         "2026-01-31".parse().unwrap(),
     );
     let book = snapshot.book();
-    assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
-    let name = book.names.get_in(Namespace::Value, "checking").unwrap();
+    assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
+    let name = book.names().get_in(Namespace::Value, "checking").unwrap();
     assert_eq!(book.references_to(Binding::Global(name)).count(), 10_002);
-    let last = book.sources[0].text().rfind("checking.balance").unwrap() as u32;
+    let last = book.sources()[0].text().rfind("checking.balance").unwrap() as u32;
     assert_eq!(
         book.reference_at(0, last).and_then(Reference::binding),
         Some(Binding::Global(name))
@@ -50,7 +50,7 @@ fn snapshot(text: &str) -> Snapshot {
     )
 }
 fn at(s: &Snapshot, word: &str) -> Location {
-    let start = s.book().sources[0].text().find(word).unwrap() as u32;
+    let start = s.book().sources()[0].text().find(word).unwrap() as u32;
     Location {
         file: 0,
         span: Span { start, end: start },
@@ -71,7 +71,7 @@ fn implicit_default_party_requires_explicit_with_only_for_related_renames() {
             .contains("explicit `with`")
     );
     let edits = s.rename(at(&s, "reserve"), "savings").unwrap();
-    let source = &s.book().sources[0];
+    let source = &s.book().sources()[0];
     let text = axiom_syntax::apply(
         source.text(),
         &edits.into_iter().map(|e| e.edit).collect::<Vec<_>>(),
@@ -90,7 +90,7 @@ fn parsed_boolean_words_keep_scope_and_fixed_argument_roles() {
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(5))
     );
     let origin = s
@@ -110,18 +110,18 @@ fn an_unbound_pattern_drops_the_law_before_a_following_effect() {
     );
     assert!(
         s.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::UnknownName)
     );
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::ZERO)
     );
     assert!(
         !s.book()
-            .rules
+            .rules()
             .iter()
             .any(|rule| s.book().text(rule.name) == "inspect")
     );
@@ -132,10 +132,10 @@ fn qualified_contract_use_selects_its_leaf() {
     let s = snapshot(
         "account checking : bank\ncontract service/dues with vendor\n  1 USD monthly from checking\n  from 2026-01-01\n2026-01-01 service/dues\n",
     );
-    let offset = s.book().sources[0].text().rfind("dues").unwrap() as u32;
+    let offset = s.book().sources()[0].text().rfind("dues").unwrap() as u32;
     let reference = s.book().reference_at(0, offset).unwrap();
     assert_eq!(
-        s.book().sources[0]
+        s.book().sources()[0]
             .text()
             .get(reference.location.span.range()),
         Some("dues")

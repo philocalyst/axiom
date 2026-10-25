@@ -19,7 +19,7 @@ fn changed(s: &Snapshot, at: Location, name: &str) -> Snapshot {
     let edits = s.rename(at, name).unwrap();
     snapshot(
         s.book()
-            .sources
+            .sources()
             .iter()
             .enumerate()
             .map(|(file, source)| {
@@ -47,7 +47,7 @@ fn outputs(s: &Snapshot, account_rename: bool) -> Vec<serde_json::Value> {
         for cell in cells.as_array_mut().unwrap() {
             if cell["type"] != "text" { continue; }
             let text = cell["value"].as_str().unwrap();
-            if let Some(index) = s.book().events.iter().position(|event| event.anchor.to_string() == text) {
+            if let Some(index) = s.book().events().iter().position(|event| event.anchor.to_string() == text) {
                 cell["value"] = format!("<source event {index}>").into();
             } else if account_rename && (text == "wallet" || text == "client → wallet") {
                 cell["value"] = text.replace("wallet", "checking").into();
@@ -64,7 +64,7 @@ fn parameters_have_distinct_targets_without_growing_the_tape() {
     assert_eq!(size_of::<Binding>(), 12);
     let s = simple(SHARED);
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
-    let global = s.book().names.get("checking").unwrap();
+    let global = s.book().names().get("checking").unwrap();
     assert_eq!(
         binding(&s, at(&s, 0, "checking : bank")),
         Some(Binding::Global(global))
@@ -94,26 +94,26 @@ fn parameters_have_distinct_targets_without_growing_the_tape() {
     );
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(14))
     );
     let parameter = changed(&s, at(&s, 0, "checking[year]"), "fee");
-    assert!(parameter.book().sources[0].text().contains("param fee"));
+    assert!(parameter.book().sources()[0].text().contains("param fee"));
     assert!(
-        parameter.book().sources[0]
+        parameter.book().sources()[0]
             .text()
             .contains("count fee[year] + checking")
     );
     assert!(
-        parameter.book().sources[0]
+        parameter.book().sources()[0]
             .text()
             .contains("account checking : bank")
     );
     assert_eq!(outputs(&s, false), outputs(&parameter, false));
     let global = changed(&s, at(&s, 0, "checking : bank"), "wallet");
-    assert!(global.book().sources[0].text().contains("param checking"));
+    assert!(global.book().sources()[0].text().contains("param checking"));
     assert!(
-        global.book().sources[0]
+        global.book().sources()[0]
             .text()
             .contains("count checking[year] + checking")
     );
@@ -139,20 +139,20 @@ fn scoped_tables_preserve_own_shadowing_and_ambiguity() {
     assert_eq!(outputs(&s, false), outputs(&own, false));
     let imported = changed(&s, at(&s, 1, "charge"), "fee");
     assert_eq!(outputs(&s, false), outputs(&imported, false));
-    assert!(imported.book().sources[1].text().contains("param fee"));
+    assert!(imported.book().sources()[1].text().contains("param fee"));
     assert!(
-        imported.book().sources[0]
+        imported.book().sources()[0]
             .text()
             .contains("count charge[year]")
     );
     let ambiguous = snapshot(vec![
-        s.book().sources[0].with_text(
-            s.book().sources[0]
+        s.book().sources()[0].with_text(
+            s.book().sources()[0]
                 .text()
                 .replace("param charge\n  2026 9 USD\n", ""),
         ),
-        s.book().sources[1].clone(),
-        s.book().sources[2].clone(),
+        s.book().sources()[1].clone(),
+        s.book().sources()[2].clone(),
     ]);
     let use_at = at(&ambiguous, 0, "charge[year]");
     assert_eq!(binding(&ambiguous, use_at), None);
@@ -191,9 +191,9 @@ fn caller_dependent_terms_and_shipped_tables_remain_conservative() {
     let s = simple("use us\naccount checking : bank\n");
     let shipped = s
         .book()
-        .parameters
+        .parameters()
         .values()
-        .find(|parameter| parameter.location.file as usize >= s.book().sources.len())
+        .find(|parameter| parameter.location.file as usize >= s.book().sources().len())
         .unwrap();
     let declaration = s
         .book()
@@ -221,7 +221,10 @@ fn imported_calls_and_source_operands_resolve_the_same_canonical_table() {
         ),
     ]);
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
-    let parameter = s.book().parameter_in(s.book().scopes[0], "charge").unwrap();
+    let parameter = s
+        .book()
+        .parameter_in(s.book().scopes()[0], "charge")
+        .unwrap();
     let old_name = s.book().text(parameter.name);
     assert!(old_name.ends_with("::charge"));
     for name in ["charge(year)", "charge[year]"] {
@@ -232,7 +235,7 @@ fn imported_calls_and_source_operands_resolve_the_same_canonical_table() {
     assert_eq!(outputs(&s, false), outputs(&n, false));
     assert!(
         n.book()
-            .parameters
+            .parameters()
             .values()
             .any(|p| n.book().text(p.name).ends_with("::fee"))
     );
@@ -254,7 +257,7 @@ fn parameter_row_keys_are_compared_by_identity_across_intern_order_changes() {
     assert_eq!(outputs(&s, false), outputs(&n, false));
     let rows = |s: &Snapshot| {
         s.book()
-            .parameters
+            .parameters()
             .values()
             .next()
             .unwrap()

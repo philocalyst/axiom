@@ -81,8 +81,8 @@ fn terminal_owner_order_matches_reference_and_signed_allocations_conserve() {
         "main.ax",
         "base USD\nentity me\nentity jordan\nentity pat\naccount shared\n  owner me, jordan, pat\n",
     )]);
-    let shared = book.names.get_in(Namespace::Value, "shared").unwrap();
-    let owners = book.ownership.owners_of(shared);
+    let shared = book.names().get_in(Namespace::Value, "shared").unwrap();
+    let owners = book.ownership().owners_of(shared);
     assert_eq!(
         owners
             .iter()
@@ -95,7 +95,7 @@ fn terminal_owner_order_matches_reference_and_signed_allocations_conserve() {
         let values: Vec<_> = owners
             .iter()
             .map(|o| {
-                book.ownership
+                book.ownership()
                     .scoped(shared, total, 2, |name| name == o.owner)
                     .unwrap()
             })
@@ -135,13 +135,13 @@ fn a_cycle_poisoning_financial_title_does_not_install_partial_ownership() {
         "base USD\nentity a\n  owner b\nentity b\n  owner a\nentity child\n  owner a\naccount shared\n  owner child\n",
     )]);
     assert!(
-        book.diagnostics
+        book.diagnostics()
             .iter()
             .any(|d| d.code == axiom_kernel::Code::Cycle)
     );
     for name in ["a", "b", "child", "shared"] {
-        let name = book.names.get_in(Namespace::Value, name).unwrap();
-        assert!(book.ownership.owners_of(name).is_empty());
+        let name = book.names().get_in(Namespace::Value, name).unwrap();
+        assert!(book.ownership().owners_of(name).is_empty());
     }
 }
 #[test]
@@ -187,12 +187,12 @@ fn financial_households_use_initial_members_while_legal_membership_stays_dated()
         );
     }
     let book = snapshot.book();
-    let me = book.names.get_in(Namespace::Value, "me").unwrap();
-    let shared = book.names.get_in(Namespace::Value, "shared").unwrap();
-    let old = book.names.get_in(Namespace::Value, "old-home").unwrap();
-    let new = book.names.get_in(Namespace::Value, "new-home").unwrap();
-    assert_eq!(book.governance.member(me, day("2026-01-02")), Some(old));
-    assert_eq!(book.governance.member(me, day("2026-01-04")), Some(new));
+    let me = book.names().get_in(Namespace::Value, "me").unwrap();
+    let shared = book.names().get_in(Namespace::Value, "shared").unwrap();
+    let old = book.names().get_in(Namespace::Value, "old-home").unwrap();
+    let new = book.names().get_in(Namespace::Value, "new-home").unwrap();
+    assert_eq!(book.governance().member(me, day("2026-01-02")), Some(old));
+    assert_eq!(book.governance().member(me, day("2026-01-04")), Some(new));
     assert!(book.contains(new, shared, day("2026-01-04")));
     assert!(!book.contains(old, shared, day("2026-01-04")));
 }
@@ -240,10 +240,10 @@ fn an_unrepresentable_nested_share_poisoning_is_reported_at_compilation() {
         "base USD\nentity me\nentity jordan\nentity a\n  owner me 0.00000001%, jordan 99.99999999%\nentity b\n  owner a 0.00000001%, jordan 99.99999999%\naccount shared\n  owner b\n",
     )]);
     assert!(
-        book.diagnostics
+        book.diagnostics()
             .iter()
             .any(|d| d.code == axiom_kernel::Code::Overflow)
     );
-    let shared = book.names.get_in(Namespace::Value, "shared").unwrap();
-    assert!(book.ownership.owners_of(shared).is_empty());
+    let shared = book.names().get_in(Namespace::Value, "shared").unwrap();
+    assert!(book.ownership().owners_of(shared).is_empty());
 }

@@ -23,15 +23,15 @@ fn clean(snapshot: &Snapshot) {
 }
 fn amount(snapshot: &Snapshot, account: &str) -> Money {
     snapshot.run().balance(
-        snapshot.book().names.get(account).unwrap(),
-        snapshot.book().base,
+        snapshot.book().names().get(account).unwrap(),
+        snapshot.book().base(),
         snapshot.at(),
     )
 }
 #[test]
 fn native_payments_reconcile_exactly_and_within_three_days_without_editing_sources() {
     let snapshot = book("2026-01-05 checking -> client 12 USD\n");
-    let source = snapshot.book().sources[0].text().to_owned();
+    let source = snapshot.book().sources()[0].text().to_owned();
     for day in ["2026-01-02", "2026-01-05", "2026-01-08"] {
         let result = preview(
             &snapshot,
@@ -50,7 +50,7 @@ fn native_payments_reconcile_exactly_and_within_three_days_without_editing_sourc
         );
         assert_eq!((result.added, result.duplicates), (1, 0));
     }
-    assert_eq!(snapshot.book().sources[0].text(), source);
+    assert_eq!(snapshot.book().sources()[0].text(), source);
 }
 #[test]
 fn exact_dates_reserve_their_motion_before_nearby_rows_in_either_input_order() {
@@ -243,7 +243,7 @@ fn unknown_authored_money_remains_unreconciled_and_explicit_zero_is_retained() {
         )
         .is_err()
     );
-    assert!(snapshot.book().sources[0].text().contains("? USD"));
+    assert!(snapshot.book().sources()[0].text().contains("? USD"));
     let zero = preview(
         &book(""),
         "2026-01-05,0,zero,false,zero,USD,checking,client\n",

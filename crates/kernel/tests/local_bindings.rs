@@ -6,7 +6,7 @@ fn snapshot(body: &str) -> Snapshot {
     )
 }
 fn at(s: &Snapshot, needle: &str, occurrence: usize) -> Location {
-    let text = s.book().sources[0].text();
+    let text = s.book().sources()[0].text();
     let start = text.match_indices(needle).nth(occurrence).unwrap().0 as u32;
     Location {
         file: 0,
@@ -23,7 +23,7 @@ fn binding(s: &Snapshot, needle: &str, occurrence: usize) -> Binding {
 }
 fn changed(s: &Snapshot, position: Location, name: &str) -> Snapshot {
     let edits = s.rename(position, name).unwrap();
-    let source = &s.book().sources[0];
+    let source = &s.book().sources()[0];
     let edits: Vec<_> = edits.into_iter().map(|edit| edit.edit).collect();
     Snapshot::new(
         vec![source.with_text(axiom_syntax::apply(source.text(), &edits).unwrap())],
@@ -50,7 +50,7 @@ fn local_origins_follow_ordered_initializers_and_reset_between_laws() {
     let s = snapshot(ORDERED);
     assert!(
         s.book()
-            .binding_declaration(Binding::Global(s.book().names.get("me").unwrap()))
+            .binding_declaration(Binding::Global(s.book().names().get("me").unwrap()))
             .is_none()
     );
     let first = binding(&s, "x =", 0);
@@ -63,11 +63,15 @@ fn local_origins_follow_ordered_initializers_and_reset_between_laws() {
     assert_eq!(binding(&s, "x as second", 0), second);
     assert_eq!(binding(&s, "x as third", 0), other);
     let n = changed(&s, at(&s, "x as first", 0), "delta");
-    assert!(n.book().sources[0].text().contains("let x = delta + 1 USD"));
-    assert!(n.book().sources[0].text().contains("count x as second"));
+    assert!(
+        n.book().sources()[0]
+            .text()
+            .contains("let x = delta + 1 USD")
+    );
+    assert!(n.book().sources()[0].text().contains("count x as second"));
     for (line, expected) in [("first", 1), ("second", 2), ("third", 3)] {
-        let a = s.book().names.get(line).unwrap();
-        let b = n.book().names.get(line).unwrap();
+        let a = s.book().names().get(line).unwrap();
+        let b = n.book().names().get(line).unwrap();
         assert_eq!(s.run().counted(a, 2026), Some(Money::from(expected)));
         assert_eq!(n.run().counted(b, 2026), Some(Money::from(expected)));
     }
@@ -78,10 +82,10 @@ fn local_rename_proves_capture_instead_of_banning_reused_spellings() {
         "account cash : bank\n  law inspect\n    on in\n    let x = 1 USD\n    let y = x + 1 USD\n    count y as observed\n2026-01-01 cash <- client 1 USD\n",
     );
     let n = changed(&s, at(&s, "x =", 0), "y");
-    assert!(n.book().sources[0].text().contains("let y = y + 1 USD"));
+    assert!(n.book().sources()[0].text().contains("let y = y + 1 USD"));
     assert_eq!(
         n.run()
-            .counted(n.book().names.get("observed").unwrap(), 2026),
+            .counted(n.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(2))
     );
     let s = snapshot(
@@ -103,13 +107,13 @@ fn receiver_uses_have_local_identity_and_exact_identifier_spans() {
     let cursor = at(&s, "wallet.balance", 0);
     let r = s.book().reference_at(0, cursor.span.start).unwrap();
     assert_eq!(
-        &s.book().sources[0].text()[r.location.span.range()],
+        &s.book().sources()[0].text()[r.location.span.range()],
         "wallet"
     );
     assert_eq!(r.binding(), Some(binding(&s, "wallet =", 0)));
     let n = changed(&s, cursor, "pocket");
     assert!(
-        n.book().sources[0]
+        n.book().sources()[0]
             .text()
             .contains("require pocket.balance")
     );
@@ -156,14 +160,14 @@ fn fixed_builtin_argument_roles_do_not_acquire_a_local_origin() {
         "account cash : bank\n  law inspect\n    on in\n    let observed = 1 USD\n    let in = 2 USD\n    count amount as observed\n    require tally(observed) == amount\n    require total(in, month) == amount\n2026-01-01 cash <- client 5 USD\n",
     );
     let n = changed(&s, at(&s, "observed =", 0), "alias");
-    assert!(n.book().sources[0].text().contains("tally(observed)"));
+    assert!(n.book().sources()[0].text().contains("tally(observed)"));
     let n = changed(&s, at(&s, "in =", 0), "incoming");
-    assert!(n.book().sources[0].text().contains("total(in, month)"));
+    assert!(n.book().sources()[0].text().contains("total(in, month)"));
     for snapshot in [&s, &n] {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get("observed").unwrap(), 2026),
+                .counted(snapshot.book().names().get("observed").unwrap(), 2026),
             Some(Money::from(5))
         );
         assert_eq!(snapshot.run().diagnostics.len(), 2);
@@ -181,14 +185,14 @@ fn empty_tally_labels_remain_literal_when_a_local_adopts_their_spelling() {
     let s = snapshot(
         "account cash : bank\n  law inspect\n    on in\n    let x = 1 USD\n    require tally(vacant) == empty\n2026-01-01 cash <- client 5 USD\n",
     );
-    assert!(s.book().names.get("vacant").is_some());
+    assert!(s.book().names().get("vacant").is_some());
     let n = changed(&s, at(&s, "x =", 0), "vacant");
-    assert!(n.book().sources[0].text().contains("tally(vacant)"));
+    assert!(n.book().sources()[0].text().contains("tally(vacant)"));
     for snapshot in [&s, &n] {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get("vacant").unwrap(), 2026),
+                .counted(snapshot.book().names().get("vacant").unwrap(), 2026),
             Some(Money::ZERO)
         );
         assert!(
@@ -221,7 +225,7 @@ fn fixed_tally_and_total_arguments_ignore_same_spelled_locals_at_runtime() {
             assert_eq!(
                 snapshot
                     .run()
-                    .counted(snapshot.book().names.get("observed").unwrap(), 2026),
+                    .counted(snapshot.book().names().get("observed").unwrap(), 2026),
                 Some(Money::from(5))
             );
         }

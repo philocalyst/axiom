@@ -16,8 +16,8 @@ fn declared_custody_uses_the_shared_partial_address_resolver() {
     );
     assert_eq!(
         snapshot.run().balance(
-            snapshot.book().names.get("me/acme/jar").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("me/acme/jar").unwrap(),
+            snapshot.book().base(),
             snapshot.at(),
         ),
         Money::from(60)
@@ -40,8 +40,8 @@ fn snapshot(lines: &str) -> Snapshot {
 fn balance(snapshot: &Snapshot, account: &str, value: i32) {
     assert_eq!(
         snapshot.run().balance(
-            snapshot.book().names.get(account).unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get(account).unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         Money::from(value)
@@ -57,8 +57,8 @@ fn tied(snapshot: &Snapshot, account: &str, entity: &str) -> Money {
                 .key
                 .place
                 .label()
-                == book.names.get(account).unwrap()
-                && run.parcels.tie[at] == book.names.get(entity).unwrap()
+                == book.names().get(account).unwrap()
+                && run.parcels.tie[at] == book.names().get(entity).unwrap()
         })
         .map(|at| run.parcels.quantity[at])
         .sum()
@@ -80,7 +80,10 @@ fn explicit_source_selects_its_own_parcels_and_preserves_other_envelopes() {
         assert_eq!(tied(&s, "savings", "other"), Money::from(300));
         let post = s.run().postings.last().unwrap();
         assert_eq!(s.book().text(post.from.label()), "savings");
-        assert_eq!(s.book().text(s.book().events.last().unwrap().from), "fund");
+        assert_eq!(
+            s.book().text(s.book().events().last().unwrap().from),
+            "fund"
+        );
     }
 }
 #[test]
@@ -100,11 +103,11 @@ fn via_chooses_one_custody_account_and_internal_transfers_keep_the_tie() {
         .parcels
         .live()
         .find(|&at| {
-            s.run().parcels.tie[at] == s.book().names.get("fund").unwrap()
+            s.run().parcels.tie[at] == s.book().names().get("fund").unwrap()
                 && s.run().positions[s.run().parcels.position[at] as usize]
                     .key
                     .place
-                    == axiom_kernel::ledger::Place::Account(s.book().names.get("second").unwrap())
+                    == axiom_kernel::ledger::Place::Account(s.book().names().get("second").unwrap())
         })
         .unwrap();
     assert_eq!(s.run().parcels.acquired[at], "2026-01-02".parse().unwrap());
@@ -159,8 +162,8 @@ fn mixed_units_do_not_cross_relieve_and_laws_see_physical_custody() {
     balance(&s, "savings", 500);
     assert_eq!(
         s.run().balance(
-            s.book().names.get("savings").unwrap(),
-            s.book().names.get("EUR").unwrap(),
+            s.book().names().get("savings").unwrap(),
+            s.book().names().get("EUR").unwrap(),
             s.at()
         ),
         Money::from(50)
@@ -227,7 +230,7 @@ fn envelope_shortfalls_are_plain_custody_debt_and_receipts_retire_them() {
                 "entity client\n{extra}2026-01-04 fund -> vendor 250 USD ^pay\n{repayment}"
             ));
             let run = s.run();
-            let savings = s.book().names.get("savings").unwrap();
+            let savings = s.book().names().get("savings").unwrap();
             let parcels: Money = run
                 .parcels
                 .live()
@@ -299,7 +302,7 @@ fn positive_tied_inventory_can_exceed_net_custody_and_all_excludes_plain_debt() 
                 .filter(|&at| s.run().parcels.position[at] as usize == p)
                 .map(|at| s.run().parcels.quantity[at])
                 .sum();
-            if position.key.place.label() == s.book().names.get("savings").unwrap() {
+            if position.key.place.label() == s.book().names().get("savings").unwrap() {
                 assert_eq!(parcels, position.balance);
             }
         }
@@ -313,7 +316,7 @@ fn a_tied_receipt_keeps_its_parcels_and_the_existing_plain_debt() {
     balance(&s, "savings", 350);
     assert_eq!(tied(&s, "savings", "fund"), Money::from(100));
     assert_eq!(tied(&s, "savings", "other"), Money::from(300));
-    let savings = s.book().names.get("savings").unwrap();
+    let savings = s.book().names().get("savings").unwrap();
     let plain: Money = s
         .run()
         .parcels
@@ -464,7 +467,7 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                     Money::from(held)
                 );
                 for name in ["cash", "savings"] {
-                    let account = s.book().names.get(name).unwrap();
+                    let account = s.book().names().get(name).unwrap();
                     let cash: Money = s
                         .run()
                         .positions
@@ -482,7 +485,7 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                         .fold((cash, cash), |(q, b), lot| {
                             (q + lot.quantity, b + lot.basis)
                         });
-                    assert_eq!(quantity, s.run().balance(account, s.book().base, s.at()));
+                    assert_eq!(quantity, s.run().balance(account, s.book().base(), s.at()));
                     assert_eq!(basis, quantity);
                 }
                 let mut parcels: Vec<_> = s

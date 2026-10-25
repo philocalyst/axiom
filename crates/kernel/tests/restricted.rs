@@ -10,7 +10,7 @@ fn snapshot(source: &str) -> Snapshot {
     )
 }
 fn remaining(snapshot: &Snapshot, subject: &str) -> Money {
-    let subject = snapshot.book().names.get(subject).unwrap();
+    let subject = snapshot.book().names().get(subject).unwrap();
     snapshot
         .run()
         .parcels
@@ -50,7 +50,7 @@ opening 2026-01-01
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("funded").unwrap(), 2026),
+            .counted(snapshot.book().names().get("funded").unwrap(), 2026),
         Some(money("100"))
     );
     assert_eq!(
@@ -91,7 +91,7 @@ account checking : bank
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("funded").unwrap(), 2026),
+            .counted(snapshot.book().names().get("funded").unwrap(), 2026),
         Some(money("25"))
     );
 }
@@ -123,7 +123,7 @@ opening 2026-01-01
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("evaluated").unwrap(), 2026),
+            .counted(snapshot.book().names().get("evaluated").unwrap(), 2026),
         Some(Money::ZERO)
     );
     assert!(snapshot.run().effects.is_empty());
@@ -151,7 +151,7 @@ account savings : bank
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("left").unwrap(), 2026),
+            .counted(snapshot.book().names().get("left").unwrap(), 2026),
         Some(money("85"))
     );
 }
@@ -175,11 +175,11 @@ opening 2026-01-01
         "{:#?}",
         snapshot.run().diagnostics
     );
-    let business = snapshot.book().names.get("business").unwrap();
+    let business = snapshot.book().names().get("business").unwrap();
     assert_eq!(
         snapshot
             .run()
-            .balance(business, snapshot.book().base, snapshot.at()),
+            .balance(business, snapshot.book().base(), snapshot.at()),
         money("600")
     );
     assert!(

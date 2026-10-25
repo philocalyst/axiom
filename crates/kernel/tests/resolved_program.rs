@@ -12,7 +12,7 @@ fn sparse_program_borrows_originals_and_shares_only_solved_operands() {
     let at = "2026-01-31".parse().unwrap();
     let (program, diagnostics) = resolve_program(&book, at).unwrap();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    assert_eq!(program.len(), book.events.len());
+    assert_eq!(program.len(), book.events().len());
     assert_eq!(program.solved().len(), 2);
     let indices: Vec<_> = program
         .solved()
@@ -23,7 +23,7 @@ fn sparse_program_borrows_originals_and_shares_only_solved_operands() {
         .collect();
     assert!(indices.windows(2).all(|w| w[0] < w[1]));
     let cloned = program.clone();
-    for (i, original) in book.events.iter().enumerate() {
+    for (i, original) in book.events().iter().enumerate() {
         let event = program.get(i).unwrap();
         if indices.contains(&i) {
             assert!(event.unknown.is_empty());
@@ -42,8 +42,8 @@ fn sparse_program_borrows_originals_and_shares_only_solved_operands() {
             original.codes.iter().copied().collect::<Vec<_>>()
         );
     }
-    for first in 0..=book.events.len() {
-        for end in first..=book.events.len() {
+    for first in 0..=book.events().len() {
+        for end in first..=book.events().len() {
             let events = program.iter_range(first..end);
             assert_eq!(events.len(), end - first);
             assert_eq!(
@@ -59,7 +59,7 @@ fn sparse_program_borrows_originals_and_shares_only_solved_operands() {
             );
         }
     }
-    assert!(program.get(book.events.len()).is_none());
+    assert!(program.get(book.events().len()).is_none());
     let (owned, old_diagnostics) = resolve(&book, at).unwrap();
     assert_eq!(
         format!("{owned:?}"),
@@ -69,7 +69,13 @@ fn sparse_program_borrows_originals_and_shares_only_solved_operands() {
         serde_json::to_value(diagnostics).unwrap(),
         serde_json::to_value(old_diagnostics).unwrap()
     );
-    assert!(book.events.iter().filter(|e| !e.unknown.is_empty()).count() == 3);
+    assert!(
+        book.events()
+            .iter()
+            .filter(|e| !e.unknown.is_empty())
+            .count()
+            == 3
+    );
 }
 #[test]
 fn unresolved_holes_remain_original_unknown_events() {
@@ -81,7 +87,7 @@ fn unresolved_holes_remain_original_unknown_events() {
     assert!(!diagnostics.is_empty());
     assert_eq!(program.solved().len(), 0);
     for (i, event) in program.iter().enumerate() {
-        assert!(std::ptr::eq(&*event, &book.events[i]));
+        assert!(std::ptr::eq(&*event, &book.events()[i]));
     }
     assert!(!program.get(0).unwrap().unknown.is_empty());
     let (events, owned_diagnostics) = resolve(&book, "2026-01-31".parse().unwrap()).unwrap();
@@ -104,15 +110,15 @@ fn partially_solved_units_keep_failed_holes_unmodified() {
     let solved = program.solved().next().unwrap();
     assert_eq!(solved.quantity.value, axiom_kernel::Money::from(100));
     let index = book
-        .events
+        .events()
         .iter()
         .position(|e| {
-            !e.unknown.is_empty() && e.quantity.unwrap().unit == book.names.get("EUR").unwrap()
+            !e.unknown.is_empty() && e.quantity.unwrap().unit == book.names().get("EUR").unwrap()
         })
         .unwrap();
     assert!(std::ptr::eq(
         &*program.get(index).unwrap(),
-        &book.events[index]
+        &book.events()[index]
     ));
     assert!(!program.get(index).unwrap().unknown.is_empty());
 }
@@ -132,5 +138,5 @@ fn a_proven_zero_is_distinct_from_an_unresolved_placeholder() {
     let event = program.get(id.index()).unwrap();
     assert!(event.unknown.is_empty());
     assert_eq!(value.quantity.value, axiom_kernel::Money::ZERO);
-    assert!(!book.events[id.index()].unknown.is_empty());
+    assert!(!book.events()[id.index()].unknown.is_empty());
 }

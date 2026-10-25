@@ -44,7 +44,7 @@ fn named_creditor_has_a_claim_title_without_a_cash_role() {
         "2026-01-02 client owes studio 100 USD #work ^bill\n2026-01-03 client -> studio 10 USD #work\n",
     );
     let book = snapshot.book();
-    let studio = book.names.get("studio").unwrap();
+    let studio = book.names().get("studio").unwrap();
     assert!(!book.owned(studio));
     let claim = &snapshot.run().claims[0];
     assert_eq!(claim.source.attribution.owner, studio);
@@ -75,7 +75,7 @@ fn a_declared_holding_allows_receipts_to_settle_the_same_title() {
         "2026-01-02 client owes studio 100 USD #work ^bill\n2026-01-03 client -> studio 10 USD #work\n",
     );
     let book = snapshot.book();
-    let studio = book.names.get("studio").unwrap();
+    let studio = book.names().get("studio").unwrap();
     assert!(book.owned(studio));
     assert_eq!(snapshot.run().claims[0].source.attribution.owner, studio);
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_declared_holding_allows_receipts_to_settle_the_same_title() {
         Money::from(90)
     );
     assert_eq!(
-        snapshot.run().balance(studio, book.base, snapshot.at()),
+        snapshot.run().balance(studio, book.base(), snapshot.at()),
         Money::from(10)
     );
     assert_eq!(sum(&snapshot, None, "2026-01-04"), Money::from(100));
@@ -154,8 +154,8 @@ fn entity_title_registers_its_named_parent_not_a_transitive_cash_role() {
         "2026-01-02 client owes studio 100 USD #work ^bill\n",
     );
     let book = snapshot.book();
-    assert!(book.owned(book.names.get("studio").unwrap()));
-    assert!(!book.owned(book.names.get("wrapper").unwrap()));
+    assert!(book.owned(book.names().get("studio").unwrap()));
+    assert!(!book.owned(book.names().get("wrapper").unwrap()));
 }
 #[test]
 fn sole_financial_title_does_not_create_cash_or_settle_an_outside_receipt() {
@@ -172,7 +172,7 @@ fn sole_financial_title_does_not_create_cash_or_settle_an_outside_receipt() {
         snapshot.run().diagnostics
     );
     let book = snapshot.book();
-    assert!(!book.owned(book.names.get("studio").unwrap()));
+    assert!(!book.owned(book.names().get("studio").unwrap()));
     assert_eq!(
         snapshot.run().claims[0].remaining(snapshot.run()),
         Money::from(100)

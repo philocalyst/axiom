@@ -21,7 +21,7 @@ fn nested_reparation_uses_ordered_locals_and_its_own_source_location() {
     assert_eq!(snapshot.run().effects.len(), 1);
     assert_eq!(effect.quantity.value, Money::from(3));
     assert_eq!(snapshot.book().text(effect.purpose), "auditfirst");
-    let law = &snapshot.book().rules[0];
+    let law = &snapshot.book().rules()[0];
     let Instruction::Check { otherwise, .. } = &law.steps[1].kind else {
         panic!("expected the compiled require");
     };
@@ -97,7 +97,7 @@ fn nested_count_is_an_existing_effect_and_keeps_following_steps() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get(name).unwrap(), 2026),
+                .counted(snapshot.book().names().get(name).unwrap(), 2026),
             Some(Money::from(expected)),
         );
     }
@@ -114,7 +114,7 @@ fn child_syntax_and_message_boundaries_match_require_grammar() {
         assert!(
             snapshot
                 .book()
-                .diagnostics
+                .diagnostics()
                 .iter()
                 .any(|diagnostic| diagnostic.code == Code::Syntax)
         );

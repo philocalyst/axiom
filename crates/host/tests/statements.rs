@@ -110,7 +110,7 @@ fn declared_tag_paths_share_the_normalizer_and_preserve_optional_facts() {
     );
     assert!(imported.text.contains("checking -> client (12.50 USD)"));
     assert_eq!(
-        book.preview("bank.ax", &imported.text).book().events[0].mode,
+        book.preview("bank.ax", &imported.text).book().events()[0].mode,
         Mode::Pending
     );
 }
@@ -550,7 +550,7 @@ fn identity_map_keeps_memo_enrichment_but_rejects_conflicting_batch_money() {
     assert_eq!(imported.records.len(), 2);
     assert_eq!(imported.records.get(1).unwrap().memo, "enriched memo");
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("book.ax"), book.book().sources[0].text()).unwrap();
+    std::fs::write(dir.path().join("book.ax"), book.book().sources()[0].text()).unwrap();
     let journal = dir.path().join("journal.ax");
     let input = dir.path().join("bank.csv");
     for changed in [

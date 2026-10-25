@@ -32,9 +32,9 @@ fn values(table: &axiom_kernel::query::Table<'_>, row: usize) -> Vec<Money> {
 fn filed_returns_persist_without_making_money_or_tax_effects() {
     let snapshot = snapshot(SOURCE, "2026-01-31");
     let book = snapshot.book();
-    assert_eq!(book.filed.len(), 1);
-    assert_eq!(book.events.len(), 2);
-    let filed = &book.filed[0];
+    assert_eq!(book.filed().len(), 1);
+    assert_eq!(book.events().len(), 2);
+    let filed = &book.filed()[0];
     assert_eq!(filed.year, 2025);
     assert_eq!(book.text(filed.system), "@system/us");
     assert_eq!(book.text(filed.owner), "me");
@@ -113,7 +113,7 @@ fn inapplicable_checks_never_make_a_limit_reading() {
     let source = SOURCE.replace("    warn total", "    when false\n    warn total");
     let snapshot = snapshot(&source, "2026-01-31");
     assert!(snapshot.run().limits.keys().all(|(rule, _, _, _)| {
-        snapshot.book().text(snapshot.book().rules[*rule].name) != "ceiling"
+        snapshot.book().text(snapshot.book().rules()[*rule].name) != "ceiling"
     }));
     assert_eq!(limits(&snapshot, 2026).rows.len(), 1);
 }
@@ -125,7 +125,7 @@ fn filed_amounts_are_literal_and_a_bad_body_is_atomic() {
         );
         let snapshot = snapshot(&source, "2026-04-15");
         assert!(snapshot.run().has_errors(), "{amount}");
-        assert!(snapshot.book().filed.is_empty(), "{amount}");
+        assert!(snapshot.book().filed().is_empty(), "{amount}");
         assert!(snapshot.run().postings.is_empty());
     }
 }
@@ -137,7 +137,7 @@ fn unknown_on_tokens_do_not_create_post_rules() {
         );
         let snapshot = snapshot(&source, "2026-01-31");
         assert!(snapshot.run().has_errors());
-        assert!(snapshot.book().rules.is_empty());
+        assert!(snapshot.book().rules().is_empty());
         assert!(snapshot.run().effects.is_empty());
     }
 }
@@ -154,7 +154,7 @@ fn all_five_on_trigger_spellings_retain_their_typed_trigger() {
             &format!("law valid\n  on {name}\n  count 1 USD as seen\n"),
             "2026-01-31",
         );
-        assert_eq!(snapshot.book().rules[0].trigger, trigger);
+        assert_eq!(snapshot.book().rules()[0].trigger, trigger);
     }
 }
 
@@ -186,9 +186,9 @@ fn filed_notes_and_codes_are_accepted_without_new_tax_semantics() {
     let source = "use us\nbase USD\n2026-04-15 us filed 2025 ^return \"as sent\"\n  wages 124200 USD ^wages \"reported\"\n";
     let snapshot = snapshot(source, "2026-04-15");
     assert!(!snapshot.run().has_errors());
-    assert_eq!(snapshot.book().filed.len(), 1);
+    assert_eq!(snapshot.book().filed().len(), 1);
     assert_eq!(
-        snapshot.book().filed[0].lines[0].quantity.value,
+        snapshot.book().filed()[0].lines[0].quantity.value,
         Money::from(124200)
     );
     assert!(snapshot.run().effects.is_empty());
@@ -204,8 +204,8 @@ fn limit_witnesses_keep_the_actual_same_day_comparison() {
         "2026-01-31".parse().unwrap(),
     );
     let book = snapshot.book();
-    let usd = book.names.get("USD").unwrap();
-    let eur = book.names.get("EUR").unwrap();
+    let usd = book.names().get("USD").unwrap();
+    let eur = book.names().get("EUR").unwrap();
     assert_eq!(
         snapshot.run().convert(
             axiom_kernel::Quantity::new(Money::ONE, eur),

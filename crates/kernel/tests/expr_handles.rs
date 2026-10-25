@@ -35,29 +35,22 @@ impl Environment for CountEntries {
 }
 
 #[test]
-fn invalid_handles_preserve_source_and_fail_before_entering_an_environment() {
-    let mut book = compile(Vec::new());
+fn standalone_expressions_preserve_source_and_fail_before_entering_an_environment() {
     let env = CountEntries {
         entered: Cell::new(0),
         left: Cell::new(0),
     };
-    let invalid = book.compile_expression("(1 +)");
-    assert_eq!(book.expression_text(invalid), "(1 +)");
-    assert_eq!(
-        book.expression(invalid).evaluate(&env),
-        expr::evaluate("(1 +)", &env)
-    );
+    let invalid = expr::Expression::compile("(1 +)");
+    assert_eq!(invalid.source(), "(1 +)");
+    assert_eq!(invalid.evaluate(&env), expr::evaluate("(1 +)", &env));
     assert_eq!((env.entered.get(), env.left.get()), (0, 0));
     for text in [
         "false and missing > 0",
         "true or missing > 0",
         "if true then 7 else 1 / 0",
     ] {
-        let id = book.compile_expression(text);
-        assert_eq!(
-            book.expression(id).evaluate(&env),
-            expr::evaluate(text, &env)
-        );
+        let expression = expr::Expression::compile(text);
+        assert_eq!(expression.evaluate(&env), expr::evaluate(text, &env));
     }
     assert_eq!((env.entered.get(), env.left.get()), (6, 6));
 }
@@ -90,7 +83,7 @@ fn shared_property_and_parameter_programs_keep_the_callers_locals_and_scope() {
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get(name).unwrap(), 2026),
+                .counted(snapshot.book().names().get(name).unwrap(), 2026),
             Some(Money::from(expected))
         );
     }

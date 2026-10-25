@@ -223,18 +223,18 @@ fn claim_place_settlement_uses_the_same_claim_rows_and_leaves_no_cash_debt() {
             Money::ZERO
         );
         assert_eq!(counted(&snapshot, "receipts"), expected(&[(day, "300")]));
-        let checking = snapshot.book().names.get("checking").unwrap();
-        let owed = snapshot.book().names.get("owed").unwrap();
+        let checking = snapshot.book().names().get("checking").unwrap();
+        let owed = snapshot.book().names().get("owed").unwrap();
         assert_eq!(
             snapshot
                 .run()
-                .balance(checking, snapshot.book().base, snapshot.at()),
+                .balance(checking, snapshot.book().base(), snapshot.at()),
             Money::from(1300)
         );
         assert_eq!(
             snapshot
                 .run()
-                .balance(owed, snapshot.book().base, snapshot.at()),
+                .balance(owed, snapshot.book().base(), snapshot.at()),
             Money::ZERO
         );
         assert_eq!(
@@ -286,11 +286,11 @@ fn anonymous_opening_claims_and_all_share_the_canonical_inventory() {
             .iter()
             .all(|claim| claim.remaining(snapshot.run()).is_zero())
     );
-    let checking = snapshot.book().names.get("checking").unwrap();
+    let checking = snapshot.book().names().get("checking").unwrap();
     assert_eq!(
         snapshot
             .run()
-            .balance(checking, snapshot.book().base, snapshot.at()),
+            .balance(checking, snapshot.book().base(), snapshot.at()),
         Money::from(1400)
     );
     assert_eq!(

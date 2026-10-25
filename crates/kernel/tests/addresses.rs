@@ -12,7 +12,7 @@ fn snapshot(source: &str) -> Snapshot {
     )
 }
 fn symbol(book: &Book, name: &str) -> Sym {
-    book.names.get_in(Namespace::Value, name).unwrap()
+    book.names().get_in(Namespace::Value, name).unwrap()
 }
 fn clean(s: &Snapshot) {
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
@@ -33,10 +33,10 @@ fn address_words_supply_roles_and_omitted_leaf_kinds_without_changing_identity()
     assert_eq!(book.property(college, "beneficiary"), Some("riley"));
     let debt = symbol(book, "family/mortgage");
     assert!(book.is_debt(debt));
-    assert_eq!(s.run().balance(debt, book.base, s.at()), Money::from(-50));
+    assert_eq!(s.run().balance(debt, book.base(), s.at()), Money::from(-50));
     assert_eq!(book.resolve_name("me/fidelity/401k", None), Ok(Some(plan)));
     assert_eq!(book.text(plan), "me/acme/401k");
-    assert_eq!(book.names.text(symbol(book, "me/401k")), "me/401k");
+    assert_eq!(book.names().text(symbol(book, "me/401k")), "me/401k");
     let q = s.query(&Query {
         view: View::Register,
         target: Some("acme/fidelity/401k".into()),
@@ -51,10 +51,10 @@ fn address_words_supply_roles_and_omitted_leaf_kinds_without_changing_identity()
     assert_eq!(glob.title, "Balances");
     assert_eq!(glob.rows.len(), 1);
 
-    let source = &book.sources[0];
+    let source = &book.sources()[0];
     let alias = source.text().find("me/401k 100").unwrap() as u32;
     assert!(
-        book.references
+        book.references()
             .iter()
             .any(|r| r.location.span.start == alias + 3
                 && r.symbol() == Some(plan)
@@ -79,7 +79,7 @@ fn role_lines_and_ordinary_tree_paths_keep_their_own_meaning() {
     assert!(book.is_a(symbol(book, "assets/bank/checking"), "bank"));
     assert!(!book.is_debt(symbol(book, "me/mortgage")));
     assert_eq!(
-        book.text(book.definitions[&symbol(book, "family/unclassified")].kind),
+        book.text(book.definitions()[&symbol(book, "family/unclassified")].kind),
         "asset"
     ); // explicit colon beats leaf inference
     assert_eq!(
@@ -95,14 +95,14 @@ fn placement_never_guesses_and_insufficient_capacities_are_errors() {
         "account riley/401k\n  owner jordan\n",
     ] {
         let s = snapshot(source);
-        assert!(!s.book().diagnostics.is_empty(), "{source}");
+        assert!(!s.book().diagnostics().is_empty(), "{source}");
     }
     let s = snapshot("account riley/529-plan\n");
     let p = symbol(s.book(), "riley/529-plan");
     assert_eq!(s.book().property(p, "beneficiary"), None);
     assert!(
         s.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::AmbiguousName)
     );
@@ -117,16 +117,16 @@ fn dated_addresses_disambiguate_open_siblings_and_reject_unknown_words() {
     let jordan = symbol(book, "jordan/bluefin/401k");
     assert_eq!(
         book.resolve_name("^ticket/401k", None),
-        Ok(book.names.get_in(Namespace::Value, "^ticket/401k"))
+        Ok(book.names().get_in(Namespace::Value, "^ticket/401k"))
     );
     assert_eq!(
         book.resolve_name("401k", Some("2026-01-02".parse().unwrap())),
         Ok(Some(jordan))
     );
-    let source = book.sources[0].text();
+    let source = book.sources()[0].text();
     let at = source.find("-> 401k 1").unwrap() as u32 + 3;
     assert!(
-        book.references
+        book.references()
             .iter()
             .any(|reference| reference.location.span.start == at
                 && reference.symbol() == Some(jordan))
@@ -134,12 +134,12 @@ fn dated_addresses_disambiguate_open_siblings_and_reject_unknown_words() {
 
     let part_at = source.rfind("-> 401k 1").unwrap() as u32 + 3;
     assert!(
-        book.references
+        book.references()
             .iter()
             .any(|reference| reference.location.span.start == part_at
                 && reference.symbol() == Some(jordan))
     );
-    assert_eq!(s.run().balance(jordan, book.base, s.at()), Money::from(2));
+    assert_eq!(s.run().balance(jordan, book.base(), s.at()), Money::from(2));
     assert_eq!(
         book.resolve_name("401k", Some("2026-07-01".parse().unwrap())),
         Err(Code::AmbiguousName)
@@ -156,7 +156,7 @@ fn dated_addresses_disambiguate_open_siblings_and_reject_unknown_words() {
     assert!(
         unknown
             .book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::UnknownName)
     );
@@ -171,9 +171,9 @@ fn compiled_fields_compound_legs_and_forecasts_use_the_same_canonical_holding() 
     let book = short.book();
     let plan = symbol(book, "me/acme/401k");
     assert_eq!(
-        book.promises
+        book.promises()
             .streams(
-                book.promises
+                book.promises()
                     .iter()
                     .find(|p| book.text(p.name) == "save")
                     .unwrap()
@@ -188,17 +188,17 @@ fn compiled_fields_compound_legs_and_forecasts_use_the_same_canonical_holding() 
     assert_eq!(
         short
             .run()
-            .counted(book.names.get("observed").unwrap(), 2026),
+            .counted(book.names().get("observed").unwrap(), 2026),
         Some(Money::from(10))
     );
     assert_eq!(
         short
             .run()
-            .counted(book.names.get("negative-observed").unwrap(), 2026),
+            .counted(book.names().get("negative-observed").unwrap(), 2026),
         Some(Money::from(-10))
     );
     for s in [&short, &full] {
-        let observed = Snapshot::new(s.book().sources.clone(), "2026-01-31".parse().unwrap());
+        let observed = Snapshot::new(s.book().sources().to_vec(), "2026-01-31".parse().unwrap());
         let value = forecast(
             &observed,
             &Spec {
@@ -221,7 +221,7 @@ fn kind_names_precede_account_abbreviations_while_locals_still_shadow() {
     clean(&s);
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("observed").unwrap(), 2026),
+            .counted(s.book().names().get("observed").unwrap(), 2026),
         Some(Money::from(11))
     );
 }
@@ -245,7 +245,7 @@ fn owner_kind_restrictions_apply_to_both_placed_words_and_explicit_lines() {
         ));
         assert!(
             s.book()
-                .diagnostics
+                .diagnostics()
                 .iter()
                 .any(|d| d.code == Code::WrongKind)
         );
@@ -270,7 +270,7 @@ fn validated_roles_are_lexical_facts_and_dated_alias_overrides_keep_source_prece
         let p = symbol(b, full);
         assert_eq!(
             s.run()
-                .counted(b.names.get("dynamic-observed").unwrap(), 2026),
+                .counted(b.names().get("dynamic-observed").unwrap(), 2026),
             Some(Money::from(4))
         );
         for (date, expected) in [
@@ -292,7 +292,7 @@ fn invalid_address_windows_are_diagnosed_instead_of_becoming_unbounded() {
     let s = snapshot("account family/checking : bank\n  opened 2026-02-30\n");
     assert!(
         s.book()
-            .diagnostics
+            .diagnostics()
             .iter()
             .any(|d| d.code == Code::InvalidDate)
     );

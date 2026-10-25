@@ -73,7 +73,7 @@ fn csv_handles_quoted_newlines_and_is_idempotent() {
     let imported = sync::import_csv(&s, csv.as_bytes()).unwrap();
     assert_eq!(imported.added, 1);
     assert!(imported.text.contains("first\\nsecond"));
-    let mut sources = s.book().sources.clone();
+    let mut sources = s.book().sources().to_vec();
     sources.push(Source::new("bank.ax", imported.text));
     let next = Snapshot::new(sources, s.at());
     let again = sync::import_csv(&next, csv.as_bytes()).unwrap();

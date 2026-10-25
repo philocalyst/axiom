@@ -35,7 +35,7 @@ opening 2025-01-01
 ",
         "2025-06-01",
     );
-    let asset = snapshot.book().names.get("condo").unwrap();
+    let asset = snapshot.book().names().get("condo").unwrap();
     let parts: Vec<_> = snapshot.run().parts(asset).collect();
     assert_eq!(parts.len(), 2);
     assert_eq!(
@@ -51,8 +51,8 @@ opening 2025-01-01
     );
     assert_eq!(
         snapshot.run().balance(
-            snapshot.book().names.get("assets/checking").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("assets/checking").unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         money("4900")
@@ -93,7 +93,7 @@ opening 2025-01-01
 ",
         "2025-02-28",
     );
-    let asset = snapshot.book().names.get("condo").unwrap();
+    let asset = snapshot.book().names().get("condo").unwrap();
     assert_eq!(
         snapshot.run().balance(asset, asset, snapshot.at()),
         Money::ZERO
@@ -106,17 +106,17 @@ opening 2025-01-01
         (money("1000"), money("1500"), money("500"))
     );
     assert_eq!(gain.from, asset);
-    assert_eq!(gain.to, snapshot.book().names.get("checking").unwrap());
+    assert_eq!(gain.to, snapshot.book().names().get("checking").unwrap());
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("asset-gain").unwrap(), 2025),
+            .counted(snapshot.book().names().get("asset-gain").unwrap(), 2025),
         Some(money("500"))
     );
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("earned").unwrap(), 2025),
+            .counted(snapshot.book().names().get("earned").unwrap(), 2025),
         Some(money("500"))
     );
     assert_eq!(snapshot.run().postings.last().unwrap().gain, money("500"));
@@ -153,7 +153,7 @@ fn a_timed_law_consumes_each_components_basis_without_changing_original_cost() {
         &format!("{DEPRECIATING}2025-02-15 checking -> seller 120 USD #improvement of condo\n"),
         "2025-02-28",
     );
-    let asset = snapshot.book().names.get("condo").unwrap();
+    let asset = snapshot.book().names().get("condo").unwrap();
     assert_eq!(
         snapshot
             .run()
@@ -209,7 +209,7 @@ fn a_mid_month_sale_consumes_the_half_months_at_both_ends_before_gain() {
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("depreciation").unwrap(), 2025),
+            .counted(snapshot.book().names().get("depreciation").unwrap(), 2025),
         Some(money("100"))
     );
 }
@@ -233,7 +233,7 @@ fn an_asset_opening_starts_its_service_clock_and_a_program_reads_one_component_s
         assert_eq!(
             snapshot
                 .run()
-                .counted(snapshot.book().names.get(line).unwrap(), 2025),
+                .counted(snapshot.book().names().get(line).unwrap(), 2025),
             Some(money("2110"))
         );
     }
@@ -296,7 +296,7 @@ fn component_occasion_keeps_count_obligation_and_consumption_attribution_togethe
     assert_eq!(
         snapshot
             .run()
-            .counted(snapshot.book().names.get("depreciable").unwrap(), 2025),
+            .counted(snapshot.book().names().get("depreciable").unwrap(), 2025),
         Some(money("2110"))
     );
     let causes: std::collections::BTreeSet<_> = snapshot
@@ -376,7 +376,7 @@ opening 2025-01-01
 ",
         "2025-01-31",
     );
-    let asset = snapshot.book().names.get("condo").unwrap();
+    let asset = snapshot.book().names().get("condo").unwrap();
     assert_eq!(snapshot.run().parts(asset).count(), 1);
     assert_eq!(
         snapshot.run().balance(asset, asset, snapshot.at()),
@@ -386,8 +386,8 @@ opening 2025-01-01
     assert!(snapshot.run().realizations.is_empty());
     assert_eq!(
         snapshot.run().balance(
-            snapshot.book().names.get("b").unwrap(),
-            snapshot.book().base,
+            snapshot.book().names().get("b").unwrap(),
+            snapshot.book().base(),
             snapshot.at()
         ),
         money("2900")

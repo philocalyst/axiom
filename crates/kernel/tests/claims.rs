@@ -46,12 +46,12 @@ opening 2026-01-01
     assert_eq!(book.book().text(off.description), "not collected");
     assert_eq!(
         book.run()
-            .counted(book.book().names.get("received").unwrap(), 2026),
+            .counted(book.book().names().get("received").unwrap(), 2026),
         Some(money("100"))
     );
-    let checking = book.book().names.get("checking").unwrap();
+    let checking = book.book().names().get("checking").unwrap();
     assert_eq!(
-        book.run().balance(checking, book.book().base, book.at()),
+        book.run().balance(checking, book.book().base(), book.at()),
         money("1100")
     );
     let explanation = book.query(&Query {
@@ -91,8 +91,8 @@ fn repeating_a_write_off_reports_that_nothing_remains_without_moving_cash() {
     assert_eq!(book.run().claims[0].remaining(book.run()), Money::ZERO);
     assert_eq!(
         book.run().balance(
-            book.book().names.get("checking").unwrap(),
-            book.book().base,
+            book.book().names().get("checking").unwrap(),
+            book.book().base(),
             book.at()
         ),
         Money::ZERO
@@ -177,9 +177,9 @@ opening 2026-01-01
             .sum();
         assert_eq!(total, money(expected), "{date}");
     }
-    let checking = book.book().names.get("checking").unwrap();
+    let checking = book.book().names().get("checking").unwrap();
     assert_eq!(
-        book.run().balance(checking, book.book().base, book.at()),
+        book.run().balance(checking, book.book().base(), book.at()),
         money("1100")
     );
     assert_eq!(
@@ -347,7 +347,7 @@ opening 2026-01-01
     );
     for (line, value) in [("wealth", "1250"), ("cash", "1100")] {
         assert_eq!(
-            run.counted(snapshot.book().names.get(line).unwrap(), 2026),
+            run.counted(snapshot.book().names().get(line).unwrap(), 2026),
             Some(money(value))
         );
     }
@@ -457,7 +457,7 @@ opening 2026-01-01
     for (date, alice, bob) in [("2026-01-05", "60", "40"), ("2026-01-15", "20", "80")] {
         let day = date.parse().unwrap();
         for (owner, expected) in [("alice", alice), ("bob", bob)] {
-            let owner = snapshot.book().names.get(owner).unwrap();
+            let owner = snapshot.book().names().get(owner).unwrap();
             let holdings = snapshot
                 .run()
                 .holdings_at(snapshot.book(), day)

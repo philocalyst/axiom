@@ -13,7 +13,7 @@ fn clean(s: &Snapshot) {
 }
 fn loan(s: &Snapshot) -> Sym {
     s.book()
-        .names
+        .names()
         .get_in(Namespace::Contract, "home-loan")
         .unwrap()
 }
@@ -21,14 +21,14 @@ fn balances(s: &Snapshot, cash: &str, debt: &str) {
     clean(s);
     assert_eq!(
         s.run().balance(
-            s.book().names.get("checking").unwrap(),
-            s.book().base,
+            s.book().names().get("checking").unwrap(),
+            s.book().base(),
             s.at()
         ),
         money(cash)
     );
     assert_eq!(
-        s.run().balance(loan(s), s.book().base, s.at()),
+        s.run().balance(loan(s), s.book().base(), s.at()),
         -money(debt)
     );
 }
@@ -175,7 +175,7 @@ fn parameter_rows_use_full_dates_and_stable_same_day_restatements() {
     clean(&s);
     assert_eq!(
         s.run()
-            .counted(s.book().names.get("selected").unwrap(), 2026),
+            .counted(s.book().names().get("selected").unwrap(), 2026),
         Some(money("4"))
     );
 }

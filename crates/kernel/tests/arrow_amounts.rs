@@ -8,8 +8,8 @@ fn book(text: &str) -> Snapshot {
 }
 fn balance(s: &Snapshot) -> Money {
     s.run().balance(
-        s.book().names.get("checking").unwrap(),
-        s.book().base,
+        s.book().names().get("checking").unwrap(),
+        s.book().base(),
         s.at(),
     )
 }

@@ -87,17 +87,18 @@ fn main() {
         "account checking : bank\naccount savings : bank\nparam brackets\n  2026 single 0 USD 10% | 100 USD 20% | 200 USD 30%\n2026-01-02 checking -> shop 100 USD ^purchase ^receipt ^bank-id\n  25 USD #groceries\n  + 5 USD #fees\n",
     )]);
     assert!(
-        compiled.diagnostics.is_empty(),
+        compiled.diagnostics().is_empty(),
         "{:?}",
-        compiled.diagnostics
+        compiled.diagnostics()
     );
-    let event = &compiled.events[0];
+    let event = &compiled.events()[0];
     measure("100000_multicode_event_clones", || {
         for _ in 0..100000 {
             black_box(black_box(event).clone());
         }
     });
-    let ParameterValue::Schedule(schedule) = &compiled.parameters.values().next().unwrap().rows[0]
+    let ParameterValue::Schedule(schedule) =
+        &compiled.parameters().values().next().unwrap().rows[0]
     else {
         unreachable!()
     };
@@ -112,7 +113,7 @@ fn main() {
     measure("100000_conserved_flow_bindings", || {
         for _ in 0..100000 {
             black_box(
-                compiled.flows[id as usize]
+                compiled.flows()[id as usize]
                     .bind(
                         black_box(event),
                         &compiled,
@@ -123,15 +124,15 @@ fn main() {
                                 available: Money::from(1000),
                             })
                         },
-                        |_| Some(compiled.base),
+                        |_| Some(compiled.base()),
                         |expression, _| {
                             compiled
                                 .expression(expression)
                                 .evaluate(&expr::Constant(&compiled))
                                 .and_then(|value| {
                                     value.quantity(
-                                        compiled.base,
-                                        compiled.precision(compiled.base) as u8,
+                                        compiled.base(),
+                                        compiled.precision(compiled.base()) as u8,
                                     )
                                 })
                                 .map_err(|_| {
