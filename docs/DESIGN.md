@@ -64,7 +64,7 @@ Expected loan support is a finite immutable amortization program. Funding, recon
 
 Forecasts add events to the same fold. Historical journals share immutable prefixes; each worker reuses transactional suffix storage. Randomness chooses exact historical samples and deterministic path identities. Identical paths carry a multiplicity instead of executing repeatedly. Native Rayon workers evaluate independent paths; no causal fold is reordered. SIMD summarizes floating-point statistical bands, while monetary arithmetic remains exact decimal/rational arithmetic.
 
-The current forecast planner still materializes and sorts scheduled events eagerly, and habit coverage/termination policies need further consolidation. Lazy per-stream producers and broader live-state forecast equivalence remain structural work, not established performance wins.
+The forecast planner retains one calendar cursor per contractual or inferred stream and merges their next dates. It materializes each event on demand, preserving written-keep exclusions, source order and draw identities. Borrowed overlays and generated projections implement the same preparation/execution interface: the first projected date still establishes calendar closings, while ordinary overlays retain complete payment-control dependencies. Workers reset cursor buffers through `clone_from` and rewind the existing transactional suffix. Calendar traversal retains one active forward iterator instead of nested front/back flatten slots. Broader habit coverage/termination, statistical policy and live-state forecasting remain unfinished; [the scheduler proof](spikes/lazy-forecast.md) establishes equivalence with the preceding implementation.
 
 ## Numeric and host boundaries
 

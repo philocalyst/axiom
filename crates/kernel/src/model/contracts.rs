@@ -308,6 +308,26 @@ impl<'a> IntoIterator for &'a Contracts {
     }
 }
 
+/// Only one forward calendar is active. A generic double-ended flatten would
+/// retain front and back iterators at every nesting level, although schedules
+/// are consumed in chronological order only.
+#[derive(Clone)]
+enum ContractDays<'a, I> {
+    Loan(slice::Iter<'a, crate::ledger::LoanEntry>),
+    Calendar(I),
+}
+impl<I: Iterator<Item = Day>> Iterator for ContractDays<'_, I> {
+    type Item = Day;
+    fn next(&mut self) -> Option<Day> {
+        match self {
+            Self::Loan(entries) => entries
+                .find(|entry| matches!(entry.kind, crate::ledger::LoanEntryKind::Pay(_)))
+                .map(|entry| entry.day),
+            Self::Calendar(days) => days.next(),
+        }
+    }
+}
+
 impl Book {
     pub fn stream(&self, id: StreamId) -> &Stream {
         self.promises.stream(id)
@@ -333,50 +353,53 @@ impl Book {
         stream: &'a Stream,
         from: Day,
         until: Day,
-    ) -> impl Iterator<Item = Day> + 'a {
+    ) -> impl Iterator<Item = Day> + Clone + 'a {
         let contract = self.stream_contract(stream);
         let from = from.max(contract.start);
         let until = until.min(contract.end);
         let valid = self.valid_stream(stream);
-        self.property_segments(contract.name, "active", from, until)
-            .filter(move |(_, _, v)| valid && !v.is_some_and(|v| v.inactive(self)))
-            .flat_map(move |(from, until, _)| {
-                calendar_days(
+        let mut segments = self
+            .property_segments(contract.name, "active", from, until)
+            .filter(move |(_, _, value)| valid && !value.is_some_and(|value| value.inactive(self)));
+        let mut current: Option<Occurrences<'a>> = None;
+        std::iter::from_fn(move || {
+            loop {
+                if let Some(day) = current.as_mut().and_then(Iterator::next) {
+                    return Some(day);
+                }
+                let (from, until, _) = segments.next()?;
+                current = Some(calendar_days(
                     stream.cadence,
                     self.promises.on(stream),
                     contract.start,
                     from,
                     until,
-                )
-            })
+                ));
+            }
+        })
     }
     pub fn occurrence_days<'a>(
         &'a self,
         stream: &'a Stream,
         from: Day,
         until: Day,
-    ) -> impl Iterator<Item = Day> + 'a {
+    ) -> impl Iterator<Item = Day> + Clone + 'a {
         let schedule = (stream.kind == StreamKind::Regular)
             .then(|| self.loan_schedule(stream.contract))
             .flatten();
-        let valid = self.valid_stream(stream);
-        schedule
-            .into_iter()
-            .flat_map(move |s| {
-                s.entries_in(from..=until)
-                    .iter()
-                    .filter(|e| matches!(e.kind, crate::ledger::LoanEntryKind::Pay(_)))
-                    .map(|e| e.day)
-            })
-            .chain(
-                schedule
-                    .is_none()
-                    .then_some(())
-                    .into_iter()
-                    .flat_map(move |_| self.scheduled_days(stream, from, until)),
-            )
-            .filter(move |_| valid)
+        match schedule {
+            Some(schedule) => {
+                let entries = if self.valid_stream(stream) {
+                    schedule.entries_in(from..=until)
+                } else {
+                    &[]
+                };
+                ContractDays::Loan(entries.iter())
+            }
+            None => ContractDays::Calendar(self.scheduled_days(stream, from, until)),
+        }
     }
+
     pub fn stream_reach(&self, stream: &Stream) -> i64 {
         self.stream_policy(stream).grace.map_or_else(
             || match stream.cadence {

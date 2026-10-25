@@ -1,7 +1,7 @@
 //! Forecasting is additional events evaluated by the same ledger. Randomness
 //! chooses exact historical amounts; it never changes decimal arithmetic.
 use crate::{
-    ledger::{Continuation, Run, evaluate_events},
+    ledger::{Continuation, Projection, Run, evaluate_events},
     model::*,
     scalar::{Day, Money, Quantity},
     session::Snapshot,
@@ -126,6 +126,8 @@ pub const fn mix(mut state: u64) -> u64 {
     state = (state ^ (state >> 27)).wrapping_mul(0x94d049bb133111eb);
     state ^ (state >> 31)
 }
+mod schedule;
+
 struct Planned {
     event: Event,
     draw: Option<(usize, u64)>,
@@ -137,7 +139,7 @@ struct PathGroups {
     members: Vec<usize>,
 }
 fn path_groups(
-    program: &[Planned],
+    program: impl Iterator<Item = (usize, u64)> + Clone,
     streams: &[Stream],
     paths: u32,
     seed: u64,
@@ -152,8 +154,7 @@ fn path_groups(
         })
         .collect();
     let draws = || {
-        program.iter().filter_map(|plan| {
-            let (stream, ordinal) = plan.draw?;
+        program.clone().filter_map(|(stream, ordinal)| {
             varying[stream].then_some((stream, ordinal, streams[stream].samples.len()))
         })
     };
@@ -181,6 +182,7 @@ fn path_groups(
     }
     Some(groups)
 }
+#[cfg(test)]
 fn contract_program(book: &Book, after: Day, until: Day) -> Vec<Planned> {
     let kept: std::collections::BTreeSet<_> = book
         .events
@@ -267,36 +269,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         dates.push(day);
         month += 1;
     }
-    // Immutable contractual support is planned once, before stochastic paths.
-    let mut program = contract_program(book, snapshot.at(), until);
-
-    for (stream_index, stream) in inferred.iter().enumerate() {
-        let mut day = stream.last;
-        let mut ordinal = 0;
-        while let Some(next) = day.add_days(stream.interval as i64).filter(|d| *d <= until) {
-            day = next;
-            if day <= snapshot.at() {
-                continue;
-            }
-            let mut event = Event::at(
-                day,
-                stream.from,
-                Action::Transfer,
-                Location::default(),
-                stream.anchor,
-            );
-            event.to = stream.to;
-            event.quantity = Some(Quantity::new(stream.median, stream.unit));
-            event.mode = Mode::Planned;
-            event.cause = Some(stream.anchor);
-            program.push(Planned {
-                event,
-                draw: Some((stream_index, ordinal)),
-            });
-            ordinal += 1;
-        }
-    }
-    program.sort_by_key(|plan| crate::ledger::event_order(&plan.event));
+    let program = schedule::program(book, &inferred, snapshot.at(), until);
     // Paths with no varying input are one outcome with a multiplicity, not
     // thousands of repeated evaluations. Sorted samples make this test exact.
     let multiplicity = if inferred
@@ -308,7 +281,14 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         1
     };
     let groups = (paths > 1 && multiplicity == 1 && !cancel.load(Ordering::Relaxed))
-        .then(|| path_groups(&program, &inferred, paths, spec.seed))
+        .then(|| {
+            path_groups(
+                schedule::draws(&inferred, snapshot.at(), until),
+                &inferred,
+                paths,
+                spec.seed,
+            )
+        })
         .flatten();
     let path_count = groups
         .as_ref()
@@ -319,17 +299,26 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             .map_or(path as u32, |g| g.representatives[path])
     };
     let continuation = (path_count > 1).then(|| {
-        let additional: Vec<_> = program.iter().map(|plan| plan.event.clone()).collect();
-        Continuation::new(book, snapshot.at(), until, &additional)
+        Continuation::new(
+            book,
+            snapshot.at(),
+            until,
+            Projection::new(snapshot.at(), program.clone().map(|plan| plan.event)),
+        )
     });
-    let sample = |continuation: &mut Option<Continuation<'_>>, path: u32| {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        let events: Vec<_> = program
-            .iter()
-            .map(|plan| {
-                let mut event = plan.event.clone();
+    let sampler = || {
+        let mut continuation = continuation.clone();
+        let mut scheduled = program.clone();
+        let template = &program;
+        let inferred = &inferred;
+        let dates = &dates;
+        move |path: u32| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            scheduled.clone_from(template);
+            let events = scheduled.by_ref().map(|plan| {
+                let mut event = plan.event;
                 if let Some((stream_index, ordinal)) = plan.draw {
                     let stream = &inferred[stream_index];
                     let random =
@@ -340,19 +329,24 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                     ));
                 }
                 event
-            })
-            .collect();
-        let read = |run: &Run| {
-            let totals = dates
-                .iter()
-                .map(|&day| run.net_worth(book, day).ok())
-                .collect::<Option<Vec<_>>>();
-            Some((totals, run.diagnostics.clone()))
-        };
-        if let Some(continuation) = continuation {
-            continuation.with_events(&events, read)
-        } else {
-            read(&evaluate_events(book, until, &events, true))
+            });
+            let read = |run: &Run| {
+                let totals = dates
+                    .iter()
+                    .map(|&day| run.net_worth(book, day).ok())
+                    .collect::<Option<Vec<_>>>();
+                Some((totals, run.diagnostics.clone()))
+            };
+            if let Some(continuation) = &mut continuation {
+                continuation.with_events(Projection::new(snapshot.at(), events), read)
+            } else {
+                read(&evaluate_events(
+                    book,
+                    until,
+                    Projection::new(snapshot.at(), events),
+                    true,
+                ))
+            }
         }
     };
     let mut samples: Vec<_> = (0..path_count).map(|_| None).collect();
@@ -369,17 +363,17 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             .par_chunks_mut(batch)
             .enumerate()
             .for_each(|(index, output)| {
-                let mut branch = continuation.clone();
+                let mut sample = sampler();
                 for (offset, value) in output.iter_mut().enumerate() {
-                    *value = sample(&mut branch, representative(index * batch + offset));
+                    *value = sample(representative(index * batch + offset));
                 }
             });
     }
     #[cfg(not(feature = "parallel"))]
     {
-        let mut branch = continuation;
+        let mut sample = sampler();
         for (path, value) in samples.iter_mut().enumerate() {
-            *value = sample(&mut branch, representative(path));
+            *value = sample(representative(path));
         }
     }
     let mut completed = if groups.is_some() {
@@ -683,7 +677,13 @@ mod grouping_tests {
     #[test]
     fn equal_numeric_amounts_with_distinct_scales_keep_distinct_programs() {
         let (program, streams) = fixture(&["1", "1.00", "1.0"], 1);
-        let groups = path_groups(&program, &streams, 4096, 19).unwrap();
+        let groups = path_groups(
+            program.iter().filter_map(|plan| plan.draw),
+            &streams,
+            4096,
+            19,
+        )
+        .unwrap();
         assert_eq!(groups.representatives.len(), 3);
         assert!(groups.representatives.windows(2).all(|p| p[0] < p[1]));
         for (path, &group) in groups.members.iter().enumerate() {
@@ -701,15 +701,36 @@ mod grouping_tests {
     #[test]
     fn support_bound_falls_back_before_large_or_overflowing_products() {
         let (program, streams) = fixture(&["1", "2", "4"], 8);
-        assert!(path_groups(&program, &streams, 4096, 19).is_none());
+        assert!(
+            path_groups(
+                program.iter().filter_map(|plan| plan.draw),
+                &streams,
+                4096,
+                19
+            )
+            .is_none()
+        );
         let (program, streams) = fixture(&["1", "2", "4"], 100);
-        assert!(path_groups(&program, &streams, 4096, 19).is_none());
+        assert!(
+            path_groups(
+                program.iter().filter_map(|plan| plan.draw),
+                &streams,
+                4096,
+                19
+            )
+            .is_none()
+        );
         let (program, streams) = fixture(&["1", "2", "4"], 2);
         assert_eq!(
-            path_groups(&program, &streams, 4096, 19)
-                .unwrap()
-                .representatives
-                .len(),
+            path_groups(
+                program.iter().filter_map(|plan| plan.draw),
+                &streams,
+                4096,
+                19
+            )
+            .unwrap()
+            .representatives
+            .len(),
             9
         );
     }

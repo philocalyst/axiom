@@ -55,8 +55,10 @@ pub(crate) use loans::LoanSchedules;
 pub(crate) use loans::compile as compile_loans;
 pub use loans::{LoanEntry, LoanEntryKind, LoanSchedule};
 mod payment;
+mod program;
 mod purpose;
 pub(crate) use payment::Controls;
+pub(crate) use program::{EventProgram, Projection};
 mod realization;
 mod reconciliation;
 pub use reconciliation::{Disposition, Statement};
@@ -1802,64 +1804,67 @@ fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
     }
 }
 
-pub(crate) fn event_order(event: &Event) -> (Day, u8, u32, u32) {
-    let phase = match event.action {
-        Action::Split => 0,
-        Action::Opening | Action::Price => 1,
-        // A deferred source declares a payment; its control moves the money.
-        // Both must precede ordinary flows, regardless of source line order.
-        Action::Transfer | Action::Exchange | Action::Compound(_)
-            if event.mode == Mode::Pending =>
-        {
-            2
-        }
-        Action::Settle | Action::Void | Action::Returned => 3,
-        Action::Installment(_) => 5,
-        Action::Waive if event.from.namespace() != Namespace::Contract => 6,
-        Action::Assert => 7,
+pub(crate) const fn event_phase(action: Action, mode: Mode, from: Sym) -> u8 {
+    match (action, mode) {
+        (Action::Split, _) => 0,
+        (Action::Opening | Action::Price, _) => 1,
+        // A deferred source and its controls precede ordinary same-day flows.
+        (Action::Transfer | Action::Exchange | Action::Compound(_), Mode::Pending) => 2,
+        (Action::Settle | Action::Void | Action::Returned, _) => 3,
+        (Action::Installment(_), _) => 5,
+        (Action::Waive, _) if !matches!(from.namespace(), Namespace::Contract) => 6,
+        (Action::Assert, _) => 7,
         _ => 4,
-    };
+    }
+}
+pub(crate) const fn event_order(event: &Event) -> (Day, u8, u32, u32) {
     (
         event.day,
-        phase,
+        event_phase(event.action, event.mode, event.from),
         event.location.file,
         event.location.span.start,
     )
 }
-/// Merge two already ordered borrowed programs. No concatenation, index vector,
-/// or re-sort of historical facts for each stochastic path.
+/// Merge ordered borrowed or generated programs without retaining their events.
 fn merge_events<'a>(
     left: impl Iterator<Item = std::borrow::Cow<'a, Event>>,
-    right: &'a [Event],
+    right: impl Iterator<Item = std::borrow::Cow<'a, Event>>,
 ) -> impl Iterator<Item = std::borrow::Cow<'a, Event>> {
-    debug_assert!(
-        right
-            .windows(2)
-            .all(|pair| event_order(&pair[0]) <= event_order(&pair[1]))
-    );
     let mut left = left.peekable();
-    let mut right = right.iter().map(std::borrow::Cow::Borrowed).peekable();
+    let mut right = right.peekable();
+    let mut previous = None;
     std::iter::from_fn(move || match (left.peek(), right.peek()) {
         (Some(a), Some(b)) if event_order(a) <= event_order(b) => left.next(),
         (Some(_), Some(_)) | (None, Some(_)) => right.next(),
         (Some(_), None) => left.next(),
         (None, None) => None,
     })
+    .inspect(move |event| {
+        let order = event_order(event);
+        debug_assert!(previous.is_none_or(|previous| previous <= order));
+        previous = Some(order);
+    })
 }
 
 pub fn evaluate(book: &Book, at: Day) -> Run {
     evaluate_events(book, at, &[], false)
 }
-/// The forecast supplies additional planned events to precisely the same fold.
-pub(crate) fn evaluate_events(book: &Book, at: Day, additional: &[Event], plans: bool) -> Run {
-    let (mut fold, resolved) = prepare(book, at, additional, None, plans);
+/// Borrowed overlays and lazy projections advance precisely the same fold.
+pub(crate) fn evaluate_events<'a>(
+    book: &'a Book,
+    at: Day,
+    additional: impl EventProgram<'a>,
+    plans: bool,
+) -> Run {
+    let (mut fold, resolved) = prepare(book, at, additional.control_sources(), None, plans);
+    let projected = additional.events();
     if let Some(program) = &resolved {
-        fold.advance(merge_events(program.iter(), additional), at, plans, false);
+        fold.advance(merge_events(program.iter(), projected), at, plans, false);
     } else {
         fold.advance(
             merge_events(
                 book.events.iter().map(std::borrow::Cow::Borrowed),
-                additional,
+                projected,
             ),
             at,
             plans,
@@ -2211,14 +2216,15 @@ pub(crate) struct Continuation<'b> {
     through: Day,
 }
 impl<'b> Continuation<'b> {
-    pub fn new(book: &'b Book, start: Day, at: Day, additional: &[Event]) -> Self {
-        let (mut fold, resolved) = prepare(book, at, additional, Some(start), true);
+    pub fn new<'a>(book: &'b Book, start: Day, at: Day, additional: impl EventProgram<'a>) -> Self {
+        let sources = additional.control_sources();
+        let (mut fold, resolved) = prepare(book, at, sources, Some(start), true);
         let authored = &book.events;
         let split = authored.partition_point(|event| event.day <= start);
         let change_capacity = authored
             .len()
             .saturating_sub(split)
-            .saturating_add(additional.len())
+            .saturating_add(sources.len())
             .saturating_mul(2);
         if let Some(program) = &resolved {
             fold.advance(program.iter_range(0..split), start, true, false);
@@ -2258,11 +2264,19 @@ impl<'b> Continuation<'b> {
             through: start,
         }
     }
-    pub fn with_events<R>(&mut self, additional: &[Event], read: impl FnOnce(&Run) -> R) -> R {
+    pub fn with_events<'a, R>(
+        &mut self,
+        additional: impl EventProgram<'a>,
+        read: impl FnOnce(&Run) -> R,
+    ) -> R
+    where
+        'b: 'a,
+    {
+        let sources = additional.control_sources();
         // A newly introduced control can target an untracked historical source.
         // Changed/removed same-day controls can also invalidate the prefix.
         let budget_start_changed = !self.fold.book.budgets.is_empty()
-            && additional
+            && sources
                 .iter()
                 .filter(|event| event.establishes_observation())
                 .any(|event| {
@@ -2271,12 +2285,13 @@ impl<'b> Continuation<'b> {
                         .observation_start()
                         .is_none_or(|first| event.day < first)
                 });
-        let price_changes_prefix = additional
+        let price_changes_prefix = sources
             .iter()
             .any(|event| event.action == Action::Price && event.day <= self.through);
         if budget_start_changed
             || price_changes_prefix
-            || !self.fold.controls.matches_additional(additional)
+            || additional.after().is_some_and(|after| after < self.through)
+            || !self.fold.controls.matches_additional(sources)
         {
             return read(&evaluate_events(
                 self.fold.book,
@@ -2285,13 +2300,14 @@ impl<'b> Continuation<'b> {
                 true,
             ));
         }
+        let projected = additional.events();
         // Empty branch buffers clone without allocating; each worker reserves
         // its suffix once, rather than pinning future capacity in the prefix.
         self.fold.changes.reserve(self.change_capacity);
         let at = self.fold.run.at;
         if let Some(program) = &self.resolved {
             self.fold.advance(
-                merge_events(program.iter_range(self.split..program.len()), additional),
+                merge_events(program.iter_range(self.split..program.len()), projected),
                 at,
                 true,
                 true,
@@ -2302,7 +2318,7 @@ impl<'b> Continuation<'b> {
                     self.fold.book.events[self.split..]
                         .iter()
                         .map(std::borrow::Cow::Borrowed),
-                    additional,
+                    projected,
                 ),
                 at,
                 true,
@@ -5053,7 +5069,7 @@ pub fn annuity(principal: Money, rate: Money, payments: u32) -> Option<Money> {
 }
 
 #[cfg(test)]
-mod continuation_tests {
+pub(crate) mod continuation_tests {
     use super::*;
     fn day(text: &str) -> Day {
         text.parse().unwrap()
@@ -5083,7 +5099,7 @@ mod continuation_tests {
             assert_eq!(actual, expected);
         }
     }
-    pub(super) fn observable(run: &Run) -> serde_json::Value {
+    pub(crate) fn observable(run: &Run) -> serde_json::Value {
         let balances: Vec<_> = run
             .positions
             .iter()
@@ -5159,7 +5175,9 @@ mod continuation_tests {
             "claims":run.claims,"settlements":run.settlements,"written_off":run.written_off,"effects":run.effects,"statements":run.statements,"realizations":run.realizations,"adjustments":run.adjustments,"carries":run.pending_carries.iter().collect::<Vec<_>>(),
             "diagnostics":run.diagnostics,"pending":pending,"rates":run.rates.iter().collect::<Vec<_>>(),
             "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans,
-            "parts":run.asset_parts,"consumptions":run.consumptions})
+            "parts":run.asset_parts,"consumptions":run.consumptions,
+            "source_instances":run.source_instances,"arrivals":run.arrivals,
+            "omitted_inputs":run.omitted_inputs})
     }
     #[test]
     fn reused_branches_match_full_replay_after_success_and_nested_failure() {

@@ -536,6 +536,7 @@ pub fn calendar_days(
 ) -> Occurrences<'_> {
     Occurrences::new(cadence, on, anchor, from, until)
 }
+#[derive(Clone)]
 pub struct Occurrences<'a> {
     cadence: Cadence,
     on: &'a [Landing],
@@ -1505,7 +1506,7 @@ impl Book {
         key: &str,
         from: Day,
         until: Day,
-    ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef>)> + 'a {
+    ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef>)> + Clone + 'a {
         let key = self.names.get(key);
         let mut next = Some(from).filter(|day| *day <= until);
         std::iter::from_fn(move || {
