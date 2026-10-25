@@ -1,0 +1,21 @@
+# Grammar-owned property source uses
+
+The focused delta emits an ordinary property's exact ExprId and authored span where declare() parses that property. It removes items()'s second child/token/name/property lookup and deletes the single-use emitter indirection. The declaration and journal/law staging remains intact: forward commodity precision and schema/type declarations are still available before constant folding and schedule construction.
+
+Actual formatted shipping delta: **19 fewer physical and nonblank production lines**. Five real regression controls add 104 test lines (102 nonblank). No code moved into macros, docs or runtime tables; no retained model, source journal, ID, dependency or public API is added.
+
+The producer explicitly leaves residence syntax and contract DSL rows to their dedicated consumers. Legacy Definition.properties contents are preserved; this patch does not reinterpret contract inputs/schedules or residence paths as ordinary expressions. The unitless-input/global same-spelling control proves that an Input declaration gets one canonical input binding, rather than a competing global-name reference. The residence/global same-spelling control permits a legitimate Entity rename without changing `lives us`.
+
+A separate correctness improvement follows from using the actual authored property ExprId: an overwritten property's use span is no longer interpreted with the winning property's differently sized expression. The test preserves the final property's value while navigating and renaming the earlier authored name. Caller-dependent local precedence remains conservative.
+
+Validation on exact frozen source:
+
+* **639 workspace/all-target tests passed, 0 failed** (81 target summaries), including 23 real protocol cases. Strict all-target Clippy and formatting pass.
+* Across 17 original books, definitions, complete Run debug state,544 full typed query tables and82 family-addresses rename outcomes remain exactly equal to the frozen consuming-tail baseline. There is no normalization of financial values, rows, edits or errors.
+* The only tape changes are 28 removed rows, each source-audited in `raw/property-removed-tape-audit.json`:17 residence-path ordinary-name rows, and 11 orphan property rows under declarations already rejected as Duplicate. For every latter row, the audit verifies the owning header against the existing Duplicate diagnostic's exact byte location. No new rows appear in these books.
+* Reference remains 20 bytes. Snapshot allocation/reallocation/allocated-byte counts are unchanged across all 17 books; retained memory falls 560 bytes, exactly 28 references. No CPU timing improvement is claimed. The repeated name/map lookups and semantic rescan are structurally removed regardless of timing.
+* Tests cover overwritten property spans/rename, late caller-local precedence, forward TOKEN precision 4 with 1/3 quantized to 0.3333, unitless Input/global coexistence and residence/global namespace separation. All 16 existing Stream/Input tests pass.
+
+`property-source.patch` is relative to the frozen consuming-tail patch `4d19954c620b6e797ee764406a516bf76756c69d84a400b79828779895ad82ff`; it is not a cumulative producer or tail patch. `source-pin.json` and sources/before,after contain the exact changed bytes. The observer was freshly relinked against final source after the mechanical inlining; its 17 output hashes and allocation counters exactly match the pre-inlining observations. Existing raw full baseline output sets are preserved in the earlier proof packages; the working evidence retains both full final sets. This compact archive carries pins, comparison/audit data, reproducible observer source and raw final validation/counters, without binaries or targets.
+
+The isolated spike did not edit main. Root integration additionally passes the property, binding-producer and contract-stream suites, the real LSP protocol suite, strict workspace/all-target Clippy and formatting. No separate serial/release/WASM run is claimed for this compiler-only delta. It is a small genuine semantic/work cut, not a claimed solution to the overall half-size objective or a complete static type system. Further shared IR projection work is held until the parent's financial model/API freeze.

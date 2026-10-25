@@ -545,20 +545,6 @@ impl Compiler<'_> {
         );
         self.sym(token.text)
     }
-    fn property_use(&mut self, id: ExprId, key: Sym, words: Tokens<'_, '_>, file: u32) {
-        if let (Some(first), Some(last)) = (words.get(0), words.iter().next_back()) {
-            self.source_use(
-                SourceKind::Property(id, key),
-                Location {
-                    file,
-                    span: axiom_syntax::Span {
-                        start: first.span.start,
-                        end: last.span.end,
-                    },
-                },
-            );
-        }
-    }
     fn sym(&mut self, text: &str) -> Sym {
         self.book.names.intern(text)
     }
@@ -975,6 +961,26 @@ impl Compiler<'_> {
             }
             let key = self.sym(words.at(0).text);
             let value = self.expression(self.written(words.slice(1..), file).to_owned());
+            if sort != Sort::Contract
+                && words.at(0).text != "lives"
+                && let Some(first) = words.get(1)
+            {
+                self.source_uses.push(SourceUse {
+                    kind: SourceKind::Property(value, key),
+                    context: SourceContext {
+                        receiver: Some(name),
+                        site: crate::expr::EvaluationSite::CallerDependentTerm,
+                        ..Default::default()
+                    },
+                    location: Location {
+                        file,
+                        span: axiom_syntax::Span {
+                            start: first.span.start,
+                            end: words.iter().next_back().unwrap().span.end,
+                        },
+                    },
+                });
+            }
             properties.insert(
                 key,
                 Property {
@@ -1087,32 +1093,7 @@ impl Compiler<'_> {
                                     },
                                     Some(subject),
                                 ),
-                                _ => {
-                                    let words = doc.words(child);
-                                    if let Some(property) = self
-                                        .book
-                                        .names
-                                        .get_in(Namespace::Value, words.at(0).text)
-                                        .and_then(|key| {
-                                            self.book
-                                                .definitions
-                                                .get(&subject)?
-                                                .properties
-                                                .get(&key)
-                                        })
-                                    {
-                                        let id = property.value;
-                                        let key = self
-                                            .book
-                                            .names
-                                            .get_in(Namespace::Value, words.at(0).text)
-                                            .unwrap();
-                                        self.reference_context.receiver = Some(subject);
-                                        self.reference_context.site =
-                                            crate::expr::EvaluationSite::CallerDependentTerm;
-                                        self.property_use(id, key, words.slice(1..), file);
-                                    }
-                                }
+                                _ => {}
                             }
                         }
                     }
