@@ -589,6 +589,19 @@ impl Expression {
             },
         }
     }
+    pub(crate) fn compile_tokens(
+        doc: &Document<'_>,
+        tokens: Tokens<'_, '_>,
+        control: &impl Control,
+    ) -> Self {
+        match Program::parse_source(doc, tokens, ParseMode::Expression, control) {
+            Ok((program, _)) => Self::Program(program),
+            Err(error) => Self::Invalid {
+                source: Program::window_text(doc, tokens).into(),
+                error,
+            },
+        }
+    }
     pub fn source(&self) -> &str {
         match self {
             Self::Program(program) => &program.source,
@@ -903,36 +916,69 @@ impl Program {
         Self::compile_controlled(text, &Never)
     }
     pub(crate) fn compile_controlled(text: &str, control: &impl Control) -> Result<Self, Error> {
-        Self::parse(text.into(), ParseMode::Expression, control).map(|(program, _)| program)
+        Self::parse(text, ParseMode::Expression, control).map(|(program, _)| program)
     }
     /// Compile a journal amount without consuming its following clauses.
     /// The returned count refers to the caller's token window.
-    pub(crate) fn prefix(text: String, control: &impl Control) -> Result<(Self, usize), Error> {
-        Self::parse(text, ParseMode::JournalAmount, control)
-    }
-    pub(crate) fn expression_prefix(
-        text: String,
+    pub(crate) fn prefix_source(
+        doc: &Document<'_>,
+        tokens: Tokens<'_, '_>,
         control: &impl Control,
     ) -> Result<(Self, usize), Error> {
-        Self::parse(text, ParseMode::Prefix, control)
+        Self::parse_source(doc, tokens, ParseMode::JournalAmount, control)
+    }
+    pub(crate) fn expression_prefix_source(
+        doc: &Document<'_>,
+        tokens: Tokens<'_, '_>,
+        control: &impl Control,
+    ) -> Result<(Self, usize), Error> {
+        Self::parse_source(doc, tokens, ParseMode::Prefix, control)
     }
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
-    fn parse(
-        mut text: String,
+    fn window_text<'s>(doc: &Document<'s>, tokens: Tokens<'_, '_>) -> &'s str {
+        tokens
+            .get(0)
+            .zip(tokens.iter().next_back())
+            .map_or("", |(first, last)| {
+                &doc.source[first.span.start as usize..last.span.end as usize]
+            })
+    }
+    fn parse_source(
+        doc: &Document<'_>,
+        tokens: Tokens<'_, '_>,
         mode: ParseMode,
         control: &impl Control,
     ) -> Result<(Self, usize), Error> {
+        let text = Self::window_text(doc, tokens);
+        if doc.issues.is_empty() && clean_window(text, tokens, control)? {
+            Self::parse_tokens(text, tokens, tokens.at(0).span.start, mode, &[], control)
+        } else {
+            Self::parse(text, mode, control)
+        }
+    }
+    fn parse(text: &str, mode: ParseMode, control: &impl Control) -> Result<(Self, usize), Error> {
+        let doc = Document::parse_controlled(text, control).map_err(|_| Error::Cancelled)?;
+        Self::parse_tokens(text, doc.tokens(), 0, mode, &doc.issues, control)
+    }
+    fn parse_tokens(
+        text: &str,
+        tokens: Tokens<'_, '_>,
+        base: u32,
+        mode: ParseMode,
+        issues: &[axiom_syntax::Issue],
+        control: &impl Control,
+    ) -> Result<(Self, usize), Error> {
         let complete = matches!(mode, ParseMode::Expression);
-        let doc = Document::parse_controlled(&text, control).map_err(|_| Error::Cancelled)?;
-        if complete && !doc.issues.is_empty() {
+        if complete && !issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
         }
         let mut parser = Pratt {
             control,
-            tokens: doc.tokens(),
-            source: &text,
+            tokens,
+            source: text,
+            base,
             at: 0,
             nodes: Vec::new(),
             depth: 0,
@@ -947,23 +993,14 @@ impl Program {
         }
         control.checkpoint().map_err(|_| Error::Cancelled)?;
         let used = parser.at;
-        let end = parser.tokens.at(used - 1).span.end as usize;
-        if doc
-            .issues
-            .iter()
-            .any(|issue| (issue.span.start as usize) < end)
-        {
+        let end = parser.token(used - 1).unwrap().span.end as usize;
+        if issues.iter().any(|issue| (issue.span.start as usize) < end) {
             return Err(Error::Syntax("malformed expression"));
-        }
-        let nodes = parser.nodes;
-        drop(doc);
-        if !complete {
-            text.truncate(end);
         }
         Ok((
             Self {
-                source: text.into_boxed_str(),
-                nodes,
+                source: text[..if complete { text.len() } else { end }].into(),
+                nodes: parser.nodes,
                 root,
             },
             used,
@@ -1275,10 +1312,33 @@ pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
         Program::compile(text)?.evaluate(env)
     }
 }
+// The caller proved the containing document has no lexical/bracket issues.
+// A single-line contiguous token window then only needs to prove its delimiters
+// stay inside that window; matching delimiter kinds and depth <=128 are inherited.
+fn clean_window(text: &str, tokens: Tokens<'_, '_>, control: &impl Control) -> Result<bool, Error> {
+    if tokens.is_empty() || text.contains(['\r', '\n']) {
+        return Ok(false);
+    }
+    let mut depth = 0_i32;
+    for token in tokens.iter() {
+        control.checkpoint().map_err(|_| Error::Cancelled)?;
+        depth += match token.text {
+            "(" | "[" => 1,
+            ")" | "]" => -1,
+            _ => 0,
+        };
+        if depth < 0 {
+            return Ok(false);
+        }
+    }
+    Ok(depth == 0)
+}
+
 struct Pratt<'a, 's, C> {
     control: &'a C,
     tokens: Tokens<'a, 's>,
     source: &'s str,
+    base: u32,
     at: usize,
     nodes: Vec<Node>,
     depth: u16,
@@ -1309,14 +1369,20 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
             Ok(left)
         }
     }
+    fn token(&self, at: usize) -> Option<Token<'s>> {
+        let mut token = self.tokens.get(at)?;
+        token.span.start -= self.base;
+        token.span.end -= self.base;
+        Some(token)
+    }
     fn peek(&self) -> &'s str {
-        self.tokens.get(self.at).map_or("", |t| t.text)
+        self.token(self.at).map_or("", |t| t.text)
     }
     fn next(&mut self) -> Option<Token<'s>> {
         if self.control.cancelled() {
             return None;
         }
-        let token = self.tokens.get(self.at);
+        let token = self.token(self.at);
         self.at += 1;
         token
     }
@@ -1414,7 +1480,7 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
     fn atom(&mut self, token: Token<'_>) -> Result<u32, Error> {
         if token.text.starts_with('^') {
             let mut span = token.span;
-            while let Some(next) = self.tokens.get(self.at)
+            while let Some(next) = self.token(self.at)
                 && next.span.start == span.end
                 && next.text.bytes().all(|byte| {
                     byte.is_ascii_alphanumeric()
@@ -2080,3 +2146,6 @@ mod kind_plan_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod source_tokens_tests;

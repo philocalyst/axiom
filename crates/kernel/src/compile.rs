@@ -37,15 +37,12 @@ pub(crate) fn intern_expression<S: BuildHasher>(
     text: &str,
     control: &impl Control,
 ) -> ExprId {
-    match ids.entry(book, text) {
-        Entry::Occupied(entry) => *entry.get(),
-        Entry::Vacant(entry) => {
+    *ids.entry(book, text)
+        .or_insert_with(|| {
             let expression = crate::expr::Expression::compile_controlled(text, control);
-            let id = book.store_expression(expression);
-            entry.insert(id);
-            id
-        }
-    }
+            book.store_expression(expression)
+        })
+        .get()
 }
 
 pub fn compile(sources: Vec<Source>) -> Book {
@@ -334,8 +331,20 @@ impl<'a, C: Control> Compiler<'a, C> {
                 &self.source(file).text()[first.span.start as usize..last.span.end as usize]
             })
     }
+    fn expression_tokens(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
+        let doc = self.source(file).document();
+        *self
+            .expression_ids
+            .entry(&self.book, self.written(tokens, file))
+            .or_insert_with(|| {
+                let expression =
+                    crate::expr::Expression::compile_tokens(&doc, tokens, self.control);
+                self.book.store_expression(expression)
+            })
+            .get()
+    }
     fn source_expression(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
-        let id = self.expression(self.written(tokens, file));
+        let id = self.expression_tokens(tokens, file);
         self.expression_use(id, tokens, file);
         id
     }
@@ -345,16 +354,13 @@ impl<'a, C: Control> Compiler<'a, C> {
         tokens: Tokens<'_, '_>,
         file: u32,
     ) -> ExprId {
-        let id = match self.expression_ids.entry(&self.book, program.source()) {
-            Entry::Occupied(entry) => *entry.get(),
-            Entry::Vacant(entry) => {
-                let id = self
-                    .book
-                    .store_expression(crate::expr::Expression::Program(program));
-                entry.insert(id);
-                id
-            }
-        };
+        let entry = self.expression_ids.entry(&self.book, program.source());
+        let id = *entry
+            .or_insert_with(|| {
+                self.book
+                    .store_expression(crate::expr::Expression::Program(program))
+            })
+            .get();
         self.expression_use(id, tokens, file);
         self.linked_expressions.insert(id);
         id
@@ -1059,7 +1065,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 continue;
             }
             let key = self.sym(words.at(0).text);
-            let value = self.expression(self.written(words.slice(1..), file));
+            let value = self.expression_tokens(words.slice(1..), file);
             if sort != Sort::Contract
                 && words.at(0).text != "lives"
                 && let Some(first) = words.get(1)
@@ -1426,8 +1432,9 @@ impl<'a, C: Control> Compiler<'a, C> {
         if !expression {
             return None;
         }
-        let (program, used) = match crate::expr::Program::prefix(
-            self.written(tokens, location.file).to_owned(),
+        let (program, used) = match crate::expr::Program::prefix_source(
+            &self.source(location.file).document(),
+            tokens,
             self.control,
         ) {
             Ok(value) => value,
@@ -4279,8 +4286,9 @@ impl<'a, C: Control> Compiler<'a, C> {
             span: doc.nodes[node].span,
         };
         if matches!(words.at(0).text, "require" | "warn") {
-            let (program, used) = match crate::expr::Program::expression_prefix(
-                self.written(words.slice(1..), location.file).to_owned(),
+            let (program, used) = match crate::expr::Program::expression_prefix_source(
+                doc,
+                words.slice(1..),
                 self.control,
             ) {
                 Ok(parsed) => parsed,
