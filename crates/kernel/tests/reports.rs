@@ -19,7 +19,7 @@ fn reports_borrow_book_names_and_can_detach_without_changing_the_wire_format() {
         let balances = snapshot.query(&Query::default());
         assert!(matches!(
             &balances.row(0).unwrap()[0],
-            Cell::Text(Cow::Borrowed("checking"))
+            Cell::Name(name) if matches!(name.name, Cow::Borrowed("checking"))
         ));
         assert!(matches!(
             &balances.row(0).unwrap()[1],
@@ -45,7 +45,7 @@ fn reports_borrow_book_names_and_can_detach_without_changing_the_wire_format() {
         register.into_owned()
     };
     assert!(
-        matches!(&table.row(0).unwrap()[2], Cell::Text(Cow::Owned(name)) if name == "checking")
+        matches!(&table.row(0).unwrap()[2], Cell::Name(name) if matches!(&name.name, Cow::Owned(value) if value == "checking"))
     );
     assert_eq!(table.rows.len(), 1);
 }

@@ -104,9 +104,9 @@ fn line<'a>(
         source.map(|s| s.1),
     );
 }
-fn holding_label(book: &Book, place: Place, quantity: Quantity) -> String {
+fn holding_label(book: &Book, place: Place, quantity: Quantity) -> Cell<'_> {
     if quantity.unit == book.base {
-        book.text(place.label()).to_owned()
+        text(book, place.label())
     } else {
         format!(
             "{} ({:.*} {})",
@@ -115,6 +115,7 @@ fn holding_label(book: &Book, place: Place, quantity: Quantity) -> String {
             quantity.value,
             book.text(quantity.unit)
         )
+        .into()
     }
 }
 fn hypothetical(
@@ -516,6 +517,7 @@ pub(super) fn table<'a>(
                     holding_label(book, place, quantity),
                     book.text(owner)
                 )
+                .into()
             } else {
                 holding_label(book, place, quantity)
             };
@@ -526,7 +528,7 @@ pub(super) fn table<'a>(
             };
             table.push(
                 [
-                    Cell::from(label),
+                    label,
                     Cell::from(liquid),
                     money(worth),
                     money(cost.filter(|cost| *cost != Money::ZERO)),

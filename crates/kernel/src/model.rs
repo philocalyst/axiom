@@ -17,7 +17,8 @@ pub struct Sym(pub u32);
 /// The tag is part of identity: a party, purpose, kind and promise may share
 /// their spelling without aliasing one another. Each namespace owns one packed
 /// string arena; looking up a symbol allocates nothing.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[repr(u32)]
 pub enum Namespace {
     Value = 0,
@@ -1724,7 +1725,11 @@ impl Book {
             .names
             .get_in(space, ancestor)
             .or_else(|| self.names.get_in(Namespace::Kind, ancestor));
-        let Some(target) = target.and_then(|s| self.taxonomy.get(&s)) else {
+        target.is_some_and(|target| self.is_a_sym(name, target))
+    }
+    /// Membership in an already resolved kind or purpose, without spelling fallbacks.
+    pub fn is_a_sym(&self, name: Sym, ancestor: Sym) -> bool {
+        let Some(target) = self.taxonomy.get(&ancestor) else {
             return false;
         };
         let kind = self.definitions.get(&name).map(|d| {

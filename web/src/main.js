@@ -26,7 +26,8 @@ let worker,
   revision = '',
   editTimer,
   bank = null,
-  refreshGeneration = 0;
+  refreshGeneration = 0,
+  lensGeneration = 0;
 const today = new Date().toLocaleDateString('en-CA');
 $('#today').value = today;
 center = dayNumber(today);
@@ -72,6 +73,8 @@ function updateNavigation() {
     .forEach((button) => button.classList.toggle('active', button.dataset.view === view));
 }
 async function refresh() {
+  lensGeneration++;
+  $('#lens').close();
   const generation = ++refreshGeneration;
   $('#revision').textContent = `Revision ${revision.slice(0, 12)}`;
   const { from, until } = range();
@@ -131,18 +134,52 @@ async function refresh() {
 function renderTable(table) {
   $('#results').innerHTML = tableMarkup(table);
 }
-function tableMarkup(table) {
+function tableMarkup(table, linked = true) {
   return `<table><thead><tr>${table.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tableRows(
     table,
   )
     .map(
       (row) =>
-        `<tr ${row.location ? `data-file="${row.location.file}" data-start="${row.location.span.start}"` : ''}>${row.cells.map((c) => `<td class="${c.type === 'amount' ? 'numeric' : ''}">${esc(cellText(c))}</td>`).join('')}</tr>`,
+        `<tr ${row.location ? `data-file="${row.location.file}" data-start="${row.location.span.start}"` : ''}>${row.cells.map((c) => `<td class="${c.type === 'amount' ? 'numeric' : ''}">${cellMarkup(c, linked)}</td>`).join('')}</tr>`,
     )
     .join(
       '',
     )}</tbody></table>${table.rows.length ? '' : '<p class="empty">Nothing here yet. Your files tell the story.</p>'}`;
 }
+function cellMarkup(cell, linked) {
+  const value = esc(cellText(cell));
+  return linked && cell.link
+    ? `<button type="button" class="noun" data-noun="${esc(cell.value)}" data-namespace="${esc(cell.link)}" title="${esc(cell.link)} ${esc(cell.value)}">${value}</button>`
+    : value;
+}
+async function openLens(namespace, name) {
+  const generation = ++lensGeneration;
+  const expected = revision;
+  const requestedDate = $('#today').value;
+  if (!requestedDate) throw new Error('Choose a financial date first.');
+  const table = JSON.parse(
+    await call(
+      'query',
+      JSON.stringify({
+        view: 'why',
+        at: dayNumber(requestedDate),
+        target: name,
+        target_namespace: namespace,
+      }),
+    ),
+  );
+  if (
+    generation !== lensGeneration ||
+    revision !== expected ||
+    table.revision !== expected ||
+    $('#today').value !== requestedDate
+  )
+    return;
+  $('#lens-title').textContent = `${namespace} · ${name}`;
+  $('#lens-results').innerHTML = tableMarkup(table);
+  if (!$('#lens').open) $('#lens').showModal();
+}
+$('#lens').addEventListener('close', () => lensGeneration++);
 function draw(table) {
   if (table.diagnostics.length) {
     $('#chart').textContent =
@@ -452,8 +489,8 @@ $('#source').oninput = () => {
       $('#preview').textContent =
         result.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n') ||
         'This draft has no diagnostics.';
-      $('#current-balance').innerHTML = tableMarkup(result.before);
-      $('#draft-balance').innerHTML = tableMarkup(result.balance);
+      $('#current-balance').innerHTML = tableMarkup(result.before, false);
+      $('#draft-balance').innerHTML = tableMarkup(result.balance, false);
       $('#draft-balance-title').textContent = result.diagnostics.some(
         (diagnostic) => diagnostic.severity === 'error',
       )
@@ -501,10 +538,18 @@ for (const method of ['undo', 'redo'])
       await refresh();
     }
   });
-$('#results').onclick = $('#attention').onclick = action(async (event) => {
-  const row = event.target.closest('[data-file]');
-  if (row) await openEditor(Number(row.dataset.file), Number(row.dataset.start));
-});
+$('#results').onclick =
+  $('#attention').onclick =
+  $('#lens-results').onclick =
+    action(async (event) => {
+      const noun = event.target.closest('[data-noun]');
+      if (noun) {
+        await openLens(noun.dataset.namespace, noun.dataset.noun);
+        return;
+      }
+      const row = event.target.closest('[data-file]');
+      if (row) await openEditor(Number(row.dataset.file), Number(row.dataset.start));
+    });
 $('#git-open').onclick = () => $('#git-dialog').showModal();
 $('#git-close').onclick = () => $('#git-dialog').close();
 $('#git-form').onsubmit = action(async (event) => {

@@ -423,7 +423,7 @@ account b : bank
             money(expected)
         );
         assert!(table.rows.iter().enumerate().all(
-            |(index, _)| matches!(&table.row(index).unwrap()[2], Cell::Text(text) if text == owner)
+            |(index, _)| matches!(&table.row(index).unwrap()[2], Cell::Name(name) if name.name == owner)
         ));
     }
     assert_eq!(

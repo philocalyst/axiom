@@ -15,9 +15,7 @@ fn row<'a>(table: &'a Table<'_>, name: &str) -> &'a [Cell<'a>] {
     let index = table
         .rows
         .iter()
-        .position(
-            |row| matches!(&table.cells[row.cells.start as usize],Cell::Text(label)if label==name),
-        )
+        .position(|row| table.cells[row.cells.start as usize].to_string() == name)
         .unwrap_or_else(|| panic!("missing {name}: {:?}", table.cells));
     table.row(index).unwrap()
 }

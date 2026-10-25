@@ -11,6 +11,7 @@
     "format:check": "prettier --check src test index.html vite.config.js package.json",
     "test:browser": "node test/browser.mjs",
     "test:date-browser": "node test/browser-date.mjs",
+    "test:lens-browser": "node test/browser-lens.mjs",
     "test:parity": "node test/cross-host.mjs",
     "test:git-browser": "node test/browser-git.mjs"
   },

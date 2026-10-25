@@ -41,6 +41,8 @@ pub enum View {
 pub struct Query {
     pub view: View,
     pub target: Option<String>,
+    /// Select the exact full name in one namespace; absent keeps ordinary search behavior.
+    pub target_namespace: Option<Namespace>,
     pub from: Option<Day>,
     pub until: Option<Day>,
     pub at: Option<Day>,
@@ -49,19 +51,54 @@ pub struct Query {
     pub owner: Option<String>,
     pub recognition: crate::recognition::Recognition,
 }
+/// Cell input rejects unknown fields, including extensions that are not declared here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[serde(
+    tag = "type",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum Cell<'a> {
     Text(Cow<'a, str>),
-    Amount { value: Money, unit: Cow<'a, str> },
+    Amount {
+        value: Money,
+        unit: Cow<'a, str>,
+    },
     Date(#[serde(with = "date_text")] Day),
     Number(i64),
     Empty,
+    #[serde(untagged)]
+    Name(LinkedName<'a>),
 }
-impl Cell<'_> {
+/// A noun's exact full name is its displayed value; the link supplies its namespace.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkedName<'a> {
+    #[serde(rename = "type")]
+    tag: TextTag,
+    #[serde(rename = "value")]
+    pub name: Cow<'a, str>,
+    #[serde(rename = "link")]
+    pub namespace: Namespace,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum TextTag {
+    #[serde(rename = "text")]
+    Text,
+}
+impl<'a> Cell<'a> {
+    pub fn name(namespace: Namespace, name: impl Into<Cow<'a, str>>) -> Self {
+        Self::Name(LinkedName {
+            tag: TextTag::Text,
+            name: name.into(),
+            namespace,
+        })
+    }
     fn into_owned(self) -> Cell<'static> {
         match self {
             Self::Text(text) => Cell::Text(Cow::Owned(text.into_owned())),
+            Self::Name(name) => Cell::name(name.namespace, Cow::Owned(name.name.into_owned())),
             Self::Amount { value, unit } => Cell::Amount {
                 value,
                 unit: Cow::Owned(unit.into_owned()),
@@ -69,6 +106,17 @@ impl Cell<'_> {
             Self::Date(day) => Cell::Date(day),
             Self::Number(value) => Cell::Number(value),
             Self::Empty => Cell::Empty,
+        }
+    }
+}
+impl std::fmt::Display for Cell<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) | Self::Name(LinkedName { name: text, .. }) => f.write_str(text),
+            Self::Amount { value, unit } => write!(f, "{value} {unit}"),
+            Self::Date(day) => write!(f, "{day}"),
+            Self::Number(value) => write!(f, "{value}"),
+            Self::Empty => Ok(()),
         }
     }
 }
@@ -184,7 +232,11 @@ fn date(day: Day) -> Cell<'static> {
     Cell::Date(day)
 }
 fn text(book: &Book, sym: Sym) -> Cell<'_> {
-    book.text(sym).into()
+    if sym == Sym(0) {
+        "".into()
+    } else {
+        Cell::name(sym.namespace(), book.text(sym))
+    }
 }
 pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     let book = &snapshot.book();
@@ -243,25 +295,47 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     };
     let scope = crate::ownership::Scope { book, owner };
     let belongs = |account| book.owned(account) && scope.owns(account);
-    let target = match q
-        .target
-        .as_deref()
-        .filter(|text| !text.contains(['*', '?']))
-        .map(|text| book.resolve_name(text, None))
-        .transpose()
-    {
-        Ok(target) => target.flatten(),
-        Err(code) => {
+    let target = if let Some(namespace) = q.target_namespace {
+        let Some(target) = q
+            .target
+            .as_deref()
+            .and_then(|name| book.names.get_in(namespace, name))
+            .filter(|&name| name != Sym(0))
+        else {
             return failure(
                 snapshot,
-                code,
+                Code::UnknownName,
                 Location::default(),
-                "query name is unknown or ambiguous",
+                "query noun is not known in its namespace",
             );
+        };
+        Some(target)
+    } else {
+        match q
+            .target
+            .as_deref()
+            .filter(|text| !text.contains(['*', '?']))
+            .map(|text| book.resolve_name(text, None))
+            .transpose()
+        {
+            Ok(target) => target.flatten(),
+            Err(code) => {
+                return failure(
+                    snapshot,
+                    code,
+                    Location::default(),
+                    "query name is unknown or ambiguous",
+                );
+            }
         }
     };
     let range = (q.from.unwrap_or(Day::MIN), q.until.unwrap_or(at));
     let matches = |name: Sym| {
+        if let Some(namespace) = q.target_namespace {
+            return target == Some(name)
+                || namespace == Namespace::Kind
+                    && target.is_some_and(|kind| book.is_a_sym(name, kind));
+        }
         q.target
             .as_deref()
             .is_none_or(|t| glob(t, book.text(name)) || Some(name) == target)
@@ -690,13 +764,37 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 "Explanation",
                 &["Date", "Fact", "Amount", "Cause"],
             );
+            if let Some(name) = target.filter(|_| q.target_namespace.is_some())
+                && let Some(declaration) = book
+                    .declaration(Binding::Global(name))
+                    .or_else(|| book.declaration(Binding::Parameter(name)))
+                && declaration.is_authored()
+                && let Some(identifier) = declaration.identifier(book)
+            {
+                let (kind, anchor) = match declaration {
+                    Declaration::Definition(definition) => {
+                        (text(book, definition.kind), Some(definition.anchor))
+                    }
+                    _ => ("parameter".into(), None),
+                };
+                table.push(
+                    [Cell::Empty, text(book, name), Cell::Empty, kind],
+                    anchor,
+                    Some(identifier),
+                );
+            }
             for filed in &book.filed {
                 if owner.is_some_and(|owner| !book.contains(owner, filed.owner, filed.day)) {
                     continue;
                 }
-                let selected = q.target.as_deref().is_none_or(|target| {
-                    target == filed.anchor.to_string() || source_line(book, filed.location, target)
-                });
+                let selected = if q.target_namespace.is_some() {
+                    matches(filed.owner) || matches(filed.system)
+                } else {
+                    q.target.as_deref().is_none_or(|target| {
+                        target == filed.anchor.to_string()
+                            || source_line(book, filed.location, target)
+                    })
+                };
                 if selected {
                     table.push(
                         [
@@ -787,9 +885,10 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if owner
                     .is_some_and(|owner| !book.contains(owner, statement.account, statement.day))
                     || !(matches(statement.account)
-                        || q.target
-                            .as_deref()
-                            .is_some_and(|target| statement.anchor.to_string() == target))
+                        || q.target_namespace.is_none()
+                            && q.target
+                                .as_deref()
+                                .is_some_and(|target| statement.anchor.to_string() == target))
                 {
                     continue;
                 }
@@ -823,12 +922,13 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if matches(effect.purpose)
                     || matches(effect.rule)
                     || matches(effect.owner)
-                    || q.target.as_deref().is_some_and(|target| {
-                        effect.anchor.to_string() == target
-                            || effect
-                                .cause
-                                .is_some_and(|cause| cause.to_string() == target)
-                    })
+                    || q.target_namespace.is_none()
+                        && q.target.as_deref().is_some_and(|target| {
+                            effect.anchor.to_string() == target
+                                || effect
+                                    .cause
+                                    .is_some_and(|cause| cause.to_string() == target)
+                        })
                 {
                     table.push(
                         [
@@ -899,9 +999,10 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if matches(p.from.label())
                     || matches(p.to.label())
                     || matches(p.attribution.purpose)
-                    || q.target
-                        .as_deref()
-                        .is_some_and(|t| p.anchor.to_string() == t)
+                    || q.target_namespace.is_none()
+                        && q.target
+                            .as_deref()
+                            .is_some_and(|t| p.anchor.to_string() == t)
                 {
                     let Some([quantity]) =
                         table.project(scope, title, [p.known_amount()], p.location)
@@ -1438,7 +1539,7 @@ fn register<'a, P: Projection>(
                 gain.map_or(Cell::Empty, |gain| {
                     amount(book, Quantity::new(gain, book.base))
                 }),
-                text(book, note),
+                book.text(note).into(),
             ],
             Some(anchor),
             location,

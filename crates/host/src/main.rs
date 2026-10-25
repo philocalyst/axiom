@@ -3,7 +3,7 @@ use axiom::{project, sync};
 use axiom_kernel::{
     Day, Diagnostic, Severity, Snapshot,
     forecast::{Spec, forecast},
-    query::{Cell, Query, Table, View},
+    query::{Query, Table, View},
 };
 use clap::{Parser, Subcommand};
 use std::{
@@ -408,13 +408,7 @@ fn print_table(table: &Table<'_>) {
             if i > 0 {
                 print!("\t");
             }
-            match cell {
-                Cell::Text(s) => print!("{s}"),
-                Cell::Date(day) => print!("{day}"),
-                Cell::Amount { value, unit } => print!("{value} {unit}"),
-                Cell::Number(n) => print!("{n}"),
-                Cell::Empty => {}
-            }
+            print!("{cell}");
         }
         println!();
     }

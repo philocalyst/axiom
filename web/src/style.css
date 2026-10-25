@@ -482,3 +482,13 @@ textarea {
     padding: 10px 12px;
   }
 }
+
+.noun {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -196,11 +196,11 @@ fn shared_loan_anchors_do_not_confuse_equal_interest_and_principal_amounts() {
             if day != d("2025-02-01") {
                 return None;
             }
-            let Cell::Text(to) = &row[2] else { panic!() };
-            let Cell::Text(purpose) = &row[6] else {
+            let Cell::Name(to) = &row[2] else { panic!() };
+            let Cell::Name(purpose) = &row[6] else {
                 panic!()
             };
-            Some((to.to_string(), purpose.to_string()))
+            Some((to.name.to_string(), purpose.name.to_string()))
         })
         .collect();
     assert_eq!(
