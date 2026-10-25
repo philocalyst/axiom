@@ -76,7 +76,8 @@ impl Plan {
     pub fn columns(&self) -> usize {
         self.queries.len() + self.captures.len()
     }
-    pub fn compile(book: &Book) -> Self {
+    pub fn compile(selected: crate::ledger::EventSelection<'_>) -> Self {
+        let book = selected.book();
         let mut templates = Vec::new();
         for (rule, law) in book.rules.iter().enumerate() {
             if !law
@@ -143,8 +144,7 @@ impl Plan {
                     .chain(book.names.get_in(Namespace::Value, "me"))
                 {
                     instances.insert((binding.rule, owner, owner));
-                    for day in book
-                        .events
+                    for day in selected
                         .iter()
                         .map(|event| event.day)
                         .chain(book.residences.iter().map(|residence| residence.from))
@@ -172,7 +172,7 @@ impl Plan {
         }
         let mut plan = Self::default();
         plan.dates.extend(
-            book.events
+            selected
                 .iter()
                 .filter(|event| event.action == Action::Price)
                 .map(|event| event.day),
@@ -239,8 +239,7 @@ impl Plan {
         plan.dates.retain(|&day| day != Day::MIN && day != Day::MAX);
         plan.dates.sort_unstable();
         plan.dates.dedup();
-        plan.start = book
-            .events
+        plan.start = selected
             .iter()
             .filter(|event| event.action != Action::Price)
             .map(|event| event.day)
@@ -496,8 +495,8 @@ pub(crate) struct History {
     pub state: std::sync::Mutex<State>,
 }
 impl History {
-    pub fn compile(book: &Book) -> Option<Self> {
-        let plan = Plan::compile(book);
+    pub fn compile(selected: crate::ledger::EventSelection<'_>) -> Option<Self> {
+        let plan = Plan::compile(selected);
         (!plan.queries.is_empty()).then(|| Self {
             state: std::sync::Mutex::new(State::new(plan.columns())),
             plan: std::sync::Arc::new(plan),

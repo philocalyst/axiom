@@ -50,16 +50,17 @@ impl<'a> ContractAction<'a> {
 /// Select debt-only openings without installing state ahead of its causal day.
 pub(super) fn openings<'a>(
     book: &'a Book,
+    selected: Selection<'a>,
     additional: &'a [Event],
     at: Day,
 ) -> impl Iterator<Item = (usize, Day)> + 'a {
-    let first = book.observation_start();
+    let first = selected.observation_start();
     book.promises
         .iter()
         .enumerate()
         .filter_map(move |(index, promise)| {
             let loan = promise.loan.as_ref()?;
-            if book.events.iter().chain(additional).any(|event| {
+            if selected.iter().chain(additional).any(|event| {
                 event.action == Action::Opening && event.to == promise.name
                     || event.action == Action::Keep
                         && event.from == promise.name
@@ -689,7 +690,14 @@ mod tests {
     #[test]
     fn future_openings_are_absent_from_prepared_and_early_live_state() {
         let book = book();
-        let (mut fold, _) = prepare(&book, day("2026-02-01"), &[], None, false);
+        let (mut fold, _) = prepare(
+            &book,
+            Selection::all(&book),
+            day("2026-02-01"),
+            &[],
+            None,
+            false,
+        );
         assert!(fold.run.loans.is_empty());
         assert!(fold.run.positions.is_empty());
         fold.advance(

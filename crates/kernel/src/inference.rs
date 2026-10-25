@@ -1,10 +1,10 @@
 //! Sparse incidence equations, only for explicitly unknown amounts. Normal books
 //! never enter this module. Exact rational elimination cannot turn a cycle into
 //! an invented balancing entry; a free variable remains a diagnostic.
-use crate::ledger::{Controls, Payment};
+use crate::ledger::{Controls, Payment, Selection};
 use crate::linear::{Equation, add_term, rational};
 use crate::{Action, Book, Code, Day, Diagnostic, Event, Gap, Keeps, Mode, Money, Quantity, Sym};
-use crate::{EventId, PartId, QuantitySlot};
+use crate::{PartId, QuantitySlot};
 use num_bigint::BigInt;
 use num_rational::BigRational as Rational;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
@@ -29,7 +29,7 @@ pub(crate) fn solution(values: &[SolvedOperand], operand: Operand) -> Option<Qua
 /// ephemeral clone; parts read the same immutable sparse block directly.
 #[derive(Clone, Debug)]
 pub struct ResolvedProgram<'a> {
-    authored: &'a [Event],
+    authored: Selection<'a>,
     pub(crate) solutions: Option<Arc<[SolvedOperand]>>,
 }
 impl<'a> ResolvedProgram<'a> {
@@ -37,14 +37,13 @@ impl<'a> ResolvedProgram<'a> {
         self.authored.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.authored.is_empty()
+        self.authored.len() == 0
     }
     pub fn solved(&self) -> std::slice::Iter<'_, SolvedOperand> {
         self.solutions.as_deref().unwrap_or(&[]).iter()
     }
     pub fn get(&self, index: usize) -> Option<std::borrow::Cow<'a, Event>> {
-        let original = self.authored.get(index)?;
-        let id = crate::EventId::new(index).ok()?;
+        let (id, original) = self.authored.get(index)?;
         let mut event = std::borrow::Cow::Borrowed(original);
         for slot in [crate::QuantitySlot::Main, crate::QuantitySlot::Received] {
             if let Some(quantity) = solution(
@@ -88,21 +87,22 @@ pub fn resolve(book: &Book, at: Day) -> Option<(Vec<Event>, Vec<Diagnostic>)> {
     })
 }
 pub fn resolve_program(book: &Book, at: Day) -> Option<(ResolvedProgram<'_>, Vec<Diagnostic>)> {
-    let mut controls = Controls::new(&book.events, &[], false);
-    controls.compounds(book);
-    resolve_with_controls(book, at, &controls)
+    let selected = Selection::all(book);
+    let mut controls = Controls::new(selected.iter(), &[], false);
+    controls.compounds(book, selected, &[]);
+    resolve_with_controls(book, selected, at, &controls)
 }
 pub(crate) fn resolve_with_controls<'a>(
     book: &'a Book,
+    selected: Selection<'a>,
     at: Day,
     controls: &Controls,
 ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
     let mut units = BTreeMap::<Sym, Vec<Operand>>::new();
-    for (index, event) in book.events.iter().enumerate() {
+    for (id, event) in selected.indexed() {
         if event.day > at || event.mode == Mode::Planned || controls.voids(event) {
             continue;
         }
-        let id = EventId::new(index).expect("compiled event index fits its checked identity");
         if matches!(event.action, Action::Transfer | Action::Exchange) {
             for (slot, q) in [
                 (QuantitySlot::Main, event.quantity),
@@ -145,7 +145,7 @@ pub(crate) fn resolve_with_controls<'a>(
     }
     let units: Vec<_> = units.into_iter().collect();
     let solved = crate::map(&units, |(unit, variables)| {
-        solve_unit(book, *unit, variables, at, controls)
+        solve_unit(book, selected, *unit, variables, at, controls)
     });
     let mut solutions = Vec::new();
     let mut diagnostics = Vec::new();
@@ -176,7 +176,7 @@ pub(crate) fn resolve_with_controls<'a>(
     let solutions = (!solutions.is_empty()).then(|| Arc::from(solutions));
     Some((
         ResolvedProgram {
-            authored: &book.events,
+            authored: selected,
             solutions,
         },
         diagnostics,
@@ -456,6 +456,7 @@ fn project(
 }
 fn solve_unit(
     book: &Book,
+    selected: Selection<'_>,
     unit: Sym,
     variables: &[Operand],
     at: Day,
@@ -473,7 +474,7 @@ fn solve_unit(
         controls,
         states: Vec::new(),
     };
-    for (index, event) in book.events.iter().enumerate().filter(|(_, e)| e.day <= at) {
+    for (id, event) in selected.indexed().filter(|(_, e)| e.day <= at) {
         if event.mode == Mode::Planned || controls.voids(event) {
             continue;
         }
@@ -500,7 +501,6 @@ fn solve_unit(
                 }
             }
             Action::Transfer | Action::Exchange if event.mode == Mode::Posted => {
-                let id = EventId::new(index).expect("checked event index");
                 let main = columns
                     .get(&Operand::Header(id, QuantitySlot::Main))
                     .copied();

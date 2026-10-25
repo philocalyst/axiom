@@ -8,7 +8,9 @@ Axiom compiles named source files into a financial program. One causal fold exec
 
 `Book` owns symbols, definitions, expression programs, temporal terms, contract streams, compound parts and source bindings. The compiler produces a binding when its grammar resolves that name. Navigation and rename consume the binding tape; they do not run a competing name scanner. Expression parsing is shared by `ExprId`, while evaluation still observes the caller's scope, ordered locals and supplied contract inputs.
 
-`Book` exposes borrowed collections and scalar accessors, including when owned or cloned. The compiler alone builds its indexed arenas. Editing source and recompiling produces a new graph; standalone expression programs do not mutate the compiled graph. `Snapshot` lazily initializes its `Run`. Hosts supply files and an evaluation date, so a kernel call needs neither filesystem access nor an ambient clock. Some internal continuation fixtures still mutate crate-visible event storage; repairing their execution selection is tracked separately from the public boundary.
+`Book` exposes borrowed collections and scalar accessors, including when owned or cloned. The compiler alone builds its indexed arenas. Editing source and recompiling produces a new graph; standalone expression programs do not mutate the compiled graph. `Snapshot` lazily initializes its `Run`. Hosts supply files and an evaluation date, so a kernel call needs neither filesystem access nor an ambient clock.
+
+`EventSelection` borrows a prefix or ordered canonical IDs without changing that graph. Preparation, inference, controls, calendars and continuations retain original source identities even when events are excluded. Temporal origins use the selected observations. Independent provenance checks validate the formerly mutating continuation fixtures against the complete graph before comparing financial results.
 
 ```mermaid
 flowchart LR

@@ -60,9 +60,14 @@ mod program;
 mod purpose;
 pub(crate) use payment::Controls;
 use program::Observations;
-pub(crate) use program::{EventProgram, Projection, ScheduledEvents};
+pub use program::Selection as EventSelection;
+pub(crate) use program::{EventProgram, Projection, ScheduledEvents, Selection};
 mod realization;
 mod reconciliation;
+#[cfg(test)]
+mod selection_tests;
+#[cfg(test)]
+mod source_proof;
 pub use reconciliation::{Disposition, Statement};
 
 const NONE: u32 = u32::MAX;
@@ -1186,6 +1191,7 @@ impl LoanState {
 }
 #[derive(Clone, Debug)]
 pub struct Run {
+    observation_start: Option<Day>,
     pub at: Day,
     pub base: Sym,
     pub positions: Vec<Position>,
@@ -1417,8 +1423,8 @@ impl Run {
         self.source_group(book, self.parcels.provenance[index])
     }
 
-    pub(crate) fn observation_start(&self, book: &Book) -> Option<Day> {
-        book.observation_start()
+    pub(crate) fn observation_start(&self, _book: &Book) -> Option<Day> {
+        self.observation_start
             .into_iter()
             .chain(
                 self.histories
@@ -1795,6 +1801,7 @@ struct Fold<'b> {
     payment_match: Option<PaymentMatch>,
     payment: Option<(PaymentId, SourceRef)>,
     book: &'b Book,
+    selected: Selection<'b>,
     has_custody: bool,
     run: Run,
     changes: Vec<HistoryRecord>,
@@ -1885,7 +1892,23 @@ pub(crate) fn evaluate_events<'a>(
     additional: impl EventProgram<'a>,
     plans: bool,
 ) -> Run {
-    let (mut fold, resolved) = prepare(book, at, additional.control_sources(), None, plans);
+    evaluate_selected(Selection::all(book), at, additional, plans)
+}
+pub(crate) fn evaluate_selected<'a>(
+    selected: Selection<'a>,
+    at: Day,
+    additional: impl EventProgram<'a>,
+    plans: bool,
+) -> Run {
+    let book = selected.book();
+    let (mut fold, resolved) = prepare(
+        book,
+        selected,
+        at,
+        additional.control_sources(),
+        None,
+        plans,
+    );
     let (projected, mut observations) = additional.parts();
     if let Some(program) = &resolved {
         fold.execute(
@@ -1897,10 +1920,7 @@ pub(crate) fn evaluate_events<'a>(
         );
     } else {
         fold.execute(
-            merge_events(
-                book.events.iter().map(std::borrow::Cow::Borrowed),
-                projected,
-            ),
+            merge_events(selected.iter().map(std::borrow::Cow::Borrowed), projected),
             at,
             plans,
             false,
@@ -1939,21 +1959,22 @@ pub(crate) fn inventory_before(
             "source inventory follows an unresolved amount",
         ));
     }
-    let mut fold = initialize(book, day, &[], None, false);
+    let mut fold = initialize(book, Selection::all(book), day, &[], None, false);
     fold.advance_until(book.events.iter(), day, false, false, Some(before));
     fold.inventory(account, unit)
 }
 
 fn initialize<'b>(
     book: &'b Book,
+    selected: Selection<'b>,
     at: Day,
     additional: &[Event],
     prefix: Option<Day>,
     plans: bool,
 ) -> Fold<'b> {
-    let capacity = book.events.len().saturating_add(additional.len());
+    let capacity = selected.len().saturating_add(additional.len());
     let history_capacity = prefix.map_or(capacity, |through| {
-        book.events.partition_point(|event| event.day <= through)
+        selected.partition_point(|event| event.day <= through)
     });
     let mut f = Fold {
         payment_match: None,
@@ -1961,10 +1982,12 @@ fn initialize<'b>(
         occurrences: Default::default(),
         solutions: None,
         book,
+        selected,
         // Book is immutably borrowed throughout this fold. Additional motions
         // cannot introduce declarations or change the reference's static via binding.
         has_custody: book.names.get("via").is_some(),
         run: Run {
+            observation_start: selected.observation_start(),
             at,
             base: book.base,
             positions: Vec::new(),
@@ -2004,16 +2027,16 @@ fn initialize<'b>(
                     .is_ok_and(crate::expr::Program::reads_total)
             }))
         .then(purpose::Totals::default),
-        watches: crate::watch::History::compile(book),
+        watches: crate::watch::History::compile(selected),
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
         progress: vec![StreamProgress::default(); book.promises.streams.len()],
         undo: Vec::with_capacity(32),
-        controls: payment::Controls::new(&book.events, additional, plans),
+        controls: payment::Controls::new(selected.iter(), additional, plans),
     };
-    f.controls.compounds(book);
-    for event in &book.events {
+    f.controls.compounds(book, selected, additional);
+    for event in selected.iter() {
         if event.action == Action::Price
             && let Some(q) = event.quantity.filter(|q| q.value > Money::ZERO)
         {
@@ -2028,7 +2051,7 @@ fn initialize<'b>(
         rates.sort_by_key(|r| r.0);
     }
     let (agenda, diagnostics) =
-        calendar::Agenda::compile(book, additional, at, |binding, expression| {
+        calendar::Agenda::compile(book, selected, additional, at, |binding, expression| {
             f.deadline_day(binding, expression)
         });
     f.agenda = agenda;
@@ -2039,13 +2062,14 @@ fn initialize<'b>(
 
 fn prepare<'b>(
     book: &'b Book,
+    selected: Selection<'b>,
     at: Day,
     additional: &[Event],
     prefix: Option<Day>,
     plans: bool,
 ) -> (Fold<'b>, Option<crate::inference::ResolvedProgram<'b>>) {
-    let mut f = initialize(book, at, additional, prefix, plans);
-    let resolved = crate::inference::resolve_with_controls(book, at, &f.controls).map(
+    let mut f = initialize(book, selected, at, additional, prefix, plans);
+    let resolved = crate::inference::resolve_with_controls(book, selected, at, &f.controls).map(
         |(program, diagnostics)| {
             f.run.diagnostics.extend(diagnostics);
             program
@@ -2055,7 +2079,7 @@ fn prepare<'b>(
         f.solutions = program.solutions.clone();
         f.remember_unknowns(program.iter());
     } else {
-        f.remember_unknowns(book.events.iter());
+        f.remember_unknowns(selected.iter());
     }
     (f, resolved.filter(|program| program.has_replacements()))
 }
@@ -2260,9 +2284,18 @@ pub(crate) struct Continuation<'b> {
 }
 impl<'b> Continuation<'b> {
     pub fn new<'a>(book: &'b Book, start: Day, at: Day, additional: impl EventProgram<'a>) -> Self {
+        Self::selected(Selection::all(book), start, at, additional)
+    }
+    pub fn selected<'a>(
+        selected: Selection<'b>,
+        start: Day,
+        at: Day,
+        additional: impl EventProgram<'a>,
+    ) -> Self {
+        let book = selected.book();
         let sources = additional.control_sources();
-        let (mut fold, resolved) = prepare(book, at, sources, Some(start), true);
-        let authored = &book.events;
+        let (mut fold, resolved) = prepare(book, selected, at, sources, Some(start), true);
+        let authored = selected;
         let split = authored.partition_point(|event| event.day <= start);
         let change_capacity = authored
             .len()
@@ -2272,7 +2305,7 @@ impl<'b> Continuation<'b> {
         if let Some(program) = &resolved {
             fold.advance(program.iter_range(0..split), start, true, false);
         } else {
-            fold.advance(authored[..split].iter(), start, true, false);
+            fold.advance(authored.iter_range(0..split), start, true, false);
         }
         fold.freeze();
         let parent = Arc::new(std::mem::take(&mut fold.run.histories));
@@ -2327,7 +2360,7 @@ impl<'b> Continuation<'b> {
                 .filter(|event| event.establishes_observation())
                 .any(|event| {
                     self.fold
-                        .book
+                        .selected
                         .observation_start()
                         .is_none_or(|first| event.day < first)
                 });
@@ -2337,10 +2370,13 @@ impl<'b> Continuation<'b> {
         if budget_start_changed
             || price_changes_prefix
             || additional.after().is_some_and(|after| after < self.through)
-            || !self.fold.controls.matches_additional(sources)
+            || !self
+                .fold
+                .controls
+                .matches_additional(self.fold.book, sources)
         {
-            return read(&evaluate_events(
-                self.fold.book,
+            return read(&evaluate_selected(
+                self.fold.selected,
                 self.fold.run.at,
                 additional,
                 true,
@@ -2362,8 +2398,9 @@ impl<'b> Continuation<'b> {
         } else {
             self.fold.execute(
                 merge_events(
-                    self.fold.book.events[self.split..]
-                        .iter()
+                    self.fold
+                        .selected
+                        .iter_range(self.split..self.fold.selected.len())
                         .map(std::borrow::Cow::Borrowed),
                     projected,
                 ),
@@ -4980,7 +5017,12 @@ impl<'book> Fold<'book> {
         let claim_from = previous
             .through
             .and_then(|day| day.add_days(1))
-            .unwrap_or_else(|| book.observation_start().unwrap_or(found).max(terms.start));
+            .unwrap_or_else(|| {
+                self.selected
+                    .observation_start()
+                    .unwrap_or(found)
+                    .max(terms.start)
+            });
         // A reconstructed loan can start diagnostics before the first cash
         // observation. Conversely, a forecast with no observations starts its
         // diagnostics at the final horizon. Neither changes the claim window.
@@ -5189,22 +5231,30 @@ pub fn annuity(principal: Money, rate: Money, payments: u32) -> Option<Money> {
 
 #[cfg(test)]
 pub(crate) mod continuation_tests {
+    pub(super) use super::source_proof::assert_provenance;
     use super::*;
+    pub(crate) fn checked(book: &Book, run: &Run) -> serde_json::Value {
+        assert_provenance(book, run);
+        observable(run)
+    }
     fn day(text: &str) -> Day {
         text.parse().unwrap()
     }
     #[test]
     fn appended_positions_cannot_alias_a_parents_claim_rows() {
         let source = "account checking : bank\naccount reserve : bank\nopening 2026-01-01\n  checking 1000 USD\n2026-01-01 ann owes me 100 USD ^invoice\n2026-02-01 checking -> reserve 20 USD\n2026-02-02 checking <- ann 40 USD ^invoice\n";
-        let mut book = crate::compile(vec![Source::new("axiom.ax", source)]);
+        let book = crate::compile(vec![Source::new("axiom.ax", source)]);
         let split = book
             .events
             .partition_point(|event| event.day <= day("2026-01-31"));
-        let mut future: Vec<_> = book.events.drain(split..).collect();
-        let mut branch = Continuation::new(&book, day("2026-01-31"), day("2026-03-31"), &future);
+        let mut future: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
+        let mut branch =
+            Continuation::selected(selected, day("2026-01-31"), day("2026-03-31"), &future);
         for amount in [20, 70, 20] {
             future[0].quantity.as_mut().unwrap().value = Money::from(amount);
-            let expected = evaluate_events(&book, day("2026-03-31"), &future, true);
+            let expected = evaluate_selected(selected, day("2026-03-31"), &future, true);
             let expected = (
                 observable(&expected),
                 ["2026-01-01", "2026-02-03"].map(|date| expected.claim_remaining(0, day(date))),
@@ -5301,14 +5351,16 @@ pub(crate) mod continuation_tests {
     #[test]
     fn reused_branches_match_full_replay_after_success_and_nested_failure() {
         let source = "account checking : bank\naccount broker : brokerage\ncommodity ABC : security\nlaw wash\n  on gain\n  when gain < empty\n  carry -gain to amount.unit within 30d\nopening 2026-01-01\n  checking 1000 USD\n  broker 10 ABC basis 100 USD since 2025-01-01\ncontract rent with landlord\n  10 USD monthly on 1 from checking\n  from 2026-01-01\ncontract loan with lender\n  loan 300 USD on 2026-01-01 at 12% over 3m\n  monthly on 1 from checking\nlaw month\n  each month\n  count total(out, month) as spent\n2026-01-01 loan\n2026-01-02 me owes vendor 100 USD ^bill\n2026-01-03 checking -> vendor (100 USD) ^check\n2026-02-01 rent\n2026-02-01 loan\n2026-02-02 ^check settled 40 USD\n2026-02-03 broker -> 14 ABC\n  -> one 4 ABC\n  -> two 10 ABC\n2026-02-04 checking <- client 20 USD\n2026-02-05 ^check returned\n2026-02-10 broker 5 ABC -> checking @ 5 USD\n2026-02-15 checking -> broker 2 ABC @ 5 USD\n2026-03-01 rent\n2026-03-01 loan\n";
-        let mut book = crate::compile(vec![Source::new("axiom.ax", source)]);
+        let book = crate::compile(vec![Source::new("axiom.ax", source)]);
         assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
         let split = book
             .events
             .partition_point(|event| event.day <= day("2026-01-31"));
-        let program: Vec<_> = book.events.drain(split..).collect();
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
         let mut continuation =
-            Continuation::new(&book, day("2026-01-31"), day("2026-03-31"), &program);
+            Continuation::selected(selected, day("2026-01-31"), day("2026-03-31"), &program);
         for amount in [20, 70, 20, 5, 70] {
             let mut branch = program.clone();
             branch
@@ -5319,7 +5371,12 @@ pub(crate) mod continuation_tests {
                 .as_mut()
                 .unwrap()
                 .value = Money::from(amount);
-            let expected = observable(&evaluate_events(&book, day("2026-03-31"), &branch, true));
+            let expected = observable(&evaluate_selected(
+                selected,
+                day("2026-03-31"),
+                &branch,
+                true,
+            ));
             let actual = continuation.with_events(&branch, observable);
             assert_eq!(actual, expected, "path with income {amount}");
         }
@@ -5327,16 +5384,18 @@ pub(crate) mod continuation_tests {
 
     #[test]
     fn component_cost_consumption_and_disposal_rewind_with_reused_forecast_branches() {
-        let mut book = crate::compile(vec![Source::new(
+        let book = crate::compile(vec![Source::new(
             "axiom.ax",
             include_str!("../tests/fixtures/asset-parts.ax"),
         )]);
         let split = book
             .events
             .partition_point(|event| event.day <= day("2025-01-31"));
-        let program: Vec<_> = book.events.drain(split..).collect();
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
         let mut continuation =
-            Continuation::new(&book, day("2025-01-31"), day("2025-03-31"), &program);
+            Continuation::selected(selected, day("2025-01-31"), day("2025-03-31"), &program);
         for cost in [120, 60, 120, 240, 60] {
             let mut branch = program.clone();
             branch
@@ -5347,7 +5406,12 @@ pub(crate) mod continuation_tests {
                 .as_mut()
                 .unwrap()
                 .value = Money::from(cost);
-            let expected = observable(&evaluate_events(&book, day("2025-03-31"), &branch, true));
+            let expected = observable(&evaluate_selected(
+                selected,
+                day("2025-03-31"),
+                &branch,
+                true,
+            ));
             assert_eq!(
                 continuation.with_events(&branch, observable),
                 expected,
@@ -5366,13 +5430,15 @@ pub(crate) mod continuation_tests {
             let source = format!(
                 "account checking : bank\n{terms}contract rent with tenant\n  100 USD monthly on 1 into checking\n  from 2026-01-01\n  grace 60d\n  due 1d\n2026-03-01 rent\n2026-03-01 rent\n"
             );
-            let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+            let book = crate::compile(vec![Source::new("book.ax", source)]);
             assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
-            let program = std::mem::take(&mut book.events);
-            assert_eq!(book.observation_start(), None);
+            let program = book.events.clone();
+            let selected = Selection::all(&book).prefix(0);
+            let observable = |run: &Run| continuation_tests::checked(&book, run);
+            assert_eq!(selected.observation_start(), None);
             for horizon in ["2026-03-02", "2026-03-31", "2026-04-02"] {
                 let at = day(horizon);
-                let expected = evaluate_events(&book, at, &program, true);
+                let expected = evaluate_selected(selected, at, &program, true);
                 let rent = book
                     .promises
                     .iter()
@@ -5398,9 +5464,10 @@ pub(crate) mod continuation_tests {
                     );
                 }
                 for cutoff in ["2025-12-31", "2026-02-28"] {
-                    let mut continuation = Continuation::new(&book, day(cutoff), at, &program);
+                    let mut continuation =
+                        Continuation::selected(selected, day(cutoff), at, &program);
                     for branch in [&program[..], &program[..0], &program[..1], &program[..]] {
-                        let replay = evaluate_events(&book, at, branch, true);
+                        let replay = evaluate_selected(selected, at, branch, true);
                         assert_eq!(
                             continuation.with_events(branch, observable),
                             observable(&replay),
@@ -5416,11 +5483,14 @@ pub(crate) mod continuation_tests {
     #[test]
     fn missed_progress_rewinds_after_rejected_keep_and_reused_branches() {
         let source = "account checking : bank\ncontract rent with landlord\n  100 USD monthly on 1 into checking\n  from 2026-01-01\n  grace 60d\nopening 2026-01-01\n  checking 10000 USD\n2026-03-01 rent\n2026-03-01 rent\n2026-04-01 rent\n";
-        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
         assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
         let split = book.events.partition_point(|e| e.day <= day("2026-01-31"));
-        let program: Vec<_> = book.events.drain(split..).collect();
-        let mut branch = Continuation::new(&book, day("2026-01-31"), day("2026-04-02"), &program);
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
+        let mut branch =
+            Continuation::selected(selected, day("2026-01-31"), day("2026-04-02"), &program);
         for amount in [100, 1000, 100, 1000, 100] {
             let mut extra = program.clone();
             // A foreign amount fails the contract's declared commodity.
@@ -5433,7 +5503,7 @@ pub(crate) mod continuation_tests {
                     book.base
                 },
             ));
-            let expected = evaluate_events(&book, day("2026-04-02"), &extra, true);
+            let expected = evaluate_selected(selected, day("2026-04-02"), &extra, true);
             assert_eq!(
                 branch.with_events(&extra, observable),
                 observable(&expected)
@@ -5452,21 +5522,27 @@ pub(crate) mod continuation_tests {
     #[test]
     fn new_removed_and_changed_controls_cannot_reuse_an_incomplete_prefix() {
         let source = "account checking : bank\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-03 checking <- client 100 USD ^receipt\n2026-01-05 ^receipt returned\n";
-        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
         let index = book
             .events
             .iter()
             .position(|e| e.action == Action::Returned)
             .unwrap();
-        let returned = book.events.remove(index);
-        let expected = evaluate_events(
-            &book,
+        let returned = book.events[index].clone();
+        let ids: Vec<_> = (0..book.events.len())
+            .filter(|&i| i != index)
+            .map(|i| crate::EventId::new(i).unwrap())
+            .collect();
+        let selected = Selection::from_ids(&book, &ids);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
+        let expected = evaluate_selected(
+            selected,
             day("2026-01-31"),
             std::slice::from_ref(&returned),
             true,
         );
-        let unchanged = evaluate_events(&book, day("2026-01-31"), &[], true);
-        let mut cold = Continuation::new(&book, day("2026-01-04"), day("2026-01-31"), &[]);
+        let unchanged = evaluate_selected(selected, day("2026-01-31"), &[], true);
+        let mut cold = Continuation::selected(selected, day("2026-01-04"), day("2026-01-31"), &[]);
         assert!(cold.fold.run.payments.is_empty());
         for _ in 0..2 {
             assert_eq!(
@@ -5475,8 +5551,8 @@ pub(crate) mod continuation_tests {
             );
             assert_eq!(cold.with_events(&[], observable), observable(&unchanged));
         }
-        let mut prepared = Continuation::new(
-            &book,
+        let mut prepared = Continuation::selected(
+            selected,
             day("2026-01-04"),
             day("2026-01-31"),
             std::slice::from_ref(&returned),
@@ -5491,7 +5567,12 @@ pub(crate) mod continuation_tests {
         );
         let mut early = returned.clone();
         early.day = day("2026-01-03");
-        let voided = evaluate_events(&book, day("2026-01-31"), std::slice::from_ref(&early), true);
+        let voided = evaluate_selected(
+            selected,
+            day("2026-01-31"),
+            std::slice::from_ref(&early),
+            true,
+        );
         assert_eq!(
             prepared.with_events(std::slice::from_ref(&early), observable),
             observable(&voided)
@@ -5504,7 +5585,7 @@ pub(crate) mod continuation_tests {
 
     #[test]
     fn additional_posted_sources_rebuild_control_kind_classification() {
-        let mut book = crate::compile(vec![Source::new(
+        let book = crate::compile(vec![Source::new(
             "book.ax",
             "account checking : bank\nentity client\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 12 USD ^posted\n2026-01-06 ^posted settled\n",
         )]);
@@ -5513,13 +5594,19 @@ pub(crate) mod continuation_tests {
             .iter()
             .position(|event| event.action == Action::Transfer)
             .unwrap();
-        let source = book.events.remove(index);
+        let source = book.events[index].clone();
+        let ids: Vec<_> = (0..book.events.len())
+            .filter(|&i| i != index)
+            .map(|i| crate::EventId::new(i).unwrap())
+            .collect();
+        let selected = Selection::from_ids(&book, &ids);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
         let at = day("2026-01-31");
         let supplied = std::slice::from_ref(&source);
-        let mut empty = Continuation::new(&book, day("2026-01-04"), at, &[]);
-        let mut prepared = Continuation::new(&book, day("2026-01-04"), at, supplied);
+        let mut empty = Continuation::selected(selected, day("2026-01-04"), at, &[]);
+        let mut prepared = Continuation::selected(selected, day("2026-01-04"), at, supplied);
         for extra in [supplied, &[], supplied, &[]] {
-            let expected = evaluate_events(&book, at, extra, true);
+            let expected = evaluate_selected(selected, at, extra, true);
             assert_eq!(empty.with_events(extra, observable), observable(&expected));
             assert_eq!(
                 prepared.with_events(extra, observable),
@@ -5539,12 +5626,15 @@ pub(crate) mod continuation_tests {
     #[test]
     fn controlled_split_return_restores_raw_history_and_claims_between_branches() {
         let source = "account checking : bank\npurpose fees : spending\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 60 USD\n  -> vendor 40 USD #fees\n2026-01-25 ^payment returned\n";
-        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
         let split = book.events.partition_point(|e| e.day <= day("2026-01-21"));
-        let program: Vec<_> = book.events.drain(split..).collect();
-        let mut branch = Continuation::new(&book, day("2026-01-21"), day("2026-01-31"), &program);
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
+        let mut branch =
+            Continuation::selected(selected, day("2026-01-21"), day("2026-01-31"), &program);
         for events in [&program[..], &[][..], &program[..], &[][..]] {
-            let expected = evaluate_events(&book, day("2026-01-31"), events, true);
+            let expected = evaluate_selected(selected, day("2026-01-31"), events, true);
             assert_eq!(
                 branch.with_events(events, observable),
                 observable(&expected)
@@ -5554,15 +5644,17 @@ pub(crate) mod continuation_tests {
     #[test]
     fn envelope_continuation_rewinds_parcels_claims_and_controlled_returns() {
         let source = "use std\naccount savings : bank\naccount checking : bank\nentity fund : envelope\n  via savings\nentity vendor\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 checking -> savings 200 USD for fund\n2026-01-03 me owes vendor 100 USD ^bill\n2026-01-04 fund -> vendor 100 USD ^pay\n2026-01-05 ^pay returned\n";
-        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
         let split = book
             .events
             .partition_point(|event| event.day <= day("2026-01-03"));
-        let program: Vec<_> = book.events.drain(split..).collect();
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
         let mut continuation =
-            Continuation::new(&book, day("2026-01-03"), day("2026-01-06"), &program);
+            Continuation::selected(selected, day("2026-01-03"), day("2026-01-06"), &program);
         for events in [&program[..], &program[..1], &program[..0], &program[..]] {
-            let replay = evaluate_events(&book, day("2026-01-06"), events, true);
+            let replay = evaluate_selected(selected, day("2026-01-06"), events, true);
             assert_eq!(
                 continuation.with_events(events, observable),
                 observable(&replay)
@@ -5581,14 +5673,17 @@ pub(crate) mod continuation_tests {
             } else {
                 source.into()
             };
-            let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+            let book = crate::compile(vec![Source::new("book.ax", source)]);
             let split = book
                 .events
                 .partition_point(|event| event.day <= day("2026-01-03"));
-            let program: Vec<_> = book.events.drain(split..).collect();
-            let mut branch = Continuation::new(&book, day("2026-01-03"), day("2026-01-06"), &[]);
+            let program: Vec<_> = book.events[split..].to_vec();
+            let selected = Selection::all(&book).prefix(split);
+            let observable = |run: &Run| continuation_tests::checked(&book, run);
+            let mut branch =
+                Continuation::selected(selected, day("2026-01-03"), day("2026-01-06"), &[]);
             for events in [&program[..], &program[..1], &program[..0], &program[..]] {
-                let replay = evaluate_events(&book, day("2026-01-06"), events, true);
+                let replay = evaluate_selected(selected, day("2026-01-06"), events, true);
                 assert_eq!(branch.with_events(events, observable), observable(&replay));
             }
         }
@@ -5596,10 +5691,13 @@ pub(crate) mod continuation_tests {
     #[test]
     fn sparse_resolution_is_shared_and_suffixes_replay_exactly() {
         let source = "use std\naccount checking : bank\naccount euros : bank\nentity client\nentity vendor\n2026-01-01 EUR = 1.2 USD\nopening 2026-01-01\n  checking 1000 USD\n2026-01-02 euros <- client ? EUR ^eur\n2026-01-03 euros = 25 EUR\n2026-01-04 checking <- client ? USD ^usd\n2026-01-05 checking = 1100 USD\n2026-02-01 checking -> vendor 10 USD\n";
-        let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
         let split = book.events.partition_point(|e| e.day <= day("2026-01-31"));
-        let program: Vec<_> = book.events.drain(split..).collect();
-        let mut branch = Continuation::new(&book, day("2026-01-03"), day("2026-02-28"), &program);
+        let program: Vec<_> = book.events[split..].to_vec();
+        let selected = Selection::all(&book).prefix(split);
+        let observable = |run: &Run| continuation_tests::checked(&book, run);
+        let mut branch =
+            Continuation::selected(selected, day("2026-01-03"), day("2026-02-28"), &program);
         let clone = branch.clone();
         let solved = branch.resolved.as_ref().unwrap();
         assert_eq!(solved.solved().len(), 2);
@@ -5608,7 +5706,7 @@ pub(crate) mod continuation_tests {
             clone.resolved.as_ref().unwrap().solved().as_slice()
         ));
         for events in [&program[..], &program[..0], &program[..]] {
-            let replay = evaluate_events(&book, day("2026-02-28"), events, true);
+            let replay = evaluate_selected(selected, day("2026-02-28"), events, true);
             assert_eq!(branch.with_events(events, observable), observable(&replay));
         }
     }
@@ -5687,14 +5785,17 @@ mod tape_tests {
                 "2025-02-01 checking -> savings 0.01 USD ^future-{i}\n"
             ));
         }
-        let mut book = crate::compile(vec![Source::new("axiom.ax", text)]);
-        let program: Vec<_> = book.events.drain(1..).collect();
-        let mut branch = Continuation::new(&book, day("2025-01-31"), day("2025-02-28"), &program);
+        let book = crate::compile(vec![Source::new("axiom.ax", text)]);
+        let program: Vec<_> = book.events[1..].to_vec();
+        let selected = Selection::all(&book).prefix(1);
+        let mut branch =
+            Continuation::selected(selected, day("2025-01-31"), day("2025-02-28"), &program);
         let prefix = branch.fold.run.histories.parent.as_ref().unwrap();
         assert_eq!(prefix.records.len(), 1);
         assert!(prefix.records.capacity() <= 2);
         assert_eq!(branch.fold.changes.capacity(), 0);
         let original = branch.with_events(&program, |run| {
+            continuation_tests::assert_provenance(&book, run);
             (
                 run.histories.records.as_ptr(),
                 run.histories.records.capacity(),
@@ -5706,23 +5807,29 @@ mod tape_tests {
             serde_json::json!({"variant":"tape_usize","record_bytes":std::mem::size_of::<HistoryRecord>(),"parent_records_capacity":branch.fold.run.histories.parent.as_ref().unwrap().records.capacity(),"parent_daily_capacity":branch.fold.run.histories.parent.as_ref().unwrap().daily.capacity(),"branch_records_capacity":branch.fold.changes.capacity(),"branch_daily_capacity":branch.fold.run.histories.daily.capacity()})
         );
         assert_eq!(
-            branch.with_events(&program, |run| (
-                run.histories.records.as_ptr(),
-                run.histories.records.capacity()
-            )),
+            branch.with_events(&program, |run| {
+                continuation_tests::assert_provenance(&book, run);
+                (
+                    run.histories.records.as_ptr(),
+                    run.histories.records.capacity(),
+                )
+            }),
             original
         );
     }
     #[test]
     fn forecast_tape_returns_to_branch_storage_and_reuses_capacity() {
-        let mut book = crate::compile(vec![Source::new(
+        let book = crate::compile(vec![Source::new(
             "axiom.ax",
             "account checking : bank\nopening 2025-01-01\n  checking 100 USD\n2025-02-01 checking -> vendor 10 USD\n",
         )]);
-        let program: Vec<_> = book.events.drain(1..).collect();
-        let mut branch = Continuation::new(&book, day("2025-01-31"), day("2025-02-28"), &program);
+        let program: Vec<_> = book.events[1..].to_vec();
+        let selected = Selection::all(&book).prefix(1);
+        let mut branch =
+            Continuation::selected(selected, day("2025-01-31"), day("2025-02-28"), &program);
         let parent = Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap());
         let first = branch.with_events(&program, |run| {
+            continuation_tests::assert_provenance(&book, run);
             (
                 run.histories.records.as_ptr(),
                 run.histories.records.capacity(),
@@ -5733,6 +5840,7 @@ mod tape_tests {
         assert_eq!(branch.fold.changes.capacity(), first.1);
         assert!(branch.fold.changes.is_empty());
         let second = branch.with_events(&program, |run| {
+            continuation_tests::assert_provenance(&book, run);
             (
                 run.histories.records.as_ptr(),
                 run.histories.records.capacity(),
@@ -5860,16 +5968,18 @@ mod fungibility_tests {
     #[test]
     fn continuation_restores_promotion_and_zero_presence_for_each_branch() {
         for source in [PRESENT, ABSENT, EXHAUSTED] {
-            let mut book = crate::compile(vec![Source::new("book.ax", source)]);
+            let book = crate::compile(vec![Source::new("book.ax", source)]);
             let split = book.events.partition_point(|e| e.day <= day("2026-01-02"));
-            let mut future: Vec<_> = book.events.drain(split..).collect();
+            let mut future: Vec<_> = book.events[split..].to_vec();
+            let selected = Selection::all(&book).prefix(split);
+            let observable = |run: &Run| continuation_tests::checked(&book, run);
             let mut branch =
-                Continuation::new(&book, day("2026-01-02"), day("2026-01-31"), &future);
+                Continuation::selected(selected, day("2026-01-02"), day("2026-01-31"), &future);
             for cents in [2, 5, 2] {
                 future[1].quantity.as_mut().unwrap().value = Money::new(cents, 2);
-                let expected = evaluate_events(&book, day("2026-01-31"), &future, true);
-                let actual = branch.with_events(&future, continuation_tests::observable);
-                assert_eq!(actual, continuation_tests::observable(&expected));
+                let expected = evaluate_selected(selected, day("2026-01-31"), &future, true);
+                let actual = branch.with_events(&future, observable);
+                assert_eq!(actual, observable(&expected));
             }
         }
     }

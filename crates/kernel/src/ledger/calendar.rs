@@ -67,6 +67,7 @@ pub(super) struct Agenda {
 impl Agenda {
     pub fn compile(
         book: &Book,
+        selected: Selection<'_>,
         additional: &[Event],
         at: Day,
         mut evaluate: impl FnMut(Binding, ExprId) -> Result<Day, crate::expr::Error>,
@@ -80,14 +81,13 @@ impl Agenda {
         {
             return (
                 Self {
-                    observation_start: book.observation_start(),
+                    observation_start: selected.observation_start(),
                     ..Self::default()
                 },
                 Vec::new(),
             );
         }
-        let from = book
-            .events
+        let from = selected
             .iter()
             .chain(additional)
             .filter(|event| !matches!(event.action, Action::Opening | Action::Price))
@@ -106,13 +106,13 @@ impl Agenda {
                     .filter(|&day| day != Day::MIN)
             }))
             .min();
-        let mut due: Vec<_> = loans::openings(book, additional, at)
+        let mut due: Vec<_> = loans::openings(book, selected, additional, at)
             .map(|(promise, day)| Deadline {
                 day,
                 work: Work::LoanOpening { promise },
             })
             .collect();
-        let observation_start = book
+        let observation_start = selected
             .observation_start()
             .or_else(|| due.iter().map(|deadline| deadline.day).min());
         let budget_observation_start = observation_start
@@ -127,7 +127,7 @@ impl Agenda {
         for &binding in &book.governance.timed {
             let rule = &book.rules[binding.rule];
             let from = if book.is_asset(binding.subject) {
-                book.events
+                selected
                     .iter()
                     .chain(additional)
                     .filter(|event| {

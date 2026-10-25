@@ -247,9 +247,13 @@ impl Control {
     }
 }
 impl Controls {
-    pub(crate) fn new(events: &[Event], additional: &[Event], plans: bool) -> Self {
+    pub(crate) fn new<'a>(
+        events: impl Iterator<Item = &'a Event> + Clone,
+        additional: &'a [Event],
+        plans: bool,
+    ) -> Self {
         let mut entries: Vec<_> = events
-            .iter()
+            .clone()
             .filter_map(|e| Control::of(e, plans))
             .collect();
         let authored = entries.len();
@@ -266,7 +270,7 @@ impl Controls {
             // Ineligible posted sources need only their relevant codes, not full
             // Payment state. They still distinguish wrong-kind from unknown code.
             controls.posted_codes = events
-                .iter()
+                .clone()
                 .chain(additional)
                 .filter(|event| controls.posted_mismatch(event))
                 .flat_map(|event| event.codes.iter().copied())
@@ -280,7 +284,7 @@ impl Controls {
             controls.posted_codes.sort_unstable();
             controls.posted_codes.dedup();
             controls.early = events
-                .iter()
+                .clone()
                 .chain(additional)
                 .filter(|event| controls.early_candidate(event))
                 .cloned()
@@ -293,12 +297,23 @@ impl Controls {
     }
     /// Only actual child declarations enter control classification. The borrowed
     /// traversal is also the compiler/provenance view of authored source clauses.
-    pub(crate) fn compounds(&mut self, book: &Book) {
+    pub(crate) fn compounds(&mut self, book: &Book, selected: Selection<'_>, additional: &[Event]) {
         if self.entries.is_empty() {
             return;
         }
-        for source in book
-            .authored_sources()
+        let overlay = additional.iter().filter_map(|header| {
+            let SourceRef::Compiled(site) = header.source.reference() else {
+                return None;
+            };
+            let SourceSite::Event(id) = *book.source_site(site)? else {
+                return None;
+            };
+            Some((id, header))
+        });
+        for source in selected
+            .indexed()
+            .chain(overlay)
+            .flat_map(|(id, header)| book.event_sources(id, header))
             .filter(|source| source.part.is_some())
         {
             let codes = source.codes();
@@ -319,8 +334,22 @@ impl Controls {
                         .any(|control| control.code == *code && control.action != Action::Returned)
                 }));
         }
+        self.source_additional |= additional
+            .iter()
+            .any(|event| self.compound_dependency(book, event));
         self.posted_codes.sort_unstable();
         self.posted_codes.dedup();
+    }
+    fn compound_dependency(&self, book: &Book, event: &Event) -> bool {
+        book.authored_body(event).is_some_and(|flow| {
+            book.parts[book.flows[flow].parts.clone()]
+                .iter()
+                .any(|part| {
+                    self.entries
+                        .iter()
+                        .any(|control| part.codes.contains(&control.code))
+                })
+        })
     }
     pub(crate) fn tracks(&self, event: &Event) -> bool {
         self.entries.iter().any(|control| {
@@ -381,12 +410,14 @@ impl Controls {
                 .any(|control| control.action == Action::Settle && control.anchor == event.anchor)
         })
     }
-    pub(super) fn matches_additional(&self, events: &[Event]) -> bool {
+    pub(super) fn matches_additional(&self, book: &Book, events: &[Event]) -> bool {
         // Source-sensitive classification is not part of the authored prefix.
         if self.source_additional
-            || events
-                .iter()
-                .any(|event| self.voids(event) || self.posted_mismatch(event))
+            || events.iter().any(|event| {
+                self.voids(event)
+                    || self.posted_mismatch(event)
+                    || self.compound_dependency(book, event)
+            })
         {
             return false;
         }

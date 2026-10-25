@@ -516,6 +516,28 @@ impl crate::Book {
         }
     }
 
+    pub(crate) fn event_sources<'a>(
+        &'a self,
+        event: EventId,
+        header: &'a crate::Event,
+    ) -> impl Iterator<Item = AuthoredSource<'a>> {
+        let body = self.authored_body(header);
+        let parts = body.map_or(0..0, |id| self.flows[id].parts.clone());
+        std::iter::once(AuthoredSource {
+            event,
+            header,
+            part: None,
+        })
+        .chain(parts.map(move |index| AuthoredSource {
+            event,
+            header,
+            part: Some((
+                PartId::new(index).expect("compiled part index fits its checked identity"),
+                &self.parts[index],
+            )),
+        }))
+    }
+
     /// Canonical event indexes are assigned after sort. Both provenance and
     /// lifecycle classification consume these same borrowed source clauses.
     pub fn authored_sources(&self) -> impl Iterator<Item = AuthoredSource<'_>> {
@@ -525,21 +547,7 @@ impl crate::Book {
             .flat_map(move |(index, header)| {
                 let event =
                     EventId::new(index).expect("compiled event index fits its checked identity");
-                let body = self.authored_body(header);
-                let parts = body.map_or(0..0, |id| self.flows[id].parts.clone());
-                std::iter::once(AuthoredSource {
-                    event,
-                    header,
-                    part: None,
-                })
-                .chain(parts.map(move |index| AuthoredSource {
-                    event,
-                    header,
-                    part: Some((
-                        PartId::new(index).expect("compiled part index fits its checked identity"),
-                        &self.parts[index],
-                    )),
-                }))
+                self.event_sources(event, header)
             })
     }
 }

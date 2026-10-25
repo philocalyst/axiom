@@ -214,3 +214,110 @@ mod tests {
         }
     }
 }
+
+/// A borrowed execution selection over one unchanged compiled [`Book`].
+/// Event IDs keep their original arena positions, including skipped events.
+/// Compilation diagnostics and authored templates remain part of the whole Book;
+/// only execution, inference, controls and observation windows use the selection.
+///
+/// ```
+/// use axiom_kernel::{compile, Source, ledger::EventSelection};
+/// let book = compile(vec![Source::new("book.ax", "base USD\naccount checking : bank\nopening 2026-01-01\n  checking 100 USD\n")]);
+/// let selected = EventSelection::all(&book).prefix(0);
+/// let run = selected.evaluate("2026-01-31".parse().unwrap());
+/// assert!(run.positions.is_empty());
+/// assert_eq!(book.events().len(), 1);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct Selection<'a> {
+    book: &'a Book,
+    ids: Option<&'a [crate::EventId]>,
+    len: usize,
+}
+impl<'a> Selection<'a> {
+    pub fn all(book: &'a Book) -> Self {
+        Self {
+            book,
+            ids: None,
+            len: book.events.len(),
+        }
+    }
+    /// Borrow strictly increasing IDs from this Book's canonical event arena.
+    /// Panics for reordered, repeated or out-of-range IDs.
+    pub fn from_ids(book: &'a Book, ids: &'a [crate::EventId]) -> Self {
+        assert!(
+            ids.windows(2).all(|pair| pair[0] < pair[1]),
+            "selected event IDs must be strictly ordered"
+        );
+        assert!(
+            ids.last().is_none_or(|id| id.index() < book.events.len()),
+            "selected event ID belongs to the canonical arena"
+        );
+        Self {
+            book,
+            ids: Some(ids),
+            len: ids.len(),
+        }
+    }
+    /// Retain the first `len` selected events. Panics if `len` exceeds `self.len()`.
+    pub fn prefix(self, len: usize) -> Self {
+        assert!(len <= self.len);
+        Self { len, ..self }
+    }
+    /// Evaluate the chosen authored events without modifying their source graph.
+    pub fn evaluate(self, at: Day) -> Run {
+        evaluate_selected(self, at, &[], false)
+    }
+    pub(crate) fn book(self) -> &'a Book {
+        self.book
+    }
+    pub fn is_empty(self) -> bool {
+        self.len == 0
+    }
+    pub fn len(self) -> usize {
+        self.len
+    }
+    pub(crate) fn get(self, ordinal: usize) -> Option<(crate::EventId, &'a Event)> {
+        if ordinal >= self.len {
+            return None;
+        }
+        let id = self.ids.map_or_else(
+            || crate::EventId::new(ordinal).expect("compiled event index fits its identity"),
+            |ids| ids[ordinal],
+        );
+        Some((id, &self.book.events[id.index()]))
+    }
+    pub fn indexed(self) -> impl ExactSizeIterator<Item = (crate::EventId, &'a Event)> + Clone {
+        (0..self.len).map(move |ordinal| self.get(ordinal).unwrap())
+    }
+    pub fn iter(self) -> impl ExactSizeIterator<Item = &'a Event> + Clone {
+        self.indexed().map(|(_, event)| event)
+    }
+    pub(crate) fn iter_range(
+        self,
+        range: std::ops::Range<usize>,
+    ) -> impl ExactSizeIterator<Item = &'a Event> + Clone {
+        range.map(move |ordinal| {
+            self.get(ordinal)
+                .expect("range belongs to this selection")
+                .1
+        })
+    }
+    pub(crate) fn partition_point(self, predicate: impl Fn(&Event) -> bool) -> usize {
+        let (mut first, mut end) = (0, self.len);
+        while first < end {
+            let middle = first + (end - first) / 2;
+            if predicate(self.get(middle).unwrap().1) {
+                first = middle + 1;
+            } else {
+                end = middle;
+            }
+        }
+        first
+    }
+    pub(crate) fn observation_start(self) -> Option<Day> {
+        self.iter()
+            .find(|event| event.establishes_observation())
+            .map(|event| event.day)
+    }
+}
