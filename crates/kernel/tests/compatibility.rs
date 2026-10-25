@@ -136,7 +136,7 @@ fn items_under_a_split_share_the_remainder_end() {
     clean(&book);
     assert_eq!(balance(&book, "checking"), money("900"));
     assert_eq!(amounts(&book), [money("60"), money("30"), money("10")]);
-    assert_eq!(book.book().text(book.run().postings[2].to), "acme");
+    assert_eq!(book.book().text(book.run().postings[2].to.label()), "acme");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn a_contract_binds_literal_withholding_and_percentages_to_each_occurrence() {
         .run()
         .postings
         .iter()
-        .filter(|p| book.book().text(p.to) == "checking")
+        .filter(|p| book.book().text(p.to.label()) == "checking")
         .map(|p| p.quantity.value)
         .collect();
     assert_eq!(receipts, [money("800"), money("1700")]);
@@ -159,7 +159,7 @@ fn a_contract_binds_literal_withholding_and_percentages_to_each_occurrence() {
         .run()
         .postings
         .iter()
-        .filter(|p| book.book().text(p.to) == "tax")
+        .filter(|p| book.book().text(p.to.label()) == "tax")
         .map(|p| p.quantity.value)
         .collect();
     assert_eq!(taxes, [money("100"), money("100")]);
@@ -448,7 +448,7 @@ fn employer_match_uses_only_supplied_legs_and_caps_against_each_occurrence() {
         .run()
         .postings
         .iter()
-        .filter(|post| book.book().text(post.purpose) == "match")
+        .filter(|post| book.book().text(post.attribution.purpose) == "match")
         .map(|post| post.quantity.value)
         .collect();
     assert_eq!(matches, [money("30"), money("60")]);
@@ -597,7 +597,8 @@ fn unchanged_reference_employer_book_matches_its_reference_balance() {
         .postings
         .iter()
         .filter(|post| {
-            book.book().text(post.purpose) == "payroll-tax" && book.book().text(post.to) == "irs"
+            book.book().text(post.attribution.purpose) == "payroll-tax"
+                && book.book().text(post.to.label()) == "irs"
         })
         .map(|post| post.quantity.value)
         .sum();

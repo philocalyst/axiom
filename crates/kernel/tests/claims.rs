@@ -35,14 +35,14 @@ opening 2026-01-01
         book.run()
             .claims
             .iter()
-            .map(|claim| claim.remaining)
+            .map(|claim| claim.remaining(book.run()))
             .collect::<Vec<_>>(),
         [Money::ZERO, money("200")]
     );
     assert_eq!(book.run().written_off.len(), 1);
     let off = &book.run().written_off[0];
     assert_eq!(off.quantity.value, money("200"));
-    assert_eq!(off.claim(book.run()).made.to_string(), "2026-01-02");
+    assert_eq!(off.claim(book.run()).source.made.to_string(), "2026-01-02");
     assert_eq!(book.book().text(off.description), "not collected");
     assert_eq!(
         book.run()
@@ -87,7 +87,16 @@ fn repeating_a_write_off_reports_that_nothing_remains_without_moving_cash() {
     );
     clean(&book);
     assert_eq!(book.run().written_off.len(), 1);
-    assert!(book.run().postings.is_empty());
+    assert_eq!(book.run().postings.len(), 1);
+    assert_eq!(book.run().claims[0].remaining(book.run()), Money::ZERO);
+    assert_eq!(
+        book.run().balance(
+            book.book().names.get("checking").unwrap(),
+            book.book().base,
+            book.at()
+        ),
+        Money::ZERO
+    );
     assert!(
         book.run()
             .diagnostics
@@ -112,7 +121,7 @@ fn a_write_off_cannot_name_a_claim_that_does_not_yet_exist() {
             .any(|diagnostic| diagnostic.code == Code::UnknownName)
     );
     assert!(book.run().written_off.is_empty());
-    assert_eq!(book.run().claims[0].remaining, money("300"));
+    assert_eq!(book.run().claims[0].remaining(book.run()), money("300"));
 }
 
 #[test]
@@ -202,9 +211,9 @@ opening 2026-01-01
     clean(&after);
     assert_eq!(after.run().claims.len(), 1);
     let claim = &after.run().claims[0];
-    assert_eq!(claim.made.to_string(), "2026-01-07");
-    assert_eq!(claim.due.to_string(), "2026-01-01");
-    assert_eq!(claim.remaining, money("60"));
+    assert_eq!(claim.source.made.to_string(), "2026-01-07");
+    assert_eq!(claim.source.due.unwrap().to_string(), "2026-01-01");
+    assert_eq!(claim.remaining(after.run()), money("60"));
     assert_eq!(
         after
             .run()
@@ -231,7 +240,7 @@ opening 2026-01-01
     let book = book(source);
     clean(&book);
     assert_eq!(book.run().claims.len(), 1);
-    assert_eq!(book.run().claims[0].remaining, Money::ZERO);
+    assert_eq!(book.run().claims[0].remaining(book.run()), Money::ZERO);
     for date in ["2026-01-08", "2026-01-11"] {
         assert_eq!(
             book.run()
@@ -424,7 +433,7 @@ account b : bank
 }
 
 #[test]
-fn a_payment_between_two_book_owners_settles_one_obligation_for_both_sides() {
+fn a_cash_transfer_between_two_holders_does_not_settle_the_creditors_tab() {
     let snapshot = book(
         "entity alice : person
 entity bob : person
@@ -440,11 +449,14 @@ opening 2026-01-01
 ",
     );
     clean(&snapshot);
-    assert_eq!(snapshot.run().claims[0].remaining, Money::ZERO);
-    assert_eq!(snapshot.run().settlements.len(), 1);
-    for date in ["2026-01-05", "2026-01-15"] {
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        money("40")
+    );
+    assert!(snapshot.run().settlements.is_empty());
+    for (date, alice, bob) in [("2026-01-05", "60", "40"), ("2026-01-15", "20", "80")] {
         let day = date.parse().unwrap();
-        for (owner, expected) in [("alice", "60"), ("bob", "40")] {
+        for (owner, expected) in [("alice", alice), ("bob", bob)] {
             let owner = snapshot.book().names.get(owner).unwrap();
             let holdings = snapshot
                 .run()

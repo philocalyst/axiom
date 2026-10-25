@@ -53,7 +53,10 @@ fn tied(snapshot: &Snapshot, account: &str, entity: &str) -> Money {
     run.parcels
         .live()
         .filter(|&at| {
-            run.positions[run.parcels.position[at] as usize].key.account
+            run.positions[run.parcels.position[at] as usize]
+                .key
+                .place
+                .label()
                 == book.names.get(account).unwrap()
                 && run.parcels.tie[at] == book.names.get(entity).unwrap()
         })
@@ -76,7 +79,7 @@ fn explicit_source_selects_its_own_parcels_and_preserves_other_envelopes() {
         assert_eq!(tied(&s, "savings", "fund"), Money::from(left));
         assert_eq!(tied(&s, "savings", "other"), Money::from(300));
         let post = s.run().postings.last().unwrap();
-        assert_eq!(s.book().text(post.from), "savings");
+        assert_eq!(s.book().text(post.from.label()), "savings");
         assert_eq!(s.book().text(s.book().events.last().unwrap().from), "fund");
     }
 }
@@ -100,8 +103,8 @@ fn via_chooses_one_custody_account_and_internal_transfers_keep_the_tie() {
             s.run().parcels.tie[at] == s.book().names.get("fund").unwrap()
                 && s.run().positions[s.run().parcels.position[at] as usize]
                     .key
-                    .account
-                    == s.book().names.get("second").unwrap()
+                    .place
+                    == axiom_kernel::ledger::Place::Account(s.book().names.get("second").unwrap())
         })
         .unwrap();
     assert_eq!(s.run().parcels.acquired[at], "2026-01-02".parse().unwrap());
@@ -114,7 +117,7 @@ fn returned_envelope_source_restores_physical_cash_as_untied_money() {
     assert_eq!(tied(&s, "savings", "fund"), Money::from(50));
     assert_eq!(s.book().text(s.run().payments[0].event().from), "savings");
     assert_eq!(
-        s.book().text(s.run().postings.last().unwrap().to),
+        s.book().text(s.run().postings.last().unwrap().to.label()),
         "savings"
     );
 }
@@ -229,7 +232,11 @@ fn envelope_shortfalls_are_plain_custody_debt_and_receipts_retire_them() {
                 .parcels
                 .live()
                 .filter(|&at| {
-                    run.positions[run.parcels.position[at] as usize].key.account == savings
+                    run.positions[run.parcels.position[at] as usize]
+                        .key
+                        .place
+                        .label()
+                        == savings
                 })
                 .map(|at| run.parcels.quantity[at])
                 .sum();
@@ -240,7 +247,11 @@ fn envelope_shortfalls_are_plain_custody_debt_and_receipts_retire_them() {
                 .parcels
                 .live()
                 .filter(|&at| {
-                    run.positions[run.parcels.position[at] as usize].key.account == savings
+                    run.positions[run.parcels.position[at] as usize]
+                        .key
+                        .place
+                        .label()
+                        == savings
                 })
                 .map(|at| run.parcels.basis[at])
                 .sum();
@@ -288,7 +299,7 @@ fn positive_tied_inventory_can_exceed_net_custody_and_all_excludes_plain_debt() 
                 .filter(|&at| s.run().parcels.position[at] as usize == p)
                 .map(|at| s.run().parcels.quantity[at])
                 .sum();
-            if position.key.account == s.book().names.get("savings").unwrap() {
+            if position.key.place.label() == s.book().names.get("savings").unwrap() {
                 assert_eq!(parcels, position.balance);
             }
         }
@@ -310,7 +321,8 @@ fn a_tied_receipt_keeps_its_parcels_and_the_existing_plain_debt() {
         .filter(|&at| {
             s.run().positions[s.run().parcels.position[at] as usize]
                 .key
-                .account
+                .place
+                .label()
                 == savings
                 && s.run().parcels.tie[at] == axiom_kernel::Sym(0)
         })
@@ -348,7 +360,8 @@ fn unknown_prefix_inventory_is_not_trusted_across_accounts_or_law_effects() {
             s.run()
                 .postings
                 .iter()
-                .all(|p| !(s.book().text(p.from) == "checking" && s.book().text(p.to) == "vendor"))
+                .all(|p| !(s.book().text(p.from.label()) == "checking"
+                    && s.book().text(p.to.label()) == "vendor"))
         );
     }
 }
@@ -363,7 +376,8 @@ fn known_prefix_all_uses_the_existing_inventory_fold_during_inference() {
         s.run()
             .postings
             .iter()
-            .find(|p| s.book().text(p.from) == "savings" && p.day == "2026-01-04".parse().unwrap())
+            .find(|p| s.book().text(p.from.label()) == "savings"
+                && p.day == "2026-01-04".parse().unwrap())
             .unwrap()
             .quantity
             .value,
@@ -456,14 +470,14 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                         .positions
                         .iter()
                         .enumerate()
-                        .filter(|(_, p)| p.key.account == account)
+                        .filter(|(_, p)| p.key.place.label() == account)
                         .map(|(p, _)| s.run().plain_cash(p))
                         .sum();
                     let (quantity, basis) = s
                         .run()
                         .lots()
                         .filter(|lot| {
-                            s.run().positions[lot.position as usize].key.account == account
+                            s.run().positions[lot.position as usize].key.place.label() == account
                         })
                         .fold((cash, cash), |(q, b), lot| {
                             (q + lot.quantity, b + lot.basis)
@@ -478,7 +492,7 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                     .map(|i| {
                         let p = &s.run().positions[s.run().parcels.position[i] as usize];
                         (
-                            s.book().text(p.key.account).to_owned(),
+                            s.book().text(p.key.place.label()).to_owned(),
                             s.book().text(s.run().parcels.tie[i]).to_owned(),
                             s.run().parcels.quantity[i],
                             s.run().parcels.basis[i],

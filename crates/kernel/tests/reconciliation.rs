@@ -100,7 +100,7 @@ opening 2026-01-01
     assert_eq!(balance(&snapshot, "visa"), -money("75"));
     assert_eq!(balance(&snapshot, "assets/checking"), money("975"));
     assert_eq!(
-        snapshot.run().postings[0].from,
+        snapshot.run().postings[0].from.label(),
         snapshot.book().names.get("assets/checking").unwrap()
     );
 }

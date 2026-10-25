@@ -119,10 +119,10 @@ impl Fold<'_> {
             let position = &self.run.positions[lots.position[index] as usize];
             let acquired = lots.acquired[index];
             if position.key.unit != request.unit
-                || self.book.owner(position.key.account) != request.owner
+                || position.key.place.owner(self.book) != request.owner
                 || lots.origin[index] == request.from
                 || lots.origin[index] == Anchor::default()
-                || lots.wash_matched[index]
+                || lots.metadata[index].wash_matched
                 || acquired > day
                 || future && acquired < request.sold
                 || !within(acquired, request.sold, request.within)
@@ -198,9 +198,9 @@ impl Fold<'_> {
                 let position = &self.run.positions[lots.position[index] as usize];
                 lots.origin[index] == origin
                     && lots.acquired[index] == acquired
-                    && !lots.wash_matched[index]
+                    && !lots.metadata[index].wash_matched
                     && position.key.unit == request.unit
-                    && self.book.owner(position.key.account) == request.owner
+                    && position.key.place.owner(self.book) == request.owner
             })
             .collect();
         let mut quantities = Shares::new(quantity, whole, self.book.precision(request.unit))?;
@@ -222,14 +222,16 @@ impl Fold<'_> {
                 acquired,
                 held_since: old.held_since.min(request.held_since),
                 wash_matched: true,
+                carriage: old.carriage,
                 origin,
+                provenance: old.provenance,
                 tie: old.tie,
             };
             self.undo.push(Undo::Parcel(index, old));
             if matched == old.quantity {
                 self.run.parcels.basis[index] = seed.basis;
                 self.run.parcels.held_since[index] = seed.held_since;
-                self.run.parcels.wash_matched[index] = true;
+                self.run.parcels.metadata[index].wash_matched = true;
             } else {
                 self.run.parcels.quantity[index] = old
                     .quantity

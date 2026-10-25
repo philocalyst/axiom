@@ -74,7 +74,10 @@ fn claim_payments_and_waivers_share_purpose_totals() {
             snapshot.run().written_off[0].quantity.value,
             Money::from(200)
         );
-        assert_eq!(snapshot.run().claims[0].remaining, Money::ZERO);
+        assert_eq!(
+            snapshot.run().claims[0].remaining(snapshot.run()),
+            Money::ZERO
+        );
     }
 }
 #[test]
@@ -94,14 +97,20 @@ fn nested_claim_items_keep_their_own_purposes_codes_and_amounts() {
                 .run()
                 .claims
                 .iter()
-                .map(|c| c.remaining)
+                .map(|c| c.remaining(snapshot.run()))
                 .sum::<Money>(),
             Money::ZERO
         );
-        assert!(snapshot.run().claims.iter().all(|c| c.codes.len() == 1));
+        assert!(
+            snapshot
+                .run()
+                .claims
+                .iter()
+                .all(|c| c.source.codes.len() == 1)
+        );
         assert_ne!(
-            snapshot.run().claims[0].anchor,
-            snapshot.run().claims[1].anchor
+            snapshot.run().claims[0].source.anchor,
+            snapshot.run().claims[1].source.anchor
         );
     }
 }
@@ -113,14 +122,21 @@ fn returned_payment_restores_claim_before_future_recognition() {
     let snapshot = run("cash", &lines, "2026-04-01");
     assert_eq!(
         counted(&snapshot, "receipts"),
-        expected(&[("2026-01-20", "100"), ("2026-02-01", "50")])
+        expected(&[
+            ("2026-01-20", "100"),
+            ("2026-01-25", "100"),
+            ("2026-02-01", "50")
+        ])
     );
     assert_eq!(
         counted(&snapshot, "running"),
         expected(&[("2026-01-20", "100"), ("2026-02-01", "50")])
     );
     assert_eq!(purpose(&snapshot, "design"), Money::from(50));
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(250));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(250)
+    );
 }
 #[test]
 fn monitor_claims_recognize_logical_days_and_appear_in_reports() {
@@ -136,15 +152,17 @@ fn monitor_claims_recognize_logical_days_and_appear_in_reports() {
     );
     assert_eq!(purpose(&snapshot, "design"), Money::from(2000));
     let claim = &snapshot.run().claims[0];
-    assert_eq!(claim.made.to_string(), "2026-01-17");
-    let axiom_kernel::ledger::ClaimOrigin::Generated {
-        contract,
-        recognized,
-    } = claim.origin
+    assert_eq!(claim.source.made.to_string(), "2026-01-17");
+    let axiom_kernel::ledger::ClaimOrigin::Generated { stream, recognized } = claim.source.origin
     else {
         panic!("a missed contract must retain its typed origin");
     };
-    assert_eq!(snapshot.book().text(contract), "client-fee");
+    assert_eq!(
+        snapshot
+            .book()
+            .text(snapshot.book().stream(stream).contract),
+        "client-fee"
+    );
     assert_eq!(recognized.to_string(), "2026-01-01");
 }
 #[test]
@@ -165,16 +183,22 @@ fn opening_claim_recognition_does_not_fire_opening_laws() {
     );
     assert_eq!(counted(&snapshot, "receipts"), []);
     assert_eq!(purpose(&snapshot, "design"), Money::from(300));
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(200));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(200)
+    );
 }
 
 #[test]
 fn fee_split_matches_the_whole_payment_before_its_bank_leg() {
     let lines = "2026-01-02 ann owes me 3_100 USD #design ^i1 due 2026-02-01\n2026-01-03 ann owes me 3_009.80 USD #retail ^i2 due 2026-02-01\n2026-01-20 me <- ann 3_100 USD #design ^pay\n  -> checking 3_009.80 USD\n  -> stripe 90.20 USD #fees\n";
     let snapshot = run("cash", lines, "2026-04-01");
-    assert_eq!(snapshot.run().claims[0].remaining, Money::ZERO);
     assert_eq!(
-        snapshot.run().claims[1].remaining,
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::ZERO
+    );
+    assert_eq!(
+        snapshot.run().claims[1].remaining(snapshot.run()),
         "3009.80".parse::<Money>().unwrap()
     );
     assert_eq!(purpose(&snapshot, "design"), Money::from(3100));
@@ -194,7 +218,10 @@ fn claim_place_settlement_uses_the_same_claim_rows_and_leaves_no_cash_debt() {
     for (books, day) in [("cash", "2026-01-20"), ("accrual", "2026-01-02")] {
         let snapshot = run(books, lines, "2026-04-01");
         assert_eq!(snapshot.run().claims.len(), 1);
-        assert_eq!(snapshot.run().claims[0].remaining, Money::ZERO);
+        assert_eq!(
+            snapshot.run().claims[0].remaining(snapshot.run()),
+            Money::ZERO
+        );
         assert_eq!(counted(&snapshot, "receipts"), expected(&[(day, "300")]));
         let checking = snapshot.book().names.get("checking").unwrap();
         let owed = snapshot.book().names.get("owed").unwrap();
@@ -234,7 +261,7 @@ fn mixed_unit_items_reuse_binding_without_adding_unlike_amounts() {
             .run()
             .claims
             .iter()
-            .map(|claim| claim.remaining)
+            .map(|claim| claim.remaining(snapshot.run()))
             .sum::<Money>(),
         Money::ZERO
     );
@@ -257,7 +284,7 @@ fn anonymous_opening_claims_and_all_share_the_canonical_inventory() {
             .run()
             .claims
             .iter()
-            .all(|claim| claim.remaining.is_zero())
+            .all(|claim| claim.remaining(snapshot.run()).is_zero())
     );
     let checking = snapshot.book().names.get("checking").unwrap();
     assert_eq!(
@@ -279,8 +306,14 @@ fn anonymous_opening_claims_and_all_share_the_canonical_inventory() {
 fn partial_itemized_payment_uses_source_order_after_named_and_exact_choices() {
     let lines = "2026-01-02 ann owes me ^i1 due 2026-02-01\n  3_000 USD #design\n    800 USD #retail\n2026-01-20 checking <- ann 500 USD ^i1\n";
     let snapshot = run("cash", lines, "2026-04-01");
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(2500));
-    assert_eq!(snapshot.run().claims[1].remaining, Money::from(800));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(2500)
+    );
+    assert_eq!(
+        snapshot.run().claims[1].remaining(snapshot.run()),
+        Money::from(800)
+    );
     assert_eq!(
         counted(&snapshot, "receipts"),
         expected(&[("2026-01-20", "500")])
@@ -292,7 +325,10 @@ fn partial_itemized_payment_uses_source_order_after_named_and_exact_choices() {
 fn an_exchange_receipt_is_not_a_same_commodity_claim_payment() {
     let lines = "2026-01-02 ann owes me 120 USD #design ^i1\n2026-01-20 ann 200 EUR -> checking 240 USD #retail\n";
     let snapshot = run("cash", lines, "2026-04-01");
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(120));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(120)
+    );
     assert!(snapshot.run().settlements.is_empty());
     assert_eq!(counted(&snapshot, "receipts"), []);
     assert_eq!(
@@ -304,7 +340,10 @@ fn an_exchange_receipt_is_not_a_same_commodity_claim_payment() {
 fn claim_statements_observe_residuals_and_adjust_through_existing_settlement() {
     let lines = "account owed : receivable\n2026-01-02 owed <- ann 300 USD #design ^i1\n2026-01-15 owed = 300 USD\n2026-01-20 owed = 150 USD !\n";
     let snapshot = run("accrual", lines, "2026-04-01");
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(150));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(150)
+    );
     assert_eq!(snapshot.run().statements[0].actual, Money::from(300));
     assert_eq!(snapshot.run().statements[1].actual, Money::from(300));
     assert_eq!(purpose(&snapshot, "design"), Money::from(300));
@@ -374,6 +413,10 @@ fn invalid_itemized_claim_preserves_existing_claims() {
     );
     assert!(snapshot.run().has_errors());
     assert_eq!(snapshot.run().claims.len(), 1);
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(100));
-    assert_eq!(snapshot.run().histories.changes().count(), 1);
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(100)
+    );
+    assert_eq!(snapshot.run().histories.changes().count(), 2);
+    assert_eq!(snapshot.run().postings.len(), 1);
 }

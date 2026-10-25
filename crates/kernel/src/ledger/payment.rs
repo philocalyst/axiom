@@ -24,8 +24,6 @@ pub(crate) enum Error {
     Repeated,
     #[error("only a deferred payment can be settled or voided")]
     PostedControl,
-    #[error("returning an exchange requires explicit reverse legs")]
-    ExchangeReturn,
     #[error("payment arithmetic exceeds decimal capacity")]
     Overflow,
     #[error("expected settled, returned or void")]
@@ -36,7 +34,6 @@ impl Error {
         match self {
             Self::Amount | Self::Remainder | Self::ReturnAmount => Code::InvalidAmount,
             Self::Unit => Code::UnitMismatch,
-            Self::ExchangeReturn => Code::Unsupported,
             Self::Overflow => Code::Overflow,
             Self::Action | Self::PostedControl => Code::WrongKind,
             Self::Repeated | Self::SettledAgain => Code::Duplicate,
@@ -74,7 +71,11 @@ impl Payment {
             Mode::Posted => PaymentState::Posted,
             _ => return Err(Error::Action),
         };
-        Ok(Self { event, state })
+        Ok(Self {
+            event,
+            state,
+            first_post: None,
+        })
     }
     pub(crate) fn apply(
         &mut self,
@@ -153,16 +154,40 @@ impl Payment {
                 self.state = PaymentState::Deferred { remaining, settled };
             }
             Action::Returned => {
-                if self.event.action == Action::Exchange {
-                    return Err(Error::ExchangeReturn);
-                }
                 let settled = self.settled();
                 if self.event.mode == Mode::Pending && settled <= Money::ZERO {
                     return Err(Error::Unsettled);
                 }
-                posted.quantity = Some(Quantity::new(settled, quantity.unit));
+                let (out, arrival) =
+                    self.event
+                        .quantities(&precision)
+                        .map_err(|code| match code {
+                            Code::Overflow => Error::Overflow,
+                            Code::UnitMismatch => Error::Unit,
+                            _ => Error::Amount,
+                        })?;
+                let (returned, received) = if self.event.mode == Mode::Posted {
+                    (arrival, out)
+                } else {
+                    let mut shares = Shares::new(arrival.value, out.value, precision(arrival.unit))
+                        .map_err(|_| Error::Overflow)?;
+                    (
+                        Quantity::new(
+                            shares.take(settled).map_err(|_| Error::Overflow)?,
+                            arrival.unit,
+                        ),
+                        Quantity::new(settled, out.unit),
+                    )
+                };
+                posted.quantity = Some(returned);
+                posted.received = (!returned.same_representation(received)).then_some(received);
+                if self.event.action == Action::Exchange {
+                    posted.price = None;
+                    posted.exchange = ExchangeKind::Direct;
+                }
                 std::mem::swap(&mut posted.from, &mut posted.to);
                 posted.reversal = true;
+                posted.selector = Sym(0);
                 self.state = if self.event.mode == Mode::Posted {
                     PaymentState::Returned
                 } else {

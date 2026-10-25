@@ -53,6 +53,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             definitions: BTreeMap::new(),
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
+            source_sites: Vec::new(),
             computed_amounts: Vec::new(),
             flows: Vec::new(),
             parts: Vec::new(),
@@ -175,6 +176,13 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     let (ownership, diagnostics) = crate::ownership::Ownership::compile(&book);
     book.ownership = ownership;
     book.diagnostics.extend(diagnostics);
+    if let Err(code) = crate::provenance::compile(&mut book) {
+        book.diagnostics.push(Diagnostic::error(
+            code,
+            Location::default(),
+            "source site table exceeds its checked compact domain",
+        ));
+    }
     book
 }
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -3580,6 +3588,7 @@ impl Compiler<'_> {
                 location,
             });
             self.book.rules.push(Rule {
+                source: None,
                 scope: self.book.scopes[location.file as usize],
                 anchor,
                 name: purpose,
@@ -3956,6 +3965,7 @@ impl Compiler<'_> {
         let binding_start = self.source_uses.len();
         let references_start = self.book.references.len();
         let mut rule = Rule {
+            source: None,
             scope: self.book.scopes[file as usize],
             anchor: self.anchor(file, words),
             name: words
@@ -4330,6 +4340,7 @@ impl Compiler<'_> {
         };
         let anchor = self.anchor(file, words);
         self.book.rules.push(Rule {
+            source: None,
             scope: self.book.scopes[file as usize],
             anchor,
             name: subject,
@@ -4526,43 +4537,23 @@ impl Compiler<'_> {
         self.book.references = refs;
         let me = self.book.names.get_in(Namespace::Value, "me").unwrap();
         self.book.owners.insert(me);
-        let mut declared_owners = Vec::new();
-        for d in self
+        // Holding roles come from names in concrete ownership declarations.
+        // Financial title alone does not give the titled entity a cash account.
+        let owner_key = self.book.names.get("owner");
+        let declared_owners: Vec<_> = self
             .book
             .definitions
             .values()
-            .filter(|d| matches!(d.sort, Sort::Account | Sort::Asset))
-        {
-            if let Some(owners) = self.book.property(d.name, "owner") {
-                for owner in owners
-                    .split(',')
-                    .filter_map(|s| s.split_whitespace().next())
-                    .filter_map(|s| self.book.names.get_in(Namespace::Value, s))
-                {
-                    declared_owners.push(owner);
-                }
-            }
-        }
+            .filter(|d| matches!(d.sort, Sort::Account | Sort::Entity | Sort::Asset))
+            .filter_map(|d| d.properties.get(&owner_key?))
+            .flat_map(|p| {
+                self.book
+                    .expression_text(p.value)
+                    .split(|c: char| c == ',' || c.is_whitespace())
+            })
+            .filter_map(|name| self.book.names.get_in(Namespace::Value, name))
+            .collect();
         self.book.owners.extend(declared_owners);
-        loop {
-            let additions: Vec<_> = self
-                .book
-                .definitions
-                .values()
-                .filter(|d| d.sort == Sort::Entity && !self.book.owners.contains(&d.name))
-                .filter(|d| {
-                    self.book
-                        .property(d.name, "owner")
-                        .and_then(|s| self.book.names.get_in(Namespace::Value, s))
-                        .is_some_and(|s| self.book.owners.contains(&s))
-                })
-                .map(|d| d.name)
-                .collect();
-            if additions.is_empty() {
-                break;
-            }
-            self.book.owners.extend(additions);
-        }
         let measures: Vec<_> = self
             .book
             .commodities
@@ -4856,7 +4847,9 @@ impl Compiler<'_> {
             .events
             .iter()
             .map(|e| {
-                if self.book.owners.contains(&e.tie) {
+                if matches!(e.action, Action::Claim | Action::ClaimItems(_)) {
+                    self.book.claim_owner(e.from, e.to)
+                } else if self.book.owners.contains(&e.tie) {
                     e.tie
                 } else if self.book.owned(e.from) {
                     self.book.owner(e.from)

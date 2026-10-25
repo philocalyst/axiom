@@ -166,19 +166,22 @@ fn a_per_source_quantity_error_does_not_abort_another_valid_source() {
 #[test]
 fn a_genuine_posting_fault_rewinds_prior_settlements_claims_and_payment_states() {
     let snapshot = book(
-        "commodity ABC : security\nlaw guard\n  on flow\n  when from == vendor\n  derive checking -> vendor 1 ABC\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-05 checking <- client (40 USD) ^a ^batch\n2026-01-05 checking <- vendor (60 USD) ^b ^batch\n2026-01-06 ^batch settled\n",
+        "asset building : thing\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-05 checking <- client (40 USD) ^a ^batch\n2026-01-05 checking -> building (60 USD) ^b ^batch\n2026-01-06 ^batch settled\n",
     );
     assert!(
         snapshot
             .run()
             .diagnostics
             .iter()
-            .any(|d| d.code == Code::Insufficient),
+            .any(|d| d.code == Code::WrongKind),
         "{:?}",
         snapshot.run().diagnostics
     );
     assert_eq!(balance(&snapshot), Money::from(100));
-    assert_eq!(snapshot.run().claims[0].remaining, Money::from(300));
+    assert_eq!(
+        snapshot.run().claims[0].remaining(snapshot.run()),
+        Money::from(300)
+    );
     assert!(snapshot.run().settlements.is_empty());
     assert!(
         snapshot

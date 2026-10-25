@@ -252,7 +252,7 @@ fn reparation_endpoints_and_formula_names_keep_their_distinct_source_spans() {
         n.run()
             .claims
             .iter()
-            .all(|claim| n.book().text(claim.creditor) == "foundation")
+            .all(|claim| n.book().text(claim.source.creditor) == "foundation")
     );
 }
 #[test]

@@ -1,5 +1,5 @@
 use super::*;
-use axiom_kernel::{Anchor, Book, Sym};
+use axiom_kernel::{Book, Sym, ledger::Place, provenance::SourceTemplate};
 
 #[derive(Clone, Copy)]
 pub(super) struct Bound {
@@ -255,30 +255,20 @@ impl Inventory {
             return inventory;
         }
         let run = snapshot.run();
-        let mut order: Vec<_> = (0..book.events.len()).collect();
-        order.sort_unstable_by_key(|&i| book.events[i].anchor);
-        let source = |anchor: Anchor| {
-            order
-                .binary_search_by_key(&anchor, |&i| book.events[i].anchor)
-                .ok()
-                .map(|i| &book.events[order[i]])
-        };
-        for posted in &run.postings {
-            let direct = source(posted.anchor);
-            let event = match direct {
-                Some(event) if matches!(event.action, Action::Settle | Action::Returned) => {
-                    source(posted.source())
-                }
-                other => other,
-            };
-            let Some(event) =
-                event.filter(|e| e.action == Action::Transfer && e.received.is_none())
-            else {
+        for motion in run.motions(book) {
+            let posted = motion.posting;
+            let Some(SourceTemplate::Event(event)) = motion.template else {
                 continue;
             };
+            let (Place::Account(from), Place::Account(to)) = (posted.from, posted.to) else {
+                continue;
+            };
+            if event.action != Action::Transfer || event.received.is_some() {
+                continue;
+            }
             let money = MoneyBasics {
-                from: posted.from,
-                to: posted.to,
+                from,
+                to,
                 amount: posted.quantity.value,
                 unit: posted.quantity.unit,
             };

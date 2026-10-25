@@ -589,16 +589,16 @@ impl Fold<'_> {
                     },
                     trigger,
                 );
-                if trigger == Trigger::Post && movement.fact.has_purpose(&self.run) {
+                if trigger == Trigger::Post && movement.fact.has_purpose(self.book, &self.run) {
                     let mut pieces = crate::recognition::Pieces::new();
                     crate::recognition::project(self.book, &self.run, movement.fact, &mut pieces)
                         .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
                     crate::recognition::coalesce_occasions(&mut pieces)
                         .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
                     for piece in pieces {
-                        if piece.change == crate::recognition::Change::TakeBack {
-                            continue;
-                        }
+                        // A returned motion is another actual law occasion.
+                        // Write-offs have no physical movement and enter through
+                        // their separate fact, never this posting boundary.
                         let projected = Occasion {
                             amount: piece.measure.quantity,
                             focus: Some(Focus {
@@ -1101,6 +1101,10 @@ impl Fold<'_> {
                                 flow.object
                             };
                             derived.attribution.owner = context.owner();
+                            derived.source = crate::provenance::SourceUse::part(
+                                book.rule_source(frame.binding.rule, step),
+                                event.source.reference(),
+                            );
                             derived.cause = Some(frame.input.anchor);
                             Ok::<_, expr::Error>(Some(derived))
                         })()
@@ -2178,13 +2182,13 @@ impl<'a> Context<'a> {
                 .run
                 .claims
                 .iter()
-                .filter(|claim| !matches!(claim.origin, ClaimOrigin::Opening))
-                .map(|claim| (claim.debtor, claim.creditor, claim.measure()));
+                .filter(|claim| !matches!(claim.source.origin, ClaimOrigin::Opening))
+                .map(|claim| (claim.source.debtor, claim.source.creditor, claim.measure()));
             let posts = self
                 .run
                 .postings
                 .iter()
-                .map(|post| (post.from, post.to, post.measure()));
+                .map(|post| (post.from.label(), post.to.label(), post.measure()));
             for (from, to, measure) in posts.chain(claims) {
                 let incoming = self.book.contains(self.subject(), to, measure.occurred)
                     && !self.book.contains(self.subject(), from, measure.occurred);
@@ -2211,7 +2215,7 @@ impl Environment for Context<'_> {
             .postings
             .since(occurrence.supplied.start)
             .take(occurrence.supplied.len())
-            .filter(|post| post.to == target)
+            .filter(|post| post.to == Place::Account(target))
         {
             let value = self
                 .run

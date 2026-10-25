@@ -424,7 +424,6 @@ pub(crate) fn group_holdings(
                     .quantity
                     .checked_add(holding.quantity)
                     .ok_or((Code::Overflow, holding.location.unwrap_or_default()))?;
-                group.claim = None;
                 group.anchor = None;
                 group.location = None;
             }

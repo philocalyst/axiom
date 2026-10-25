@@ -56,7 +56,7 @@ impl Fold<'_> {
             .run
             .index
             .get(&PositionKey {
-                account: asset,
+                place: Place::Account(asset),
                 unit: asset,
             })
             .copied()

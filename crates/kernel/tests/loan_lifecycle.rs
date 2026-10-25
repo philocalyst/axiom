@@ -44,7 +44,7 @@ fn funding_is_a_balanced_start_not_a_scheduled_installment() {
     );
     assert_eq!(s.run().postings.len(), 1);
     assert_eq!(
-        s.run().postings[0].from,
+        s.run().postings[0].from.label(),
         s.book()
             .names
             .get_in(Namespace::Contract, "home-loan")
@@ -120,7 +120,7 @@ fn written_debt_opening_replaces_reconstruction_and_does_not_advance_cash() {
         s.run()
             .postings
             .iter()
-            .all(|post| post.to != s.book().names.get("checking").unwrap())
+            .all(|post| post.to != ledger::Place::Account(s.book().names.get("checking").unwrap()))
     );
 }
 #[test]
@@ -136,7 +136,7 @@ fn reference_opening_fixture_keeps_its_twelfth_payment() {
         s.run()
             .postings
             .iter()
-            .filter(|post| s.book().text(post.purpose) == name)
+            .filter(|post| s.book().text(post.attribution.purpose) == name)
             .map(|post| post.quantity.value)
             .sum::<Money>()
     };
@@ -144,7 +144,7 @@ fn reference_opening_fixture_keeps_its_twelfth_payment() {
     assert_eq!(purposed("principal"), money("3222.67"));
 }
 #[test]
-fn rejected_funding_rolls_back_debt_state_cash_and_schedule_together() {
+fn unpriced_funding_keeps_balanced_native_cash_and_debt() {
     let s = snapshot(
         "account checking : bank\ncontract home-loan with lender\n  loan 300 EUR on 2026-01-01 at 0% over 3m\n  monthly on 1 from checking\n2026-01-01 home-loan\n",
         "2026-01-01",
@@ -155,10 +155,20 @@ fn rejected_funding_rolls_back_debt_state_cash_and_schedule_together() {
             .iter()
             .any(|diagnostic| diagnostic.code == Code::MissingPrice)
     );
-    assert_eq!(balance(&s, "checking"), Money::ZERO);
-    assert_eq!(balance(&s, "loan"), Money::ZERO);
-    assert!(s.run().loans.is_empty());
-    assert!(s.run().postings.is_empty());
+    let eur = s.book().names.get("EUR").unwrap();
+    let loan = s
+        .book()
+        .names
+        .get_in(Namespace::Contract, "home-loan")
+        .unwrap();
+    assert_eq!(
+        s.run()
+            .balance(s.book().names.get("checking").unwrap(), eur, s.at()),
+        money("300")
+    );
+    assert_eq!(s.run().balance(loan, eur, s.at()), money("-300"));
+    assert_eq!(s.run().loans.len(), 1);
+    assert_eq!(s.run().postings.len(), 1);
     assert!(s.run().kept.is_empty());
 }
 #[test]

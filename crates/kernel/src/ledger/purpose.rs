@@ -1,7 +1,7 @@
 //! Memoized legal windows over canonical recognition facts. Cells contain only
 //! a projection and cursors; the ledger remains the authority for every amount.
 use super::*;
-use crate::recognition::{Fact, Pieces, Recognition};
+use crate::recognition::{Cursor as Through, Pieces, Recognition};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -47,27 +47,6 @@ impl Window {
             Support::Over { from, until } => (from, until),
         };
         first <= self.until && last >= self.from
-    }
-}
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-struct Through {
-    claims: usize,
-    postings: usize,
-    written_off: usize,
-}
-impl Through {
-    fn now(run: &Run) -> Self {
-        Self {
-            claims: run.claims.len(),
-            postings: run.postings.len(),
-            written_off: run.written_off.len(),
-        }
-    }
-    fn facts(self, end: Self) -> impl Iterator<Item = Fact> {
-        (self.claims..end.claims)
-            .map(|index| Fact::Claim(ClaimId(index)))
-            .chain((self.postings..end.postings).map(|index| Fact::Posted(PostId(index))))
-            .chain((self.written_off..end.written_off).map(Fact::WrittenOff))
     }
 }
 /// A common-scale absolute bound proves every ordering of additions exact.
@@ -199,7 +178,7 @@ impl Totals {
             return reading;
         }
         let mut pieces = Pieces::new();
-        for fact in reading.through.facts(end) {
+        for fact in reading.through.facts(run) {
             if crate::recognition::project(book, run, fact, &mut pieces)
                 .and_then(|_| crate::recognition::coalesce_occasions(&mut pieces))
                 .is_err()
@@ -254,6 +233,34 @@ pub(super) fn total(book: &Book, run: &Run, window: Window) -> Result<Money, Cod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claim_issuance_and_its_posting_share_one_incremental_fact() {
+        let book = crate::compile(vec![Source::new(
+            "claims.ax",
+            "base USD\nentity me\n  books accrual\nentity client\naccount checking\npurpose earned : income\n2026-01-02 client owes me 30 USD #earned ^invoice\n2026-01-03 checking <- client 10 USD\n2026-01-04 ^invoice waived\n2026-01-05 client owes me 15 USD #earned\n",
+        )]);
+        let window = Window {
+            owner: book.names.get("me").unwrap(),
+            purpose: book.names.get_in(Namespace::Purpose, "earned").unwrap(),
+            from: "2026-01-01".parse().unwrap(),
+            until: "2026-01-31".parse().unwrap(),
+            policy: Recognition::AccrualRounded,
+        };
+        let totals = Totals::default();
+        for (day, expected) in [
+            ("2026-01-02", 30),
+            ("2026-01-03", 30),
+            ("2026-01-04", 10),
+            ("2026-01-05", 25),
+        ] {
+            let run = evaluate(&book, day.parse().unwrap());
+            assert!(!run.has_errors(), "{:?}", run.diagnostics);
+            assert_eq!(totals.read(&book, &run, window), Ok(Money::from(expected)));
+            assert_eq!(total(&book, &run, window), Ok(Money::from(expected)));
+            totals.commit();
+        }
+    }
 
     #[test]
     fn interleaved_claims_cannot_hide_a_canonical_overflow() {

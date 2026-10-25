@@ -35,6 +35,7 @@ pub enum Role {
 }
 #[derive(Clone, Debug)]
 pub struct Part {
+    pub source: Option<crate::provenance::SourceSiteId>,
     pub from: Sym,
     pub to: Sym,
     pub amount: Amount,
@@ -57,6 +58,7 @@ impl Part {
     /// that can differ from an occurrence's runtime header.
     pub(crate) fn new(event: Event, amount: Amount, role: Role) -> Self {
         Self {
+            source: None,
             from: event.from,
             to: event.to,
             amount,
@@ -110,6 +112,8 @@ impl Bound<'_> {
         let codes = self.part.map_or(&header.codes, |part| &part.codes).clone();
         let mut event = Event { codes, ..*header };
         if let Some(part) = self.part {
+            event.source =
+                crate::provenance::SourceUse::part(part.source, header.source.reference());
             event.mode = part.mode.unwrap_or(header.mode);
             event.basis = part.basis;
             event.acquired = part.acquired;

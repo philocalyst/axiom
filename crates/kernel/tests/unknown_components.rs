@@ -161,7 +161,7 @@ fn an_observed_zero_retains_its_motion_identity_without_becoming_unknown() {
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     assert_eq!(s.run().postings.len(), 2);
     assert_eq!(s.run().postings[0].quantity.value, Money::ZERO);
-    assert_eq!(s.book().text(s.run().postings[0].to), "vendor");
+    assert_eq!(s.book().text(s.run().postings[0].to.label()), "vendor");
     let (program, diagnostics) = resolve_program(s.book(), s.at()).unwrap();
     assert!(diagnostics.is_empty());
     assert_eq!(program.solved().next().unwrap().quantity.value, Money::ZERO);

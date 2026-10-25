@@ -102,7 +102,8 @@ fn debt_payments_never_create_fictitious_parcels() {
         s.book().text(
             s.run().positions[s.run().parcels.position[i] as usize]
                 .key
-                .account,
+                .place
+                .label(),
         ) != "visa"
     }));
 }
@@ -119,7 +120,7 @@ fn overdraft_repayment_keeps_inventory_equal_to_positive_balance() {
     assert_eq!(total, money("70"));
 }
 #[test]
-fn foreign_income_without_a_price_is_rejected_atomically() {
+fn foreign_income_keeps_its_observed_quantity_without_a_price() {
     let s = snapshot("account checking : bank\n2026-01-01 checking <- client 100 EUR\n");
     assert!(
         s.run()
@@ -127,8 +128,9 @@ fn foreign_income_without_a_price_is_rejected_atomically() {
             .iter()
             .any(|d| d.code == Code::MissingPrice)
     );
-    assert!(s.run().postings.is_empty());
-    assert!(s.run().positions.is_empty());
+    assert_eq!(s.run().postings.len(), 1);
+    assert_eq!(balance(&s, "checking", "EUR"), money("100"));
+    assert_eq!(s.run().net_worth(s.book(), s.at()), Err(Code::MissingPrice));
 }
 #[test]
 fn a_price_applies_for_its_whole_valid_day_and_not_before() {
@@ -141,7 +143,15 @@ fn a_price_applies_for_its_whole_valid_day_and_not_before() {
     let before = snapshot(
         "account checking : bank\n2026-01-01 checking <- client 100 EUR\n2026-01-02 EUR = 1.10 USD\n",
     );
-    assert!(before.run().postings.is_empty());
+    assert_eq!(before.run().postings.len(), 1);
+    assert_eq!(balance(&before, "checking", "EUR"), money("100"));
+    assert!(
+        before
+            .run()
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::MissingPrice)
+    );
 }
 #[test]
 fn invalid_exchange_price_cannot_mint_holdings() {
@@ -160,13 +170,28 @@ fn invalid_exchange_price_cannot_mint_holdings() {
     }
 }
 #[test]
-fn a_failing_later_split_leg_rolls_back_earlier_legs() {
+fn a_split_shortfall_retains_every_observed_leg() {
     let s = snapshot(
         "account broker : brokerage\ncommodity ABC\nopening 2026-01-01\n  broker 100 USD\n2026-01-02 broker <- 10 ABC @ 10 USD\n2026-01-03 broker -> 14 ABC\n  -> one 4 ABC\n  -> two 10 ABC\n",
     );
     assert!(s.run().has_errors());
-    assert_eq!(balance(&s, "broker", "ABC"), money("10"));
-    assert_eq!(s.run().postings.len(), 1);
+    assert_eq!(balance(&s, "broker", "ABC"), money("-4"));
+    assert_eq!(s.run().postings.len(), 3);
+}
+#[test]
+fn an_invalid_later_endpoint_rolls_back_earlier_split_legs() {
+    let s = snapshot(
+        "account checking : bank\naccount savings : bank\nasset building : thing\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 checking -> 20 USD\n  -> savings 10 USD\n  -> building 10 USD\n",
+    );
+    assert!(
+        s.run()
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::WrongKind)
+    );
+    assert_eq!(balance(&s, "checking", "USD"), money("100"));
+    assert_eq!(balance(&s, "savings", "USD"), Money::ZERO);
+    assert!(s.run().postings.is_empty());
 }
 #[test]
 fn partial_pending_settlements_and_returns_keep_auditable_balances() {
@@ -184,8 +209,8 @@ fn a_payment_reduces_only_the_claim_it_names_first() {
         "account checking : bank\n2026-01-01 client owes me 100 USD due 30d ^a\n2026-01-02 client owes me 100 USD due 30d ^b\n2026-01-03 checking <- client 40 USD ^b\n",
     );
     clean(&s);
-    assert_eq!(s.run().claims[0].remaining, money("100"));
-    assert_eq!(s.run().claims[1].remaining, money("60"));
+    assert_eq!(s.run().claims[0].remaining(s.run()), money("100"));
+    assert_eq!(s.run().claims[1].remaining(s.run()), money("60"));
     assert_eq!(balance(&s, "checking", "USD"), money("40"));
 }
 #[test]
@@ -438,7 +463,7 @@ fn returned_pending_payment_reopens_the_original_claim() {
     );
     clean(&s);
     assert_eq!(balance(&s, "checking", "USD"), money("100"));
-    assert_eq!(s.run().claims[0].remaining, money("100"));
+    assert_eq!(s.run().claims[0].remaining(s.run()), money("100"));
     assert_eq!(
         s.run().settlements.iter().map(|s| s.amount).sum::<Money>(),
         Money::ZERO
@@ -450,7 +475,7 @@ fn a_payment_does_not_settle_a_different_owners_claim() {
         "entity alice : person\nentity bob : person\naccount a : bank\n  owner alice\naccount b : bank\n  owner bob\nopening 2026-01-01\n  a 100 USD\n  b 100 USD\n2026-01-01 alice owes vendor 50 USD ^alice\n2026-01-02 b -> vendor 50 USD\n",
     );
     clean(&s);
-    assert_eq!(s.run().claims[0].remaining, money("50"));
+    assert_eq!(s.run().claims[0].remaining(s.run()), money("50"));
 }
 #[test]
 fn subquantum_claims_are_rejected_and_stable_variance_keeps_small_spreads() {
@@ -657,10 +682,12 @@ fn signed_opening_fragments_preserve_inventory_and_debt_statements_are_positive(
     assert_eq!(balance(&s, "visa", "USD"), -money("50"));
     assert_eq!(
         (0..s.run().positions.len())
+            .filter(|&p| !s.run().positions[p].key.place.is_debt(s.book()))
             .map(|p| inventory(&s, p, false))
             .sum::<Money>(),
         money("40")
     );
+    assert_eq!(s.run().net_worth(s.book(), s.at()), Ok(money("-10")));
 }
 
 #[test]

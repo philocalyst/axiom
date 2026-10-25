@@ -59,7 +59,11 @@ opening 2026-01-01
     assert_eq!(
         run.parcels
             .live()
-            .filter(|&at| run.positions[run.parcels.position[at] as usize].key.account == broker)
+            .filter(|&at| run.positions[run.parcels.position[at] as usize]
+                .key
+                .place
+                .label()
+                == broker)
             .map(|at| run.parcels.basis[at])
             .sum::<Money>(),
         money("10")

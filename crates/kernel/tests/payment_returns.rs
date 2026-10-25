@@ -82,7 +82,8 @@ fn same_day_or_early_return_voids_the_source_without_posting_it() {
             run.run()
                 .postings
                 .iter()
-                .all(|p| p.from != client && p.to != client)
+                .all(|p| p.from != axiom_kernel::ledger::Place::Account(client)
+                    && p.to != axiom_kernel::ledger::Place::Account(client))
         );
     }
 }
@@ -100,7 +101,7 @@ fn a_return_reopens_exact_direct_and_split_claim_settlements() {
         );
         assert!(!run.run().has_errors(), "{:?}", run.run().diagnostics);
         assert_eq!(balance(&run, "checking"), Money::from(1000));
-        assert_eq!(run.run().claims[0].remaining, Money::from(300));
+        assert_eq!(run.run().claims[0].remaining(run.run()), Money::from(300));
     }
 }
 #[test]
@@ -129,11 +130,11 @@ fn a_failed_original_motion_cannot_create_a_return() {
 #[test]
 fn failure_on_a_later_return_leg_rolls_back_prior_legs_claims_and_states() {
     let run = snapshot(
-        "purpose fees : spending\ncommodity ABC : security\nlaw guard\n  on flow\n  when from == vendor\n  derive checking -> vendor 1 ABC\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> vendor 60 USD #fees\n2026-01-25 ^payment returned\n",
+        "account savings : bank\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> savings 60 USD\n2026-01-24 savings ends\n2026-01-25 ^payment returned\n",
         "2026-01-31",
     );
     let before = snapshot(
-        "purpose fees : spending\ncommodity ABC : security\nlaw guard\n  on flow\n  when from == vendor\n  derive checking -> vendor 1 ABC\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> vendor 60 USD #fees\n2026-01-25 ^payment returned\n",
+        "account savings : bank\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> savings 60 USD\n2026-01-24 savings ends\n2026-01-25 ^payment returned\n",
         "2026-01-20",
     );
     assert!(
@@ -146,7 +147,7 @@ fn failure_on_a_later_return_leg_rolls_back_prior_legs_claims_and_states() {
         run.run()
             .diagnostics
             .iter()
-            .any(|d| d.code == Code::Insufficient),
+            .any(|d| d.code == Code::Assertion),
         "{:?}",
         run.run().diagnostics
     );
@@ -156,7 +157,7 @@ fn failure_on_a_later_return_leg_rolls_back_prior_legs_claims_and_states() {
         "{:?}",
         run.run().diagnostics
     );
-    assert_eq!(run.run().claims[0].remaining, Money::from(200));
+    assert_eq!(run.run().claims[0].remaining(run.run()), Money::from(200));
     assert!(
         run.run()
             .payments
@@ -174,7 +175,7 @@ fn law_offspring_is_not_owned_by_the_authored_payment_control() {
     assert_eq!(balance(&run, "checking"), Money::from(1000));
     assert_eq!(balance(&run, "savings"), Money::from(10));
     assert_eq!(run.run().payments.len(), 1);
-    assert_eq!(run.run().claims[0].remaining, Money::from(290));
+    assert_eq!(run.run().claims[0].remaining(run.run()), Money::from(290));
 }
 
 #[test]
@@ -224,17 +225,17 @@ fn one_code_can_return_posted_sources_and_void_future_sources() {
 #[test]
 fn failed_group_return_cannot_void_a_future_source_with_the_same_code() {
     let run = snapshot(
-        "purpose fees : spending\ncommodity ABC : security\nlaw guard\n  on flow\n  when from == vendor\n  derive checking -> vendor 1 ABC\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> vendor 60 USD #fees\n2026-01-25 ^payment returned\n2026-02-01 checking <- client 200 USD ^payment\n",
+        "account savings : bank\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 100 USD ^payment\n  -> checking 40 USD\n  -> savings 60 USD\n2026-01-24 savings ends\n2026-01-25 ^payment returned\n2026-02-01 checking <- client 200 USD ^payment\n",
         "2026-02-02",
     );
     assert!(
         run.run()
             .diagnostics
             .iter()
-            .any(|d| d.code == Code::Insufficient)
+            .any(|d| d.code == Code::Assertion)
     );
     assert_eq!(balance(&run, "checking"), Money::from(1240));
-    assert_eq!(run.run().claims[0].remaining, Money::ZERO);
+    assert_eq!(run.run().claims[0].remaining(run.run()), Money::ZERO);
     assert!(run.run().payments.iter().all(|p| !p.voided()));
 }
 

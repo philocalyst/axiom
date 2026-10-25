@@ -59,7 +59,7 @@ fn prior_and_future_replacements_match_only_the_first_parcels_loss_once() {
     for at in lots {
         assert_eq!(run.parcels.quantity[at], money("2.5"));
         assert_eq!(run.parcels.basis[at], money("135"));
-        assert!(run.parcels.wash_matched[at]);
+        assert!(run.parcels.metadata[at].wash_matched);
         assert_eq!(run.parcels.held_since[at].to_string(), "2026-01-01");
     }
     assert_eq!(run.pending_carries.len(), 1);
@@ -105,7 +105,7 @@ fn partial_matching_splits_only_the_matched_quantity_and_conserves_total_basis()
         assert_eq!(run.parcels.quantity[at], money("5"));
         assert_eq!(
             run.parcels.basis[at],
-            if run.parcels.wash_matched[at] {
+            if run.parcels.metadata[at].wash_matched {
                 money("550")
             } else {
                 money("500")

@@ -146,7 +146,13 @@ opening 2026-01-01
     let lots: Vec<_> = run
         .parcels
         .live()
-        .filter(|&at| run.positions[run.parcels.position[at] as usize].key.account == retirement)
+        .filter(|&at| {
+            run.positions[run.parcels.position[at] as usize]
+                .key
+                .place
+                .label()
+                == retirement
+        })
         .collect();
     assert_eq!(lots.len(), 2);
     assert_eq!(

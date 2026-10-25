@@ -27,7 +27,7 @@ fn lots(s: &Snapshot, a: &str, u: &str) -> Vec<(Money, Money)> {
         .live()
         .filter(|&i| {
             let p = &s.run().positions[s.run().parcels.position[i] as usize];
-            p.key.account == a && p.key.unit == u
+            p.key.place.label() == a && p.key.unit == u
         })
         .map(|i| (s.run().parcels.quantity[i], s.run().parcels.basis[i]))
         .collect()
@@ -139,15 +139,15 @@ fn foreign_remainder_never_swallows_a_written_price_or_unknown_tail() {
     }
 }
 #[test]
-fn a_foreign_disposal_that_fails_after_its_fee_rewinds_both() {
+fn a_foreign_disposal_keeps_its_shortfall_and_observed_fee() {
     let s = snap(
         "commodity EUR : currency\naccount girokonto : bank\naccount checking : bank\npurpose fees : spending\nopening 2025-01-01\n  girokonto 100 EUR basis 110 USD\n2025-01-01 EUR = 1.1 USD\n2025-01-02 girokonto -> 200 EUR\n  -> wise 1 EUR #fees\n  -> checking 200 USD\n",
     );
     assert!(s.run().has_errors());
-    assert_eq!(balance(&s, "girokonto", "EUR"), m("100"));
-    assert_eq!(lots(&s, "girokonto", "EUR"), [(m("100"), m("110"))]);
-    assert!(s.run().postings.is_empty());
-    assert!(s.run().realizations.is_empty());
+    assert_eq!(balance(&s, "girokonto", "EUR"), m("-100"));
+    assert_eq!(balance(&s, "checking", "USD"), m("200"));
+    assert_eq!(lots(&s, "girokonto", "EUR"), [(m("-100"), Money::ZERO)]);
+    assert_eq!(s.run().postings.len(), 2);
 }
 
 #[test]
@@ -170,9 +170,9 @@ fn header_basis_does_not_give_fee_cash_the_assets_basis() {
         .run()
         .postings
         .iter()
-        .find(|p| s.book().text(p.purpose) == "fees")
+        .find(|p| s.book().text(p.attribution.purpose) == "fees")
         .unwrap();
-    assert_eq!(s.book().text(fee.from), "assets/checking");
-    assert_eq!(s.book().text(fee.to), "assets/broker");
+    assert_eq!(s.book().text(fee.from.label()), "assets/checking");
+    assert_eq!(s.book().text(fee.to.label()), "assets/broker");
     assert_eq!(fee.quantity, Quantity::new(m("5"), s.book().base));
 }

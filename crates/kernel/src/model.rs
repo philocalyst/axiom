@@ -425,6 +425,7 @@ pub struct Event {
     pub selector: Sym,
     pub location: Location,
     pub anchor: Anchor,
+    pub source: crate::provenance::SourceUse,
     pub cause: Option<Anchor>,
     pub exchange: ExchangeKind,
     pub gap: Gap,
@@ -468,6 +469,7 @@ impl Event {
             selector: Sym(0),
             location,
             anchor,
+            source: Default::default(),
             cause: None,
             exchange: ExchangeKind::Sell,
             gap: Gap::Refused,
@@ -811,6 +813,7 @@ impl Closing {
 }
 #[derive(Clone, Debug)]
 pub struct Rule {
+    pub source: Option<crate::provenance::SourceSiteId>,
     pub scope: Sym,
     pub anchor: Anchor,
     pub name: Sym,
@@ -1170,6 +1173,7 @@ pub struct Book {
     pub definitions: BTreeMap<Sym, Definition>,
     pub commodities: BTreeMap<Sym, Commodity>,
     pub events: Vec<Event>,
+    pub source_sites: Vec<crate::provenance::SourceSite>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
     pub flows: Vec<crate::flow::Flow>,
     pub parts: Vec<crate::flow::Part>,
@@ -1566,6 +1570,17 @@ impl Book {
             .and_then(|value| value.split_whitespace().next())
             .and_then(|name| self.names.get_in(Namespace::Value, name))
             .unwrap_or_else(|| self.names.get_in(Namespace::Value, "me").unwrap())
+    }
+    /// A claim prefers the creditor's holding, then the debtor's. With neither
+    /// holding, the named creditor owns the obligation without acquiring cash.
+    pub(crate) fn claim_owner(&self, debtor: Sym, creditor: Sym) -> Sym {
+        if self.owned(creditor) {
+            self.owner(creditor)
+        } else if self.owned(debtor) {
+            self.owner(debtor)
+        } else {
+            creditor
+        }
     }
     /// An entity names the physical account declared by `via`; its parcels stay
     /// in that account. Custody binds the declared fact, like the reference

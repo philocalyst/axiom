@@ -661,7 +661,12 @@ fn loan_reconstruction_and_authored_installments_have_identical_economics() {
             .postings
             .iter()
             .filter(|p| p.day == day("2026-03-01"))
-            .map(|p| (snapshot.book().text(p.purpose).to_owned(), p.quantity.value))
+            .map(|p| {
+                (
+                    snapshot.book().text(p.attribution.purpose).to_owned(),
+                    p.quantity.value,
+                )
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(march(&complete), march(&backfilled));

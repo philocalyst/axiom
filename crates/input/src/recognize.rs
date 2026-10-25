@@ -483,14 +483,14 @@ pub(super) fn claims(
         .run()
         .claims
         .iter()
-        .filter(|c| c.remaining > crate::Money::ZERO)
+        .filter(|c| c.remaining(snapshot.run()) > crate::Money::ZERO)
     {
-        let party = match (book.owned(claim.creditor), book.owned(claim.debtor)) {
-            (true, false) => claim.debtor,
-            (false, true) => claim.creditor,
-            _ => continue,
+        let party = if claim.is_receivable(book, snapshot.run()) {
+            claim.source.debtor
+        } else {
+            claim.source.creditor
         };
-        for &code in claim.codes.iter() {
+        for &code in claim.source.codes.iter() {
             let text = code_key(book.text(code));
             claims
                 .entry(text)

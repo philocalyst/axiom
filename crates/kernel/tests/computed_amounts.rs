@@ -144,7 +144,10 @@ fn a_computed_amount_does_not_consume_its_object_clause() {
     let snapshot = book("asset machine\n2026-01-02 checking -> vendor 50% of 20 USD of machine\n");
     clean(&snapshot);
     let posted = snapshot.run().postings.iter().next().unwrap();
-    assert_eq!(posted.object, snapshot.book().names.get("machine").unwrap());
+    assert_eq!(
+        posted.attribution.object,
+        snapshot.book().names.get("machine").unwrap()
+    );
     assert_eq!(posted.quantity.value, Money::from(10));
 }
 

@@ -111,7 +111,7 @@ fn intraday_changes_survive_end_of_day_coalescing() {
         ]
     );
     let p = s.run().index[&ledger::PositionKey {
-        account: s.book().names.get("checking").unwrap(),
+        place: axiom_kernel::ledger::Place::Account(s.book().names.get("checking").unwrap()),
         unit: s.book().base,
     }];
     assert_eq!(s.run().histories.at(p, d("2024-12-31")), m("0"));
@@ -234,7 +234,7 @@ fn physical_asset_quantity_changes_borrow_their_cash_transaction_provenance() {
             let ledger::HistorySubject::Position(index) = change.subject else {
                 return None;
             };
-            (s.book().text(s.run().positions[index].key.account) == "house")
+            (s.book().text(s.run().positions[index].key.place.label()) == "house")
                 .then_some(change.step.origin)
         })
         .collect();
@@ -263,8 +263,9 @@ fn equal_amount_postings_with_one_anchor_have_distinct_typed_history_origins() {
             let ledger::HistorySubject::Position(index) = change.subject else {
                 return None;
             };
-            (run.positions[index].key.account == checking && change.step.day == d("2025-02-01"))
-                .then_some(change.step.origin)
+            (run.positions[index].key.place.label() == checking
+                && change.step.day == d("2025-02-01"))
+            .then_some(change.step.origin)
         })
         .collect();
     assert_eq!(
@@ -323,7 +324,7 @@ fn register_borrows_the_effective_posted_note_through_settlement() {
         );
     }
     assert_eq!(
-        s.book().text(s.run().postings[1].description),
+        s.book().text(s.run().postings[1].attribution.description),
         "card pending"
     );
 }

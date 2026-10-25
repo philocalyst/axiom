@@ -26,21 +26,23 @@ pub struct Stream {
 pub fn streams(book: &Book, run: &Run) -> Vec<Stream> {
     let mut groups = BTreeMap::<(Sym, Sym, Sym), Vec<_>>::new();
     for p in &run.postings {
-        if p.cause.parent().is_some()
+        if p.parent(run).is_some()
             || book.promises.iter().any(|plan| {
                 book.promises.streams(plan).any(|(_, stream)| {
-                    stream.header.holding == p.from && plan.party == p.to
-                        || stream.header.holding == p.to && plan.party == p.from
+                    stream.header.holding == p.from.label() && plan.party == p.to.label()
+                        || stream.header.holding == p.to.label() && plan.party == p.from.label()
                         || plan.loan.is_some()
-                            && (stream.header.holding == p.from && plan.name == p.to
-                                || stream.header.holding == p.to && plan.name == p.from)
+                            && (stream.header.holding == p.from.label()
+                                && plan.name == p.to.label()
+                                || stream.header.holding == p.to.label()
+                                    && plan.name == p.from.label())
                 })
             })
         {
             continue;
         }
         groups
-            .entry((p.from, p.to, p.quantity.unit))
+            .entry((p.from.label(), p.to.label(), p.quantity.unit))
             .or_default()
             .push(p);
     }
@@ -638,7 +640,7 @@ mod planned_order_tests {
             run.postings
                 .iter()
                 .filter(|p| p.day == at)
-                .map(|p| book.text(p.from))
+                .map(|p| book.text(p.from.label()))
                 .collect::<Vec<_>>(),
             vec!["client", "checking"]
         );

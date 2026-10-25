@@ -12,7 +12,7 @@ pub enum HoldingKind {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Holding {
     #[serde(skip)]
-    pub claim: Option<super::ClaimId>,
+    pub place: Place,
     pub account: Sym,
     pub owner: Sym,
     pub quantity: Quantity,
@@ -22,16 +22,8 @@ pub struct Holding {
 }
 impl Holding {
     /// The financial title of a position, including the tab of an obligation.
-    pub fn counted_at(self, book: &Book, run: &Run) -> crate::recognition::CountedAt {
-        match self.claim {
-            Some(id) => crate::recognition::CountedAt::claim(
-                book,
-                &run.claims[id.0],
-                self.owner,
-                self.kind == HoldingKind::Receivable,
-            ),
-            None => crate::recognition::CountedAt::Account(self.account),
-        }
+    pub fn counted_at(self, _book: &Book, _run: &Run) -> crate::recognition::CountedAt {
+        self.place
     }
     /// Inventory belongs to its account hierarchy. An obligation also belongs
     /// to its legal owner, although its displayed account is the counterparty.
@@ -75,74 +67,33 @@ impl Run {
         book: &'a Book,
         day: Option<Day>,
     ) -> impl Iterator<Item = Holding> + 'a {
-        let inventory = self
-            .positions
+        self.positions
             .iter()
             .enumerate()
             .map(move |(index, position)| {
-                let definition = book.definitions.get(&position.key.account);
+                let place = position.key.place;
+                let definition = match place {
+                    Place::Account(account) => book.definitions.get(&account),
+                    Place::Claim { .. } => None,
+                };
                 Holding {
-                    claim: None,
-                    account: position.key.account,
-                    owner: book.owner(position.key.account),
+                    place,
+                    account: place.label(),
+                    owner: place.owner(book),
                     quantity: Quantity::new(
                         day.map_or(position.balance, |day| self.histories.at(index, day)),
                         position.key.unit,
                     ),
-                    kind: HoldingKind::Inventory,
+                    kind: if !place.is_claim(book) {
+                        HoldingKind::Inventory
+                    } else if place.is_debt(book) {
+                        HoldingKind::Payable
+                    } else {
+                        HoldingKind::Receivable
+                    },
                     anchor: definition.map(|definition| definition.anchor),
                     location: definition.map(|definition| definition.location),
                 }
-            });
-        let claims = self
-            .claims
-            .iter()
-            .enumerate()
-            .flat_map(move |(index, claim)| {
-                let remaining = day.map_or(claim.remaining, |day| self.claim_remaining(index, day));
-                let holding = |account, party, kind| Holding {
-                    claim: Some(super::ClaimId(index)),
-                    account,
-                    owner: book.owner(party),
-                    quantity: Quantity::new(
-                        if kind == HoldingKind::Payable {
-                            -remaining
-                        } else {
-                            remaining
-                        },
-                        claim.amount.unit,
-                    ),
-                    kind,
-                    anchor: Some(claim.anchor),
-                    location: Some(claim.location),
-                };
-                [
-                    book.owned(claim.creditor).then(|| {
-                        holding(
-                            if book.is_claim(claim.creditor) {
-                                claim.creditor
-                            } else {
-                                claim.debtor
-                            },
-                            claim.creditor,
-                            HoldingKind::Receivable,
-                        )
-                    }),
-                    book.owned(claim.debtor).then(|| {
-                        holding(
-                            if book.is_claim(claim.debtor) {
-                                claim.debtor
-                            } else {
-                                claim.creditor
-                            },
-                            claim.debtor,
-                            HoldingKind::Payable,
-                        )
-                    }),
-                ]
-                .into_iter()
-                .flatten()
-            });
-        inventory.chain(claims)
+            })
     }
 }

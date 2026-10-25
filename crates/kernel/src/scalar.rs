@@ -15,6 +15,12 @@ impl Quantity {
     pub const fn new(value: Money, unit: Sym) -> Self {
         Self { value, unit }
     }
+    pub fn same_representation(self, other: Self) -> bool {
+        self.unit == other.unit
+            && self.value.mantissa() == other.value.mantissa()
+            && self.value.scale() == other.value.scale()
+            && self.value.is_sign_negative() == other.value.is_sign_negative()
+    }
     pub fn checked_add(self, rhs: Self) -> Option<Self> {
         if self.unit != rhs.unit {
             return None;

@@ -942,7 +942,7 @@ impl Server {
                         .run()
                         .positions
                         .iter()
-                        .filter(|p| p.key.account == d.name)
+                        .filter(|p| p.key.place.label() == d.name)
                         .map(|p| format!("{} {}", p.balance, book.text(p.key.unit)))
                         .collect();
                     if !balances.is_empty() {

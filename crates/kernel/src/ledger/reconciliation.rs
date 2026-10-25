@@ -105,18 +105,12 @@ impl Fold<'_> {
             return Ok(());
         }
         let key = PositionKey {
-            account: event.from,
+            place: Place::Account(event.from),
             unit: expected.unit,
         };
-        let raw = if self.has_claim_places && self.book.is_claim(event.from) {
-            self.inventory(event.from, expected.unit)
-                .map_err(|error| Fault::new(error.code(), error.to_string()))?
-                .balance
-        } else {
-            self.run.index.get(&key).map_or(Money::ZERO, |&position| {
-                self.run.positions[position].balance
-            })
-        };
+        let raw = self.run.index.get(&key).map_or(Money::ZERO, |&position| {
+            self.run.positions[position].balance
+        });
         let debt = self.book.is_debt(event.from);
         let actual = if debt { -raw } else { raw };
         let difference = expected
@@ -211,7 +205,8 @@ impl Fold<'_> {
                         .postings
                         .iter()
                         .filter(|posting| {
-                            (posting.from == event.from || posting.to == event.from)
+                            (posting.from == Place::Account(event.from)
+                                || posting.to == Place::Account(event.from))
                                 && posting.day <= event.day
                                 && previous.is_none_or(|previous| posting.day > previous.day)
                         })

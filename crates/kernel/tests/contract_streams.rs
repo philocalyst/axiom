@@ -245,7 +245,7 @@ fn measured_fraction_and_percent_shares_preserve_the_bearing_owner() {
             .run()
             .postings
             .iter()
-            .map(|p| (s.book().text(p.owner), p.quantity.value))
+            .map(|p| (s.book().text(p.attribution.owner), p.quantity.value))
             .collect();
         assert_eq!(rows, [("me", money(ordinary)), ("studio", money(bearing))]);
     }
@@ -322,7 +322,7 @@ fn every_template_item_keeps_recognition_while_written_header_purpose_overrides_
         .run()
         .postings
         .iter()
-        .map(|p| (s.book().text(p.purpose), p.covers))
+        .map(|p| (s.book().text(p.attribution.purpose), p.covers))
         .collect();
     let year = Some(("2026-01-01".parse().unwrap(), "2026-12-31".parse().unwrap()));
     assert_eq!(rows, [("auditfee", year), ("auditservice", year)]);
@@ -336,7 +336,7 @@ fn a_contract_header_precedes_its_explicit_legs_after_one_pre_post_binding() {
         .run()
         .postings
         .iter()
-        .map(|p| (s.book().text(p.to), p.quantity.value))
+        .map(|p| (s.book().text(p.to.label()), p.quantity.value))
         .collect();
     assert_eq!(
         rows,

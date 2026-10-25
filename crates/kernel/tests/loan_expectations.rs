@@ -32,7 +32,7 @@ fn raw(snapshot: &Snapshot, name: &str) -> Money {
         .run()
         .positions
         .iter()
-        .filter(|p| p.key.account == symbol)
+        .filter(|p| p.key.place.label() == symbol)
         .map(|p| p.balance)
         .sum()
 }

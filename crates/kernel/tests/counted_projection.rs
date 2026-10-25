@@ -25,7 +25,7 @@ fn atomic_claim_identity_preserves_purpose_law_occasions_and_physical_ends() {
             let ids: std::collections::BTreeSet<_> = run
                 .purpose_pieces(book)
                 .filter_map(Result::ok)
-                .filter_map(|p| p.claim.map(|id| id.0))
+                .filter_map(|p| p.claim(run).map(|id| id.0))
                 .collect();
             assert_eq!(ids.len(), 2);
         }
@@ -46,12 +46,12 @@ fn pooled_counting_preserves_atomic_claim_ids_and_current_source_anchor() {
     let atoms: Vec<_> = run
         .purpose_pieces(book)
         .filter_map(Result::ok)
-        .filter(|p| p.claim.is_some())
+        .filter(|p| p.has_claim())
         .collect();
     assert_eq!(atoms.len(), 2);
-    assert_ne!(atoms[0].claim, atoms[1].claim);
+    assert_ne!(atoms[0].claim(run), atoms[1].claim(run));
     let rows: Vec<_> = run
-        .counted_pieces(book, |p| p.claim.is_some())
+        .counted_pieces(book, |p| p.has_claim())
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -119,7 +119,7 @@ fn legal_period_totals_coalesce_before_quantum_window_allocation() {
     assert_eq!(
         run.purpose_pieces(book)
             .filter_map(Result::ok)
-            .filter(|p| p.claim.is_some())
+            .filter(|p| p.has_claim())
             .count(),
         2
     );

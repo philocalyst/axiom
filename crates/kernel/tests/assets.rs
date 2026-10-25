@@ -64,8 +64,8 @@ opening 2025-01-01
         .find(|&index| {
             snapshot.run().positions[snapshot.run().parcels.position[index] as usize]
                 .key
-                .account
-                == asset
+                .place
+                == ledger::Place::Account(asset)
         })
         .unwrap();
     assert_eq!(snapshot.run().parcels.basis[parcel], money("1100"));
@@ -170,8 +170,8 @@ fn a_timed_law_consumes_each_components_basis_without_changing_original_cost() {
         .find(|&index| {
             snapshot.run().positions[snapshot.run().parcels.position[index] as usize]
                 .key
-                .account
-                == asset
+                .place
+                == ledger::Place::Account(asset)
         })
         .unwrap();
     assert_eq!(snapshot.run().parcels.quantity[parcel], Money::ONE);
