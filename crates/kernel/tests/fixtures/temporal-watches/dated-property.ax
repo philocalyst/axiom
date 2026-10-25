@@ -1,0 +1,9 @@
+base USD
+kind watched : bank
+  has ceiling USD
+  ceiling 100 USD
+account checking : watched
+  law inspect
+    each year
+    count peak(self.ceiling, year) as observed
+2026-02-01 checking now ceiling 200 USD until 2026-02-28

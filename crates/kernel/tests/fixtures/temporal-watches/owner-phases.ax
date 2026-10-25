@@ -1,0 +1,21 @@
+use std
+base USD
+entity family-unit : household
+entity me : person
+  member family-unit
+entity jordan : person
+entity vendor
+account checking
+  owner me
+account other
+  owner jordan
+purpose work : income
+  law inspect
+    on flow
+    when self is me
+    count value(peak(checking.balance, year), USD) as observed
+opening 2026-01-01
+  checking 100 USD
+  other 900 USD
+2026-01-02 vendor -> checking 10 USD #work
+2026-01-03 vendor -> other 10 USD #work

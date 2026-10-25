@@ -1,0 +1,11 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    on in
+    count if value(amount, USD) > 50 USD then value(peak(self.balance, year), USD) else 0 USD as observed
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 vendor -> checking 20 USD
+2026-01-03 checking -> vendor 100 USD
+2026-01-04 vendor -> checking 60 USD

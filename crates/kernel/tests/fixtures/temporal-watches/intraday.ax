@@ -1,0 +1,10 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    on out
+    count value(peak(self.balance, year), USD) as observed
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 vendor -> checking 100 USD
+2026-01-02 checking -> vendor 50 USD

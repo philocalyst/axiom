@@ -11,9 +11,11 @@ mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
 mod number;
+mod temporal;
 pub(crate) use builtin::ArgumentLookup;
 pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
+pub use temporal::{TemporalFunction, TemporalRead, TemporalWindow};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     Number(Money, Sym, u8),
@@ -197,14 +199,14 @@ impl Value {
                 .ok_or(Error::Arithmetic);
         }
         match self {
-            Self::Zero => Ok(self),
+            Self::Zero | Self::Empty => Ok(self),
             Self::Number(value, unit, precision) => Ok(Self::Number(-value, unit, precision)),
             Self::Any(value, unit, precision) => Ok(Self::Any(-value, unit, precision)),
             _ => Err(Error::Type("expected a number or amount")),
         }
     }
     pub fn abs(self) -> Result<Self, Error> {
-        if matches!(self, Self::Zero) {
+        if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
         if let Some(value) = self.factor() {
@@ -227,7 +229,7 @@ impl Value {
         self.integral(true)
     }
     fn integral(self, ceil: bool) -> Result<Self, Error> {
-        if matches!(self, Self::Zero) {
+        if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
         if let Some(value) = self.factor() {
@@ -247,6 +249,9 @@ impl Value {
         }
     }
     pub fn truth(self) -> Result<bool, Error> {
+        if self == Self::Empty {
+            return Ok(false);
+        }
         if let Self::Bool(b) = self {
             Ok(b)
         } else {
@@ -305,6 +310,13 @@ pub enum NameRole {
 pub trait Environment {
     fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
+    fn temporal(
+        &self,
+        _read: TemporalRead<'_>,
+        _current: Result<Value, Error>,
+    ) -> Result<Value, Error> {
+        Err(Error::Type("temporal expressions need a law history"))
+    }
     fn bound(&self, _node: u32) -> Option<Result<Value, Error>> {
         None
     }
@@ -564,7 +576,14 @@ impl<'a> NameUse<'a> {
 impl Program {
     /// Visit the parsed tree once. Inputs may capture Expression value uses;
     /// Pattern constants, unit literals and fixed argument roles stay distinct.
-    pub(crate) fn visit_name_uses<'a>(&'a self, mut visit: impl FnMut(NameUse<'a>)) {
+    pub(crate) fn visit_name_uses<'a>(&'a self, visit: impl FnMut(NameUse<'a>)) {
+        self.visit_name_uses_from(self.root, visit);
+    }
+    pub(crate) fn visit_name_uses_from<'a>(
+        &'a self,
+        root: u32,
+        mut visit: impl FnMut(NameUse<'a>),
+    ) {
         let plain = NameUseKind::Value {
             role: NameRole::Expression,
             key: None,
@@ -574,7 +593,7 @@ impl Program {
             key: None,
         };
         let mut pending: smallvec::SmallVec<[(u32, NameUseKind<'a>); 16]> =
-            smallvec::smallvec![(self.root, plain)];
+            smallvec::smallvec![(root, plain)];
         while let Some((index, kind)) = pending.pop() {
             let mut emit = |kind| {
                 visit(NameUse {
@@ -981,7 +1000,15 @@ impl Program {
                 }
                 binary(*op, left, self.node(*b, env, depth + 1)?, env)
             }
-            Node::Call { name, args, index } => {
+            Node::Call {
+                name,
+                args,
+                index: indexed,
+            } => {
+                if let Some(read) = self.temporal_read(index) {
+                    let current = read.evaluate(env);
+                    return env.temporal(read, current);
+                }
                 let function = text(*name);
                 let values: smallvec::SmallVec<[Value; 4]> = args
                     .iter()
@@ -989,7 +1016,7 @@ impl Program {
                     .map(|(argument, &a)| {
                         if let Some(span) = self.word_span(a) {
                             let name = text(span);
-                            if !*index
+                            if !*indexed
                                 && Builtin::lookup(function)
                                     .and_then(|builtin| builtin.literal_argument(argument, name))
                                     .is_some()
@@ -1007,13 +1034,15 @@ impl Program {
                                     Node::Bool(value, _) => Some(Value::Bool(value)),
                                     _ => None,
                                 })
-                                .or_else(|| env.literal_argument(function, *index, argument, name))
+                                .or_else(|| {
+                                    env.literal_argument(function, *indexed, argument, name)
+                                })
                                 .ok_or_else(|| Error::Unknown(name.into()));
                         }
                         self.node(a, env, depth + 1)
                     })
                     .collect::<Result<_, _>>()?;
-                if *index {
+                if *indexed {
                     env.index(text(*name), &values)
                 } else {
                     env.call(text(*name), &values)
@@ -1270,6 +1299,24 @@ impl<'s> Pratt<'_, 's> {
                     ));
                 }
             }
+            if !index
+                && matches!(
+                    Builtin::lookup(token.text),
+                    Some(Builtin::Peak | Builtin::Low | Builtin::Days)
+                )
+            {
+                if args.len() != 2 {
+                    return Err(Error::Syntax(
+                        "a temporal function needs a value and a window",
+                    ));
+                }
+                if !matches!(self.nodes[args[1] as usize], Node::Name(span) if TemporalWindow::parse(self.tokens_text(span)).is_some())
+                {
+                    return Err(Error::Type(
+                        "a temporal window must be written month, year or ever",
+                    ));
+                }
+            }
             return Ok(self.push(Node::Call {
                 name: token.span,
                 args,
@@ -1350,6 +1397,27 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
     if matches!(op, Is) {
         return env.matches(a, b).map(Value::Bool);
     }
+    if matches!(
+        (op, a, b),
+        (Add | Sub, Value::Empty, Value::Empty)
+            | (Mul | Div, Value::Empty, Value::Scalar(_))
+            | (Mul, Value::Scalar(_), Value::Empty)
+    ) {
+        return Ok(Value::Empty);
+    }
+    if matches!(op, UpTo) && (a == Value::Empty || b == Value::Empty) {
+        return minimum(a, b, false, env);
+    }
+    let numeric_empty = |value: Value, other: Value| {
+        if value == Value::Empty
+            && (other.dimension().is_some() || matches!(other, Value::Empty | Value::Zero))
+        {
+            Value::Zero
+        } else {
+            value
+        }
+    };
+    let (a, b) = (numeric_empty(a, b), numeric_empty(b, a));
     if matches!(a, Value::Zero) || matches!(b, Value::Zero) {
         if matches!((a, b), (Value::Zero, Value::Zero)) {
             return match op {
@@ -1576,6 +1644,12 @@ pub(crate) fn minimum(
     maximum: bool,
     env: &impl Environment,
 ) -> Result<Value, Error> {
+    if left == Value::Empty || right == Value::Empty {
+        let Value::Bool(less) = binary(Operator::Lt, left, right, env)? else {
+            unreachable!()
+        };
+        return Ok(if less == maximum { right } else { left });
+    }
     if matches!((left, right), (Value::Zero, Value::Zero)) {
         return Ok(Value::Zero);
     }

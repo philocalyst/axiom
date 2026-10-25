@@ -610,6 +610,7 @@ impl Fold<'_> {
         machine.fresh.clear();
         machine.before.clear();
         self.machine = machine;
+        self.sample_watches(event.day);
         result
     }
     fn queue_rules(
@@ -875,7 +876,9 @@ impl Fold<'_> {
                         locals: &[(Sym, Value)],
                         run: &Run,
                         totals: Option<&purpose::Totals>,
-                        undo: &[Undo]| {
+                        undo: &[Undo],
+                        history: Option<&crate::watch::History>,
+                        step: usize| {
             let context =
                 Context::new(book, run, totals, event, frame, locals, asset_part.as_ref())
                     .inventory(inventory::Read {
@@ -883,11 +886,13 @@ impl Fold<'_> {
                         undo,
                         before: before.as_ref(),
                     })
-                    .motion(motion);
+                    .motion(motion)
+                    .history(history, Some(*id), step);
             book.expression(*id).evaluate(&context)
         };
         let mut next = 0;
         while next < rule.steps.len() {
+            self.sample_watches_read(event.day, before.as_ref(), &self.undo);
             let step = next;
             next += 1;
             let instruction = &rule.steps[step];
@@ -914,6 +919,7 @@ impl Fold<'_> {
                     before: before.as_ref(),
                 })
                 .motion(motion)
+                .history(self.watches.as_ref(), test.expression(), step)
                 .check(test, self.agenda.budget_start(frame.binding.rule))
                 {
                     Ok(read) => {
@@ -1033,8 +1039,16 @@ impl Fold<'_> {
             }
             match &instruction.kind {
                 Instruction::When { test, unless } => {
-                    match evaluate(test, locals, &self.run, self.purpose.as_ref(), &self.undo)
-                        .and_then(Value::truth)
+                    match evaluate(
+                        test,
+                        locals,
+                        &self.run,
+                        self.purpose.as_ref(),
+                        &self.undo,
+                        self.watches.as_ref(),
+                        step,
+                    )
+                    .and_then(Value::truth)
                     {
                         Ok(value) if value != *unless => {}
                         Ok(_) => break,
@@ -1051,8 +1065,38 @@ impl Fold<'_> {
                         &self.run,
                         self.purpose.as_ref(),
                         &self.undo,
+                        self.watches.as_ref(),
+                        step,
                     ) {
-                        Ok(value) => locals.push((*name, value)),
+                        Ok(value) => {
+                            locals.push((*name, value));
+                            if let Some(history) = &self.watches {
+                                let local = crate::watch::Local {
+                                    rule: frame.binding.rule,
+                                    subject,
+                                    owner: Context::new(
+                                        book,
+                                        &self.run,
+                                        self.purpose.as_ref(),
+                                        event,
+                                        frame,
+                                        locals,
+                                        asset_part.as_ref(),
+                                    )
+                                    .owner(),
+                                    step,
+                                };
+                                if let Some(column) = history.plan.capture(local) {
+                                    history.state.lock().unwrap().record(
+                                        column,
+                                        frame.asset_part,
+                                        event.day,
+                                        Ok(value),
+                                    );
+                                }
+                            }
+                            self.sample_watches_read(event.day, before.as_ref(), &self.undo);
+                        }
                         Err(error) => {
                             self.rule_error(rule, error.to_string());
                             break;
@@ -1069,6 +1113,8 @@ impl Fold<'_> {
                         &self.run,
                         self.purpose.as_ref(),
                         &self.undo,
+                        self.watches.as_ref(),
+                        step,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                     {
@@ -1102,6 +1148,8 @@ impl Fold<'_> {
                     &self.run,
                     self.purpose.as_ref(),
                     &self.undo,
+                    self.watches.as_ref(),
+                    step,
                 )
                 .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                 {
@@ -1125,6 +1173,8 @@ impl Fold<'_> {
                                     &self.run,
                                     self.purpose.as_ref(),
                                     &self.undo,
+                                    self.watches.as_ref(),
+                                    step,
                                 ) {
                                     Ok(Value::Date(day)) => day,
                                     Ok(_) => {
@@ -1283,6 +1333,8 @@ impl Fold<'_> {
                         &self.run,
                         self.purpose.as_ref(),
                         &self.undo,
+                        self.watches.as_ref(),
+                        step,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                     {
@@ -1325,9 +1377,18 @@ impl Fold<'_> {
                             &self.run,
                             self.purpose.as_ref(),
                             &self.undo,
+                            self.watches.as_ref(),
+                            step,
                         )?;
-                        let Value::Unit(unit, _) =
-                            evaluate(unit, locals, &self.run, self.purpose.as_ref(), &self.undo)?
+                        let Value::Unit(unit, _) = evaluate(
+                            unit,
+                            locals,
+                            &self.run,
+                            self.purpose.as_ref(),
+                            &self.undo,
+                            self.watches.as_ref(),
+                            step,
+                        )?
                         else {
                             return Err(expr::Error::Type("carry needs a commodity"));
                         };
@@ -1530,6 +1591,10 @@ struct Context<'a> {
     read: Option<BudgetFrame>,
     locals: &'a [(Sym, Value)],
     depth: std::cell::Cell<u16>,
+    history: Option<&'a crate::watch::History>,
+    expression: Option<(ExprId, usize)>,
+    historical_owner: Option<Sym>,
+    captured: Option<crate::watch::Captured<'a>>,
 }
 impl<'a> Context<'a> {
     const fn at(
@@ -1554,6 +1619,10 @@ impl<'a> Context<'a> {
             locals: &[],
             asset_part: None,
             depth: std::cell::Cell::new(0),
+            history: None,
+            expression: None,
+            historical_owner: None,
+            captured: None,
         }
     }
     const fn new(
@@ -1571,6 +1640,16 @@ impl<'a> Context<'a> {
             asset_part,
             ..Self::at(book, run, totals, event)
         }
+    }
+    fn history(
+        mut self,
+        history: Option<&'a crate::watch::History>,
+        expression: Option<ExprId>,
+        step: usize,
+    ) -> Self {
+        self.history = history;
+        self.expression = expression.map(|id| (id, step));
+        self
     }
     fn day(&self) -> Day {
         self.read.map_or(self.event.day, |read| read.day)
@@ -1834,6 +1913,9 @@ impl<'a> Context<'a> {
         })
     }
     fn owner(&self) -> Sym {
+        if let Some(owner) = self.historical_owner {
+            return owner;
+        }
         if let Some(read) = self.read {
             return read.owner;
         }
@@ -2501,6 +2583,50 @@ impl<'a> Context<'a> {
     }
 }
 impl Environment for Context<'_> {
+    fn temporal(
+        &self,
+        read: expr::TemporalRead<'_>,
+        current: Result<Value, expr::Error>,
+    ) -> Result<Value, expr::Error> {
+        let history = self
+            .history
+            .ok_or(expr::Error::Type("temporal expressions need a law history"))?;
+        let frame = self
+            .frame
+            .ok_or(expr::Error::Type("temporal expressions need a law"))?;
+        let (expression, step) = self
+            .expression
+            .ok_or(expr::Error::Type("temporal expression has no instruction"))?;
+        let site = crate::watch::Site {
+            rule: frame.binding.rule,
+            subject: self.subject(),
+            owner: self.owner(),
+            step,
+            expression,
+            call: read.call(),
+        };
+        let column = history.plan.query(site).ok_or(expr::Error::Type(
+            "temporal expression has no captured read frame",
+        ))?;
+        let anchor = if self.event.period_end {
+            self.covers().map_or(self.day(), |window| window.0)
+        } else {
+            self.day()
+        };
+        crate::watch::aggregate(
+            history,
+            column,
+            frame.asset_part,
+            read,
+            crate::watch::At {
+                anchor,
+                day: self.day(),
+            },
+            current,
+            self,
+        )
+    }
+
     fn supplied(&self, target: Sym) -> Result<Value, expr::Error> {
         let occurrence = self.occurrence().ok_or(expr::Error::Type(
             "supplied amounts need a contract occurrence",
@@ -2576,6 +2702,14 @@ impl Environment for Context<'_> {
             && let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| *s == sym)
         {
             return Ok(Some(*value));
+        }
+        if let Some(value) = self
+            .book
+            .names
+            .get(text)
+            .and_then(|name| self.captured.and_then(|captured| captured.lookup(name)))
+        {
+            return Ok(Some(value));
         }
         if let Some(name) = expr::ContextName::lookup(text) {
             return self.contextual_name(name, text).map(Some);
@@ -2675,6 +2809,9 @@ impl Environment for Context<'_> {
                     Ok(value)
                 }
             }
+            Builtin::Peak | Builtin::Low | Builtin::Days => {
+                Err(expr::Error::Type("temporal expressions need a law history"))
+            }
             Builtin::Open => self.open(args),
             Builtin::Total => self.total(args),
             Builtin::Tally => {
@@ -2712,7 +2849,7 @@ impl Environment for Context<'_> {
                 let mut out = *args
                     .first()
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
-                if out.dimension().is_none() && !matches!(out, Value::Zero) {
+                if out.dimension().is_none() && !matches!(out, Value::Zero | Value::Empty) {
                     return Err(expr::Error::Type("min/max needs numeric arguments"));
                 }
                 for &arg in &args[1..] {
@@ -2737,7 +2874,7 @@ impl Environment for Context<'_> {
                 let Some(Value::Unit(unit, _)) = args.get(1) else {
                     return Err(expr::Error::Type("value needs a target unit"));
                 };
-                let value = if matches!(n, Value::Zero)
+                let value = if matches!(n, Value::Zero | Value::Empty)
                     || matches!(n,Value::Scalar(value) if value.is_zero())
                 {
                     Money::ZERO
@@ -2920,5 +3057,112 @@ impl Environment for InputContext<'_, '_> {
     }
     fn leave(&self) {
         self.inner.leave()
+    }
+}
+
+impl Fold<'_> {
+    /// Borrow the same AST roots and financial state used by actual law calls.
+    /// Only actual Let outcomes are retained; initializers are never replayed.
+    pub(super) fn sample_watches(&self, day: Day) {
+        self.sample_watches_read(day, None, &self.undo);
+    }
+    fn sample_watches_read(&self, day: Day, before: Option<&inventory::Before>, undo: &[Undo]) {
+        let Some(history) = &self.watches else { return };
+        for (column, query) in history.plan.queries.iter().enumerate() {
+            let site = query.site;
+            let Ok(program) = self.book.expression(site.expression).program() else {
+                continue;
+            };
+            let Some(read) = program.temporal_read(site.call) else {
+                continue;
+            };
+            let binding = history.plan.binding(column);
+            let mut event = calendar::occasion(self.book, binding, (day, day), day);
+            event.attribution.owner = site.owner;
+            let input = Occasion {
+                at: OccasionAt::Other,
+                event: 0,
+                anchor: event.anchor,
+                gain: Money::ZERO,
+                realized: None,
+                amount: Quantity::new(Money::ZERO, self.book.base),
+                depth: 0,
+            };
+            let mut frame = RuleFrame::new(binding, input, None);
+            let mut sample = |part: Option<usize>| {
+                frame.asset_part = part;
+                let mut context = Context::new(
+                    self.book,
+                    &self.run,
+                    self.purpose.as_ref(),
+                    &event,
+                    &frame,
+                    &[],
+                    part.map(|index| &self.run.asset_parts[index]),
+                )
+                .history(Some(history), Some(site.expression), site.step)
+                .inventory(inventory::Read {
+                    run: &self.run,
+                    undo,
+                    before,
+                });
+                context.historical_owner = Some(site.owner);
+                context.captured = Some(crate::watch::Captured {
+                    history,
+                    locals: &history.plan.locals[query.locals.clone()],
+                    part,
+                });
+                let value = read.evaluate(&context);
+                history
+                    .state
+                    .lock()
+                    .unwrap()
+                    .record(column, part, day, value);
+            };
+            if self.book.is_asset(site.subject) {
+                for (index, _) in self
+                    .run
+                    .asset_parts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, part)| part.asset == site.subject && part.recorded <= day)
+                {
+                    sample(Some(index));
+                }
+            } else {
+                sample(None);
+            }
+        }
+        let mut state = history.state.lock().unwrap();
+        state.through = Some(state.through.map_or(day, |previous| previous.max(day)));
+    }
+
+    pub(super) fn sample_watches_through(&self, through: Day) {
+        let Some(history) = &self.watches else { return };
+        let previous = history.state.lock().unwrap().through;
+        let mut cursor = previous.unwrap_or_else(|| {
+            history
+                .plan
+                .start
+                .filter(|&day| day <= through)
+                .unwrap_or(through)
+        });
+        if cursor > through {
+            return;
+        }
+        if previous.is_none() {
+            self.sample_watches(cursor);
+        }
+        loop {
+            let clock = history.plan.clocks.next(cursor);
+            let date = history.plan.dates.iter().copied().find(|&day| day > cursor);
+            let next = clock.into_iter().chain(date).min();
+            let Some(day) = next.filter(|&day| day <= through) else {
+                break;
+            };
+            self.sample_watches(day);
+            cursor = day;
+        }
+        self.sample_watches(through);
     }
 }

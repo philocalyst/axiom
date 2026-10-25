@@ -1,0 +1,10 @@
+use std
+base USD
+account checking
+  law inspect
+    by 2026-12-31
+    count peak(value(self.balance, USD), year) as observed
+opening 2026-01-01
+  checking 100 EUR basis 100 USD
+2026-01-01 EUR = 1 USD
+2026-06-01 EUR = 2 USD

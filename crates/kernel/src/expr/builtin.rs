@@ -42,6 +42,12 @@ builtins! {
         "Convert an amount into the target commodity using prices at the event date. Missing prices are errors.";
     Total: "total", "total(target, window = ever, recognition = accrual)", ["target", "window", "recognition"], false,
         "Sum in, out, gain or a purpose over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates.";
+    Peak: "peak", "peak(value, window)", ["value", "window"], false,
+        "The greatest value observed in a month, year or ever, including intraday changes.";
+    Low: "low", "low(value, window)", ["value", "window"], false,
+        "The least value observed in a month, year or ever, including intraday changes.";
+    Days: "days", "days(condition, window)", ["condition", "window"], false,
+        "Count inclusive days whose final state satisfies a condition in a month, year or ever.";
     Open: "open", "open(code)", ["code"], false,
         "Read remaining receivable and payable claims bearing one exact source code, allocated per claim into the current owner's currency.";
     Tally: "tally", "tally(line, year = year)", ["line", "year"], false,
@@ -71,6 +77,7 @@ impl ArgumentLookup {
 impl Builtin {
     pub(crate) fn literal_argument(self, index: usize, name: &str) -> Option<ArgumentLookup> {
         match self {
+            Self::Peak | Self::Low | Self::Days if index == 1 => Some(ArgumentLookup::Value),
             Self::Open if index == 0 => Some(ArgumentLookup::Code),
             Self::Tally if index == 0 => Some(ArgumentLookup::Unqualified),
             Self::StraightLine

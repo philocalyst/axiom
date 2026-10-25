@@ -275,6 +275,7 @@ impl Fold<'_> {
             deadline.day < day
                 || deadline.day == day && (inclusive || !matches!(deadline.work, Work::Law { .. }))
         }) {
+            self.sample_watches_through(deadline.day);
             self.agenda.next += 1;
             let (binding, window) = match deadline.work {
                 Work::Law { binding, window } | Work::Budget { binding, window } => {
@@ -309,6 +310,7 @@ impl Fold<'_> {
                     continue;
                 }
             };
+            self.sample_watches(deadline.day);
             let event = occasion(self.book, binding, window, deadline.day);
             let mark = self.checkpoint();
             if let Err(fault) = self.deadline(&event, binding) {

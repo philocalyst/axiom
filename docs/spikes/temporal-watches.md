@@ -1,0 +1,13 @@
+# Captured locals and changing historical values
+
+Temporal calls borrow the existing expression program and root. Actual dispatch evaluates that root once in its real environment. A separate plan samples potential roots at financial, calendar, property and quote boundaries. Successful actual `let` results enter the same sparse value tape; their initializers are never replayed to reconstruct historical locals.
+
+Columns identify rule, subject, owner, instruction, expression and call, with separate asset-part slots. Unchanged values retain no extra rows. Transaction rollback restores tape heads and the row frontier. Forecast branches share the sealed prefix and own their mutable suffix. Outgoing physical samples use the existing before-movement read frame; claims stay current.
+
+Month, year and ever queries use calendar windows. Extrema retain intraday changes and the value carried into a window. `days` weights final daily states inclusively. Nested queries receive their required clock independently of unrelated observers. Numeric operations accept the reference's missing local value where appropriate, while identity comparisons preserve that distinction.
+
+The frozen candidate passed all 786 workspace tests, strict Clippy and formatting. Root integration passed 18 focused temporal/API tests, workspace/all-target checking and strict Clippy. Of 23 paired owner-scoped tally maps, 21 match the actual reference. Two differences remain explicit: a timeless `ever` query is bounded by its actual occasion instead of inheriting the reference's ambient year and multi-billion-day range; captured asset locals stay scoped to their original cost component instead of leaking another part's value. Raw named rows and explanations are preserved.
+
+Component measurements show zero allocation for a watch-free plan, zero allocations for 100,000 unchanged records, and zero allocations for 100,000 warmed record/rollback cycles. Three column heads plus the first sample allocate 304 bytes; a sealed clone allocates 48 bytes for its heads and shares the sample prefix. Changing histories retain more rows. These are component costs on pinned sources, not whole-program performance claims.
+
+Residence predicates and dependencies reached through dynamic captured receivers remain incomplete in this checkpoint. Dense changing nested histories can be quadratic. This stage adds source and establishes no half-size result. The [source proof](temporal-watches-proof.tar.gz) contains the frozen upstream patch/report, pins, controls, allocation instrumentation and root integration patch/checks. Full cross-host verification follows the combined financial integration.

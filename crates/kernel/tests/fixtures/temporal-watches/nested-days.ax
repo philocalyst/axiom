@@ -1,0 +1,9 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    each year
+    count peak(days(value(self.balance, USD) >= 100 USD, month), year) * 1 USD as observed
+opening 2026-01-01
+  checking 100 USD
+2026-02-01 checking -> vendor 100 USD

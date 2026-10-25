@@ -1,0 +1,16 @@
+base USD
+kind watch-asset : thing
+purpose watch-improvement : capital
+  of asset
+account checking
+entity contractor
+asset condo : watch-asset
+  law inspect
+    each year
+    count peak(self.cost, year) as highest
+    let prior = self.cost
+    count peak(prior, year) as observed
+opening 2026-01-01
+  checking 1000 USD
+  condo basis 120 USD since 2025-01-01
+2026-02-15 checking -> contractor 60 USD #watch-improvement of condo

@@ -30,6 +30,7 @@ pub mod schedule;
 pub mod schema;
 pub mod session;
 pub mod temporal;
+mod watch;
 pub use axiom_syntax::{Edit, Span};
 pub use compile::compile;
 pub use ledger::{Run, evaluate};

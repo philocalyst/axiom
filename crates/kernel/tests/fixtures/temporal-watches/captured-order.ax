@@ -1,0 +1,15 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    on in
+    let prior = self.balance
+    let alias = prior
+    count value(peak(alias - self.balance, year), USD) as observed
+    let prior = self.balance * 2
+    count value(peak(prior - self.balance, year), USD) as second
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 vendor -> checking 200 USD
+2026-01-03 checking -> vendor 250 USD
+2026-01-04 vendor -> checking 10 USD

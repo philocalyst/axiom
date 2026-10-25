@@ -1686,6 +1686,7 @@ enum Undo {
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
+    watches: Option<crate::watch::Mark>,
     undo: usize,
     purpose: usize,
     agenda: usize,
@@ -1781,6 +1782,7 @@ struct Fold<'b> {
     cursors: Vec<usize>,
     machine: laws::RuleMachine,
     purpose: Option<purpose::Totals>,
+    watches: Option<crate::watch::History>,
     agenda: calendar::Agenda,
     checks: BTreeMap<PositionKey, reconciliation::LastCheck>,
     unsolved: BTreeMap<PositionKey, (Day, Location)>,
@@ -1969,6 +1971,7 @@ fn initialize<'b>(
         cursors: Vec::new(),
         machine: laws::RuleMachine::default(),
         purpose: (!book.budgets.is_empty()).then(purpose::Totals::default),
+        watches: crate::watch::History::compile(book),
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
@@ -2256,6 +2259,9 @@ impl<'b> Continuation<'b> {
         fold.run.written_off.seal();
         fold.run.kept.seal();
         fold.run.consumptions.seal();
+        if let Some(history) = &fold.watches {
+            history.state.lock().unwrap().seal();
+        }
         fold.changes.clear();
         fold.undo.clear();
         if let Some(purpose) = &fold.purpose {
@@ -2374,6 +2380,7 @@ impl Fold<'_> {
                 continue;
             }
             self.close_through(event.day, false);
+            self.sample_watches_through(event.day);
             if before == Some(event.anchor) {
                 return;
             }
@@ -2388,6 +2395,7 @@ impl Fold<'_> {
                 {
                     failure = Some((event.location, fault));
                 }
+                self.sample_watches(event.day);
                 if events.peek().is_none_or(|next| {
                     let next: &Event = next.borrow();
                     (next.day, next.cause.unwrap_or(next.anchor)) != key
@@ -2411,11 +2419,16 @@ impl Fold<'_> {
             }
         }
         self.close_through(at, true);
+        self.sample_watches_through(at);
     }
 }
 impl<'book> Fold<'book> {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
+            watches: self
+                .watches
+                .as_ref()
+                .map(|history| history.state.lock().unwrap().mark()),
             undo: self.undo.len(),
             purpose: self.purpose.as_ref().map_or(0, purpose::Totals::mark),
             agenda: self.agenda.next,
@@ -2441,6 +2454,13 @@ impl<'book> Fold<'book> {
         }
     }
     fn rollback(&mut self, mark: Checkpoint) {
+        if let Some(history) = &self.watches {
+            history
+                .state
+                .lock()
+                .unwrap()
+                .rollback(mark.watches.unwrap());
+        }
         if let Some(purpose) = &self.purpose {
             purpose.rollback(mark.purpose);
         }
@@ -3554,6 +3574,7 @@ impl<'book> Fold<'book> {
         cost: Money,
         spender: Sym,
     ) -> Result<Option<Movement>, Fault> {
+        self.sample_watches(e.day);
         let capital = self.capital_asset(e);
         if let Some((asset, true)) = capital {
             self.pre_disposal(asset, e.day)?;

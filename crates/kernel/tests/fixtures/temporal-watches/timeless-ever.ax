@@ -1,0 +1,7 @@
+use std
+base USD
+entity me
+  law inspect
+    by 2026-12-31
+    count low(year, ever) * 1 USD as first-year
+    count days(1 == 1, ever) * 1 USD as observed
