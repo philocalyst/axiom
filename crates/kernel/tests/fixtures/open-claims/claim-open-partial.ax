@@ -1,0 +1,20 @@
+base USD
+entity client
+entity me : person
+  law me-open
+    each year
+    count open(^bill) as me-open-count
+entity jordan : person
+  law jordan-open
+    each year
+    count open(^bill) as jordan-open-count
+entity studio
+  owner me 60%, jordan 40%
+  law studio-open
+    each year
+    count open(^bill) as studio-open-count
+account checking
+  owner studio
+purpose ownership-work : income
+2026-01-02 client owes studio 100 USD #ownership-work ^bill
+2026-02-01 client -> checking 40 USD #ownership-work

@@ -1,0 +1,12 @@
+base USD
+entity client
+account checking : bank
+account owed : receivable
+account other : receivable
+law report-open
+  each year
+  count open(^invoice) as invoice-open
+  count open(^move) as move-open
+  count open(^fund) as fund-open
+2026-01-01 client -> owed 100 USD ^invoice
+2026-01-02 owed -> checking 40 USD ^move

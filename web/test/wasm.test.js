@@ -3,6 +3,29 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('open claims allocate and round each canonical parcel', async () => {
+  const ledger = new Ledger('2026-12-31');
+  try {
+    for (const [fixture, expected] of [
+      ['claim-open-cents', [{ value: '0.02', unit: 'USD' }]],
+      ['fx-per-parcel', []],
+    ]) {
+      const text = await readFile(
+        new URL(`../../crates/kernel/tests/fixtures/open-claims/${fixture}.ax`, import.meta.url),
+        'utf8',
+      );
+      ledger.load(JSON.stringify([{ path: 'open.ax', text }]));
+      assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+      const table = JSON.parse(ledger.query(JSON.stringify({ view: 'tax', owner: 'me' })));
+      const amounts = table.cells
+        .filter((cell) => cell.type === 'amount')
+        .map((cell) => cell.value);
+      assert.deepEqual(amounts, expected);
+    }
+  } finally {
+    ledger.free();
+  }
+});
 test('claims borrow first-clause terms and allocate the current financial title', async () => {
   const ledger = new Ledger('2026-02-02');
   try {

@@ -2069,6 +2069,62 @@ impl<'a> Context<'a> {
             _ => Ok(value),
         }
     }
+    fn open(&self, args: &[Value]) -> Result<Value, expr::Error> {
+        let [Value::Name(code)] = args else {
+            return Err(expr::Error::Type("open needs one exact source code"));
+        };
+        let owner = self.owner();
+        let unit = if self
+            .book
+            .property_at(owner, "currency", self.event.day)
+            .is_some()
+        {
+            match self.property(owner, "currency")? {
+                Value::Name(unit) | Value::Subject(unit) | Value::Unit(unit, _)
+                    if self.book.commodities.contains_key(&unit) =>
+                {
+                    unit
+                }
+                _ => return Err(expr::Error::Type("owner currency must be a commodity")),
+            }
+        } else {
+            self.book.base
+        };
+        let mut total = Money::ZERO;
+        for claim in &self.run.claims {
+            if !self.run.claim_codes(self.book, claim).contains(code) {
+                continue;
+            }
+            let quantity = claim.quantity(self.run);
+            if quantity.value.is_zero() {
+                continue;
+            }
+            let amount = self
+                .book
+                .ownership
+                .scoped(
+                    claim.place(self.run).title(),
+                    quantity.value,
+                    self.book.precision(quantity.unit),
+                    |candidate| candidate == owner,
+                )
+                .map_err(|_| expr::Error::Arithmetic)?;
+            if amount.is_zero() {
+                continue;
+            }
+            let amount = self
+                .run
+                .convert(Quantity::new(amount, quantity.unit), unit, self.event.day)
+                .ok_or(expr::Error::Type(
+                    "no price connects an open claim to the owner's currency",
+                ))?;
+            let amount = Quantity::new(amount, unit)
+                .rounded(self.book.precision(unit))
+                .value;
+            total = total.checked_add(amount).ok_or(expr::Error::Arithmetic)?;
+        }
+        Ok(self.amount(total, unit))
+    }
     fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
         let shorthand = args.first().is_some_and(|value| matches!(value, Value::Name(name) if matches!(self.book.text(*name), "week" | "month" | "year" | "ever")));
         let target = if shorthand {
@@ -2379,6 +2435,7 @@ impl Environment for Context<'_> {
                     Ok(value)
                 }
             }
+            Builtin::Open => self.open(args),
             Builtin::Total => self.total(args),
             Builtin::Tally => {
                 let Some(Value::Name(name)) = args.first() else {

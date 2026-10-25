@@ -11,6 +11,7 @@ mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
 mod number;
+pub(crate) use builtin::ArgumentLookup;
 pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -533,7 +534,7 @@ pub(crate) enum NameUseKind<'a> {
         key: Option<&'a str>,
     },
     Endpoint,
-    Lookup,
+    Lookup(ArgumentLookup),
     ParameterLookup,
 }
 #[derive(Clone, Copy, Debug)]
@@ -637,13 +638,10 @@ impl Program {
                     for (at, &child) in args.iter().enumerate().rev() {
                         let kind = match self.word_span(child) {
                             Some(span) => {
-                                if builtin
-                                    .and_then(|b| {
-                                        b.literal_argument(at, &self.source[span.range()])
-                                    })
-                                    .is_some()
-                                {
-                                    NameUseKind::Lookup
+                                if let Some(lookup) = builtin.and_then(|b| {
+                                    b.literal_argument(at, &self.source[span.range()])
+                                }) {
+                                    NameUseKind::Lookup(lookup)
                                 } else if (*indexed || builtin.is_none()) && at > 0 {
                                     NameUseKind::Value {
                                         role: NameRole::Expression,
@@ -757,6 +755,7 @@ impl Program {
         }
         let mut parser = Pratt {
             tokens: doc.tokens(),
+            source: &text,
             at: 0,
             nodes: Vec::new(),
             depth: 0,
@@ -1029,11 +1028,15 @@ pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
 }
 struct Pratt<'a, 's> {
     tokens: Tokens<'a, 's>,
+    source: &'s str,
     at: usize,
     nodes: Vec<Node>,
     depth: u16,
 }
 impl<'s> Pratt<'_, 's> {
+    fn tokens_text(&self, span: Span) -> &str {
+        &self.source[span.range()]
+    }
     fn journal_amount(&mut self) -> Result<u32, Error> {
         let mut left = self.amount_term()?;
         while self.peek() == "up" {
@@ -1251,6 +1254,18 @@ impl<'s> Pratt<'_, 's> {
             }
             if self.next().map(|t| t.text) != Some(closing) {
                 return Err(Error::Syntax("expected closing delimiter"));
+            }
+            if !index && Builtin::lookup(token.text) == Some(Builtin::Open) {
+                if args.len() != 1 {
+                    return Err(Error::Syntax("open needs exactly one source code"));
+                }
+                if !matches!(self.nodes[args[0] as usize], Node::Name(span)
+                    if self.tokens_text(span).starts_with('^') && !self.tokens_text(span).contains(['*', '?']))
+                {
+                    return Err(Error::Type(
+                        "open needs one exact source code such as ^invoice",
+                    ));
+                }
             }
             return Ok(self.push(Node::Call {
                 name: token.span,
@@ -1595,7 +1610,7 @@ mod index_namespace_tests {
         let call = Program::compile("tally(year)").unwrap();
         let mut literal = false;
         call.visit_name_uses(|use_| {
-            literal |= use_.text() == "year" && matches!(use_.kind, NameUseKind::Lookup);
+            literal |= use_.text() == "year" && matches!(use_.kind, NameUseKind::Lookup(_));
         });
         assert!(literal);
         assert_eq!(call.tally_reads().collect::<Vec<_>>(), ["year"]);

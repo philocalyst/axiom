@@ -1,15 +1,15 @@
 # Verification checkpoint
 
-The lazy forecast integration was checked on 2026-10-25 with Rust 1.99.1, Node 24.19.0 and system Chromium. Dependencies are locked. These checks validate the stated implementation; they do not establish complete Claude-branch parity.
+The open-claim and lazy forecast integrations were checked on 2026-10-25 with Rust 1.99.1, Node 24.19.0 and system Chromium. Dependencies are locked. These checks validate the stated implementation; they do not establish complete Claude-branch parity.
 
 | Check | Executed result |
 |---|---|
-| Workspace and all targets | 749 tests passed, no failures |
-| Serial kernel | 627 tests passed, no failures |
+| Workspace and all targets | 756 tests passed, no failures |
+| Serial kernel | 633 tests passed, no failures |
 | Strict workspace/all-target Clippy | Passed |
 | Rust and browser formatting | Passed |
 | Release native host and SIMD-enabled WASM | Built |
-| Actual WASM/Node tests | 20 passed; includes six complete pure/native/WASM import previews |
+| Actual WASM/Node tests | 21 passed; includes six complete pure/native/WASM import previews |
 | Native/WASM comparison | 101 complete typed query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs matched |
 | Production browser | Worker, draft formatting/editing, preview, zoom, register, recognition, forecast, statement review/apply/undo and identity conflicts passed |
 | Production browser Git | Local smart-HTTP clone, dirty-edit protection, undo/redo, commit/push, fast-forward and divergence preservation passed |
@@ -36,8 +36,8 @@ npm --prefix web run test:git-browser -- --production
 
 ## Evidence and limits
 
-[Lazy forecast schedules](spikes/lazy-forecast.md) records complete preservation of 1,443 forecast outputs and bounded planner storage. [Borrowed claim terms](spikes/claim-terms.md) records the shared source-derived report projection and removal of singleton binding rows. [Source bindings](spikes/source-bindings.md) records the static/runtime source distinction, direct header-code read and paired allocation proof. [Financial places](spikes/financial-places.md) records the integrated representation, changed assertions, reference controls and source proof. [Temporal budgets](spikes/temporal-budgets.md) records the separately frozen numeric/window proof and its measured costs. [Property bindings](spikes/property-source.md) records the removal of a second property-reference scan, including overwritten-property and residence controls. Their isolated counts and measurements belong to their pinned source versions.
+[Open claim reads](spikes/open-claims.md) records exact owner allocation, source-code navigation and 23 reference tax comparisons. [Lazy forecast schedules](spikes/lazy-forecast.md) records complete preservation of 1,443 forecast outputs and bounded planner storage. [Borrowed claim terms](spikes/claim-terms.md) records the shared source-derived report projection and removal of singleton binding rows. [Source bindings](spikes/source-bindings.md) records the static/runtime source distinction, direct header-code read and paired allocation proof. [Financial places](spikes/financial-places.md) records the integrated representation, changed assertions, reference controls and source proof. [Temporal budgets](spikes/temporal-budgets.md) records the separately frozen numeric/window proof and its measured costs. [Property bindings](spikes/property-source.md) records the removal of a second property-reference scan, including overwritten-property and residence controls. Their isolated counts and measurements belong to their pinned source versions.
 
-The half-size objective remains unmet: the current inventory is 42,301 physical / 41,820 nonblank shipping lines versus 71,765 / 65,756 in the reference (58.9% / 63.6%). Use the syntax-aware source inventory, which separates inline tests, examples, bundled language programs and browser glue on both sides. Moving source to another crate, generated table or macro does not count as a reduction. The financial representation adds functionality and source; no whole-program speedup or allocation reduction is claimed for this integration.
+The half-size objective remains unmet: the current inventory is 42,387 physical / 41,906 nonblank shipping lines versus 71,765 / 65,756 in the reference (59.1% / 63.7%). Use the syntax-aware source inventory, which separates inline tests, examples, bundled language programs and browser glue on both sides. Moving source to another crate, generated table or macro does not count as a reduction. The financial representation adds functionality and source; no whole-program speedup or allocation reduction is claimed for this integration.
 
 Earlier targeted measurements remain under [spikes/](spikes/): source-owned syntax, compact nodes/parts, loan arenas, sparse inference, shared journals, allocation arithmetic, forecast multiplicity and developer ra-jit experiments. Luna's optimized-assembly review found native division and SSE2 paths and checked the separate SIMD WASM build. Decimal financial arithmetic is not described as SIMD. Those measurements are scoped experiments, not a benchmark of the current complete product.

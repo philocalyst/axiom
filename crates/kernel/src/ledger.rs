@@ -758,6 +758,10 @@ impl Claim {
     pub fn remaining(&self, run: &Run) -> Money {
         run.parcels.quantity[self.parcel.index()].abs()
     }
+    pub fn quantity(&self, run: &Run) -> Quantity {
+        let position = run.parcels.position[self.parcel.index()] as usize;
+        Quantity::new(self.remaining(run), run.positions[position].key.unit)
+    }
     /// The parcel slot and its original position survive complete relief.
     pub fn place(&self, run: &Run) -> Place {
         run.positions[run.parcels.position[self.parcel.index()] as usize]

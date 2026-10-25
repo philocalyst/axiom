@@ -1,0 +1,7 @@
+base USD
+entity client
+entity me : person
+  law inspect
+    each year
+    count open(^bill) as observed
+2026-01-02 client owes me 100 USD ^other

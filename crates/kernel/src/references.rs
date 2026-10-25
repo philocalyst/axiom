@@ -392,7 +392,13 @@ impl Resolver<'_, '_> {
             let (text, whole, leaf) = selected(raw, at);
             let (mut target, selected) = match use_.kind {
                 NameUseKind::ParameterLookup => (parameter(book, scope, raw, context.site), at),
-                NameUseKind::Lookup => (ReferenceTarget::Literal, at),
+                NameUseKind::Lookup(crate::expr::ArgumentLookup::Code) => (
+                    book.names
+                        .get_in(Namespace::Value, raw)
+                        .map_or(ReferenceTarget::Literal, ReferenceTarget::Use),
+                    at,
+                ),
+                NameUseKind::Lookup(_) => (ReferenceTarget::Literal, at),
                 NameUseKind::Endpoint => (
                     value_name(book, text, context.day, true)
                         .map_or(ReferenceTarget::Unresolved(Sym(0)), ReferenceTarget::Use),

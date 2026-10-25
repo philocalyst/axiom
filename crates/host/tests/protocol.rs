@@ -1105,6 +1105,27 @@ fn service_text(text: &str, range: lsp_types::Range) -> &str {
         [position_to_byte(&rope, range.start).unwrap()..position_to_byte(&rope, range.end).unwrap()]
 }
 #[test]
+fn stdio_open_claims_share_signatures_and_exact_code_navigation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let text = "base USD\nentity client\nlaw inspect\n  each year\n  count open(^invoice) as observed\n2026-01-01 client owes me 100 USD ^invoice\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":service_position(text,"open(")}}));
+    let signature = client.response(2);
+    assert_eq!(signature["result"]["signatures"][0]["label"], "open(code)");
+    assert_eq!(signature["result"]["activeParameter"], 0);
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":service_position(text,"open(^inv")}}));
+    let response = client.response(3);
+    let definitions: Vec<lsp_types::Location> =
+        serde_json::from_value(response["result"].clone()).unwrap();
+    assert_eq!(definitions.len(), 1);
+    assert_eq!(definitions[0].range.start.line, 5);
+    assert!(service_text(text, definitions[0].range).contains("^invoice"));
+    client.finish();
+}
+#[test]
 fn stdio_services_navigate_exact_motion_codes_and_offer_real_builtin_context() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("axiom.ax");

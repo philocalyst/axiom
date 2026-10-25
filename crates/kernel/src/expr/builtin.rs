@@ -42,6 +42,8 @@ builtins! {
         "Convert an amount into the target commodity using prices at the event date. Missing prices are errors.";
     Total: "total", "total(target, window = ever, recognition = accrual)", ["target", "window", "recognition"], false,
         "Sum in, out, gain or a purpose over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates.";
+    Open: "open", "open(code)", ["code"], false,
+        "Read remaining receivable and payable claims bearing one exact source code, allocated per claim into the current owner's currency.";
     Tally: "tally", "tally(line, year = year)", ["line", "year"], false,
         "Read the owner's counted total for a line and year; the current recognition year is the default.";
     Progressive: "progressive", "progressive(schedule, amount)", ["schedule", "amount"], false,
@@ -56,18 +58,20 @@ builtins! {
 pub(crate) enum ArgumentLookup {
     Unqualified,
     Value,
+    Code,
 }
 impl ArgumentLookup {
     pub(crate) fn get(self, names: &crate::Names, text: &str) -> Option<crate::Sym> {
         match self {
             Self::Unqualified => names.get(text),
-            Self::Value => names.get_in(crate::Namespace::Value, text),
+            Self::Value | Self::Code => names.get_in(crate::Namespace::Value, text),
         }
     }
 }
 impl Builtin {
     pub(crate) fn literal_argument(self, index: usize, name: &str) -> Option<ArgumentLookup> {
         match self {
+            Self::Open if index == 0 => Some(ArgumentLookup::Code),
             Self::Tally if index == 0 => Some(ArgumentLookup::Unqualified),
             Self::StraightLine
                 if index == 3 && matches!(name, "month" | "year")

@@ -44,6 +44,8 @@ A `Payment` owns its committed lifecycle and the direct identity of its first po
 
 Claim acquisition metadata and the first clause governing a claim at its current place are different relationships. A lazy index now resolves latest/different static sources and first transaction/place clauses through borrowed event/part identities. Bare runtime keeps remain separate from actually written flow declarations. `Claim::terms` borrows the latter through acquisition provenance, including authored zero/unresolved clauses that never post. A moved parcel gets terms only when its acquisition transaction addressed its current place. Generated contract claims retain the original scheduled deadline. Single-clause transactions resolve directly; only composite transaction bindings enter the index. Claims and Agenda share this projection, without a per-claim metadata table or fold undo state.
 
+`open(^code)` reads each matching canonical claim parcel, allocates it to the exact terminal legal owner, converts to that owner's currency and rounds before summation. Carried source codes and plain-cash carriage remain distinct. The builtin catalog marks its argument as a source-code binding, so expression evaluation and editor navigation share the same grammar-owned classification.
+
 ## Recognition and legal execution
 
 A `Measure` separates occurrence from recognition support. Cash policy uses the occurrence day; accrual uses the covered interval. Rounded accrual values and quantizes once, then subtracts cumulative nearest-even boundaries. Adjacent windows telescope to the original quantized total, including refunds and one-quantum amounts. Clipping precedes valuation.

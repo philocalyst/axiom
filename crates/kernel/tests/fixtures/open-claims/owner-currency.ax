@@ -1,0 +1,12 @@
+base USD
+entity client
+entity me : person
+  currency EUR
+  law report-open
+    each year
+    let outstanding = open(^invoice)
+    require outstanding.unit is EUR
+    require outstanding == 50 EUR
+    count outstanding as observed
+2026-01-01 EUR = 2 USD
+2026-01-02 client owes me 100 USD ^invoice
