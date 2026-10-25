@@ -20,9 +20,11 @@ The native suite includes real local Git operations and child/embedded LSP trans
 
 The fresh checks corrected browser assertions for the new Available rows and calendar sampling policy. They also exposed a CLI bug: printed forecast errors still returned success. CLI completion now returns `ExitCode`; a future failed Check produces status one with the complete JSON result preserved. Query status comparisons separately include observed-run diagnostics, which need not appear in a query table's diagnostic list. No financial result was changed to satisfy these assertions.
 
-The actual combined WASM contains two evaluator control forms. [Control normalization](spikes/control-normalization.md) retains its matched binary-size comparison, and [borrowed law invocations](spikes/rule-invocation.md) retain their independent financial/allocation and started-cancellation controls. The current native executable is 12,546,920 bytes; the processed WASM module is 5,275,161 bytes. These artifact sizes are not throughput or runtime-memory measurements.
+The actual combined WASM contains two evaluator control forms. [Control normalization](spikes/control-normalization.md) retains its matched binary-size comparison, and [borrowed law invocations](spikes/rule-invocation.md) retain their independent financial/allocation and started-cancellation controls. The pinned checkpoint native executable is 12,546,920 bytes; the processed WASM module is 5,275,161 bytes. These artifact sizes are not throughput or runtime-memory measurements.
 
 The unchanged reference-example audit currently has eight clean projects in the rewrite and seven in the reference, with all seven reference-clean projects shared. The rewrite additionally resolves the household ATM unknown; multi-glob headers in the shared-book example now parse correctly. Equal check counts are not output parity. The reference itself rejects several exploratory books. [PARITY.md](PARITY.md) distinguishes these gaps and deliberate corrections.
+
+Following bounded changes have separate proofs: [state-owned settlement reversal](spikes/settlement-state-sharing.md) passes 275 focused tests, 884 exact WASM tables, 52 forecasts and 832 exact native commands; [optional threaded WASM](spikes/threaded-wasm.md) proves actual parallel sampling, complete output equivalence, production serial fallback and worker lifecycle. These results do not replace the full b258ea1 checkpoint above; a new complete composition checkpoint remains pending.
 
 ## Reproduce
 

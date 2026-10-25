@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
+[features]
+threads = ["axiom-kernel/parallel", "dep:wasm-bindgen-rayon"]
 [dependencies]
 axiom-input.workspace = true
 axiom-kernel.workspace = true
@@ -12,3 +14,6 @@ axiom-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-rayon = { version = "=1.3.0", features = ["no-bundler"], optional = true }

@@ -2,3 +2,5 @@
 /web/node_modules/
 /web/pkg/
 /web/dist/
+
+/web/public/pkg-threads/

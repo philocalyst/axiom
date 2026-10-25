@@ -6,6 +6,8 @@ use axiom_kernel::{
 };
 use serde::Serialize;
 use std::sync::atomic::AtomicBool;
+#[cfg(all(feature = "threads", target_arch = "wasm32"))]
+pub use wasm_bindgen_rayon::init_thread_pool;
 
 #[derive(Serialize)]
 struct Document<'a> {

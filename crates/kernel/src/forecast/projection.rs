@@ -134,7 +134,7 @@ impl Variable {
         of: i64,
         precision: u32,
     ) -> Result<(), Code> {
-        for (state, spent) in states.iter_mut().zip(spent) {
+        let subtract = |(state, spent): (&mut u64, &mut Money)| -> Result<(), Code> {
             let mut drawn = Money::ZERO;
             for history in self.history.chunks_exact(self.months) {
                 *state ^= *state >> 12;
@@ -151,8 +151,23 @@ impl Variable {
             *spent = spent
                 .checked_add(Quantity::new(value, Sym(0)).rounded(precision).value)
                 .ok_or(Code::Overflow)?;
+            Ok(())
+        };
+        #[cfg(feature = "parallel")]
+        if states.len() >= 1024
+            && states
+                .len()
+                .saturating_mul(self.history.len() / self.months.max(1))
+                >= 4096
+        {
+            use rayon::prelude::*;
+            return states
+                .par_iter_mut()
+                .zip(spent.par_iter_mut())
+                .with_min_len(64)
+                .try_for_each(subtract);
         }
-        Ok(())
+        states.iter_mut().zip(spent).try_for_each(subtract)
     }
 }
 
@@ -227,4 +242,53 @@ pub(super) fn position(
             }
             total.checked_add(value).ok_or(Code::Overflow)
         })
+}
+
+#[cfg(all(test, feature = "parallel"))]
+mod sampling_tests {
+    use super::*;
+
+    fn run(
+        threads: usize,
+        variable: &Variable,
+        paths: usize,
+        of: i64,
+    ) -> (Result<(), Code>, Vec<u64>, Vec<Money>) {
+        let mut states: Vec<_> = (0..paths).map(|p| mix(42 ^ mix(p as u64)).max(1)).collect();
+        let mut spent = vec![Money::ZERO; paths];
+        let result = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| variable.subtract(&mut states, &mut spent, 13, of, 2));
+        (result, states, spent)
+    }
+    #[test]
+    fn independent_paths_keep_rng_and_rounding_across_worker_counts() {
+        let variable = Variable {
+            months: 3,
+            history: (1..=8).flat_map(|value| [Money::from(value); 3]).collect(),
+        };
+        let one = run(1, &variable, 4096, 31);
+        let four = run(4, &variable, 4096, 31);
+        assert_eq!(one, four);
+        assert_eq!(one.0, Ok(()));
+        assert!(one.2.iter().all(|spent| spent.to_string() == "15.10"));
+    }
+    #[test]
+    fn independent_paths_return_overflow_and_empty_history_stays_empty() {
+        let overflow = Variable {
+            months: 1,
+            history: vec![Money::MAX; 8],
+        };
+        let division = Variable {
+            months: 1,
+            history: vec![Money::ONE; 8],
+        };
+        for threads in [1, 4] {
+            assert_eq!(run(threads, &overflow, 2048, 31).0, Err(Code::Overflow));
+            assert_eq!(run(threads, &division, 2048, 0).0, Err(Code::Overflow));
+            assert_eq!(run(threads, &Variable::default(), 0, 0).0, Ok(()));
+        }
+    }
 }
