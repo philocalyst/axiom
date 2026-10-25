@@ -2,6 +2,8 @@
 //! The parent fold alone owns parcel and balance mutations.
 use super::*;
 mod dependencies;
+#[cfg(test)]
+mod invocation_tests;
 use crate::{
     expr::{self, Environment, Value},
     governance::Binding,
@@ -378,6 +380,67 @@ struct RuleRead<'a> {
     event: &'a Event,
     motion: Option<crate::recognition::Fact>,
     before: Option<inventory::Mark>,
+}
+/// One law invocation owns its input snapshots; each read borrows today's
+/// execution state afresh so earlier instructions remain visible.
+struct Invocation<'a, C: axiom_syntax::Control + Copy> {
+    book: &'a Book,
+    control: C,
+    event: &'a Event,
+    frame: &'a RuleFrame,
+    motion: Option<crate::recognition::Fact>,
+    asset_part: Option<AssetPart>,
+    before: Option<inventory::Before>,
+    origin: Option<Day>,
+}
+impl<C: axiom_syntax::Control + Copy> Invocation<'_, C> {
+    fn context<'a>(
+        &'a self,
+        state: &'a ExecutionState,
+        locals: &'a [(Sym, Value)],
+    ) -> Context<'a, C> {
+        Context::new(
+            self.book,
+            &state.run,
+            state.memory.purpose.as_ref(),
+            self.event,
+            self.frame,
+            locals,
+            self.asset_part.as_ref(),
+        )
+        .controlled(self.control)
+        .inventory(inventory::Read {
+            run: &state.run,
+            undo: &state.memory.undo,
+            before: self.before.as_ref(),
+        })
+        .motion(self.motion)
+        .origin(self.origin)
+    }
+    fn expression<'a>(
+        &'a self,
+        state: &'a ExecutionState,
+        locals: &'a [(Sym, Value)],
+        expression: Option<ExprId>,
+        step: RuleStepId,
+    ) -> Context<'a, C> {
+        self.context(state, locals)
+            .history(state.memory.watches.as_ref(), expression, step)
+    }
+    fn evaluate(
+        &self,
+        state: &ExecutionState,
+        locals: &[(Sym, Value)],
+        expression: ExprId,
+        step: RuleStepId,
+    ) -> Result<Value, expr::Error> {
+        self.book.expression(expression).evaluate(&self.expression(
+            state,
+            locals,
+            Some(expression),
+            step,
+        ))
+    }
 }
 impl MachineEvent {
     fn read<'a>(&'a self, before: &[inventory::Mark]) -> RuleRead<'a> {
@@ -1087,32 +1150,17 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         let captured = frame.resume.as_deref();
         let mut guards = smallvec::SmallVec::<[(RuleStepId, usize); 4]>::new();
         let guard_reads = WindowReads::default();
-        let origin = self.temporal_origin();
-        // Every expression in one program observes the same component input.
-        // Earlier programs have already committed their consumption.
-        let asset_part = frame
-            .asset_part
-            .map(|index| self.state.run.asset_parts[index]);
-        let before = before.map(|mark| inventory::Before::new(mark, &self.state.memory.undo));
-        let evaluate = |id: &ExprId,
-                        locals: &[(Sym, Value)],
-                        run: &Run,
-                        totals: Option<&purpose::Totals>,
-                        undo: &[Undo],
-                        history: Option<&crate::watch::History>,
-                        step: RuleStepId| {
-            let context =
-                Context::new(book, run, totals, event, frame, locals, asset_part.as_ref())
-                    .controlled(control)
-                    .inventory(inventory::Read {
-                        run,
-                        undo,
-                        before: before.as_ref(),
-                    })
-                    .motion(motion)
-                    .origin(origin)
-                    .history(history, Some(*id), step);
-            book.expression(*id).evaluate(&context)
+        let invocation = Invocation {
+            book,
+            control,
+            event,
+            frame,
+            motion,
+            asset_part: frame
+                .asset_part
+                .map(|index| self.state.run.asset_parts[index]),
+            before: before.map(|mark| inventory::Before::new(mark, &self.state.memory.undo)),
+            origin: self.temporal_origin(),
         };
         if let Some(read) = captured {
             for &(step, prefix) in &read.guards {
@@ -1122,19 +1170,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 let Instruction::When { test, unless } = book.steps[step.index()].kind else {
                     unreachable!()
                 };
-                let context = Context::new(
-                    book,
-                    &self.state.run,
-                    self.state.memory.purpose.as_ref(),
-                    event,
-                    frame,
-                    &[],
-                    asset_part.as_ref(),
-                )
-                .motion(motion)
-                .origin(origin)
-                .history(self.state.memory.watches.as_ref(), Some(test), step)
-                .controlled(self.control);
+                let context = invocation
+                    .expression(&self.state, &[], Some(test), step)
+                    .current_inventory();
                 let context = Context {
                     captured: Some(crate::watch::Captured::Values(&read.locals()[..prefix])),
                     checking: Some(CheckRead {
@@ -1173,7 +1211,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             if self.control.cancelled() {
                 return Ok(());
             }
-            self.sample_watches_read(event.day, before.as_ref(), &self.state.memory.undo);
+            self.sample_watches_read(
+                event.day,
+                invocation.before.as_ref(),
+                &self.state.memory.undo,
+            );
             let step = next;
             next += 1;
             let id = rule.step_id(step).unwrap();
@@ -1187,24 +1229,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             }) = Check::of(&instruction.kind, next)
             {
                 let reads = WindowReads::default();
-                let context = Context::new(
-                    book,
-                    &self.state.run,
-                    self.state.memory.purpose.as_ref(),
-                    event,
-                    frame,
-                    locals,
-                    asset_part.as_ref(),
-                )
-                .controlled(control)
-                .inventory(inventory::Read {
-                    run: &self.state.run,
-                    undo: &self.state.memory.undo,
-                    before: before.as_ref(),
-                })
-                .motion(motion)
-                .origin(origin)
-                .history(self.state.memory.watches.as_ref(), test.expression(), id);
+                let context = invocation.expression(&self.state, locals, test.expression(), id);
                 let context = Context {
                     checking: test.expression().map(|_| CheckRead {
                         state: &reads,
@@ -1268,23 +1293,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             .comparison
                             .filter(|read| !read.floor || !read.counted.value.is_zero())
                         {
-                            let context = Context::new(
-                                book,
-                                &self.state.run,
-                                self.state.memory.purpose.as_ref(),
-                                event,
-                                frame,
-                                locals,
-                                asset_part.as_ref(),
-                            )
-                            .controlled(control)
-                            .inventory(inventory::Read {
-                                run: &self.state.run,
-                                undo: &self.state.memory.undo,
-                                before: before.as_ref(),
-                            })
-                            .motion(motion)
-                            .origin(origin);
+                            let context = invocation.context(&self.state, locals);
                             let (from, until) = if let Predicate::Budget(index) = test {
                                 book.budgets[index as usize]
                                     .segment(
@@ -1387,27 +1396,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             }
             match &instruction.kind {
                 Instruction::When { test, unless } => {
-                    let context = Context::new(
-                        book,
-                        &self.state.run,
-                        self.state.memory.purpose.as_ref(),
-                        event,
-                        frame,
-                        locals,
-                        asset_part.as_ref(),
-                    )
-                    .inventory(inventory::Read {
-                        run: &self.state.run,
-                        undo: &self.state.memory.undo,
-                        before: before.as_ref(),
-                    })
-                    .motion(motion)
-                    .origin(origin)
-                    .history(
-                        self.state.memory.watches.as_ref(),
-                        Some(*test),
-                        id,
-                    );
+                    let context = invocation.expression(&self.state, locals, Some(*test), id);
                     let context = Context {
                         checking: Some(CheckRead {
                             state: &guard_reads,
@@ -1431,31 +1420,13 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     }
                 }
                 Instruction::Let { name, expression } => {
-                    match evaluate(
-                        expression,
-                        locals,
-                        &self.state.run,
-                        self.state.memory.purpose.as_ref(),
-                        &self.state.memory.undo,
-                        self.state.memory.watches.as_ref(),
-                        id,
-                    ) {
+                    match invocation.evaluate(&self.state, locals, *expression, id) {
                         Ok(value) => {
                             locals.push((*name, value));
                             if let Some(history) = &self.state.memory.watches {
                                 let local = crate::watch::Local {
                                     subject,
-                                    owner: Context::new(
-                                        book,
-                                        &self.state.run,
-                                        self.state.memory.purpose.as_ref(),
-                                        event,
-                                        frame,
-                                        locals,
-                                        asset_part.as_ref(),
-                                    )
-                                    .controlled(control)
-                                    .owner(),
+                                    owner: invocation.context(&self.state, locals).owner(),
                                     step: id,
                                 };
                                 if let Some(column) = history.plan.capture(local) {
@@ -1469,7 +1440,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             }
                             self.sample_watches_read(
                                 event.day,
-                                before.as_ref(),
+                                invocation.before.as_ref(),
                                 &self.state.memory.undo,
                             );
                         }
@@ -1483,17 +1454,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     unreachable!("checks use the shared descriptor")
                 }
                 Instruction::Count { expression, name } => {
-                    match evaluate(
-                        expression,
-                        locals,
-                        &self.state.run,
-                        self.state.memory.purpose.as_ref(),
-                        &self.state.memory.undo,
-                        self.state.memory.watches.as_ref(),
-                        id,
-                    )
-                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
-                    {
+                    match invocation
+                        .evaluate(&self.state, locals, *expression, id)
+                        .and_then(|value| {
+                            value.quantity(book.base, book.precision(book.base) as u8)
+                        }) {
                         Ok(quantity) => {
                             let Quantity { value, unit } = quantity;
                             let unit = if unit == Sym(0) { book.base } else { unit };
@@ -1518,16 +1483,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     purpose,
                     due,
                     penalty,
-                } => match evaluate(
-                    expression,
-                    locals,
-                    &self.state.run,
-                    self.state.memory.purpose.as_ref(),
-                    &self.state.memory.undo,
-                    self.state.memory.watches.as_ref(),
-                    id,
-                )
-                .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                } => match invocation
+                    .evaluate(&self.state, locals, *expression, id)
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                 {
                     Ok(quantity) => {
                         let Quantity { value, unit } = quantity;
@@ -1543,15 +1501,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         }
                         let due = match due {
                             Some(text) => {
-                                match evaluate(
-                                    text,
-                                    locals,
-                                    &self.state.run,
-                                    self.state.memory.purpose.as_ref(),
-                                    &self.state.memory.undo,
-                                    self.state.memory.watches.as_ref(),
-                                    id,
-                                ) {
+                                match invocation.evaluate(&self.state, locals, *text, id) {
                                     Ok(Value::Date(day)) => day,
                                     Ok(_) => {
                                         self.rule_error(
@@ -1637,28 +1587,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 },
                 Instruction::Derive(flow) => {
                     let derived = {
-                        let context = Context::new(
-                            book,
-                            &self.state.run,
-                            self.state.memory.purpose.as_ref(),
-                            event,
-                            frame,
-                            locals,
-                            asset_part.as_ref(),
-                        )
-                        .controlled(control)
-                        .inventory(inventory::Read {
-                            run: &self.state.run,
-                            undo: &self.state.memory.undo,
-                            before: before.as_ref(),
-                        })
-                        .motion(motion)
-                        .origin(origin)
-                        .history(
-                            self.state.memory.watches.as_ref(),
-                            Some(flow.amount),
-                            id,
-                        );
+                        let context =
+                            invocation.expression(&self.state, locals, Some(flow.amount), id);
                         (|| {
                             let from = context.endpoint(flow.from)?;
                             let to = context.endpoint(flow.to)?;
@@ -1712,17 +1642,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     }
                 }
                 Instruction::Consume(expression) => {
-                    match evaluate(
-                        expression,
-                        locals,
-                        &self.state.run,
-                        self.state.memory.purpose.as_ref(),
-                        &self.state.memory.undo,
-                        self.state.memory.watches.as_ref(),
-                        id,
-                    )
-                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
-                    {
+                    match invocation
+                        .evaluate(&self.state, locals, *expression, id)
+                        .and_then(|value| {
+                            value.quantity(book.base, book.precision(book.base) as u8)
+                        }) {
                         Ok(quantity) => {
                             let Quantity { value, unit } = quantity;
                             if let Some(part) = frame.asset_part {
@@ -1758,24 +1682,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     within,
                 } => {
                     let request = (|| {
-                        let amount = evaluate(
-                            expression,
-                            locals,
-                            &self.state.run,
-                            self.state.memory.purpose.as_ref(),
-                            &self.state.memory.undo,
-                            self.state.memory.watches.as_ref(),
-                            id,
-                        )?;
-                        let Value::Unit(unit, _) = evaluate(
-                            unit,
-                            locals,
-                            &self.state.run,
-                            self.state.memory.purpose.as_ref(),
-                            &self.state.memory.undo,
-                            self.state.memory.watches.as_ref(),
-                            id,
-                        )?
+                        let amount = invocation.evaluate(&self.state, locals, *expression, id)?;
+                        let Value::Unit(unit, _) =
+                            invocation.evaluate(&self.state, locals, *unit, id)?
                         else {
                             return Err(expr::Error::Type("carry needs a commodity"));
                         };
@@ -2416,6 +2325,14 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             Predicate::Expression(id) => self.book.expression(id).check(self),
             Predicate::Budget(index) => self.budget(index, begins),
         }
+    }
+    fn current_inventory(mut self) -> Self {
+        self.inventory = inventory::Read {
+            run: self.run,
+            undo: &[],
+            before: None,
+        };
+        self
     }
     fn inventory(mut self, read: inventory::Read<'a>) -> Self {
         self.inventory = read;
