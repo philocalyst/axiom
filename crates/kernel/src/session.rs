@@ -65,7 +65,7 @@ impl Snapshot {
     }
     pub(crate) fn run_controlled(
         &self,
-        control: &impl axiom_syntax::Control,
+        control: impl axiom_syntax::Control + Copy,
     ) -> Result<&Run, axiom_syntax::Cancelled> {
         control.checkpoint()?;
         if self.run.get().is_none() {
@@ -79,7 +79,7 @@ impl Snapshot {
     /// A prior minimal Run stays valid and uses the existing cold fallback.
     pub(crate) fn prepare_controlled(
         &self,
-        control: &impl axiom_syntax::Control,
+        control: impl axiom_syntax::Control + Copy,
     ) -> Result<(), axiom_syntax::Cancelled> {
         control.checkpoint()?;
         if self.run.get().is_none() {
@@ -432,7 +432,7 @@ mod execution_cache_tests {
         ordinary.run();
         assert!(matches!(ordinary.run.get(),Some(cache) if !cache.retains_preparation()));
         let prepared = Snapshot::new(sources(), at);
-        prepared.prepare_controlled(&axiom_syntax::Never).unwrap();
+        prepared.prepare_controlled(axiom_syntax::Never).unwrap();
         assert!(matches!(prepared.run.get(),Some(cache) if cache.retains_preparation()));
         assert_eq!(
             checked(ordinary.book(), ordinary.run()),

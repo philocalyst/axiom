@@ -108,7 +108,7 @@ impl Agenda {
         selected: Selection<'_>,
         additional: &[Event],
         at: Day,
-        control: &impl axiom_syntax::Control,
+        control: impl axiom_syntax::Control + Copy,
         mut evaluate: impl FnMut(Binding, ExprId) -> Result<Day, crate::expr::Error>,
     ) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()

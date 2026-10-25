@@ -109,7 +109,7 @@ impl CachedExecution {
                 retained.prefix.open
             });
             if !state.memory.changes.is_empty() {
-                state.freeze(&axiom_syntax::Never);
+                state.freeze(axiom_syntax::Never);
             }
             state.run.at = at;
             state.memory.agenda.replace_plan(fresh.state.memory.agenda);

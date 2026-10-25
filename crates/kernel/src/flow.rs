@@ -739,7 +739,7 @@ fn bind_targets(
     inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
     signed_target: impl Fn(Sym, Money) -> Money,
     precision: u32,
-    control: &impl Control,
+    control: impl Control + Copy,
 ) -> Result<(), Error> {
     use crate::linear::{Equation, add_term, rational};
     let variables: SmallVec<[usize; 8]> = bound

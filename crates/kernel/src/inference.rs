@@ -98,14 +98,14 @@ pub(crate) fn resolve_with_controls<'a>(
     at: Day,
     controls: &Controls,
 ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
-    resolve_with_controls_controlled(book, selected, at, controls, &axiom_syntax::Never)
+    resolve_with_controls_controlled(book, selected, at, controls, axiom_syntax::Never)
 }
 pub(crate) fn resolve_with_controls_controlled<'a>(
     book: &'a Book,
     selected: Selection<'a>,
     at: Day,
     controls: &Controls,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
     let mut units = BTreeMap::<Sym, Vec<Operand>>::new();
     for (id, event) in selected.indexed() {
@@ -285,7 +285,7 @@ fn project(
     mut payments: Option<&mut Payments<'_>>,
     before: crate::Anchor,
     columns: &BTreeMap<Operand, usize>,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Result<(), &'static str> {
     let book = selected.book();
     if event.mode != Mode::Posted {
@@ -522,7 +522,7 @@ fn solve_unit(
     variables: &[Operand],
     at: Day,
     controls: &Controls,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Vec<(Operand, Result<Money, &'static str>)> {
     let columns: BTreeMap<Operand, usize> = variables
         .iter()
@@ -774,7 +774,7 @@ mod controlled_inventory_tests {
     }
     fn resolve<'a>(
         book: &'a Book,
-        control: &impl axiom_syntax::Control,
+        control: impl axiom_syntax::Control + Copy,
     ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
         let selected = Selection::all(book);
         let mut controls = Controls::new(selected.iter(), &[], false);

@@ -192,7 +192,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
     let at = q.at.unwrap_or(snapshot.at());
     if q.view == View::Available && at == snapshot.at() {
         snapshot
-            .prepare_controlled(&axiom_syntax::Never)
+            .prepare_controlled(axiom_syntax::Never)
             .expect("uncancellable preparation");
     }
     let run = if at == snapshot.at() {

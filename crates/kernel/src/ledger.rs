@@ -1966,7 +1966,7 @@ pub(crate) fn evaluate_selected<'a>(
 pub(crate) fn evaluate_controlled(
     book: &Book,
     at: Day,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Result<Run, axiom_syntax::Cancelled> {
     evaluate_selected_controlled(Selection::all(book), at, &[], false, control)
 }
@@ -2023,7 +2023,7 @@ pub(crate) fn inventory_before_controlled(
     account: Sym,
     unit: Sym,
     day: Day,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Result<Result<crate::flow::Inventory, crate::flow::Error>, axiom_syntax::Cancelled> {
     let book = selected.book();
     control.checkpoint()?;
@@ -2200,7 +2200,7 @@ fn initialize_controlled<'b, C: axiom_syntax::Control + Copy>(
         selected,
         additional,
         at,
-        &f.control,
+        f.control,
         |binding, expression| f.deadline_day(binding, expression),
     );
     f.state.memory.agenda = agenda;
@@ -2246,7 +2246,7 @@ fn prepare_reserved<'b, C: axiom_syntax::Control + Copy>(
         selected,
         at,
         &f.state.memory.controls,
-        &f.control,
+        f.control,
     )
     .map(|(program, diagnostics)| {
         f.state.run.diagnostics.extend(diagnostics);
@@ -4907,7 +4907,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         }
     }
     fn freeze(&mut self) {
-        self.state.freeze(&self.control)
+        self.state.freeze(self.control)
     }
 }
 /// Level payment; a zero-rate loan has the continuous limiting value P / n.
@@ -6181,7 +6181,7 @@ impl ExecutionState {
         self.run.asset_parts.truncate(mark.asset_parts);
         self.run.consumptions.truncate(mark.consumptions);
     }
-    fn freeze(&mut self, control: &impl axiom_syntax::Control) {
+    fn freeze(&mut self, control: impl axiom_syntax::Control + Copy) {
         debug_assert!(
             self.memory
                 .changes

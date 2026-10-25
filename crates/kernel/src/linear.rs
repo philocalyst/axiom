@@ -35,7 +35,7 @@ pub(crate) fn solve_controlled(
     rows: Vec<Equation>,
     variables: usize,
     precision: u32,
-    control: &impl axiom_syntax::Control,
+    control: impl axiom_syntax::Control + Copy,
 ) -> Vec<Result<Money, &'static str>> {
     let mut pivots = BTreeMap::<usize, Equation>::new();
     let mut inconsistent = false;

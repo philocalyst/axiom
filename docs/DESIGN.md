@@ -18,6 +18,8 @@ Execution owns a `Run` and its replay memory; a temporary `Fold` borrows the boo
 
 Cancellation is an administrative completion result. Compilation and execution build locally and publish into their existing `OnceLock` only after completion. The generic `Never` control leaves ordinary callers free of a callback. The LSP keeps one analysis worker, a replaceable diagnostic view and bounded logical requests. Edits interrupt an attempt; accepted older requests retain their captured source versions and retry after current work.
 
+Runtime helpers forward a `Control + Copy` value unchanged. Ordinary execution supplies `Never`; the public cancellation boundary borrows its sticky token once. Borrowing that generic value again at each helper would create distinct evaluator types and duplicate optimized financial code. Keeping the original type preserves static polling with two concrete evaluator forms.
+
 `EventSelection` borrows a prefix or ordered canonical IDs without changing that graph. Preparation, inference, controls, calendars and continuations retain original source identities even when events are excluded. Temporal origins use the selected observations. Independent provenance checks validate the formerly mutating continuation fixtures against the complete graph before comparing financial results.
 
 ```mermaid
