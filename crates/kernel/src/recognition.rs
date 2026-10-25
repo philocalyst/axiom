@@ -529,7 +529,7 @@ impl crate::Run {
     fn purpose_ids(&self) -> impl Iterator<Item = Fact> + '_ {
         Cursor::default().facts(self)
     }
-    fn purpose_ids_from(&self, start: Cursor) -> impl Iterator<Item = Fact> + '_ {
+    fn standalone_claims_from(&self, start: Cursor) -> impl Iterator<Item = Fact> + '_ {
         // Issued ranges are appended in claim order. Their physical postings
         // already represent the occasion; they do not recognize income again.
         let mut issued = self
@@ -551,6 +551,9 @@ impl crate::Run {
                 }
             })
             .map(|index| Fact::Claim(crate::ledger::ClaimId(index)))
+    }
+    fn purpose_ids_from(&self, start: Cursor) -> impl Iterator<Item = Fact> + '_ {
+        self.standalone_claims_from(start)
             .chain(
                 (start.postings..self.postings.len())
                     .map(|index| Fact::Posted(crate::ledger::PostId(index))),
@@ -605,6 +608,13 @@ pub(crate) struct Cursor {
     written_off: usize,
 }
 impl Cursor {
+    /// Physical operands keep posting-then-standalone-claim order. The issuing
+    /// posting already represents its claim movement.
+    pub(crate) fn motions(self, run: &crate::Run) -> impl Iterator<Item = Fact> + '_ {
+        (self.postings..run.postings.len())
+            .map(|index| Fact::Posted(crate::ledger::PostId(index)))
+            .chain(run.standalone_claims_from(self))
+    }
     pub fn now(run: &crate::Run) -> Self {
         Self {
             claims: run.claims.len(),

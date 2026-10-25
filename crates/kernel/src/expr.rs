@@ -738,6 +738,9 @@ impl Program {
             }
         }
     }
+    pub(crate) fn reads_total(&self) -> bool {
+        self.nodes.iter().any(|node| matches!(node, Node::Call { name, index: false, .. } if &self.source[name.range()] == "total"))
+    }
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| {
             let Node::Call {

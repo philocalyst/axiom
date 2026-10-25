@@ -1679,8 +1679,10 @@ impl<'a> Context<'a> {
                         self.book,
                         self.run,
                         purpose::Window {
-                            owner,
-                            purpose: budget.purpose,
+                            target: purpose::Target::Purpose {
+                                owner,
+                                purpose: budget.purpose,
+                            },
                             from,
                             until,
                             policy: crate::recognition::Recognition::AccrualRounded,
@@ -1712,8 +1714,7 @@ impl<'a> Context<'a> {
         policy: crate::recognition::Recognition,
     ) -> Result<Quantity, Code> {
         let window = purpose::Window {
-            owner,
-            purpose,
+            target: purpose::Target::Purpose { owner, purpose },
             from,
             until,
             policy,
@@ -2522,63 +2523,41 @@ impl<'a> Context<'a> {
                     crate::recognition::Recognition::default()
                 }
             });
-        let recognized = |measure: crate::recognition::Measure| {
-            measure
-                .recognize(
-                    start,
-                    day,
-                    policy,
-                    self.book.precision(self.book.base),
-                    |quantity, date| self.run.convert(quantity, self.book.base, date),
-                )
-                .map_err(|code| match code {
-                    Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
-                    Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
-                    _ => expr::Error::Arithmetic,
-                })
+        let target = match name {
+            "in" => purpose::Target::In(self.subject()),
+            "out" => purpose::Target::Out(self.subject()),
+            "gain" => purpose::Target::Gain,
+            _ => purpose::Target::Purpose {
+                owner: self.owner(),
+                purpose: target,
+            },
         };
-        let mut sum = Money::ZERO;
-        if !matches!(name, "in" | "out" | "gain") {
-            sum = self
-                .purpose_total(self.owner(), target, start, day, policy)
-                .map_err(|code| match code {
-                    Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
-                    Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
-                    _ => expr::Error::Arithmetic,
-                })?
-                .value;
-        } else if name == "gain" {
-            for post in &self.run.postings {
-                let value = recognized(crate::recognition::Measure::impulse(
-                    post.day,
-                    Quantity::new(post.gain, self.book.base),
-                ))?;
-                sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
-            }
-        } else {
-            let claims = self
-                .run
-                .claims
-                .iter()
-                .filter(|claim| !matches!(claim.source.origin, ClaimOrigin::Opening))
-                .map(|claim| (claim.source.debtor, claim.source.creditor, claim.measure()));
-            let posts = self
-                .run
-                .postings
-                .iter()
-                .map(|post| (post.from.label(), post.to.label(), post.measure()));
-            for (from, to, measure) in posts.chain(claims) {
-                let incoming = self.book.contains(self.subject(), to, measure.occurred)
-                    && !self.book.contains(self.subject(), from, measure.occurred);
-                let outgoing = self.book.contains(self.subject(), from, measure.occurred)
-                    && !self.book.contains(self.subject(), to, measure.occurred);
-                if if name == "in" { incoming } else { outgoing } {
-                    sum = sum
-                        .checked_add(recognized(measure)?)
-                        .ok_or(expr::Error::Arithmetic)?;
-                }
-            }
-        }
+        let window = purpose::Window {
+            target,
+            from: start,
+            until: boundary,
+            policy,
+        };
+        let sum = self
+            .totals
+            .map_or_else(
+                || {
+                    purpose::total(
+                        self.book,
+                        self.run,
+                        purpose::Window {
+                            until: day,
+                            ..window
+                        },
+                    )
+                },
+                |totals| totals.read_through(self.book, self.run, window, day),
+            )
+            .map_err(|code| match code {
+                Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
+                Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
+                _ => expr::Error::Arithmetic,
+            })?;
         Ok(self.amount(sum, self.book.base))
     }
 }

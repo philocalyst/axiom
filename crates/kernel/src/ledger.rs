@@ -1970,7 +1970,13 @@ fn initialize<'b>(
         candidates: Vec::new(),
         cursors: Vec::new(),
         machine: laws::RuleMachine::default(),
-        purpose: (!book.budgets.is_empty()).then(purpose::Totals::default),
+        purpose: (!book.budgets.is_empty()
+            || book.expressions.iter().any(|expression| {
+                expression
+                    .program()
+                    .is_ok_and(crate::expr::Program::reads_total)
+            }))
+        .then(purpose::Totals::default),
         watches: crate::watch::History::compile(book),
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
