@@ -4,7 +4,7 @@ use crate::{
     references::{Context as SourceContext, Origin, PartyRole, SourceKind, SourceUse},
     scalar::{Day, Money, Quantity, Span as CalendarSpan, decimal},
 };
-use axiom_syntax::{Document, Kind, Tokens};
+use axiom_syntax::{Cancelled, Control, Document, Kind, Never, Tokens};
 use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -21,19 +21,37 @@ pub(crate) fn intern_expression(
     id
 }
 
-pub fn compile(mut sources: Vec<Source>) -> Book {
+pub fn compile(sources: Vec<Source>) -> Book {
+    compile_controlled(sources, &Never).expect("uncancellable compilation")
+}
+pub(crate) fn compile_controlled<C: Control>(
+    mut sources: Vec<Source>,
+    control: &C,
+) -> Result<Book, Cancelled> {
+    control.checkpoint()?;
     sources.sort_by(|a, b| a.path().cmp(b.path()));
-    let mut docs = crate::map(&sources, Source::document);
-    let closure = crate::modules::resolve(&docs);
+    let mut docs = crate::map(&sources, |source| source.document_controlled(control))
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    control.checkpoint()?;
+    let closure = crate::modules::resolve_controlled(&docs, control)?;
+    control.checkpoint()?;
     let libraries: Vec<_> = closure
         .libraries
         .iter()
         .map(|module| module.source())
         .collect();
-    docs.extend(closure.libraries.iter().map(|module| module.document()));
+    docs.extend(
+        closure
+            .libraries
+            .iter()
+            .map(|module| module.source().document_controlled(control))
+            .collect::<Result<Vec<_>, _>>()?,
+    );
     let nodes = docs.iter().map(|d| d.nodes.len()).sum();
     let tokens = docs.iter().map(|d| d.tokens().len()).sum();
     let mut c = Compiler {
+        control,
         sources: &sources,
         libraries: &libraries,
         active: &closure.active,
@@ -105,6 +123,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             .filter(|&file| closure.active[file])
     };
     for file in order() {
+        control.checkpoint()?;
         let doc = &docs[file];
         for issue in doc.issues.iter() {
             let location = Location {
@@ -127,21 +146,35 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             c.book.diagnostics.push(diagnostic);
         }
         for node in doc.roots() {
+            control.checkpoint()?;
             c.declare(doc, file as u32, node);
+            control.checkpoint()?;
         }
     }
     for file in order() {
+        control.checkpoint()?;
         c.items(&docs[file], file as u32);
+        control.checkpoint()?;
     }
+    control.checkpoint()?;
     c.occurrence_inputs(&docs);
+    control.checkpoint()?;
     c.finish_input_programs();
+    control.checkpoint()?;
     c.parameter_scopes();
+    control.checkpoint()?;
     c.loan_indexes();
+    control.checkpoint()?;
     c.link(&docs);
+    control.checkpoint()?;
     c.finish_budgets();
+    control.checkpoint()?;
     c.check_deposits();
+    control.checkpoint()?;
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
+    control.checkpoint()?;
     crate::pattern::source::compile(&mut c.book, &docs, &closure.active);
+    control.checkpoint()?;
     c.book.references.sort_unstable_by_key(|r| {
         (
             r.location.file,
@@ -158,20 +191,29 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     c.book
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
+    control.checkpoint()?;
     c.finish_terms();
+    control.checkpoint()?;
     let plans: Vec<_> = c
         .book
         .budgets
         .iter()
-        .map(|budget| crate::budget::Plan::compile(&c.book, budget))
-        .collect();
+        .map(|budget| {
+            control.checkpoint()?;
+            Ok(crate::budget::Plan::compile(&c.book, budget, control))
+        })
+        .collect::<Result<Vec<_>, Cancelled>>()?;
     for (budget, plan) in c.book.budgets.iter_mut().zip(plans) {
         budget.recurrence = plan;
     }
+    control.checkpoint()?;
     let mut linked: Vec<_> = c.linked_expressions.iter().copied().collect();
     linked.sort_unstable_by(|a, b| c.book.expression_text(*a).cmp(c.book.expression_text(*b)));
+    control.checkpoint()?;
     crate::governance::order::sort(&mut c.book, &linked);
+    control.checkpoint()?;
     let (governance, diagnostics) = crate::governance::Index::compile(&c.book);
+    control.checkpoint()?;
     c.book.owners.extend(governance.households.iter().copied());
     c.book.governance = governance;
     c.book.diagnostics.extend(diagnostics);
@@ -180,10 +222,14 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     drop(closure);
     book.sources = sources;
     book.libraries = libraries;
+    control.checkpoint()?;
     let (schedules, diagnostics) = crate::ledger::compile_loans(&book);
+    control.checkpoint()?;
     book.loan_schedules = schedules;
     book.diagnostics.extend(diagnostics);
+    control.checkpoint()?;
     let (ownership, diagnostics) = crate::ownership::Ownership::compile(&book);
+    control.checkpoint()?;
     book.ownership = ownership;
     book.diagnostics.extend(diagnostics);
     if let Err(code) = crate::provenance::compile(&mut book) {
@@ -193,14 +239,16 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             "source site table exceeds its checked compact domain",
         ));
     }
-    book
+    control.checkpoint()?;
+    Ok(book)
 }
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum TailPolicy {
     Ordinary,
     Component,
 }
-struct Compiler<'a> {
+struct Compiler<'a, C: Control = Never> {
+    control: &'a C,
     sources: &'a [Source],
     libraries: &'a [&'static Source],
     active: &'a [bool],
@@ -234,7 +282,7 @@ struct Deposit {
     holding: Option<Sym>,
     location: Location,
 }
-impl Compiler<'_> {
+impl<C: Control> Compiler<'_, C> {
     fn with_source_context<R>(
         &mut self,
         context: SourceContext,
@@ -246,7 +294,13 @@ impl Compiler<'_> {
         result
     }
     fn expression(&mut self, text: String) -> ExprId {
-        intern_expression(&mut self.book, &mut self.expression_ids, text)
+        if let Some(&id) = self.expression_ids.get(&text) {
+            return id;
+        }
+        let expression = crate::expr::Expression::compile_controlled(&text, self.control);
+        let id = self.book.store_expression(expression);
+        self.expression_ids.insert(text, id);
+        id
     }
 
     fn written(&self, tokens: Tokens<'_, '_>, file: u32) -> &str {
@@ -912,6 +966,9 @@ impl Compiler<'_> {
             );
         }
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let words = doc.words(child);
             if words.at(0).text == "lives" {
                 let location = Location {
@@ -1075,6 +1132,9 @@ impl Compiler<'_> {
             }
         }
         for node in doc.roots() {
+            if self.control.cancelled() {
+                return;
+            }
             let t = doc.words(node);
             self.reference_context = Default::default();
             let first = t.at(0).text;
@@ -1100,6 +1160,9 @@ impl Compiler<'_> {
                             self.sym(name.text)
                         };
                         for child in doc.children(node) {
+                            if self.control.cancelled() {
+                                return;
+                            }
                             match doc.words(child).at(0).text {
                                 "law" => self.rule(doc, file, child, subject),
                                 "also" => self.also(doc, file, child, subject),
@@ -1205,6 +1268,9 @@ impl Compiler<'_> {
     }
     fn opening(&mut self, doc: &Document<'_>, file: u32, node: usize, day: Day) {
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let words = doc.words(child);
             let location = Location {
                 file,
@@ -1336,14 +1402,16 @@ impl Compiler<'_> {
         if !expression {
             return None;
         }
-        let (program, used) =
-            match crate::expr::Program::prefix(self.written(tokens, location.file).to_owned()) {
-                Ok(value) => value,
-                Err(error) => {
-                    self.error(Code::Syntax, location, error.to_string());
-                    return None;
-                }
-            };
+        let (program, used) = match crate::expr::Program::prefix(
+            self.written(tokens, location.file).to_owned(),
+            self.control,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error(Code::Syntax, location, error.to_string());
+                return None;
+            }
+        };
         let mut invalid_unit = false;
         program.visit_name_uses(|use_| {
             if !matches!(
@@ -1884,6 +1952,9 @@ impl Compiler<'_> {
         let start = self.book.diagnostics.len();
         let mut lines = Vec::new();
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let words = doc.words(child);
             let location = Location {
                 file,
@@ -2096,6 +2167,9 @@ impl Compiler<'_> {
     fn finish_terms(&mut self) {
         let mut rejected = std::collections::BTreeSet::new();
         for (subject, anchor, cadence, location) in std::mem::take(&mut self.calendar_checks) {
+            if self.control.cancelled() {
+                return;
+            }
             if !self.book.promises.iter().any(|p| {
                 p.name == subject
                     && self
@@ -2113,6 +2187,9 @@ impl Compiler<'_> {
             }
         }
         for (key, mut layers) in std::mem::take(&mut self.terms) {
+            if self.control.cancelled() {
+                return;
+            }
             layers.retain(|layer| {
                 if rejected.contains(&layer.anchor) {
                     return false;
@@ -2499,6 +2576,9 @@ impl Compiler<'_> {
         let mut share_nodes = Vec::new();
         let mut attribution = Attribution::default();
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let w = doc.words(child);
             let loc = Location {
                 file,
@@ -3084,6 +3164,9 @@ impl Compiler<'_> {
     }
     fn check_deposits(&mut self) {
         for deposit in std::mem::take(&mut self.deposits) {
+            if self.control.cancelled() {
+                return;
+            }
             let promise = &self.book.promises[deposit.promise];
             // Reference deposit ownership follows the regular schedule, or the
             // sole standing schedule when no regular payment exists.
@@ -3162,6 +3245,9 @@ impl Compiler<'_> {
     fn loan_options(&mut self, doc: &Document<'_>, file: u32, node: usize, loan: &mut Loan) {
         let (mut prepay, mut resets) = (false, false);
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let words = doc.words(child);
             let location = Location {
                 file,
@@ -3273,6 +3359,9 @@ impl Compiler<'_> {
     fn loan_indexes(&mut self) {
         let book = &mut self.book;
         for (index, location) in book.promises.reset_indexes_mut() {
+            if self.control.cancelled() {
+                return;
+            }
             let scope = book.scopes[location.file as usize];
             let parameter = match book.parameter_scope.get(&(scope, *index)) {
                 Some(Some(index)) => Some(*index),
@@ -3549,6 +3638,9 @@ impl Compiler<'_> {
         self.book.rules.reserve_exact(count);
         let mut at = 0;
         while at < rows.len() {
+            if self.control.cancelled() {
+                return;
+            }
             let end = at + rows[at..].partition_point(|row| row.purpose == rows[at].purpose);
             let initial = &rows[at];
             let purpose = initial.purpose;
@@ -3570,8 +3662,14 @@ impl Compiler<'_> {
             }
             let mut valid = false;
             for row in &rows[at..end] {
+                if self.control.cancelled() {
+                    return;
+                }
                 let mut funding_valid = true;
                 for &(name, location) in row.funding.iter().flatten() {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     let code = match self.book.resolve_name(self.book.text(name), None) {
                         Ok(Some(name))
                             if self
@@ -3794,6 +3892,9 @@ impl Compiler<'_> {
         let mut rows = Vec::new();
         let mut variants = BTreeMap::<Box<[Sym]>, Vec<(Day, u32)>>::new();
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let w = doc.words(child);
             let row_location = Location {
                 file,
@@ -3960,9 +4061,18 @@ impl Compiler<'_> {
         let locals = std::mem::take(&mut self.book.parameter_scope);
         let mut visible = locals.clone();
         for _ in 0..=self.book.scopes.len() {
+            if self.control.cancelled() {
+                return;
+            }
             let mut next = locals.clone();
             for (&scope, imports) in &self.book.imports {
+                if self.control.cancelled() {
+                    return;
+                }
                 for &dependency in imports {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     for (&(owner, name), &binding) in
                         visible.range((dependency, Sym(0))..=(dependency, Sym(u32::MAX)))
                     {
@@ -4020,6 +4130,9 @@ impl Compiler<'_> {
             location,
         };
         for child in doc.children(node) {
+            if self.control.cancelled() {
+                return;
+            }
             let words = doc.words(child);
             let location = Location {
                 file,
@@ -4138,6 +4251,7 @@ impl Compiler<'_> {
         if matches!(words.at(0).text, "require" | "warn") {
             let (program, used) = match crate::expr::Program::expression_prefix(
                 self.written(words.slice(1..), location.file).to_owned(),
+                self.control,
             ) {
                 Ok(parsed) => parsed,
                 Err(error) => {
@@ -4177,6 +4291,9 @@ impl Compiler<'_> {
                 .and_then(|at| serde_json::from_str::<String>(words.at(at).text).ok())
                 .map(|text| self.sym(&text));
             for child in doc.children(node) {
+                if self.control.cancelled() {
+                    return;
+                }
                 let child_words = doc.words(child);
                 let child_location = Location {
                     file,
@@ -4435,14 +4552,23 @@ impl Compiler<'_> {
     fn link(&mut self, docs: &[Document<'_>]) {
         let mut expressions = Vec::new();
         for rule in &self.book.rules {
+            if self.control.cancelled() {
+                return;
+            }
             if let Trigger::By(expression) = rule.trigger {
                 expressions.push((expression, rule.location));
             }
             for step in &rule.steps {
+                if self.control.cancelled() {
+                    return;
+                }
                 expressions.extend(step.kind.expressions().map(|text| (text, step.location)));
             }
         }
         for (id, location) in expressions {
+            if self.control.cancelled() {
+                return;
+            }
             if self.book.expression_text(id).is_empty() {
                 continue;
             }
@@ -4458,7 +4584,13 @@ impl Compiler<'_> {
             }
         }
         for parameter in self.book.parameters.values() {
+            if self.control.cancelled() {
+                return;
+            }
             for row in &parameter.rows {
+                if self.control.cancelled() {
+                    return;
+                }
                 if let ParameterValue::Scalar(Term::Expression(id)) = row
                     && self.book.expression(*id).program().is_ok()
                 {
@@ -4467,7 +4599,13 @@ impl Compiler<'_> {
             }
         }
         for definition in self.book.definitions.values() {
+            if self.control.cancelled() {
+                return;
+            }
             for property in definition.properties.values() {
+                if self.control.cancelled() {
+                    return;
+                }
                 if self.book.expression(property.value).program().is_ok() {
                     self.linked_expressions.insert(property.value);
                 }
@@ -4490,8 +4628,14 @@ impl Compiler<'_> {
         roots.sort_unstable();
         let mut clock = 0_u32;
         for root in roots {
+            if self.control.cancelled() {
+                return;
+            }
             let mut stack = vec![(root, false)];
             while let Some((name, finish)) = stack.pop() {
+                if self.control.cancelled() {
+                    return;
+                }
                 if finish {
                     if let Some(range) = self.book.taxonomy.get_mut(&name) {
                         range.end = clock;
@@ -4507,6 +4651,9 @@ impl Compiler<'_> {
                 let start = edges.partition_point(|(p, _)| *p < name);
                 let end = edges.partition_point(|(p, _)| *p <= name);
                 for &(_, child) in edges[start..end].iter().rev() {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     stack.push((child, false));
                 }
             }
@@ -4517,6 +4664,9 @@ impl Compiler<'_> {
             .filter(|(file, _)| self.active[*file])
         {
             for node in doc.roots() {
+                if self.control.cancelled() {
+                    return;
+                }
                 let words = doc.words(node);
                 if words.at(0).text == "account"
                     && !words.iter().any(|t| t.text == ":")
@@ -4552,6 +4702,9 @@ impl Compiler<'_> {
         }
         let mut refs = std::mem::take(&mut self.book.references);
         for index in 0..refs.len() {
+            if self.control.cancelled() {
+                return;
+            }
             let Reference {
                 target: ReferenceTarget::Declaration(name),
                 location,
@@ -4598,6 +4751,9 @@ impl Compiler<'_> {
             .map(|&s| (s, self.book.is_a(s, "measure")))
             .collect();
         for (s, measure) in measures {
+            if self.control.cancelled() {
+                return;
+            }
             self.book.commodities.get_mut(&s).unwrap().measure = measure;
         }
         self.book
@@ -4633,6 +4789,9 @@ impl Compiler<'_> {
                 Action::Opening | Action::Transfer | Action::Exchange | Action::Assert
             );
             for name in [&mut *from, &mut *to].into_iter().chain(counter) {
+                if self.control.cancelled() {
+                    return;
+                }
                 if loan_endpoints
                     && let Some(loan) = self
                         .book
@@ -4703,6 +4862,9 @@ impl Compiler<'_> {
                 let property = self.book.names.get("purpose");
                 let mut current = party;
                 for _ in 0..=self.book.definitions.len() {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     let Some(d) = self.book.definitions.get(&current) else {
                         break;
                     };
@@ -4727,6 +4889,9 @@ impl Compiler<'_> {
             }
         };
         for event in &mut self.book.events {
+            if self.control.cancelled() {
+                return;
+            }
             let counter = match &mut event.gap {
                 Gap::Via(counter) => Some(counter),
                 _ => None,
@@ -4744,6 +4909,9 @@ impl Compiler<'_> {
         }
         let mut link_parts = |parts: &mut [crate::flow::Part], day, default_payee: Sym| {
             for part in parts {
+                if self.control.cancelled() {
+                    return;
+                }
                 let explicit_payee = part.attribution.payee != Sym(0);
                 link(
                     &mut part.from,
@@ -4761,6 +4929,9 @@ impl Compiler<'_> {
             }
         };
         for event in &self.book.events {
+            if self.control.cancelled() {
+                return;
+            }
             if let Action::Compound(flow) = event.action {
                 link_parts(
                     &mut self.book.parts[self.book.flows[flow as usize].parts.clone()],
@@ -4770,8 +4941,14 @@ impl Compiler<'_> {
             }
         }
         for contract in self.book.promises.iter() {
+            if self.control.cancelled() {
+                return;
+            }
             let party = resolve(contract.party, None).unwrap_or(contract.party);
             for (_, stream) in self.book.promises.streams(contract) {
+                if self.control.cancelled() {
+                    return;
+                }
                 if let Some(body) = stream.body {
                     link_parts(
                         &mut self.book.parts[self.book.flows[body.index() as usize].parts.clone()],
@@ -4782,6 +4959,9 @@ impl Compiler<'_> {
             }
         }
         for event in &self.book.events {
+            if self.control.cancelled() {
+                return;
+            }
             if event.action == Action::Keep
                 && let Some(body) = self
                     .book
@@ -4803,7 +4983,13 @@ impl Compiler<'_> {
             }
         }
         for (holding, object, location) in self.book.promises.headers_mut() {
+            if self.control.cancelled() {
+                return;
+            }
             for name in [holding, object] {
+                if self.control.cancelled() {
+                    return;
+                }
                 match resolve(*name, None) {
                     Ok(canonical) => *name = canonical,
                     Err(code) => problems.push(Diagnostic::error(
@@ -4818,6 +5004,9 @@ impl Compiler<'_> {
             }
         }
         for (party, location) in self.book.promises.parties_mut() {
+            if self.control.cancelled() {
+                return;
+            }
             match resolve(*party, None) {
                 Ok(canonical) => *party = canonical,
                 Err(code) => problems.push(Diagnostic::error(
@@ -4842,12 +5031,21 @@ impl Compiler<'_> {
             .collect();
         if !aliases.is_empty() {
             for key in aliases {
+                if self.control.cancelled() {
+                    return;
+                }
                 for layer in self.terms.remove(&key).unwrap() {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     let subject = resolve(key.0, Some(layer.from)).unwrap_or(key.0);
                     self.terms.entry((subject, key.1)).or_default().push(layer);
                 }
             }
             for layers in self.terms.values_mut() {
+                if self.control.cancelled() {
+                    return;
+                }
                 layers.sort_by_key(|layer| {
                     (
                         (layer.location.file as usize) < self.sources.len(),
@@ -4858,9 +5056,15 @@ impl Compiler<'_> {
             }
         }
         for &name in &declared {
+            if self.control.cancelled() {
+                return;
+            }
             let mut seen = Vec::new();
             let mut current = name;
             while let Some(def) = self.book.definitions.get(&current) {
+                if self.control.cancelled() {
+                    return;
+                }
                 if seen.contains(&current) {
                     self.book.diagnostics.push(Diagnostic::error(
                         Code::Cycle,
@@ -4898,6 +5102,9 @@ impl Compiler<'_> {
             })
             .collect();
         for (event, owner) in self.book.events.iter_mut().zip(owners) {
+            if self.control.cancelled() {
+                return;
+            }
             event.attribution.owner = owner;
         }
         crate::references::resolve(

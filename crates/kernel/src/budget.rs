@@ -1,5 +1,6 @@
 //! One temporal allowance and one legal-purpose projection serve checks and reports.
 use crate::{expr::Comparison, *};
+use axiom_syntax::Control;
 
 /// The mutable inputs a completed allowance can read. The proof is deliberately
 /// conservative: an unbounded or caller-dependent expression keeps the ordered
@@ -10,17 +11,21 @@ pub(crate) struct Plan {
     segment: bool,
     fx: bool,
 }
+
 impl Plan {
-    pub fn compile(book: &Book, budget: &Budget) -> Option<Self> {
+    pub fn compile(book: &Book, budget: &Budget, control: &impl Control) -> Option<Self> {
         let mut plan = Self::default();
         for layer in budget.terms.layers() {
+            if control.cancelled() {
+                return None;
+            }
             match layer.value.allowance {
                 Allowance::Amount(quantity) => plan.fx |= quantity.unit != book.base(),
                 Allowance::Share { .. } => plan.segment = true,
                 Allowance::Expression(id) => {
                     plan.fx = true;
                     let scope = book.scopes[layer.location.file as usize];
-                    if !plan.expression(book, scope, id, &mut Default::default()) {
+                    if !plan.expression(book, scope, id, control, &mut Default::default()) {
                         return None;
                     }
                 }
@@ -33,10 +38,11 @@ impl Plan {
         book: &Book,
         scope: Sym,
         id: ExprId,
+        control: &impl Control,
         active: &mut std::collections::BTreeSet<ExprId>,
     ) -> bool {
         use crate::expr::{Builtin, NameRole, NameUseKind};
-        if active.len() >= 128 || !active.insert(id) {
+        if control.cancelled() || active.len() >= 128 || !active.insert(id) {
             return false;
         }
         let Ok(program) = book.expression(id).program() else {
@@ -45,6 +51,10 @@ impl Plan {
         };
         let mut closed = true;
         for call in program.calls().filter(|call| !call.indexed) {
+            if control.cancelled() {
+                closed = false;
+                break;
+            }
             match Builtin::lookup(call.name()) {
                 Some(
                     Builtin::Abs
@@ -75,9 +85,13 @@ impl Plan {
             }
         }
         program.visit_name_uses(|usage| {
+            if control.cancelled() {
+                closed = false;
+                return;
+            }
             let text = usage.text();
             closed &= match usage.kind {
-                NameUseKind::ParameterLookup => self.parameter(book, scope, text, active),
+                NameUseKind::ParameterLookup => self.parameter(book, scope, text, control, active),
                 NameUseKind::Endpoint => false,
                 NameUseKind::Lookup(_) => true,
                 NameUseKind::Value {
@@ -87,7 +101,10 @@ impl Plan {
                 NameUseKind::Value {
                     role: NameRole::Expression | NameRole::Kind,
                     key,
-                } => !usage.reads_value(&book.names) || self.name(book, scope, text, key, active),
+                } => {
+                    !usage.reads_value(&book.names)
+                        || self.name(book, scope, text, key, control, active)
+                }
                 NameUseKind::Value {
                     role: NameRole::Residence | NameRole::Parameter,
                     ..
@@ -103,6 +120,7 @@ impl Plan {
         scope: Sym,
         text: &str,
         key: Option<&str>,
+        control: &impl Control,
         active: &mut std::collections::BTreeSet<ExprId>,
     ) -> bool {
         use crate::expr::ContextName;
@@ -137,7 +155,7 @@ impl Plan {
             return false;
         }
         if book.parameter_in(scope, text).is_ok() {
-            return self.parameter(book, scope, text, active);
+            return self.parameter(book, scope, text, control, active);
         }
         matches!(text, "true" | "false" | "empty")
             || book.constant_name(text, None).ok().flatten().is_some()
@@ -147,14 +165,18 @@ impl Plan {
         book: &Book,
         scope: Sym,
         name: &str,
+        control: &impl Control,
         active: &mut std::collections::BTreeSet<ExprId>,
     ) -> bool {
         book.parameter_in(scope, name).is_ok_and(|parameter| {
-            parameter.rows.iter().all(|row| match row {
-                ParameterValue::Scalar(Term::Expression(id)) => {
-                    self.expression(book, scope, *id, active)
-                }
-                _ => true,
+            parameter.rows.iter().all(|row| {
+                !control.cancelled()
+                    && match row {
+                        ParameterValue::Scalar(Term::Expression(id)) => {
+                            self.expression(book, scope, *id, control, active)
+                        }
+                        _ => true,
+                    }
             })
         })
     }
@@ -349,5 +371,32 @@ impl Budget {
             limit,
             floor: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn closed_parameter_proof_stops_without_changing_the_compiled_budget() {
+        let mut source = String::from("base USD\nparam quota\n");
+        for year in 2000..3000 {
+            source.push_str(&format!("  {year} 10 USD\n"));
+        }
+        source
+            .push_str("purpose planned : spending\nbudget planned (quota[year]) monthly carries\n");
+        let book = crate::compile(vec![Source::new("budget.ax", source)]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        let budget = &book.budgets[0];
+        assert!(budget.recurrence.is_some());
+        let calls = AtomicUsize::new(0);
+        let stop = || calls.fetch_add(1, Ordering::Relaxed) >= 32;
+        let control = axiom_syntax::Cancellation::new(&stop);
+        assert!(Plan::compile(&book, budget, &control).is_none());
+        assert!(calls.load(Ordering::Relaxed) < 1000);
+        assert!(budget.recurrence.is_some());
+        assert!(Plan::compile(&book, budget, &axiom_syntax::Never).is_some());
     }
 }

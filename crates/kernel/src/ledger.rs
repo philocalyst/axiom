@@ -3135,6 +3135,7 @@ impl<'book> Fold<'book> {
                 }
             },
             crate::flow::Operands {
+                control: axiom_syntax::Never,
                 literal: |quantity, index| {
                     reading.map_or(Ok(quantity), |r| r.at_part(index).scale(quantity, book))
                 },

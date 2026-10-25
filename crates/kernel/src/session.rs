@@ -29,6 +29,9 @@ impl Snapshot {
     }
     pub fn new(sources: Vec<Source>, at: Day) -> Self {
         let book = compile(sources);
+        Self::from_book(book, at)
+    }
+    pub(crate) fn from_book(book: Book, at: Day) -> Self {
         let revision = book.revision();
         Self {
             book,

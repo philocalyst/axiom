@@ -98,8 +98,20 @@ pub(crate) fn resolve_with_controls<'a>(
     at: Day,
     controls: &Controls,
 ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
+    resolve_with_controls_controlled(book, selected, at, controls, &axiom_syntax::Never)
+}
+pub(crate) fn resolve_with_controls_controlled<'a>(
+    book: &'a Book,
+    selected: Selection<'a>,
+    at: Day,
+    controls: &Controls,
+    control: &impl axiom_syntax::Control,
+) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
     let mut units = BTreeMap::<Sym, Vec<Operand>>::new();
     for (id, event) in selected.indexed() {
+        if control.cancelled() {
+            return None;
+        }
         if event.day > at || event.mode == Mode::Planned || controls.voids(event) {
             continue;
         }
@@ -146,7 +158,7 @@ pub(crate) fn resolve_with_controls<'a>(
     }
     let units: Vec<_> = units.into_iter().collect();
     let solved = crate::map(&units, |(unit, variables)| {
-        solve_unit(book, selected, *unit, variables, at, controls)
+        solve_unit(book, selected, *unit, variables, at, controls, control)
     });
     let mut solutions = Vec::new();
     let mut diagnostics = Vec::new();
@@ -261,6 +273,7 @@ impl Payments<'_> {
         Ok(())
     }
 }
+#[allow(clippy::too_many_arguments)]
 fn project(
     book: &Book,
     event: &Event,
@@ -269,6 +282,7 @@ fn project(
     mut payments: Option<&mut Payments<'_>>,
     before: crate::Anchor,
     columns: &BTreeMap<Operand, usize>,
+    control: &impl axiom_syntax::Control,
 ) -> Result<(), &'static str> {
     if event.mode != Mode::Posted {
         if let Some(payments) = payments {
@@ -377,6 +391,7 @@ fn project(
                         })
                 },
                 crate::flow::Operands {
+                    control,
                     literal: |q, _| Ok(q),
                     hole: |_, _| None,
                 },
@@ -428,7 +443,9 @@ fn project(
         // affine terms subtract only the budget-consuming observed operands.
         if let Some(residual) = bound.residual {
             let event = residual.event(&header);
-            project(book, &event, positions, unit, None, before, columns)?;
+            project(
+                book, &event, positions, unit, None, before, columns, control,
+            )?;
             for (id, part) in &bound.holes {
                 if !matches!(
                     part.role,
@@ -461,6 +478,7 @@ fn project(
                 payments.as_deref_mut(),
                 before,
                 columns,
+                control,
             )?;
         }
         return Ok(());
@@ -496,6 +514,7 @@ fn solve_unit(
     variables: &[Operand],
     at: Day,
     controls: &Controls,
+    control: &impl axiom_syntax::Control,
 ) -> Vec<(Operand, Result<Money, &'static str>)> {
     let columns: BTreeMap<Operand, usize> = variables
         .iter()
@@ -510,6 +529,9 @@ fn solve_unit(
         states: Vec::new(),
     };
     for (id, event) in selected.indexed().filter(|(_, e)| e.day <= at) {
+        if control.cancelled() {
+            return Vec::new();
+        }
         if event.mode == Mode::Planned || controls.voids(event) {
             continue;
         }
@@ -596,6 +618,7 @@ fn solve_unit(
                     Some(&mut payments),
                     event.anchor,
                     &columns,
+                    control,
                 ) {
                     return variables
                         .iter()
@@ -639,6 +662,7 @@ fn solve_unit(
                     Some(&mut payments),
                     event.anchor,
                     &columns,
+                    control,
                 ) {
                     return variables
                         .iter()
@@ -708,10 +732,11 @@ fn solve_unit(
     variables
         .iter()
         .copied()
-        .zip(crate::linear::solve(
+        .zip(crate::linear::solve_controlled(
             rows,
             variables.len(),
             book.precision(unit),
+            control,
         ))
         .collect()
 }

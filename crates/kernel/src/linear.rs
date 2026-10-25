@@ -31,15 +31,22 @@ pub(crate) fn quantum(n: Rational, precision: u32) -> Option<Money> {
     }
     Money::try_from_i128_with_scale(scaled.to_integer().to_i128()?, precision).ok()
 }
-pub(crate) fn solve(
+pub(crate) fn solve_controlled(
     rows: Vec<Equation>,
     variables: usize,
     precision: u32,
+    control: &impl axiom_syntax::Control,
 ) -> Vec<Result<Money, &'static str>> {
     let mut pivots = BTreeMap::<usize, Equation>::new();
     let mut inconsistent = false;
     for mut row in rows {
+        if control.cancelled() {
+            return Vec::new();
+        }
         loop {
+            if control.cancelled() {
+                return Vec::new();
+            }
             let Some((&column, coefficient)) = row.terms.first_key_value() else {
                 if !row.value.is_zero() {
                     inconsistent = true;
@@ -49,11 +56,17 @@ pub(crate) fn solve(
             let coefficient = coefficient.clone();
             if let Some(pivot) = pivots.get(&column) {
                 for (&key, value) in &pivot.terms {
+                    if control.cancelled() {
+                        return Vec::new();
+                    }
                     add_term(&mut row.terms, key, -(value * &coefficient));
                 }
                 row.value -= &pivot.value * &coefficient;
             } else {
                 for value in row.terms.values_mut() {
+                    if control.cancelled() {
+                        return Vec::new();
+                    }
                     *value /= &coefficient;
                 }
                 row.value /= &coefficient;
@@ -70,9 +83,15 @@ pub(crate) fn solve(
     }
     let mut values = BTreeMap::<usize, Rational>::new();
     for (&column, row) in pivots.iter().rev() {
+        if control.cancelled() {
+            return Vec::new();
+        }
         let mut value = row.value.clone();
         let mut complete = true;
         for (&other, coefficient) in &row.terms {
+            if control.cancelled() {
+                return Vec::new();
+            }
             if other == column {
                 continue;
             }

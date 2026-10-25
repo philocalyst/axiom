@@ -5,6 +5,7 @@ use crate::{
     Action, Anchor, Attribution, Book, Code, Codes, Day, Event, ExchangeKind, ExprId, Location,
     Mode, Money, PartId, Quantity, Sym, Unknown,
 };
+use axiom_syntax::{Control, Never};
 use smallvec::SmallVec;
 use std::ops::Range;
 
@@ -105,7 +106,8 @@ pub(crate) struct Binding<'a> {
     pub holes: SmallVec<[(PartId, &'a Part); 4]>,
     pub residual: Option<Bound<'a>>,
 }
-pub(crate) struct Operands<L, H> {
+pub(crate) struct Operands<L, H, C = Never> {
+    pub control: C,
     pub literal: L,
     pub hole: H,
 }
@@ -376,6 +378,7 @@ impl Flow {
                 all_unit,
                 evaluate,
                 Operands {
+                    control: Never,
                     literal,
                     hole: |_, _| None,
                 },
@@ -392,8 +395,12 @@ impl Flow {
         operands: Operands<
             impl Fn(Quantity, Option<usize>) -> Result<Quantity, Error>,
             impl Fn(PartId, Sym) -> Option<Quantity>,
+            impl Control,
         >,
     ) -> Result<Binding<'a>, Error> {
+        if operands.control.cancelled() {
+            return Err(Error::Invalid);
+        }
         if !self.valid {
             return Err(Error::Invalid);
         }
@@ -708,6 +715,7 @@ impl Flow {
                 inventory,
                 signed_target,
                 precision(unit),
+                &operands.control,
             )?;
         }
         bound.retain(|value| {
@@ -731,6 +739,7 @@ fn bind_targets(
     inventory: impl Fn(Sym, Sym) -> Result<Inventory, Error>,
     signed_target: impl Fn(Sym, Money) -> Money,
     precision: u32,
+    control: &impl Control,
 ) -> Result<(), Error> {
     use crate::linear::{Equation, add_term, rational};
     let variables: SmallVec<[usize; 8]> = bound
@@ -804,7 +813,10 @@ fn bind_targets(
             },
         ));
     }
-    let solved = crate::linear::solve(rows, variables.len(), precision);
+    let solved = crate::linear::solve_controlled(rows, variables.len(), precision, control);
+    if control.cancelled() {
+        return Err(Error::Invalid);
+    }
     for (index, value) in variables.into_iter().zip(solved) {
         let value = value.map_err(Error::Inference)?;
         if value < Money::ZERO {

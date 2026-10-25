@@ -12,7 +12,9 @@ use std::{
 };
 use winnow::{ModalResult, Parser, combinator::alt, token::take_while};
 
+mod control;
 mod style;
+pub use control::{Cancellation, Cancelled, Control, Never};
 
 /// Decode a quoted literal, borrowing its bytes when no escapes need expansion.
 pub fn decode_string(text: &str) -> Result<Cow<'_, str>, serde_json::Error> {
@@ -153,17 +155,20 @@ pub struct Document<'s> {
 }
 impl<'s> Document<'s> {
     pub fn parse(source: &'s str) -> Self {
+        Self::parse_controlled(source, &Never).expect("uncancellable syntax")
+    }
+    pub fn parse_controlled(source: &'s str, control: &impl Control) -> Result<Self, Cancelled> {
         let Parsed {
             lexemes,
             nodes,
             issues,
-        } = Parsed::parse(source);
-        Self {
+        } = Parsed::parse_controlled(source, control)?;
+        Ok(Self {
             source,
             lexemes: Cow::Owned(lexemes),
             nodes: Cow::Owned(nodes),
             issues: Cow::Owned(issues),
-        }
+        })
     }
     pub fn tokens(&self) -> Tokens<'_, 's> {
         Tokens {
@@ -222,7 +227,7 @@ impl OwnedDocument {
         }
     }
     pub fn parse(source: Arc<str>) -> Self {
-        let parsed = Parsed::parse(&source);
+        let parsed = Parsed::parse_controlled(&source, &Never).expect("uncancellable syntax");
         Self {
             source,
             parsed: OnceLock::from(parsed),
@@ -232,13 +237,24 @@ impl OwnedDocument {
         &self.source
     }
     pub fn view(&self) -> Document<'_> {
-        let parsed = self.parsed.get_or_init(|| Parsed::parse(&self.source));
-        Document {
+        self.view_controlled(&Never).expect("uncancellable syntax")
+    }
+    pub fn view_controlled(&self, control: &impl Control) -> Result<Document<'_>, Cancelled> {
+        control.checkpoint()?;
+        let parsed = if let Some(parsed) = self.parsed.get() {
+            parsed
+        } else {
+            let parsed = Parsed::parse_controlled(&self.source, control)?;
+            control.checkpoint()?;
+            let _ = self.parsed.set(parsed);
+            self.parsed.get().unwrap()
+        };
+        Ok(Document {
             source: &self.source,
             lexemes: Cow::Borrowed(&parsed.lexemes),
             nodes: Cow::Borrowed(&parsed.nodes),
             issues: Cow::Borrowed(&parsed.issues),
-        }
+        })
     }
 }
 
@@ -250,24 +266,24 @@ struct Parsed {
     issues: Vec<Issue>,
 }
 impl Parsed {
-    fn parse(source: &str) -> Self {
+    fn parse_controlled(source: &str, control: &impl Control) -> Result<Self, Cancelled> {
+        control.checkpoint()?;
         let mut doc = Self::default();
         if source.len() > u32::MAX as usize {
             doc.issues.push(Issue {
                 span: Span::default(),
                 message: "a source file must be smaller than 4 GiB".into(),
             });
-            return doc;
+            return Ok(doc);
         }
         // Count meaningful lines before reserving. Large comment blocks should
         // not reserve eight tokens and a node for every line of prose.
-        let lines = source
-            .lines()
-            .filter(|line| {
-                let line = line.trim_start();
-                !line.is_empty() && !line.starts_with("//")
-            })
-            .count();
+        let mut lines = 0;
+        for line in source.lines() {
+            control.checkpoint()?;
+            let line = line.trim_start();
+            lines += usize::from(!line.is_empty() && !line.starts_with("//"));
+        }
         doc.lexemes.reserve(lines.saturating_mul(8));
         doc.nodes.reserve(lines);
         let mut stack: Vec<usize> = Vec::with_capacity(8);
@@ -280,16 +296,25 @@ impl Parsed {
             if start == end {
                 continue;
             }
-            doc.line(source, start, end, &mut stack);
+            control.checkpoint()?;
+            doc.line(source, start, end, &mut stack, control)?;
             start = end;
         }
         let end = doc.nodes.len();
         for node in stack {
             doc.nodes[node].end = source_index(end);
         }
-        doc
+        control.checkpoint()?;
+        Ok(doc)
     }
-    fn line(&mut self, source: &str, start: usize, end: usize, stack: &mut Vec<usize>) {
+    fn line(
+        &mut self,
+        source: &str,
+        start: usize,
+        end: usize,
+        stack: &mut Vec<usize>,
+        control: &impl Control,
+    ) -> Result<(), Cancelled> {
         let line = &source[start..end];
         let indent = line
             .bytes()
@@ -306,6 +331,7 @@ impl Parsed {
         let mut brackets = [0_u8; 128];
         let mut depth = 0_usize;
         while !input.is_empty() {
+            control.checkpoint()?;
             input = input.trim_start_matches(char::is_whitespace);
             if input.is_empty() || input.starts_with("//") {
                 break;
@@ -366,7 +392,7 @@ impl Parsed {
             }
         }
         if first == self.lexemes.len() {
-            return;
+            return Ok(());
         }
         if depth != 0 {
             self.issues.push(Issue {
@@ -393,6 +419,7 @@ impl Parsed {
             end: source_index(n + 1),
         });
         stack.push(n);
+        Ok(())
     }
 }
 
@@ -479,4 +506,29 @@ pub fn apply(source: &str, edits: &[Edit]) -> Result<String, &'static str> {
     }
     out.push_str(&source[start..]);
     Ok(out)
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn interrupted_started_parse_does_not_publish_its_once_lock() {
+        let source = format!("account cash : bank\n{}", "// source work\n".repeat(10_000));
+        let document = OwnedDocument::new(source.into());
+        let calls = AtomicUsize::new(0);
+        let callback = || calls.fetch_add(1, Ordering::Relaxed) >= 128;
+        assert!(
+            document
+                .view_controlled(&Cancellation::new(&callback))
+                .is_err()
+        );
+        assert!(calls.load(Ordering::Relaxed) > 128);
+        assert!(document.parsed.get().is_none());
+        let parsed = document.view();
+        assert_eq!(parsed.nodes.len(), 1);
+        assert!(parsed.issues.is_empty());
+        assert!(document.parsed.get().is_some());
+    }
 }

@@ -4,6 +4,7 @@ use crate::{
     Allowance, Binding, Book, CodeScope, Edit, Escalation, FileEdit, Location, Namespace, Payment,
     ReferenceKind, Severity, Snapshot, Sort, Span, StreamKind, Sym,
 };
+use axiom_syntax::{Cancellation, Cancelled, Control, Never};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +17,22 @@ pub struct RenameTarget<'a> {
 #[error("{0}")]
 pub struct RenameError(&'static str);
 type Result<T> = std::result::Result<T, RenameError>;
+impl From<Cancelled> for RenameError {
+    fn from(_: Cancelled) -> Self {
+        Self("analysis cancelled")
+    }
+}
+fn candidate(
+    book: &Book,
+    edits: &[FileEdit],
+    at: crate::Day,
+    control: &impl Control,
+) -> Result<Snapshot> {
+    control.checkpoint()?;
+    let next = crate::compile::compile_controlled(apply(book, edits)?, control)?;
+    control.checkpoint()?;
+    Ok(Snapshot::from_book(next, at))
+}
 
 fn declaration(book: &Book, name: Sym) -> Option<(u32, Span)> {
     let declaration = book.declaration(Binding::Global(name))?;
@@ -257,12 +274,30 @@ impl Snapshot {
     /// Plan component edits, preserve omitted kinds explicitly, then reject
     /// captures, ambiguous aliases and changes to unrelated canonical bindings.
     pub fn rename(&self, at: Location, new_name: &str) -> Result<Vec<FileEdit>> {
+        self.rename_controlled(at, new_name, &Never)
+    }
+    pub fn try_rename(
+        &self,
+        at: Location,
+        new_name: &str,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Vec<FileEdit>> {
+        self.rename_controlled(at, new_name, &Cancellation::new(cancelled))
+    }
+    fn rename_controlled(
+        &self,
+        at: Location,
+        new_name: &str,
+        control: &impl Control,
+    ) -> Result<Vec<FileEdit>> {
+        control.checkpoint()?;
         let target = self.prepare_rename(at)?;
+        control.checkpoint()?;
         if let Binding::Parameter(name) = target.binding {
-            return rename_parameter(self, name, new_name);
+            return rename_parameter(self, name, new_name, control);
         }
         let Binding::Global(name) = target.binding else {
-            return rename_local(self, target, new_name);
+            return rename_local(self, target, new_name, control);
         };
         let book = self.book();
         let old = book.text(name);
@@ -306,6 +341,7 @@ impl Snapshot {
         let mut edits = Vec::new();
         let mut annotations = BTreeMap::new();
         for reference in &book.references {
+            control.checkpoint()?;
             if reference.symbol() != Some(name) {
                 continue;
             }
@@ -349,6 +385,7 @@ impl Snapshot {
             );
         }
         for ((file, end), kind) in annotations {
+            control.checkpoint()?;
             edits.push(FileEdit {
                 file,
                 edit: Edit {
@@ -372,6 +409,7 @@ impl Snapshot {
         // Derive those identities from the actual declaration edits, never by
         // replacing substrings in canonical names.
         for &name in book.definitions.keys() {
+            control.checkpoint()?;
             let Some((file, span)) = declaration(book, name) else {
                 continue;
             };
@@ -397,12 +435,17 @@ impl Snapshot {
             let new = axiom_syntax::apply(book.text(name), &changes).map_err(RenameError)?;
             names.insert(name, new);
         }
-        let next = Snapshot::new(apply(book, &edits)?, self.at());
-        validate(book, next.book(), &names, &BTreeMap::new(), &edits)?;
+        let next = candidate(book, &edits, self.at(), control)?;
+        validate(book, next.book(), &names, &BTreeMap::new(), &edits, control)?;
         Ok(edits)
     }
 }
-fn rename_parameter(snapshot: &Snapshot, name: Sym, leaf: &str) -> Result<Vec<FileEdit>> {
+fn rename_parameter(
+    snapshot: &Snapshot,
+    name: Sym,
+    leaf: &str,
+    control: &impl Control,
+) -> Result<Vec<FileEdit>> {
     if leaf.is_empty()
         || !leaf
             .chars()
@@ -443,13 +486,14 @@ fn rename_parameter(snapshot: &Snapshot, name: Sym, leaf: &str) -> Result<Vec<Fi
     {
         return Err(RenameError("rename would edit a shipped system"));
     }
-    let next = Snapshot::new(apply(book, &edits)?, snapshot.at());
+    let next = candidate(book, &edits, snapshot.at(), control)?;
     validate(
         book,
         next.book(),
         &BTreeMap::new(),
         &BTreeMap::from([(name, full)]),
         &edits,
+        control,
     )?;
     Ok(edits)
 }
@@ -466,6 +510,7 @@ fn rename_local(
     snapshot: &Snapshot,
     target: RenameTarget<'_>,
     name: &str,
+    control: &impl Control,
 ) -> Result<Vec<FileEdit>> {
     if name.is_empty()
         || !name
@@ -497,13 +542,14 @@ fn rename_local(
             },
         })
         .collect();
-    let next = Snapshot::new(apply(book, &edits)?, snapshot.at());
+    let next = candidate(book, &edits, snapshot.at(), control)?;
     validate(
         book,
         next.book(),
         &BTreeMap::new(),
         &BTreeMap::new(),
         &edits,
+        control,
     )?;
     Ok(edits)
 }
@@ -558,7 +604,9 @@ fn validate(
     names: &BTreeMap<Sym, String>,
     parameters: &BTreeMap<Sym, String>,
     edits: &[FileEdit],
+    control: &impl Control,
 ) -> Result<()> {
+    control.checkpoint()?;
     let relocation = Relocation::new(edits);
     let mut references: Vec<_> = next
         .references
@@ -590,6 +638,7 @@ fn validate(
         .iter()
         .filter(|d| d.severity == Severity::Error)
     {
+        control.checkpoint()?;
         let site = (
             diagnostic.code,
             diagnostic.location.file,
@@ -608,6 +657,7 @@ fn validate(
         return Err(RenameError("rename changes financial event structure"));
     }
     for event in &book.events {
+        control.checkpoint()?;
         let site = (
             event.location.file,
             relocation.at(event.location.file, event.location.span.start, false),
@@ -686,6 +736,7 @@ fn validate(
         return Err(RenameError("rename changes contract structure"));
     }
     for (old, new) in book.promises.iter().zip(next.promises.iter()) {
+        control.checkpoint()?;
         if [old.name, old.party]
             .into_iter()
             .zip([new.name, new.party])
@@ -698,6 +749,7 @@ fn validate(
             return Err(RenameError("rename changes a contract binding or lifetime"));
         }
         for ((_, a), (_, b)) in book.promises.streams(old).zip(next.promises.streams(new)) {
+            control.checkpoint()?;
             let payment = |p| match p {
                 Payment::Literal(q) => Some(crate::flow::Amount::Exact(q)),
                 Payment::Computed(id) => Some(crate::flow::Amount::Expression(id)),
@@ -789,6 +841,7 @@ fn validate(
         return Err(RenameError("rename changes declarative bindings"));
     }
     for (old, new) in book.budgets.iter().zip(&next.budgets) {
+        control.checkpoint()?;
         let same = old.terms.layers().count() == new.terms.layers().count()
             && old.terms.layers().zip(new.terms.layers()).all(|(a, b)| {
                 a.from == b.from
@@ -821,6 +874,7 @@ fn validate(
         }
     }
     for (old, new) in book.code_rules.iter().zip(&next.code_rules) {
+        control.checkpoint()?;
         let scopes = old.on.len() == new.on.len()
             && old.on.iter().zip(&new.on).all(|(a, b)| match (a, b) {
                 (CodeScope::Kind(a), CodeScope::Kind(b))
@@ -885,6 +939,7 @@ fn validate(
         return Err(RenameError("rename changes a statement pattern binding"));
     }
     for (old, new) in book.residences.iter().zip(&next.residences) {
+        control.checkpoint()?;
         if mapped(book, names, old.subject) != key(next, new.subject)
             || book.text(old.system) != next.text(new.system)
             || old.from != new.from
@@ -902,6 +957,7 @@ fn validate(
         ));
     }
     for (old, new) in book.parts.iter().zip(&next.parts) {
+        control.checkpoint()?;
         if [
             old.from,
             old.to,
@@ -937,6 +993,7 @@ fn validate(
         }
     }
     for (old, new) in book.flows.iter().zip(&next.flows) {
+        control.checkpoint()?;
         if old.parts != new.parts
             || old.implicit_remainder != new.implicit_remainder
             || old.valid != new.valid
@@ -946,6 +1003,7 @@ fn validate(
         }
     }
     for (old, new) in book.rules.iter().zip(&next.rules) {
+        control.checkpoint()?;
         let trigger = match (old.trigger, new.trigger) {
             (crate::Trigger::By(_), crate::Trigger::By(_)) => true,
             (old, new) => old == new,
@@ -984,6 +1042,7 @@ fn validate(
         .filter(|d| matches!(d.sort, Sort::Kind | Sort::Purpose))
         .collect();
     for definition in book.definitions.values() {
+        control.checkpoint()?;
         let (_, text, _) = mapped(book, names, definition.name);
         let new = next
             .names
@@ -1018,6 +1077,7 @@ fn validate(
             return Err(RenameError("rename changes slot structure"));
         }
         for (old, new) in definition.slots.iter().zip(&new.slots) {
+            control.checkpoint()?;
             use crate::schema::Range;
             let range = match (&old.range, &new.range) {
                 (Range::Kinds(old), Range::Kinds(new)) => {
@@ -1050,6 +1110,7 @@ fn validate(
             return Err(RenameError("rename changes address role placement"));
         }
         for (&field, property) in &definition.properties {
+            control.checkpoint()?;
             let text = book.text(field);
             let Some(new_property) = next
                 .names
@@ -1080,6 +1141,7 @@ fn validate(
             }
         }
         for &field in definition.properties.keys() {
+            control.checkpoint()?;
             let text = book.text(field);
             let role = matches!(text, "owner" | "member" | "via" | "at")
                 || crate::schema::slot(book, definition.name, field)
@@ -1116,6 +1178,7 @@ fn validate(
         // Name-based membership shortcuts can otherwise change a relation even
         // when the explicit parent kind survives.
         for ancestor in &ancestors {
+            control.checkpoint()?;
             let (_, new_ancestor, _) = mapped(book, names, ancestor.name);
             if book.is_a(definition.name, book.text(ancestor.name))
                 != next.is_a(new.name, new_ancestor)
@@ -1131,6 +1194,7 @@ fn validate(
         return Err(RenameError("rename changes parameter declarations"));
     }
     for parameter in book.parameters.values() {
+        control.checkpoint()?;
         let name = parameters
             .get(&parameter.name)
             .map_or(book.text(parameter.name), String::as_str);
@@ -1157,6 +1221,7 @@ fn validate(
         }
     }
     for reference in &book.references {
+        control.checkpoint()?;
         if matches!(
             reference.kind(),
             ReferenceKind::ImplicitKind | ReferenceKind::ImplicitParty

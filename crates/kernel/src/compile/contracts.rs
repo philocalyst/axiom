@@ -1,8 +1,7 @@
 //! Scoped occurrence expressions bind to declared inputs while their parsed
 //! syntax stays shared with every other use of the same expression text.
 use super::*;
-
-impl Compiler<'_> {
+impl<C: Control> Compiler<'_, C> {
     pub(super) fn has_input(&self, name: &str) -> bool {
         let Some(schema) = self.input_scope else {
             return false;

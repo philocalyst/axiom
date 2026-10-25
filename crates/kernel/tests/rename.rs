@@ -383,3 +383,36 @@ fn owner_rename_preserves_ordered_financial_cent_boundaries() {
         "rename changes financial ownership allocation order"
     );
 }
+
+#[test]
+fn started_rename_recompilation_is_cancellable_without_changing_safety_rejections() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let text = format!(
+        "account checking : bank\n{}",
+        "2026-01-01 checking <- acme 1 USD\n".repeat(2_000)
+    );
+    let s = snapshot(&text);
+    let target = at(&s, "checking : bank");
+    let calls = AtomicUsize::new(0);
+    let error = s
+        .try_rename(target, "wallet", &|| {
+            calls.fetch_add(1, Ordering::Relaxed) >= 10_000
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "analysis cancelled");
+    assert!(calls.load(Ordering::Relaxed) > 10_000);
+    assert!(
+        s.book().sources()[0]
+            .text()
+            .contains("account checking : bank")
+    );
+    assert_eq!(
+        s.try_rename(target, "bad name", &|| false)
+            .unwrap_err()
+            .to_string(),
+        s.rename(target, "bad name").unwrap_err().to_string()
+    );
+    let expected = s.rename(target, "wallet").unwrap();
+    let actual = s.try_rename(target, "wallet", &|| false).unwrap();
+    assert_eq!(format!("{expected:?}"), format!("{actual:?}"));
+}

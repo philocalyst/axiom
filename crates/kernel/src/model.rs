@@ -118,6 +118,12 @@ impl Source {
     pub fn document(&self) -> axiom_syntax::Document<'_> {
         self.data.view()
     }
+    pub(crate) fn document_controlled(
+        &self,
+        control: &impl axiom_syntax::Control,
+    ) -> Result<axiom_syntax::Document<'_>, axiom_syntax::Cancelled> {
+        self.data.view_controlled(control)
+    }
     pub fn with_text(&self, text: impl Into<Arc<str>>) -> Self {
         Self::new(Arc::clone(&self.path), text)
     }

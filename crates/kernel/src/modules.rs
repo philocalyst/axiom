@@ -1,7 +1,7 @@
 //! Module closure is a source operation. Hosts neither locate builtins nor
 //! reimplement imports. Library syntax and text ownership initialize once.
 use crate::{Code, Diagnostic, Location, Source};
-use axiom_syntax::Document;
+use axiom_syntax::{Cancelled, Control, Document, Never};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::OnceLock,
@@ -53,37 +53,49 @@ pub struct Closure<'a> {
     pub imports: Vec<(Option<&'a str>, &'a str)>,
     pub diagnostics: Vec<Diagnostic>,
 }
-fn scope<'a>(doc: &Document<'a>) -> Option<&'a str> {
-    doc.roots().find_map(|node| {
-        let words = doc.words(node);
-        (words.at(0).text == "system")
-            .then(|| words.get(1).map(|t| t.text))
-            .flatten()
-    })
+fn scope<'a>(doc: &Document<'a>, control: &impl Control) -> Option<&'a str> {
+    doc.roots()
+        .take_while(|_| !control.cancelled())
+        .find_map(|node| {
+            let words = doc.words(node);
+            (words.at(0).text == "system")
+                .then(|| words.get(1).map(|t| t.text))
+                .flatten()
+        })
 }
 fn imports<'a: 'd, 'd>(
     doc: &'d Document<'a>,
     file: usize,
+    control: &'d impl Control,
 ) -> impl Iterator<Item = (&'a str, Location)> + 'd {
-    doc.roots().filter_map(move |node| {
-        let words = doc.words(node);
-        (words.at(0).text == "use")
-            .then(|| {
-                words.get(1).map(|t| {
-                    (
-                        t.text,
-                        Location {
-                            file: file as u32,
-                            span: t.span,
-                        },
-                    )
+    doc.roots()
+        .take_while(|_| !control.cancelled())
+        .filter_map(move |node| {
+            let words = doc.words(node);
+            (words.at(0).text == "use")
+                .then(|| {
+                    words.get(1).map(|t| {
+                        (
+                            t.text,
+                            Location {
+                                file: file as u32,
+                                span: t.span,
+                            },
+                        )
+                    })
                 })
-            })
-            .flatten()
-    })
+                .flatten()
+        })
 }
 pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
-    let scopes: Vec<_> = docs.iter().map(scope).collect();
+    resolve_controlled(docs, &Never).expect("uncancellable module closure")
+}
+pub(crate) fn resolve_controlled<'a>(
+    docs: &[Document<'a>],
+    control: &impl Control,
+) -> Result<Closure<'a>, Cancelled> {
+    control.checkpoint()?;
+    let scopes: Vec<_> = docs.iter().map(|doc| scope(doc, control)).collect();
     let local: BTreeMap<_, _> = scopes
         .iter()
         .enumerate()
@@ -102,10 +114,11 @@ pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
         .enumerate()
         .filter(|(file, _)| result.active[*file])
     {
-        pending.extend(imports(doc, file).map(|(name, location)| (None, name, location)));
+        pending.extend(imports(doc, file, control).map(|(name, location)| (None, name, location)));
     }
     let mut loaded = BTreeSet::new();
     while let Some((parent, name, location)) = pending.pop_front() {
+        control.checkpoint()?;
         result.imports.push((parent, name));
         if !loaded.insert(name) {
             continue;
@@ -113,7 +126,8 @@ pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
         if let Some(&file) = local.get(name) {
             result.active[file] = true;
             pending.extend(
-                imports(&docs[file], file).map(|(child, location)| (Some(name), child, location)),
+                imports(&docs[file], file, control)
+                    .map(|(child, location)| (Some(name), child, location)),
             );
         } else if let Some(module) = LIBRARIES.iter().find(|module| module.name == name) {
             let file = docs.len() + result.libraries.len();
@@ -121,8 +135,12 @@ pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
             result.scopes.push(Some(name));
             result.active.push(true);
             pending.extend(
-                imports(&module.document(), file)
-                    .map(|(child, location)| (Some(name), child, location)),
+                imports(
+                    &module.source().document_controlled(control)?,
+                    file,
+                    control,
+                )
+                .map(|(child, location)| (Some(name), child, location)),
             );
         } else {
             result.diagnostics.push(Diagnostic::error(
@@ -132,5 +150,6 @@ pub fn resolve<'a>(docs: &[Document<'a>]) -> Closure<'a> {
             ));
         }
     }
-    result
+    control.checkpoint()?;
+    Ok(result)
 }

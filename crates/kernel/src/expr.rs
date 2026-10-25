@@ -6,7 +6,7 @@ use crate::{
     model::Sym,
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
-use axiom_syntax::{Document, Span, Token, Tokens};
+use axiom_syntax::{Control, Document, Never, Span, Token, Tokens};
 mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
@@ -309,6 +309,8 @@ impl Value {
 }
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
+    #[error("analysis cancelled")]
+    Cancelled,
     #[error("{0}")]
     Syntax(&'static str),
     #[error("{0}")]
@@ -351,6 +353,9 @@ impl NameRole {
     }
 }
 pub trait Environment {
+    fn cancelled(&self) -> bool {
+        false
+    }
     fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
     fn residence(
@@ -573,7 +578,10 @@ impl Expression {
     /// Compile an owned standalone expression, retaining syntax errors for evaluation.
     /// This does not add names or expression handles to a compiled [`crate::Book`].
     pub fn compile(text: &str) -> Self {
-        match Program::compile(text) {
+        Self::compile_controlled(text, &Never)
+    }
+    pub(crate) fn compile_controlled(text: &str, control: &impl Control) -> Self {
+        match Program::compile_controlled(text, control) {
             Ok(program) => Self::Program(program),
             Err(error) => Self::Invalid {
                 source: text.into(),
@@ -892,26 +900,37 @@ impl Program {
             .filter_map(|call| call.word(0))
     }
     pub fn compile(text: &str) -> Result<Self, Error> {
-        Self::parse(text.into(), ParseMode::Expression).map(|(program, _)| program)
+        Self::compile_controlled(text, &Never)
+    }
+    pub(crate) fn compile_controlled(text: &str, control: &impl Control) -> Result<Self, Error> {
+        Self::parse(text.into(), ParseMode::Expression, control).map(|(program, _)| program)
     }
     /// Compile a journal amount without consuming its following clauses.
     /// The returned count refers to the caller's token window.
-    pub(crate) fn prefix(text: String) -> Result<(Self, usize), Error> {
-        Self::parse(text, ParseMode::JournalAmount)
+    pub(crate) fn prefix(text: String, control: &impl Control) -> Result<(Self, usize), Error> {
+        Self::parse(text, ParseMode::JournalAmount, control)
     }
-    pub(crate) fn expression_prefix(text: String) -> Result<(Self, usize), Error> {
-        Self::parse(text, ParseMode::Prefix)
+    pub(crate) fn expression_prefix(
+        text: String,
+        control: &impl Control,
+    ) -> Result<(Self, usize), Error> {
+        Self::parse(text, ParseMode::Prefix, control)
     }
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
-    fn parse(mut text: String, mode: ParseMode) -> Result<(Self, usize), Error> {
+    fn parse(
+        mut text: String,
+        mode: ParseMode,
+        control: &impl Control,
+    ) -> Result<(Self, usize), Error> {
         let complete = matches!(mode, ParseMode::Expression);
-        let doc = Document::parse(&text);
+        let doc = Document::parse_controlled(&text, control).map_err(|_| Error::Cancelled)?;
         if complete && !doc.issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
         }
         let mut parser = Pratt {
+            control,
             tokens: doc.tokens(),
             source: &text,
             at: 0,
@@ -926,6 +945,7 @@ impl Program {
         if complete && parser.at != parser.tokens.len() {
             return Err(Error::Syntax("unexpected token after expression"));
         }
+        control.checkpoint().map_err(|_| Error::Cancelled)?;
         let used = parser.at;
         let end = parser.tokens.at(used - 1).span.end as usize;
         if doc
@@ -1060,6 +1080,9 @@ impl Program {
         depth: u16,
         role: NameRole,
     ) -> Result<Value, Error> {
+        if env.cancelled() {
+            return Err(Error::Cancelled);
+        }
         if depth > 128 {
             return Err(Error::Depth);
         }
@@ -1252,14 +1275,15 @@ pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
         Program::compile(text)?.evaluate(env)
     }
 }
-struct Pratt<'a, 's> {
+struct Pratt<'a, 's, C> {
+    control: &'a C,
     tokens: Tokens<'a, 's>,
     source: &'s str,
     at: usize,
     nodes: Vec<Node>,
     depth: u16,
 }
-impl<'s> Pratt<'_, 's> {
+impl<'s, C: Control> Pratt<'_, 's, C> {
     fn tokens_text(&self, span: Span) -> &str {
         &self.source[span.range()]
     }
@@ -1289,6 +1313,9 @@ impl<'s> Pratt<'_, 's> {
         self.tokens.get(self.at).map_or("", |t| t.text)
     }
     fn next(&mut self) -> Option<Token<'s>> {
+        if self.control.cancelled() {
+            return None;
+        }
         let token = self.tokens.get(self.at);
         self.at += 1;
         token
@@ -1299,6 +1326,7 @@ impl<'s> Pratt<'_, 's> {
         index
     }
     fn expression(&mut self, min: u8) -> Result<u32, Error> {
+        self.control.checkpoint().map_err(|_| Error::Cancelled)?;
         self.depth += 1;
         if self.depth > 128 {
             return Err(Error::Depth);
