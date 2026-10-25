@@ -67,7 +67,9 @@ enum Command {
     Agenda,
     Contracts,
     Streams,
-    Budget,
+    Budget {
+        window: Option<String>,
+    },
     Limits {
         year: Option<i32>,
     },
@@ -309,7 +311,27 @@ fn run() -> Result<()> {
         Command::Agenda => View::Agenda,
         Command::Contracts => View::Contracts,
         Command::Streams => View::Streams,
-        Command::Budget => View::Budget,
+        Command::Budget { window } => {
+            if let Some(window) = window {
+                if let Ok(year) = window.parse::<i32>() {
+                    query.from = Day::ymd(year, 1, 1);
+                    query.until = Day::ymd(year, 12, 31);
+                } else if let Some((year, month)) = window
+                    .split_once('-')
+                    .and_then(|(year, month)| Some((year.parse().ok()?, month.parse().ok()?)))
+                {
+                    query.from = Day::ymd(year, month, 1);
+                    query.until = query
+                        .from
+                        .and_then(|day| day.add_months(1))
+                        .and_then(|day| day.add_days(-1));
+                }
+                if query.from.is_none() {
+                    anyhow::bail!("budget window must be YYYY or YYYY-MM");
+                }
+            }
+            View::Budget
+        }
         Command::Limits { year } => {
             if let Some(year) = year {
                 query.from = Day::ymd(year, 1, 1);

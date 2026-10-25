@@ -1,0 +1,8 @@
+base USD
+account checking
+entity insurer
+purpose future-premium : spending
+  budget 100 USD monthly
+opening 2026-01-01
+  checking 1000 USD
+2026-01-05 checking -> insurer 180 USD #future-premium for 2026-02

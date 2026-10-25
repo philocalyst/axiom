@@ -58,6 +58,9 @@ impl<T> Temporal<T> {
         }
         Ok(Self { layers, cuts })
     }
+    pub fn layers(&self) -> impl Iterator<Item = &Layer<T>> {
+        self.layers.iter()
+    }
     pub fn at(&self, day: Day) -> Option<&Layer<T>> {
         self.run_at(day).1
     }

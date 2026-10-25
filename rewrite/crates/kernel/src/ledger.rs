@@ -40,12 +40,14 @@ mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
 mod holdings;
 mod laws;
+pub(crate) use laws::read_budget;
 mod loans;
 pub use holdings::{Holding, HoldingKind};
 pub(crate) use loans::LoanSchedules;
 pub(crate) use loans::compile as compile_loans;
 pub use loans::{LoanEntry, LoanEntryKind, LoanSchedule};
 mod payment;
+mod purpose;
 pub(crate) use payment::Controls;
 mod realization;
 mod reconciliation;
@@ -586,6 +588,8 @@ pub struct LimitRead {
     pub day: Day,
     pub until: Day,
     pub comparison: crate::expr::Comparison,
+    /// A native budget warns once per observed window, even after recovery.
+    pub reported: bool,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct TallyKey {
@@ -882,6 +886,17 @@ pub struct Run {
     pub loans: BTreeMap<Sym, LoanState>,
 }
 impl Run {
+    pub(crate) fn observation_start(&self, book: &Book) -> Option<Day> {
+        book.observation_start()
+            .into_iter()
+            .chain(
+                self.histories
+                    .changes()
+                    .next()
+                    .map(|change| change.step.day),
+            )
+            .min()
+    }
     pub fn plain_cash(&self, position: usize) -> Money {
         match self.positions[position].contents {
             Contents::Cash(cash) => cash.map_or(Money::ZERO, |cash| cash.quantity),
@@ -1131,6 +1146,7 @@ enum Undo {
 #[derive(Clone, Copy)]
 struct Checkpoint {
     undo: usize,
+    purpose: usize,
     agenda: usize,
     positions: usize,
     parcels: usize,
@@ -1221,6 +1237,7 @@ struct Fold<'b> {
     candidates: Vec<u32>,
     cursors: Vec<usize>,
     machine: laws::RuleMachine,
+    purpose: Option<purpose::Totals>,
     agenda: calendar::Agenda,
     checks: BTreeMap<PositionKey, reconciliation::LastCheck>,
     unsolved: BTreeMap<PositionKey, (Day, Location)>,
@@ -1404,6 +1421,7 @@ fn initialize<'b>(
         candidates: Vec::new(),
         cursors: Vec::new(),
         machine: laws::RuleMachine::default(),
+        purpose: (!book.budgets.is_empty()).then(purpose::Totals::default),
         agenda: calendar::Agenda::default(),
         checks: BTreeMap::new(),
         unsolved: BTreeMap::new(),
@@ -1538,6 +1556,7 @@ pub(crate) struct Continuation<'b> {
     split: usize,
     mark: Checkpoint,
     change_capacity: usize,
+    through: Day,
 }
 impl<'b> Continuation<'b> {
     pub fn new(book: &'b Book, start: Day, at: Day, additional: &[Event]) -> Self {
@@ -1568,6 +1587,9 @@ impl<'b> Continuation<'b> {
         fold.run.consumptions.seal();
         fold.changes.clear();
         fold.undo.clear();
+        if let Some(purpose) = &fold.purpose {
+            purpose.seal();
+        }
         let mark = fold.checkpoint();
         Self {
             fold,
@@ -1575,12 +1597,29 @@ impl<'b> Continuation<'b> {
             split,
             mark,
             change_capacity,
+            through: start,
         }
     }
     pub fn with_events<R>(&mut self, additional: &[Event], read: impl FnOnce(&Run) -> R) -> R {
         // A newly introduced control can target an untracked historical source.
         // Changed/removed same-day controls can also invalidate the prefix.
-        if !self.fold.controls.matches_additional(additional) {
+        let budget_start_changed = !self.fold.book.budgets.is_empty()
+            && additional
+                .iter()
+                .filter(|event| event.establishes_observation())
+                .any(|event| {
+                    self.fold
+                        .book
+                        .observation_start()
+                        .is_none_or(|first| event.day < first)
+                });
+        let price_changes_prefix = additional
+            .iter()
+            .any(|event| event.action == Action::Price && event.day <= self.through);
+        if budget_start_changed
+            || price_changes_prefix
+            || !self.fold.controls.matches_additional(additional)
+        {
             return read(&evaluate_events(
                 self.fold.book,
                 self.fold.run.at,
@@ -1685,6 +1724,9 @@ impl Fold<'_> {
             }
             if !retain_undo {
                 self.undo.clear();
+                if let Some(purpose) = &self.purpose {
+                    purpose.commit();
+                }
             }
         }
         self.close_through(at, true);
@@ -1694,6 +1736,7 @@ impl<'book> Fold<'book> {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
             undo: self.undo.len(),
+            purpose: self.purpose.as_ref().map_or(0, purpose::Totals::mark),
             agenda: self.agenda.next,
             positions: self.run.positions.len(),
             parcels: self.run.parcels.quantity.len(),
@@ -1715,6 +1758,9 @@ impl<'book> Fold<'book> {
         }
     }
     fn rollback(&mut self, mark: Checkpoint) {
+        if let Some(purpose) = &self.purpose {
+            purpose.rollback(mark.purpose);
+        }
         self.agenda.next = mark.agenda;
         for undo in self.undo.drain(mark.undo..).rev() {
             match undo {
@@ -1804,6 +1850,9 @@ impl<'book> Fold<'book> {
         let at = rates.partition_point(|r| r.0 < day);
         self.undo.push(Undo::Rate(key, at));
         rates.insert(at, (day, value, anchor));
+        if let Some(purpose) = &self.purpose {
+            purpose.invalidate(day);
+        }
     }
     fn property(&self, name: Sym, key: &str, day: Day) -> Option<&str> {
         self.book.property_at(name, key, day)?.text(self.book)
@@ -4056,7 +4105,7 @@ mod continuation_tests {
                 )
             })
             .collect();
-        serde_json::json!({"history":history,"balances":balances,"parcels":parcels,"postings":run.postings,
+        serde_json::json!({"limits":format!("{:?}", run.limits),"history":history,"balances":balances,"parcels":parcels,"postings":run.postings,
             "claims":run.claims,"settlements":run.settlements,"written_off":run.written_off,"effects":run.effects,"statements":run.statements,"realizations":run.realizations,"adjustments":run.adjustments,"carries":run.pending_carries.iter().collect::<Vec<_>>(),
             "diagnostics":run.diagnostics,"pending":pending,"rates":run.rates.iter().collect::<Vec<_>>(),
             "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans,
@@ -4726,5 +4775,143 @@ mod limits_tests {
             prefix.with_events(&[], |run| format!("{:?}", run.limits)),
             expected
         );
+    }
+}
+
+#[cfg(test)]
+mod temporal_budget_tests {
+    use super::*;
+    fn day(text: &str) -> Day {
+        text.parse().unwrap()
+    }
+    #[test]
+    fn budget_witnesses_roll_back_failed_legs_and_reused_forecast_paths() {
+        let source = "base USD\ncommodity ABC : security\naccount checking : bank\npurpose planned-meals : spending\nbudget planned-meals 100 USD monthly\nopening 2026-01-01\n  checking 100 ABC basis 100 USD\n2026-01-01 ABC = 1 USD\n2026-01-02 checking -> vendor 10 ABC #planned-meals\n2026-01-03 checking -> 260 ABC #planned-meals\n  -> vendor 20 ABC\n  -> other 240 ABC\n2026-02-01 checking -> vendor 20 ABC #planned-meals\n";
+        let book = crate::compile(vec![Source::new("budget-rollback.ax", source)]);
+        let until = day("2026-02-02");
+        let full = evaluate(&book, until);
+        assert_eq!(
+            full.limits
+                .values()
+                .map(|read| read.comparison.counted.value)
+                .collect::<Vec<_>>(),
+            [Money::from(10), Money::from(20)]
+        );
+        let expected = format!("{:?}", full.limits);
+        let mut prefix = Continuation::new(&book, day("2026-01-02"), until, &[]);
+        let mut worker = prefix.clone();
+        for branch in [&mut prefix, &mut worker] {
+            for _ in 0..2 {
+                assert_eq!(
+                    branch.with_events(&[], |run| format!("{:?}", run.limits)),
+                    expected
+                );
+            }
+        }
+    }
+    #[test]
+    fn a_new_earlier_observation_uses_the_sound_budget_replay_boundary() {
+        let book = crate::compile(vec![Source::new(
+            "budget-branch.ax",
+            "base USD\naccount checking\nentity merchant\npurpose planned-meals : spending\nbudget planned-meals 100 USD monthly carries\n2026-02-01 checking -> merchant 20 USD #planned-meals\n",
+        )]);
+        let mut earlier = book.events[0].clone();
+        earlier.day = day("2026-01-01");
+        earlier.anchor = Anchor([19; 16]);
+        let expected = evaluate_events(
+            &book,
+            day("2026-02-28"),
+            std::slice::from_ref(&earlier),
+            true,
+        );
+        let mut prefix = Continuation::new(&book, day("2026-01-31"), day("2026-02-28"), &[]);
+        for _ in 0..2 {
+            assert_eq!(
+                prefix.with_events(std::slice::from_ref(&earlier), |run| format!(
+                    "{:?}",
+                    run.limits
+                )),
+                format!("{:?}", expected.limits)
+            );
+        }
+    }
+    #[test]
+    fn a_cold_worker_reaches_future_support_from_its_first_additional_motion() {
+        let book = crate::compile(vec![Source::new(
+            "budget-cold-branch.ax",
+            "base USD\naccount checking\nentity merchant\npurpose planned-meals : spending\nbudget planned-meals 100 USD monthly\n",
+        )]);
+        let mut event = Event::at(
+            day("2026-01-05"),
+            book.names.get("checking").unwrap(),
+            Action::Transfer,
+            Location::default(),
+            Anchor([23; 16]),
+        );
+        event.to = book.names.get("merchant").unwrap();
+        event.attribution.purpose = book
+            .names
+            .get_in(Namespace::Purpose, "planned-meals")
+            .unwrap();
+        event.quantity = Some(Quantity::new(Money::from(180), book.base));
+        event.covers = Some((day("2026-02-01"), day("2026-02-28")));
+        let additional = [event];
+        let until = day("2026-02-01");
+        let expected = evaluate_events(&book, until, &additional, true);
+        assert_eq!(expected.limits.len(), 2);
+        let expected = continuation_tests::observable(&expected);
+        let mut worker = Continuation::new(&book, day("2026-01-01"), until, &[]);
+        for _ in 0..2 {
+            assert_eq!(
+                worker.with_events(&additional, continuation_tests::observable),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn a_branch_quote_invalidates_only_the_derived_read_and_rolls_back() {
+        let book = crate::compile(vec![Source::new(
+            "budget-fx-branch.ax",
+            "base USD\naccount checking\nentity merchant\npurpose planned-meals : spending\nbudget planned-meals 100 USD monthly\nopening 2026-01-01\n  checking 100 EUR basis 100 USD\n2026-01-01 EUR = 1 USD\n2026-01-02 checking -> merchant 10 EUR #planned-meals\n",
+        )]);
+        let mut price = Event::at(
+            day("2026-01-02"),
+            book.names.get("EUR").unwrap(),
+            Action::Price,
+            Location::default(),
+            Anchor([41; 16]),
+        );
+        price.quantity = Some(Quantity::new(Money::from(2), book.base));
+        let mut motion = book
+            .events
+            .iter()
+            .find(|event| event.action == Action::Transfer)
+            .unwrap()
+            .clone();
+        motion.day = day("2026-01-03");
+        motion.anchor = Anchor([42; 16]);
+        motion.quantity.as_mut().unwrap().value = Money::from(5);
+        let additional = [price, motion];
+        let until = day("2026-01-31");
+        let expected = evaluate_events(&book, until, &additional, true);
+        assert_eq!(
+            expected
+                .limits
+                .values()
+                .next()
+                .unwrap()
+                .comparison
+                .counted
+                .value,
+            Money::from(30)
+        );
+        let expected = continuation_tests::observable(&expected);
+        let mut worker = Continuation::new(&book, day("2026-01-02"), until, &[]);
+        for _ in 0..20 {
+            assert_eq!(
+                worker.with_events(&additional, continuation_tests::observable),
+                expected
+            );
+        }
     }
 }

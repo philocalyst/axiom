@@ -1,0 +1,14 @@
+base USD
+kind audited-property : thing
+  law part-cap
+    each month
+    warn value(self.cost, USD) <= 2000 USD
+purpose audited-improvement : capital
+  of asset
+account checking
+entity contractor
+asset condo : audited-property
+opening 2025-01-01
+  checking 5000 USD
+  condo basis 1000 USD since 2024-01-01
+2025-02-15 checking -> contractor 100 USD #audited-improvement of condo

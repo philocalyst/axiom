@@ -50,7 +50,16 @@ pub(crate) fn sort(book: &mut Book, linked: &[crate::expr::ExprId]) {
         for program in rule
             .steps
             .iter()
-            .flat_map(|step| step.kind.expressions())
+            .flat_map(|step| {
+                step.kind.expressions().chain(
+                    match step.kind {
+                        Instruction::Budget(index) => Some(&book.budgets[index as usize]),
+                        _ => None,
+                    }
+                    .into_iter()
+                    .flat_map(|budget| budget.expressions()),
+                )
+            })
             .filter_map(|id| book.expression(id).program().ok())
         {
             for line in program

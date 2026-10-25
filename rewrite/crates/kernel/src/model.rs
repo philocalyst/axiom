@@ -434,6 +434,20 @@ pub struct Event {
     pub period_end: bool,
 }
 impl Event {
+    pub(crate) fn establishes_observation(&self) -> bool {
+        matches!(
+            self.action,
+            Action::Opening
+                | Action::Transfer
+                | Action::Compound(_)
+                | Action::Exchange
+                | Action::Assert
+                | Action::Keep
+                | Action::Claim
+                | Action::ClaimItems(_)
+        )
+    }
+
     pub fn at(day: Day, from: Sym, action: Action, location: Location, anchor: Anchor) -> Self {
         Self {
             day,
@@ -729,12 +743,37 @@ pub struct Filed {
     pub anchor: Anchor,
     pub location: Location,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BudgetPeriod {
+    Month,
+    Year,
+}
+impl BudgetPeriod {
+    pub fn window(self, day: Day) -> (Day, Day) {
+        match self {
+            Self::Month => crate::expr::ReadPeriod::Month.window(day),
+            Self::Year => crate::expr::ReadPeriod::Year.window(day),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Allowance {
+    Amount(Quantity),
+    Share { rate: Money, purpose: Sym },
+    Expression(ExprId),
+}
+#[derive(Clone, Copy, Debug)]
+pub struct BudgetTerms {
+    pub allowance: Allowance,
+    pub period: BudgetPeriod,
+    pub carries: bool,
+}
 #[derive(Clone, Debug)]
 pub struct Budget {
     pub purpose: Sym,
-    pub limit: Quantity,
-    pub yearly: bool,
-    pub carries: bool,
+    pub starts: Day,
+    pub terms: crate::temporal::Temporal<BudgetTerms>,
+    pub anchor: Anchor,
     pub location: Location,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -796,6 +835,7 @@ pub enum Instruction {
         name: Sym,
         expression: ExprId,
     },
+    Budget(u32),
     Check {
         test: ExprId,
         read_period: crate::expr::ReadPeriod,
@@ -826,7 +866,9 @@ impl Instruction {
     /// One expression traversal serves compilation and legal dependency order.
     pub fn expressions(&self) -> impl Iterator<Item = ExprId> {
         match self {
-            Self::When { test, .. } | Self::Check { test, .. } => [Some(*test), None],
+            Self::When { test, .. } => [Some(*test), None],
+            Self::Check { test, .. } => [Some(*test), None],
+            Self::Budget(_) => [None, None],
             Self::Let { expression, .. }
             | Self::Count { expression, .. }
             | Self::Consume(expression) => [Some(*expression), None],
@@ -1472,19 +1514,7 @@ impl Book {
     pub fn observation_start(&self) -> Option<Day> {
         self.events
             .iter()
-            .find(|event| {
-                matches!(
-                    event.action,
-                    Action::Opening
-                        | Action::Transfer
-                        | Action::Compound(_)
-                        | Action::Exchange
-                        | Action::Assert
-                        | Action::Keep
-                        | Action::Claim
-                        | Action::ClaimItems(_)
-                )
-            })
+            .find(|event| event.establishes_observation())
             .map(|event| event.day)
     }
     pub fn is_a(&self, name: Sym, ancestor: &str) -> bool {

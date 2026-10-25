@@ -1,0 +1,14 @@
+base USD
+entity me
+entity jordan
+entity merchant
+account checking
+  owner me 60%, jordan 40%
+purpose planned-meals : spending
+  budget 100 USD monthly carries
+opening 2026-01-01
+  checking 1000 USD
+2026-01-05 checking -> merchant 120 USD #planned-meals
+2026-02-01 #planned-meals now budget 200 USD monthly until 2026-02-28
+2026-02-05 checking -> merchant 210 USD #planned-meals
+2026-03-05 checking -> merchant 90 USD #planned-meals

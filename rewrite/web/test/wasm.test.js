@@ -155,7 +155,7 @@ test('claim recognition shares source facts across laws, flow and budgets', asyn
     const amounts = (table) =>
       table.cells.filter((cell) => cell.type === 'amount').map((cell) => Number(cell.value.value));
     assert.deepEqual(amounts(query('balance')), [1120]);
-    assert.deepEqual(amounts(query('budget')), [100, 30, 70]);
+    assert.deepEqual(amounts(query('budget')), [30, 100, 70]);
     assert.deepEqual(amounts(query('tax')), [350, 450]);
   } finally {
     ledger.free();
@@ -171,7 +171,9 @@ test('filed provenance and limit readings share the kernel query surface', async
   const ledger = new Ledger('2026-01-31');
   try {
     ledger.load(JSON.stringify([{ path: 'filed-limits.ax', text: source }]));
-    assert.ok(JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'));
+    assert.ok(
+      JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'),
+    );
     const query = (view, extra = {}) =>
       JSON.parse(ledger.query(JSON.stringify({ view, ...extra })));
     const limits = query('limits');
@@ -223,7 +225,9 @@ test('nested require reparations share ordered locals and the normal effect path
   const ledger = new Ledger('2026-01-31');
   try {
     ledger.load(JSON.stringify([{ path: 'nested-else.ax', text }]));
-    assert.ok(JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'));
+    assert.ok(
+      JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'),
+    );
     const tax = JSON.parse(ledger.query(JSON.stringify({ view: 'tax' })));
     assert.deepEqual(
       tax.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
@@ -231,7 +235,34 @@ test('nested require reparations share ordered locals and the normal effect path
     );
     assert.ok(tax.cells.some((cell) => cell.value === 'auditfirst'));
     const diagnostics = JSON.parse(ledger.query(JSON.stringify({ view: 'diagnostics' })));
-    assert.ok(diagnostics.cells.some((cell) => cell.value === '3 USD owed to vendor as auditfirst, due 2026-01-05'));
+    assert.ok(
+      diagnostics.cells.some(
+        (cell) => cell.value === '3 USD owed to vendor as auditfirst, due 2026-01-05',
+      ),
+    );
+  } finally {
+    ledger.free();
+  }
+});
+
+test('temporal budgets retain legal ownership and restore dated allowances', async () => {
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/temporal-budget.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-03-31');
+  try {
+    ledger.load(JSON.stringify([{ path: 'temporal-budget.ax', text }]));
+    assert.ok(
+      JSON.parse(ledger.diagnostics()).every((diagnostic) => diagnostic.severity !== 'error'),
+    );
+    const query = (view, owner) => JSON.parse(ledger.query(JSON.stringify({ view, owner })));
+    const amounts = (table) =>
+      table.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value.value);
+    assert.deepEqual(amounts(query('budget', 'me')), ['420', '400', '-20']);
+    assert.deepEqual(amounts(query('budget', 'jordan')), ['0', '100', '100']);
+    assert.deepEqual(amounts(query('limits', 'me')), ['420', '400', '-20']);
+    assert.deepEqual(query('limits', 'jordan').rows, []);
   } finally {
     ledger.free();
   }

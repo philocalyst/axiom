@@ -262,7 +262,7 @@ fn local(
         })
     })
 }
-fn selected(text: &str, location: Location) -> (&str, Location, Location) {
+pub(crate) fn selected(text: &str, location: Location) -> (&str, Location, Location) {
     let prefix = usize::from(text.starts_with('#'));
     let text = &text[prefix..];
     let head = text.split('.').next().unwrap();

@@ -1,7 +1,7 @@
 //! Semantic source edits. Recompilation proves that every existing reference
 //! and declaration keeps its binding before an editor receives a workspace edit.
 use crate::{
-    Binding, Book, CodeScope, Edit, Escalation, FileEdit, Location, Namespace, Payment,
+    Allowance, Binding, Book, CodeScope, Edit, Escalation, FileEdit, Location, Namespace, Payment,
     ReferenceKind, Severity, Snapshot, Sort, Span, StreamKind, Sym,
 };
 use std::collections::BTreeMap;
@@ -789,11 +789,33 @@ fn validate(
         return Err(RenameError("rename changes declarative bindings"));
     }
     for (old, new) in book.budgets.iter().zip(&next.budgets) {
+        let same = old.terms.layers().count() == new.terms.layers().count()
+            && old.terms.layers().zip(new.terms.layers()).all(|(a, b)| {
+                a.from == b.from
+                    && a.until == b.until
+                    && a.value.period == b.value.period
+                    && a.value.carries == b.value.carries
+                    && match (a.value.allowance, b.value.allowance) {
+                        (Allowance::Amount(a), Allowance::Amount(b)) => {
+                            a.value == b.value && mapped(book, names, a.unit) == key(next, b.unit)
+                        }
+                        (
+                            Allowance::Share {
+                                rate: a,
+                                purpose: x,
+                            },
+                            Allowance::Share {
+                                rate: b,
+                                purpose: y,
+                            },
+                        ) => a == b && mapped(book, names, x) == key(next, y),
+                        (Allowance::Expression(_), Allowance::Expression(_)) => true,
+                        _ => false,
+                    }
+            });
         if mapped(book, names, old.purpose) != key(next, new.purpose)
-            || old.limit.value != new.limit.value
-            || mapped(book, names, old.limit.unit) != key(next, new.limit.unit)
-            || old.yearly != new.yearly
-            || old.carries != new.carries
+            || old.starts != new.starts
+            || !same
         {
             return Err(RenameError("rename changes a budget binding"));
         }
@@ -937,6 +959,11 @@ fn validate(
                 .get(node)
                 .is_some_and(|_| doc.words(node).at(0).text == "also")
         });
+        let inherited_name = inherited_name
+            || old
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, crate::Instruction::Budget(_)));
         let name = if inherited_name {
             mapped(book, names, old.name) == key(next, new.name)
         } else {

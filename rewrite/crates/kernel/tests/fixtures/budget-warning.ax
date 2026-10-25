@@ -1,0 +1,11 @@
+base USD
+account checking
+entity merchant
+purpose repeated-meals : spending
+budget repeated-meals 10 USD monthly
+opening 2026-01-01
+  checking 100 USD
+2026-01-05 checking -> merchant 11 USD #repeated-meals
+2026-01-06 checking -> merchant 1 USD #repeated-meals
+2026-01-07 checking <- merchant 5 USD #repeated-meals
+2026-01-08 checking -> merchant 4 USD #repeated-meals

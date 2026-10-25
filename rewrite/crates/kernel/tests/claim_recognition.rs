@@ -350,7 +350,7 @@ fn shared_native_and_wasm_fixture_projects_income_expenses_and_budget() {
         view: View::Budget,
         ..Default::default()
     });
-    assert!(matches!(&budget.row(0).unwrap()[2],Cell::Amount{value,..}if *value==Money::from(30)));
+    assert!(matches!(&budget.row(0).unwrap()[3],Cell::Amount{value,..}if *value==Money::from(30)));
 }
 #[test]
 fn owner_inflow_totals_include_the_claim_motion_without_purpose_double_counting() {

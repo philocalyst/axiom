@@ -1,0 +1,9 @@
+base USD
+account checking
+entity employer
+entity merchant
+purpose quantum-meals : spending
+budget quantum-meals (total(in, month)) monthly
+2026-01-30 checking <- employer 0.01 USD for 2026-01-30..2026-02-01
+2026-01-30 checking <- employer 0.01 USD for 2026-01-30..2026-02-01
+2026-01-31 checking -> merchant 0.01 USD #quantum-meals

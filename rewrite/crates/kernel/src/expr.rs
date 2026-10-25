@@ -793,7 +793,7 @@ impl Program {
         ))
     }
     pub(crate) fn read_period(&self) -> ReadPeriod {
-        let mut periods = self.nodes.iter().filter_map(|node| {
+        let periods = self.nodes.iter().filter_map(|node| {
             let Node::Call {
                 name,
                 args,
@@ -803,7 +803,7 @@ impl Program {
                 return None;
             };
             match &self.source[name.range()] {
-                "tally" => Some(ReadPeriod::Tally),
+                "tally" if args.len() < 2 => Some(ReadPeriod::Tally),
                 "total" => Some(
                     args.iter()
                         .find_map(|&arg| match &self.nodes[arg as usize] {
@@ -822,8 +822,13 @@ impl Program {
             }
         });
         periods
-            .next()
-            .filter(|first| periods.all(|period| period == *first))
+            .min_by_key(|period| match period {
+                ReadPeriod::Day => 0,
+                ReadPeriod::Week => 1,
+                ReadPeriod::Month => 2,
+                ReadPeriod::Year | ReadPeriod::Tally => 3,
+                ReadPeriod::Ever => 4,
+            })
             .unwrap_or(ReadPeriod::Day)
     }
     pub(crate) fn static_cap(

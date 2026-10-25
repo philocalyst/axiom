@@ -84,6 +84,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         input_scope: None,
         input_programs: BTreeMap::new(),
         written_occurrences: Vec::new(),
+        budget_rows: Vec::new(),
     };
     c.book.scopes = closure
         .scopes
@@ -135,6 +136,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
     c.parameter_scopes();
     c.loan_indexes();
     c.link(&docs);
+    c.finish_budgets();
     c.check_deposits();
     c.book.computed_amounts.sort_by_key(|value| value.anchor);
     crate::pattern::source::compile(&mut c.book, &docs, &closure.active);
@@ -196,6 +198,17 @@ struct Compiler<'a> {
     input_scope: Option<InputSchemaId>,
     input_programs: BTreeMap<(InputSchemaId, ExprId), BoundProgram>,
     written_occurrences: Vec<(u32, usize, usize)>,
+    budget_rows: Vec<BudgetRow>,
+}
+struct BudgetRow {
+    purpose: Sym,
+    from: Day,
+    until: Day,
+    terms: BudgetTerms,
+    carries: Option<bool>,
+    funding: Option<[(Sym, Location); 2]>,
+    anchor: Anchor,
+    location: Location,
 }
 struct Deposit {
     promise: usize,
@@ -204,6 +217,16 @@ struct Deposit {
     location: Location,
 }
 impl Compiler<'_> {
+    fn with_source_context<R>(
+        &mut self,
+        context: SourceContext,
+        action: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let previous = std::mem::replace(&mut self.reference_context, context);
+        let result = action(self);
+        self.reference_context = previous;
+        result
+    }
     fn expression(&mut self, text: String) -> ExprId {
         intern_expression(&mut self.book, &mut self.expression_ids, text)
     }
@@ -453,6 +476,14 @@ impl Compiler<'_> {
             location,
             context,
         });
+    }
+    fn known_use(&mut self, name: Sym, location: Location) {
+        let mut references = std::mem::take(&mut self.book.references);
+        let raw = &self.source(location.file).text()[location.span.range()];
+        let (text, whole, leaf) = crate::references::selected(raw, location);
+        crate::references::add(&mut references, Some(name), ReferenceKind::Use, leaf);
+        crate::references::qualifiers(&self.book, &mut references, name, whole, text);
+        self.book.references = references;
     }
     fn declaration_use(&mut self, name: Sym, token: axiom_syntax::Token<'_>, file: u32) {
         let leaf = token.text.rsplit('/').next().unwrap();
@@ -1640,6 +1671,20 @@ impl Compiler<'_> {
                 }
             }
             "now" => {
+                if t.get(at + 1).is_some_and(|word| word.text == "budget") {
+                    if !t.at(subject).text.starts_with('#') {
+                        self.error(
+                            Code::WrongKind,
+                            location,
+                            "a dated budget change needs a #purpose",
+                        );
+                        return;
+                    }
+                    self.source_uses.remove(subject_use);
+                    let purpose = self.reference(Namespace::Purpose, t.at(subject), file);
+                    self.budget_row(t.slice(at + 1..), location, purpose, day, e.anchor);
+                    return;
+                }
                 e.action = Action::Change;
                 e.quantity = self.amount(t.slice(at + 1..), location).map(|p| p.0);
             }
@@ -1693,17 +1738,11 @@ impl Compiler<'_> {
         }
         if e.from.namespace() == Namespace::Contract {
             self.source_uses.remove(subject_use);
-            crate::references::add(
-                &mut self.book.references,
-                Some(e.from),
-                ReferenceKind::Use,
+            self.known_use(
+                e.from,
                 Location {
                     file,
-                    span: axiom_syntax::Span {
-                        start: t.at(subject).span.end
-                            - t.at(subject).text.rsplit('/').next().unwrap().len() as u32,
-                        end: t.at(subject).span.end,
-                    },
+                    span: t.at(subject).span,
                 },
             );
         }
@@ -3229,26 +3268,350 @@ impl Compiler<'_> {
             }
         }
     }
-    fn budget(&mut self, t: Tokens<'_, '_>, location: Location, subject: Option<Sym>) {
-        let at = if subject.is_some() { 1 } else { 2 };
-        if t.len() < at + 2 {
+    fn budget(&mut self, tokens: Tokens<'_, '_>, location: Location, subject: Option<Sym>) {
+        let purpose = subject
+            .unwrap_or_else(|| self.reference(Namespace::Purpose, tokens.at(1), location.file));
+        let body = if subject.is_some() {
+            tokens
+        } else {
+            tokens.slice(1..)
+        };
+        let anchor = self.anchor(location.file, tokens);
+        self.budget_row(body, location, purpose, Day::MIN, anchor);
+    }
+    fn budget_row(
+        &mut self,
+        tokens: Tokens<'_, '_>,
+        location: Location,
+        purpose: Sym,
+        from: Day,
+        anchor: Anchor,
+    ) {
+        self.with_source_context(
+            SourceContext {
+                site: crate::expr::EvaluationSite::Budget,
+                day: (from != Day::MIN).then_some(from),
+                ..Default::default()
+            },
+            |compiler| compiler.parse_budget_row(tokens, location, purpose, from, anchor),
+        );
+    }
+    fn parse_budget_row(
+        &mut self,
+        tokens: Tokens<'_, '_>,
+        location: Location,
+        purpose: Sym,
+        from: Day,
+        anchor: Anchor,
+    ) {
+        let body = tokens.slice(1..);
+        let parsed = if body.get(0).map_or("", |word| word.text).ends_with('%')
+            && body.get(1).map_or("", |word| word.text) == "of"
+        {
+            body.get(2)
+                .filter(|word| word.text.starts_with('#'))
+                .and_then(|word| {
+                    let rate = decimal(body.get(0).map_or("", |word| word.text)).ok()?;
+                    Some((
+                        Allowance::Share {
+                            rate,
+                            purpose: self.reference(Namespace::Purpose, word, location.file),
+                        },
+                        3,
+                    ))
+                })
+        } else if body.iter().any(|word| word.text == "?") {
+            None
+        } else {
+            self.flow_amount(body, location)
+                .and_then(|(amount, used)| match amount {
+                    crate::flow::Amount::Exact(quantity) => {
+                        Some((Allowance::Amount(quantity), used))
+                    }
+                    crate::flow::Amount::Expression(id) => Some((Allowance::Expression(id), used)),
+                    _ => None,
+                })
+        };
+        let Some((allowance, used)) = parsed else {
             self.error(
                 Code::Syntax,
                 location,
-                "write `budget PURPOSE AMOUNT UNIT monthly` ",
+                "a budget needs a literal, purpose share or computed allowance",
+            );
+            return;
+        };
+        if let Allowance::Expression(id) = allowance {
+            let mut unavailable = None;
+            if let Ok(program) = self.book.expression(id).program() {
+                program.visit_name_uses(|usage| {
+                    if unavailable.is_none()
+                        && matches!(
+                            usage.kind,
+                            crate::expr::NameUseKind::Value {
+                                role: crate::expr::NameRole::Expression,
+                                ..
+                            }
+                        )
+                        && crate::expr::ContextName::lookup(usage.text()).is_some_and(|name| {
+                            name.availability(crate::expr::EvaluationSite::Budget)
+                                == crate::expr::Availability::Unavailable
+                        })
+                    {
+                        unavailable = Some((usage.span(), usage.text().to_owned()));
+                    }
+                });
+            }
+            if let Some((span, name)) = unavailable {
+                let start = body.at(0).span.start;
+                self.error(
+                    Code::WrongKind,
+                    Location {
+                        file: location.file,
+                        span: axiom_syntax::Span {
+                            start: start + span.start,
+                            end: start + span.end,
+                        },
+                    },
+                    format!("{name} is unavailable in a budget allowance"),
+                );
+                return;
+            }
+        }
+        let period = match body.get(used).map_or("", |word| word.text) {
+            "monthly" => BudgetPeriod::Month,
+            "yearly" => BudgetPeriod::Year,
+            _ => {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "a budget period is monthly or yearly",
+                );
+                return;
+            }
+        };
+        let mut tail = used + 1;
+        let carries = (body.get(tail).map_or("", |word| word.text) == "carries").then_some(true);
+        tail += usize::from(carries.is_some());
+        let mut funding = None;
+        if body.get(tail).is_some_and(|word| word.text == "funded") {
+            if body.get(tail + 1).is_none_or(|word| word.text != "from")
+                || body.get(tail + 3).is_none_or(|word| word.text != "into")
+                || body.get(tail + 4).is_none()
+            {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "write funded from ACCOUNT into ACCOUNT",
+                );
+                return;
+            }
+            funding = Some([tail + 2, tail + 4].map(|index| {
+                let word = body.at(index);
+                (
+                    self.sym(word.text),
+                    Location {
+                        file: location.file,
+                        span: word.span,
+                    },
+                )
+            }));
+            tail += 5;
+        }
+        let mut until = Day::MAX;
+        let mut through = false;
+        let mut description = false;
+        while tail < body.len() {
+            let word = body.at(tail);
+            if from != Day::MIN && word.text == "until" && !through {
+                let Some(day) = body
+                    .get(tail + 1)
+                    .and_then(|word| deadline(word.text, from))
+                else {
+                    self.error(
+                        Code::InvalidDate,
+                        location,
+                        "a budget until needs a valid date",
+                    );
+                    return;
+                };
+                until = day;
+                through = true;
+                tail += 2;
+            } else if from != Day::MIN && word.text.starts_with('^') && word.text.len() > 1 {
+                tail += 1;
+            } else if from != Day::MIN && word.kind == Kind::String && !description {
+                description = true;
+                tail += 1;
+            } else {
+                self.error(
+                    Code::Syntax,
+                    Location {
+                        file: location.file,
+                        span: word.span,
+                    },
+                    "unexpected or repeated budget fields",
+                );
+                return;
+            }
+        }
+        if until < from {
+            self.error(
+                Code::InvalidDate,
+                location,
+                "a budget change ends before it starts",
             );
             return;
         }
-        let purpose =
-            subject.unwrap_or_else(|| self.reference(Namespace::Purpose, t.at(1), location.file));
-        if let Some((limit, _)) = self.amount(t.slice(at..), location) {
+        for name in std::iter::once(purpose).chain(match allowance {
+            Allowance::Share { purpose, .. } => Some(purpose),
+            _ => None,
+        }) {
+            if !self
+                .book
+                .definitions
+                .get(&name)
+                .is_some_and(|definition| definition.sort == Sort::Purpose)
+            {
+                self.error(
+                    Code::UnknownName,
+                    location,
+                    format!("there is no budget purpose `{}`", self.book.text(name)),
+                );
+                return;
+            }
+        }
+        if from == Day::MIN
+            && self
+                .budget_rows
+                .iter()
+                .any(|row| row.purpose == purpose && row.from == Day::MIN)
+        {
+            self.error(
+                Code::Duplicate,
+                location,
+                "a purpose has only one starting budget",
+            );
+            return;
+        }
+        self.budget_rows.push(BudgetRow {
+            purpose,
+            from,
+            until,
+            terms: BudgetTerms {
+                allowance,
+                period,
+                carries: false,
+            },
+            carries,
+            funding,
+            anchor,
+            location,
+        });
+    }
+    fn finish_budgets(&mut self) {
+        let mut rows = std::mem::take(&mut self.budget_rows);
+        rows.sort_by_key(|row| (row.purpose, row.from));
+        let count = rows
+            .iter()
+            .enumerate()
+            .filter(|(index, row)| *index == 0 || rows[*index - 1].purpose != row.purpose)
+            .count();
+        self.book.budgets.reserve_exact(count);
+        self.book.rules.reserve_exact(count);
+        let mut at = 0;
+        while at < rows.len() {
+            let end = at + rows[at..].partition_point(|row| row.purpose == rows[at].purpose);
+            let initial = &rows[at];
+            let purpose = initial.purpose;
+            let (starts, anchor, location) = (initial.from, initial.anchor, initial.location);
+            let mut layers: Vec<crate::temporal::Layer<BudgetTerms>> =
+                Vec::with_capacity(end - at + usize::from(starts != Day::MIN));
+            if starts != Day::MIN {
+                layers.push(crate::temporal::Layer {
+                    from: Day::MIN,
+                    until: Day::MAX,
+                    value: BudgetTerms {
+                        allowance: Allowance::Amount(Quantity::new(Money::ZERO, self.book.base)),
+                        period: initial.terms.period,
+                        carries: false,
+                    },
+                    anchor,
+                    location,
+                });
+            }
+            let mut valid = false;
+            for row in &rows[at..end] {
+                let mut funding_valid = true;
+                for &(name, location) in row.funding.iter().flatten() {
+                    let code = match self.book.resolve_name(self.book.text(name), None) {
+                        Ok(Some(name))
+                            if self
+                                .book
+                                .definitions
+                                .get(&name)
+                                .is_some_and(|definition| definition.sort == Sort::Account) =>
+                        {
+                            self.known_use(name, location);
+                            None
+                        }
+                        Err(code) => Some(code),
+                        _ => Some(Code::UnknownName),
+                    };
+                    if let Some(code) = code {
+                        self.error(code, location, "budget funding must name a known account");
+                        funding_valid = false;
+                    }
+                }
+                if !funding_valid {
+                    if !valid {
+                        break;
+                    }
+                    continue;
+                }
+                valid = true;
+                let prior = layers
+                    .iter()
+                    .rev()
+                    .find(|layer| layer.from <= row.from && row.from <= layer.until)
+                    .map(|layer| layer.value);
+                let mut terms = row.terms;
+                terms.carries = row
+                    .carries
+                    .unwrap_or(prior.is_some_and(|terms| terms.carries));
+                layers.push(crate::temporal::Layer {
+                    from: row.from,
+                    until: row.until,
+                    value: terms,
+                    anchor: row.anchor,
+                    location: row.location,
+                });
+            }
+            if !valid {
+                at = end;
+                continue;
+            }
+            let index = self.book.budgets.len() as u32;
             self.book.budgets.push(Budget {
                 purpose,
-                limit,
-                yearly: t.iter().any(|t| t.text == "yearly"),
-                carries: t.iter().any(|t| t.text == "carries"),
+                starts,
+                terms: crate::temporal::Temporal::compile(layers).unwrap(),
+                anchor,
                 location,
             });
+            self.book.rules.push(Rule {
+                scope: self.book.scopes[location.file as usize],
+                anchor,
+                name: purpose,
+                subject: purpose,
+                trigger: Trigger::Post,
+                closing: None,
+                steps: vec![RuleStep {
+                    location,
+                    kind: Instruction::Budget(index),
+                }],
+                location,
+            });
+            at = end;
         }
     }
     fn slot(&mut self, t: Tokens<'_, '_>, location: Location) -> Option<crate::schema::Slot> {

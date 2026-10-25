@@ -1,0 +1,12 @@
+base USD
+account checking
+account usd-checking
+entity merchant
+purpose guarded-expense : spending
+  budget 100 USD monthly
+opening 2026-01-01
+  checking 100 EUR basis 100 USD
+2026-01-01 USD = 1 EUR
+2026-01-02 checking -> merchant 10 EUR #guarded-expense
+2026-01-02 checking 10 EUR -> usd-checking 20 USD
+2026-01-03 checking -> merchant 1 EUR #guarded-expense

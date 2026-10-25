@@ -1,0 +1,9 @@
+base USD
+account checking
+entity merchant
+purpose bounded-meals : spending
+opening 2026-01-01
+  checking 100 USD
+2026-01-10 #bounded-meals now budget 20 USD monthly until 2026-01-15
+2026-01-12 checking -> merchant 5 USD #bounded-meals
+2026-01-20 checking -> merchant 5 USD #bounded-meals

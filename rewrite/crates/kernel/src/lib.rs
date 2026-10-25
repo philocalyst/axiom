@@ -3,6 +3,7 @@
 //! reachable from this crate; the same book runs natively and in a browser.
 mod addresses;
 pub mod allocation;
+pub mod budget;
 pub mod compile;
 pub mod depreciation;
 pub mod dimension;

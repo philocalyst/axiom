@@ -77,7 +77,7 @@ async function refresh() {
   const { from, until } = range();
   $('#range-label').textContent = `${dateText(from)} — ${dateText(until)}`;
   updateNavigation();
-  $('#recognition-control').hidden = !['flow', 'budget', 'limits'].includes(view);
+  $('#recognition-control').hidden = view !== 'flow';
   const query = {
     view: view === 'forecast' ? 'available' : view,
     target: $('#filter').value || null,

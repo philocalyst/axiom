@@ -33,6 +33,10 @@ enum Work {
         window: (Day, Day),
         binding: Binding,
     },
+    Budget {
+        window: (Day, Day),
+        binding: Binding,
+    },
     Missed {
         promise: usize,
         due: Day,
@@ -42,7 +46,7 @@ impl Deadline {
     fn key(&self) -> (Day, u8, usize, u32, Day, Day) {
         match self.work {
             Work::LoanOpening { promise } => (self.day, 0, promise, 0, self.day, self.day),
-            Work::Law { window, binding } => (
+            Work::Law { window, binding } | Work::Budget { window, binding } => (
                 self.day,
                 2,
                 binding.rule,
@@ -68,6 +72,7 @@ impl Agenda {
         mut evaluate: impl FnMut(Binding, ExprId) -> Result<Day, crate::expr::Error>,
     ) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()
+            && book.budgets.is_empty()
             && !book.promises.iter().any(|promise| promise.loan.is_some())
             && !book.promises.streams.iter().any(|stream| {
                 stream.header.incoming && book.stream_policy(stream).deadline.is_some()
@@ -110,6 +115,15 @@ impl Agenda {
         let observation_start = book
             .observation_start()
             .or_else(|| due.iter().map(|deadline| deadline.day).min());
+        let budget_observation_start = observation_start
+            .into_iter()
+            .chain(
+                additional
+                    .iter()
+                    .filter(|event| event.establishes_observation())
+                    .map(|event| event.day),
+            )
+            .min();
         for &binding in &book.governance.timed {
             let rule = &book.rules[binding.rule];
             let from = if book.is_asset(binding.subject) {
@@ -177,6 +191,41 @@ impl Agenda {
                 _ => {}
             }
         }
+        for (rule, program) in book.rules.iter().enumerate() {
+            let Some(index) = program.steps.iter().find_map(|step| match step.kind {
+                Instruction::Budget(index) => Some(index),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let budget = &book.budgets[index as usize];
+            let mut day = budget
+                .start(budget_observation_start, at)
+                .max(budget.starts);
+            while day <= at {
+                let Some(window) = budget.segment(budget_observation_start, day) else {
+                    break;
+                };
+                for &owner in &book.owners {
+                    due.push(Deadline {
+                        day,
+                        work: Work::Budget {
+                            window,
+                            binding: Binding {
+                                rule,
+                                subject: owner,
+                                from: budget.starts.max(budget_observation_start.unwrap_or(at)),
+                                until: Day::MAX,
+                            },
+                        },
+                    });
+                }
+                let Some(next) = window.1.add_days(1) else {
+                    break;
+                };
+                day = next;
+            }
+        }
         let start = observation_start.unwrap_or(at);
         for (index, stream) in book.promises.streams.iter().enumerate() {
             if !stream.header.incoming || book.stream_policy(stream).deadline.is_none() {
@@ -207,6 +256,15 @@ impl Agenda {
             Vec::new(),
         )
     }
+    pub(super) fn budget_start(&self, rule: usize) -> Option<Day> {
+        self.due
+            .as_deref()?
+            .iter()
+            .find_map(|deadline| match deadline.work {
+                Work::Budget { binding, .. } if binding.rule == rule => Some(binding.from),
+                _ => None,
+            })
+    }
     pub fn peek(&self) -> Option<Deadline> {
         self.due.as_deref()?.get(self.next).copied()
     }
@@ -219,7 +277,9 @@ impl Fold<'_> {
         }) {
             self.agenda.next += 1;
             let (binding, window) = match deadline.work {
-                Work::Law { binding, window } => (binding, window),
+                Work::Law { binding, window } | Work::Budget { binding, window } => {
+                    (binding, window)
+                }
                 Work::LoanOpening { promise } => {
                     let mark = self.checkpoint();
                     if let Err(fault) =

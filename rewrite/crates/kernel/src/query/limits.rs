@@ -74,7 +74,7 @@ pub(super) fn report<'a>(
     }
     // An untouched static monthly/yearly cap is still a cap. Dynamic checks
     // are reported only when their actual applicable execution read them.
-    if point >= first && book.events.first().is_some_and(|event| event.day <= point) {
+    if point >= first && book.observation_start().is_some_and(|day| day <= point) {
         for (&(trigger, _), bindings) in &book.governance.places {
             if !matches!(trigger, Trigger::In | Trigger::Out) {
                 continue;
@@ -114,6 +114,7 @@ pub(super) fn report<'a>(
                         from,
                         LimitRead {
                             owner: actual_owner,
+                            reported: false,
                             day: point,
                             until,
                             comparison: Comparison {
@@ -163,78 +164,6 @@ pub(super) fn report<'a>(
             anchor: Some(rule.anchor),
             location: rule.steps[step].location,
         });
-    }
-    if point >= first && book.events.first().is_some_and(|event| event.day <= point) {
-        for budget in &book.budgets {
-            for &actual_owner in &book.owners {
-                if !scope.owns(actual_owner) {
-                    continue;
-                }
-                // Purpose budgets have actual readings, not untouched place
-                // cap seeds. Select their last observed support in this year.
-                let observed = budget_pieces(book, run, budget, Some(actual_owner))
-                    .filter_map(|piece| {
-                        let measure = match piece {
-                            Ok(piece) => piece.measure,
-                            Err((code, location)) => {
-                                table.diagnostics.push(report_error(code, location));
-                                return None;
-                            }
-                        };
-                        let (from, until) =
-                            match if q.recognition == crate::recognition::Recognition::Cash {
-                                crate::recognition::Support::On(measure.occurred)
-                            } else {
-                                measure.support
-                            } {
-                                crate::recognition::Support::On(day) => (day, day),
-                                crate::recognition::Support::Over { from, until } => (from, until),
-                            };
-                        (until >= first && from <= last).then_some(until.min(last))
-                    })
-                    .max();
-                let Some(observed) = observed else { continue };
-                let period = if budget.yearly {
-                    ReadPeriod::Year
-                } else {
-                    ReadPeriod::Month
-                };
-                let observed_end = period.window(observed).1;
-                let read = budget_read(
-                    book,
-                    run,
-                    budget,
-                    observed_end,
-                    q.recognition,
-                    Some(actual_owner),
-                    &mut table.diagnostics,
-                );
-                let (Some(counted), Some(limit)) = (read.spent, read.limit) else {
-                    continue;
-                };
-                let (mut from, until) = period.window(observed);
-                if budget.carries {
-                    from = book.events.first().unwrap().day;
-                }
-                readings.push(Reading {
-                    owner: actual_owner,
-                    name: format!(
-                        "{} for {}",
-                        book.text(budget.purpose),
-                        book.text(actual_owner)
-                    ),
-                    from,
-                    until,
-                    comparison: Comparison {
-                        counted: Quantity::new(counted, budget.limit.unit),
-                        limit: Quantity::new(limit, budget.limit.unit),
-                        floor: false,
-                    },
-                    anchor: None,
-                    location: budget.location,
-                });
-            }
-        }
     }
     readings.sort_by(|a, b| {
         let priority = |row: &Reading| {

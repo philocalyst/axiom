@@ -6,6 +6,7 @@ pub(crate) enum EvaluationSite {
     Law(Trigger),
     OrdinarySource,
     Deadline,
+    Budget,
     CallerDependentTerm,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

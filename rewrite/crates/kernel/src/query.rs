@@ -1,5 +1,6 @@
 //! Typed, linkable results. Cells are flat, with a range per row, so a report
 //! does not allocate one vector for each row. All money crosses hosts as text.
+mod budgets;
 mod limits;
 
 use crate::{
@@ -219,6 +220,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 | View::Tax
                 | View::Why
                 | View::Limits
+                | View::Budget
         ) {
             return failure(
                 snapshot,
@@ -562,7 +564,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-        View::Budget => budget(snapshot, run, at, q.recognition),
+        View::Budget => budgets::report(snapshot, run, q, at, owner),
         View::Tax => {
             let mut table = Table::new(
                 snapshot,
@@ -990,139 +992,6 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-    }
-}
-fn budget<'a>(
-    snapshot: &'a Snapshot,
-    run: &Run,
-    at: Day,
-    recognition: crate::recognition::Recognition,
-) -> Table<'a> {
-    let book = &snapshot.book();
-    let mut table = Table::new(
-        snapshot,
-        "Budgets",
-        &["Purpose", "Limit", "Spent", "Remaining"],
-    );
-    for b in &book.budgets {
-        let BudgetRead {
-            limit,
-            spent,
-            remaining,
-        } = budget_read(book, run, b, at, recognition, None, &mut table.diagnostics);
-        let a = |value| amount(book, Quantity::new(value, b.limit.unit));
-        table.push(
-            [
-                text(book, b.purpose),
-                limit.map_or(Cell::Empty, a),
-                spent.map_or(Cell::Empty, a),
-                remaining.map_or(Cell::Empty, a),
-            ],
-            None,
-            Some(b.location),
-        );
-        if let Some((spent, limit)) = spent.zip(limit).filter(|(spent, limit)| spent > limit) {
-            table.diagnostics.push(
-                Diagnostic::error(
-                    Code::OverBudget,
-                    b.location,
-                    format!(
-                        "{} exceeds its budget by {}",
-                        book.text(b.purpose),
-                        spent.checked_sub(limit).unwrap_or(Money::ZERO)
-                    ),
-                )
-                .warning(),
-            );
-        }
-    }
-    table
-}
-fn budget_pieces<'a>(
-    book: &'a Book,
-    run: &'a Run,
-    b: &'a Budget,
-    owner: Option<Sym>,
-) -> impl Iterator<Item = Result<crate::recognition::Piece, (Code, Location)>> + 'a {
-    run.purpose_occasions(book)
-        .filter(move |piece| match piece {
-            Err(_) => true,
-            Ok(p) => {
-                owner.is_none_or(|owner| owner == p.owner)
-                    && (p.purpose == b.purpose || book.is_a(p.purpose, book.text(b.purpose)))
-            }
-        })
-}
-struct BudgetRead {
-    limit: Option<Money>,
-    spent: Option<Money>,
-    remaining: Option<Money>,
-}
-fn budget_read(
-    book: &Book,
-    run: &Run,
-    b: &Budget,
-    at: Day,
-    recognition: crate::recognition::Recognition,
-    owner: Option<Sym>,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> BudgetRead {
-    let start = if b.carries {
-        book.events.first().map_or(at, |e| e.day)
-    } else if b.yearly {
-        at.year_start()
-    } else {
-        at.month_start()
-    };
-    let mut spent = Some(Money::ZERO);
-    for piece in budget_pieces(book, run, b, owner) {
-        let p = match piece {
-            Ok(piece) => piece,
-            Err((code, location)) => {
-                diagnostics.push(report_error(code, location));
-                spent = None;
-                continue;
-            }
-        };
-        match p.measure.recognize(
-            start,
-            at,
-            recognition,
-            book.precision(b.limit.unit),
-            |quantity, day| run.convert(quantity, b.limit.unit, day),
-        ) {
-            Ok(value) => {
-                let signed = if p.direction == Some(crate::recognition::Direction::In) {
-                    -value
-                } else {
-                    value
-                };
-                spent = spent.and_then(|sum| sum.checked_add(signed));
-            }
-            Err(code) => {
-                diagnostics.push(report_error(code, p.location));
-                spent = None;
-            }
-        }
-    }
-    let periods = if !b.carries {
-        1
-    } else if b.yearly {
-        at.year() - start.year() + 1
-    } else {
-        (at.year() - start.year()) * 12 + at.month() as i32 - start.month() as i32 + 1
-    };
-    let limit = b.limit.value.checked_mul(Money::from(periods));
-    let remaining = limit
-        .zip(spent)
-        .and_then(|(limit, spent)| limit.checked_sub(spent));
-    if remaining.is_none() && diagnostics.is_empty() {
-        diagnostics.push(report_error(Code::Overflow, b.location));
-    }
-    BudgetRead {
-        limit,
-        spent,
-        remaining,
     }
 }
 fn source_line(book: &Book, location: Location, target: &str) -> bool {
