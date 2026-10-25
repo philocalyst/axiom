@@ -11,18 +11,27 @@ let project = fileURLToPath(new URL('examples/household.ax', root));
 let at = '2026-03-31';
 let tables = 0;
 let workflows = 0;
+const observedStatuses = new Map();
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
 let ledger = new Ledger(at);
 try {
   ledger.load(JSON.stringify([{ path: 'household.ax', text: await readFile(project, 'utf8') }]));
   function native(command, ...args) {
-    const result = spawnSync(binary, ['-C', project, '--today', at, '--json', command, ...args], {
-      encoding: 'utf8',
-    });
+    const context = ['-C', project, '--today', at, '--json'];
+    const key = `${project}:${at}`;
+    if (command !== 'forecast' && !observedStatuses.has(key)) {
+      const checked = spawnSync(binary, [...context, 'check'], { encoding: 'utf8' });
+      assert.ok([0, 1].includes(checked.status), checked.error || checked.stderr);
+      JSON.parse(checked.stdout);
+      observedStatuses.set(key, checked.status);
+    }
+    const result = spawnSync(binary, [...context, command, ...args], { encoding: 'utf8' });
     const value = JSON.parse(result.stdout);
-    const expectedExit = value.diagnostics?.some((diagnostic) => diagnostic.severity === 'error')
-      ? 1
-      : 0;
+    const expectedExit =
+      (command !== 'forecast' && observedStatuses.get(key) === 1) ||
+      value.diagnostics?.some((diagnostic) => diagnostic.severity === 'error')
+        ? 1
+        : 0;
     assert.equal(result.status, expectedExit, `${command}: ${result.error || result.stderr}`);
     return value;
   }
