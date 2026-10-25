@@ -219,6 +219,7 @@ pub(crate) struct Carry<'a> {
 pub(crate) struct Reading<'a> {
     pub begins: Option<Day>,
     pub day: Day,
+    pub carry_start: Option<Day>,
     pub carry: Option<Carry<'a>>,
 }
 
@@ -320,12 +321,13 @@ impl Budget {
         let Reading {
             begins,
             day,
+            carry_start,
             mut carry,
         } = reading;
         let terms = self.at(day).ok_or(Code::InvalidDate)?;
         let (first, last) = self.segment(begins, day).ok_or(Code::InvalidDate)?;
         let from = if terms.carries {
-            self.carry_start(begins, day).unwrap_or(first)
+            carry_start.unwrap_or_else(|| self.carry_start(begins, day).unwrap_or(first))
         } else {
             first
         };

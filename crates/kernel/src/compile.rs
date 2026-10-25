@@ -1,24 +1,51 @@
 mod contracts;
+#[cfg(test)]
+mod expression_ids_tests;
 use crate::{
     model::*,
     references::{Context as SourceContext, Origin, PartyRole, SourceKind, SourceUse},
     scalar::{Day, Money, Quantity, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Cancelled, Control, Document, Kind, Never, Tokens};
+use hashbrown::{HashTable, hash_table::Entry};
 use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher, RandomState};
 
-pub(crate) fn intern_expression(
-    book: &mut Book,
-    ids: &mut HashMap<String, ExprId>,
-    text: String,
-) -> ExprId {
-    if let Some(&id) = ids.get(&text) {
-        return id;
+/// A transient index of canonical expression IDs. Source bytes belong only to
+/// the Book; equality and resize hashing borrow them for the lookup operation.
+#[derive(Default)]
+pub(crate) struct ExpressionIds<S = RandomState> {
+    ids: HashTable<ExprId>,
+    hashes: S,
+}
+impl<S: BuildHasher> ExpressionIds<S> {
+    fn entry<'a>(&'a mut self, book: &Book, text: &str) -> Entry<'a, ExprId> {
+        let hash = self.hashes.hash_one(text);
+        let hashes = &self.hashes;
+        self.ids.entry(
+            hash,
+            |id| book.expression_text(*id) == text,
+            |id| hashes.hash_one(book.expression_text(*id)),
+        )
     }
-    let id = book.compile_expression(&text);
-    ids.insert(text, id);
-    id
+}
+
+pub(crate) fn intern_expression<S: BuildHasher>(
+    book: &mut Book,
+    ids: &mut ExpressionIds<S>,
+    text: &str,
+    control: &impl Control,
+) -> ExprId {
+    match ids.entry(book, text) {
+        Entry::Occupied(entry) => *entry.get(),
+        Entry::Vacant(entry) => {
+            let expression = crate::expr::Expression::compile_controlled(text, control);
+            let id = book.store_expression(expression);
+            entry.insert(id);
+            id
+        }
+    }
 }
 
 pub fn compile(sources: Vec<Source>) -> Book {
@@ -93,7 +120,7 @@ pub(crate) fn compile_controlled<C: Control>(
             governance: crate::governance::Index::default(),
             terms: BTreeMap::new(),
         },
-        expression_ids: HashMap::new(),
+        expression_ids: ExpressionIds::default(),
         source_uses: Vec::new(),
         reference_context: Default::default(),
         linked_expressions: std::collections::BTreeSet::new(),
@@ -253,7 +280,7 @@ struct Compiler<'a, C: Control = Never> {
     libraries: &'a [&'static Source],
     active: &'a [bool],
     book: Book,
-    expression_ids: HashMap<String, ExprId>,
+    expression_ids: ExpressionIds,
     source_uses: Vec<SourceUse>,
     reference_context: SourceContext,
     linked_expressions: std::collections::BTreeSet<ExprId>,
@@ -282,7 +309,7 @@ struct Deposit {
     holding: Option<Sym>,
     location: Location,
 }
-impl<C: Control> Compiler<'_, C> {
+impl<'a, C: Control> Compiler<'a, C> {
     fn with_source_context<R>(
         &mut self,
         context: SourceContext,
@@ -293,17 +320,11 @@ impl<C: Control> Compiler<'_, C> {
         self.reference_context = previous;
         result
     }
-    fn expression(&mut self, text: String) -> ExprId {
-        if let Some(&id) = self.expression_ids.get(&text) {
-            return id;
-        }
-        let expression = crate::expr::Expression::compile_controlled(&text, self.control);
-        let id = self.book.store_expression(expression);
-        self.expression_ids.insert(text, id);
-        id
+    fn expression(&mut self, text: &str) -> ExprId {
+        intern_expression(&mut self.book, &mut self.expression_ids, text, self.control)
     }
 
-    fn written(&self, tokens: Tokens<'_, '_>, file: u32) -> &str {
+    fn written(&self, tokens: Tokens<'_, '_>, file: u32) -> &'a str {
         tokens
             .get(0)
             .zip(tokens.iter().next_back())
@@ -312,7 +333,7 @@ impl<C: Control> Compiler<'_, C> {
             })
     }
     fn source_expression(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
-        let id = self.expression(self.written(tokens, file).to_owned());
+        let id = self.expression(self.written(tokens, file));
         self.expression_use(id, tokens, file);
         id
     }
@@ -322,13 +343,14 @@ impl<C: Control> Compiler<'_, C> {
         tokens: Tokens<'_, '_>,
         file: u32,
     ) -> ExprId {
-        let id = match self.expression_ids.entry(program.source().into()) {
-            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
+        let id = match self.expression_ids.entry(&self.book, program.source()) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
                 let id = self
                     .book
                     .store_expression(crate::expr::Expression::Program(program));
-                *entry.insert(id)
+                entry.insert(id);
+                id
             }
         };
         self.expression_use(id, tokens, file);
@@ -532,7 +554,7 @@ impl<C: Control> Compiler<'_, C> {
         }
         added
     }
-    fn source(&self, file: u32) -> &Source {
+    fn source(&self, file: u32) -> &'a Source {
         self.sources
             .get(file as usize)
             .unwrap_or_else(|| self.libraries[file as usize - self.sources.len()])
@@ -707,7 +729,7 @@ impl<C: Control> Compiler<'_, C> {
             self.builtin(name, parent, Sort::Kind);
             let name = self.book.names.get_in(Namespace::Kind, name).unwrap();
             let claim = self.sym("claim");
-            let value = self.expression(String::new());
+            let value = self.expression("");
             self.book
                 .definitions
                 .get_mut(&name)
@@ -946,7 +968,7 @@ impl<C: Control> Compiler<'_, C> {
             properties.insert(
                 key,
                 Property {
-                    value: self.expression(purpose.into()),
+                    value: self.expression(purpose),
                     location,
                 },
             );
@@ -960,7 +982,7 @@ impl<C: Control> Compiler<'_, C> {
             properties.insert(
                 key,
                 Property {
-                    value: self.expression(at.text.into()),
+                    value: self.expression(at.text),
                     location,
                 },
             );
@@ -1035,7 +1057,7 @@ impl<C: Control> Compiler<'_, C> {
                 continue;
             }
             let key = self.sym(words.at(0).text);
-            let value = self.expression(self.written(words.slice(1..), file).to_owned());
+            let value = self.expression(self.written(words.slice(1..), file));
             if sort != Sort::Contract
                 && words.at(0).text != "lives"
                 && let Some(first) = words.get(1)

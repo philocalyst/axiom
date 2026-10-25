@@ -7,7 +7,7 @@ use crate::{
     schema::{Range, Slot},
 };
 use smallvec::{SmallVec, smallvec};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 fn leading(book: &Book, path: &str) -> Option<SmallVec<[Sym; 4]>> {
     let (prefix, _) = path.rsplit_once('/')?;
@@ -74,7 +74,7 @@ struct Role {
 /// parallel role journal; schema validation and all property readers see these.
 pub(crate) fn place_roles(
     book: &mut Book,
-    expression_ids: &mut HashMap<String, crate::expr::ExprId>,
+    expression_ids: &mut crate::compile::ExpressionIds,
 ) -> SmallVec<[(Sym, Sym); 8]> {
     let mut attempted = SmallVec::new();
     let accounts: Vec<_> = book
@@ -205,7 +205,12 @@ pub(crate) fn place_roles(
                         .chain(inferred)
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let value = crate::compile::intern_expression(book, expression_ids, value);
+                    let value = crate::compile::intern_expression(
+                        book,
+                        expression_ids,
+                        &value,
+                        &axiom_syntax::Never,
+                    );
                     book.definitions
                         .get_mut(&name)
                         .unwrap()

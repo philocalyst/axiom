@@ -1219,7 +1219,7 @@ impl PropertyRef {
 /// Expression handles belong to compilation, not a mutable public arena:
 /// ```compile_fail,E0624
 /// let mut book = axiom_kernel::compile(Vec::new());
-/// book.compile_expression("1 + 2");
+/// book.store_expression(axiom_kernel::expr::Expression::compile("1 + 2"));
 /// ```
 /// Construction belongs to the compiler:
 /// ```compile_fail,E0451
@@ -1537,11 +1537,6 @@ impl Book {
         let index = self.promises.index_of(contract)?;
         self.promises[index].loan.as_ref()?;
         Some(self.loan_schedules.get(index))
-    }
-    /// Add a program to this book. Invalid syntax stays a deferred evaluation
-    /// error; callers choose where to report compilation diagnostics.
-    pub(crate) fn compile_expression(&mut self, text: &str) -> ExprId {
-        self.store_expression(crate::expr::Expression::compile(text))
     }
     pub(crate) fn store_expression(&mut self, mut expression: crate::expr::Expression) -> ExprId {
         let id = ExprId(u32::try_from(self.expressions.len()).expect("expression arena exhausted"));

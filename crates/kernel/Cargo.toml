@@ -7,6 +7,7 @@ license.workspace = true
 default = ["parallel"]
 parallel = ["dep:rayon"]
 [dependencies]
+hashbrown = { version = "0.17.1", default-features = false }
 axiom-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true

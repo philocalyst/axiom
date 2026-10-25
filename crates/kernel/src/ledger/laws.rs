@@ -2342,6 +2342,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             crate::budget::Reading {
                 begins,
                 day,
+                carry_start: key.map(|(_, _, start)| start),
                 carry: prefix.map(|(cursor, sum)| crate::budget::Carry {
                     cursor,
                     sum,

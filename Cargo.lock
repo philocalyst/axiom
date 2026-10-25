@@ -136,6 +136,7 @@ version = "0.6.0"
 dependencies = [
  "axiom-syntax",
  "blake3",
+ "hashbrown 0.17.1",
  "memchr",
  "num-bigint",
  "num-rational",

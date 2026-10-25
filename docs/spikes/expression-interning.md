@@ -1,0 +1,9 @@
+# Canonical expression ownership
+
+The compiler's transient index now stores `ExprId` rather than another owned source string. Hash-table lookup and resize borrow the expression arena; insertion follows the completed lookup. Authored source text also stays borrowed through compiler calls. This uses `hashbrown 0.17.1` with default features disabled, already present in the lockfile. Exact text, whitespace, errors and source-occurrence bindings remain significant.
+
+The isolated comparison starts at `d0da575`. Across 1,000 unique expressions it removes 1,000 allocations and 123,466 native / 57,994 WASM allocated bytes. The returned Book does not shrink. Shipping source grows 20 physical / 19 nonblank lines. The common non-LTO WASM probe grows 12,436 processed bytes, 4,749 gzip bytes; this is not the shipping browser bundle measurement. A std collision-bucket alternative uses more source and performs worse on this allocation workload.
+
+The isolated candidate passes 846 runtime tests and nine docs, strict workspace/all-target Clippy and formatting. Deliberate collisions, growth, abandoned entries, cached errors, cancellation/rebuild, repeated and multi-source bindings are covered. Native/WASM projections match for 70 corpus books and eight generated workloads. The separate header-folding attempt remains rejected because it changed metadata and error phase.
+
+The source patch SHA256 is `36eb781332f701240d534ad1e256feb02eb35fc2f05a514f1b53d2080242d166`. The retained [report](/workspace/axiom-sol-expression-interning-current/evidence/REPORT.md) and [proof archive](/workspace/axiom-sol-expression-interning-current-proof.tar.gz) pin sources, actual linked kernel identities, commands, binaries and raw results. Archive SHA256: `a33171f2fa7026dfe4fe599beefaf0d455d469e143ea48a4ea94cfe01bdb95db`. These measurements describe that isolated candidate; current combined validation is recorded separately.

@@ -8,6 +8,8 @@ Axiom compiles named source files into a financial program. One causal fold exec
 
 `Book` owns symbols, definitions, expression programs, temporal terms, contract streams, compound parts and source bindings. The compiler produces a binding when its grammar resolves that name. Navigation and rename consume the binding tape; they do not run a competing name scanner. Expression parsing is shared by `ExprId`, while evaluation still observes the caller's scope, ordered locals and supplied contract inputs.
 
+The temporary expression interner stores IDs in a `hashbrown::HashTable`. Equality and resize hashing borrow the program's canonical source; no second string key is retained. Lookup borrows end before insertion can grow the program arena. Complete and parsed expressions share this index, preserving exact source spelling, cached errors and occurrence-specific bindings.
+
 Inheritance intervals follow declaration order within each tree. The compiler borrows definitions as edges, and the resulting preorder also orders statistical purpose dimensions. Symbol interning does not determine seeded category sampling.
 
 `Book` exposes borrowed collections and scalar accessors, including when owned or cloned. The compiler alone builds its indexed arenas. Editing source and recompiling produces a new graph; standalone expression programs do not mutate the compiled graph. `Snapshot` lazily initializes its `Run`. Hosts supply files and an evaluation date, so a kernel call needs neither filesystem access nor an ambient clock.
