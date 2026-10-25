@@ -1,0 +1,20 @@
+base USD
+use std
+purpose early : spending
+purpose gifts : spending
+purpose fees : spending
+account checking : bank
+opening 2026-01-01
+  checking 10000 USD
+2026-01-05 checking -> ? 10 USD #early
+2026-01-06 checking -> ? 30 USD #gifts
+2026-01-07 checking -> ? 70 USD #fees
+2026-01-08 checking -> ? 90 USD #spending
+2026-02-05 checking -> ? 20 USD #early
+2026-02-06 checking -> ? 60 USD #gifts
+2026-02-07 checking -> ? 140 USD #fees
+2026-02-08 checking -> ? 180 USD #spending
+2026-03-05 checking -> ? 30 USD #early
+2026-03-06 checking -> ? 90 USD #gifts
+2026-03-07 checking -> ? 210 USD #fees
+2026-03-08 checking -> ? 270 USD #spending

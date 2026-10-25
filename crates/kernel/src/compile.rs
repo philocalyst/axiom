@@ -4617,13 +4617,30 @@ impl<C: Control> Compiler<'_, C> {
             .definitions
             .values()
             .filter(|d| matches!(d.sort, Sort::Kind | Sort::Purpose))
-            .map(|d| (d.kind, d.name))
             .collect();
-        edges.sort_unstable();
+        edges.sort_unstable_by_key(|definition| {
+            // Builtins, imported declarations, then project declarations.
+            let origin = if definition.anchor == Anchor::default() {
+                0
+            } else if definition.location.file >= self.sources.len() as u32 {
+                1
+            } else {
+                2
+            };
+            (
+                definition.kind,
+                origin,
+                definition.location.file,
+                definition.location.span.start,
+                definition.name,
+            )
+        });
         let mut roots: Vec<_> = edges
             .iter()
-            .filter(|(parent, _)| *parent == Sym(0) || !self.book.definitions.contains_key(parent))
-            .map(|(_, name)| *name)
+            .filter(|definition| {
+                definition.kind == Sym(0) || !self.book.definitions.contains_key(&definition.kind)
+            })
+            .map(|definition| definition.name)
             .collect();
         roots.sort_unstable();
         let mut clock = 0_u32;
@@ -4648,13 +4665,13 @@ impl<C: Control> Compiler<'_, C> {
                 self.book.taxonomy.insert(name, clock..clock + 1);
                 clock += 1;
                 stack.push((name, true));
-                let start = edges.partition_point(|(p, _)| *p < name);
-                let end = edges.partition_point(|(p, _)| *p <= name);
-                for &(_, child) in edges[start..end].iter().rev() {
+                let start = edges.partition_point(|definition| definition.kind < name);
+                let end = edges.partition_point(|definition| definition.kind <= name);
+                for definition in edges[start..end].iter().rev() {
                     if self.control.cancelled() {
                         return;
                     }
-                    stack.push((child, false));
+                    stack.push((definition.name, false));
                 }
             }
         }

@@ -28,7 +28,7 @@ impl Variable {
                 }
                 name = parent;
             }
-            Some(name)
+            book.taxonomy.get(&name).map(|range| range.start)
         };
         let wanted = |piece: &crate::recognition::Piece| {
             let generated = piece.claim(run).is_some_and(|id| {
@@ -58,7 +58,8 @@ impl Variable {
             ((last.year() - first.year()) * 12 + last.month() as i32 - first.month() as i32 + 1)
                 as usize
         });
-        let mut rows = BTreeMap::<Sym, Vec<Money>>::new();
+        // The compiled preorder also defines the statistical dimensions.
+        let mut rows = BTreeMap::<u32, Vec<Money>>::new();
         if let Some(first) = first.filter(|_| months >= 3) {
             for result in crate::ownership::counted(scope, run, |piece| {
                 piece.measure.occurred <= last && wanted(piece)

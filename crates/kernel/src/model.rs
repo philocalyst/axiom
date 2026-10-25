@@ -1340,6 +1340,8 @@ impl Book {
     pub fn expressions(&self) -> &[crate::expr::Expression] {
         &self.expressions
     }
+    /// Preorder intervals for inheritance. Within a tree, children follow
+    /// builtin, imported and project declaration order.
     pub fn taxonomy(&self) -> &BTreeMap<Sym, std::ops::Range<u32>> {
         &self.taxonomy
     }
