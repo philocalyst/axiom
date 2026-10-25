@@ -498,3 +498,17 @@ impl Controls {
             .eq(events.iter().filter_map(|e| Control::of(e, self.plans)))
     }
 }
+
+impl Controls {
+    pub(super) fn same_preparation(&self, other: &Self) -> bool {
+        !self.source_additional
+            && !other.source_additional
+            && self.entries == other.entries
+            && self.posted_codes == other.posted_codes
+            && self
+                .early
+                .iter()
+                .map(|event| event.anchor)
+                .eq(other.early.iter().map(|event| event.anchor))
+    }
+}

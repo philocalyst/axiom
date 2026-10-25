@@ -288,6 +288,20 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         scenario = crate::compile(sources);
         &scenario
     };
+    if spec.scenarios.is_empty() {
+        let stopped = || cancel.load(Ordering::Relaxed);
+        let control = axiom_syntax::Cancellation::new(&stopped);
+        if snapshot.prepare_controlled(&control).is_err() {
+            return Forecast {
+                revision: snapshot.revision().to_owned(),
+                unit: book.text(book.base).into(),
+                paths: 0,
+                bands: Vec::new(),
+                diagnostics: Vec::new(),
+                cancelled: true,
+            };
+        }
+    }
     let observed;
     let run = if spec.scenarios.is_empty() {
         snapshot.run()
@@ -379,7 +393,11 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     let mut positions = Vec::with_capacity(dates.len());
     let mut habits = Habits::new(book, run, &inferred, snapshot.at(), until, scope);
     let projection = || crate::ledger::Projection::new(snapshot.at(), program.clone());
-    let mut branch = crate::ledger::Continuation::new(book, snapshot.at(), until, projection());
+    let mut branch = if spec.scenarios.is_empty() {
+        snapshot.continuation(snapshot.at(), until, projection(), true)
+    } else {
+        crate::ledger::Continuation::new(book, snapshot.at(), until, projection())
+    };
     let (diagnostics, obligations) = branch.with_events(
         projection().observe(&dates, &mut habits, |live, day| {
             positions.push(

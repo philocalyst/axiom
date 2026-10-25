@@ -1,7 +1,7 @@
 //! The same quantized disposal operation serves traded and unique assets.
 use super::*;
 
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn realize(
         &mut self,
         event: &Event,
@@ -39,7 +39,7 @@ impl Fold<'_> {
             );
             let mut anchor = Anchor::default();
             anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-            self.run.realizations.push(Realization {
+            self.state.run.realizations.push(Realization {
                 day: event.day,
                 from: event.from,
                 to: event.to,

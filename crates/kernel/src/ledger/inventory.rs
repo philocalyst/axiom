@@ -10,16 +10,16 @@ pub(super) struct Mark {
     parcels: usize,
 }
 impl Mark {
-    pub(super) fn at(fold: &Fold<'_>) -> Self {
+    pub(super) fn at<C: axiom_syntax::Control + Copy>(fold: &Fold<'_, C>) -> Self {
         Self {
-            undo: fold.undo.len(),
-            until: fold.undo.len(),
-            positions: fold.run.positions.len(),
-            parcels: fold.run.parcels.quantity.len(),
+            undo: fold.state.memory.undo.len(),
+            until: fold.state.memory.undo.len(),
+            positions: fold.state.run.positions.len(),
+            parcels: fold.state.run.parcels.quantity.len(),
         }
     }
-    pub(super) fn finish(mut self, fold: &Fold<'_>) -> Self {
-        self.until = fold.undo.len();
+    pub(super) fn finish<C: axiom_syntax::Control + Copy>(mut self, fold: &Fold<'_, C>) -> Self {
+        self.until = fold.state.memory.undo.len();
         self
     }
 }

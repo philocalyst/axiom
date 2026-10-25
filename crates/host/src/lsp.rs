@@ -10,7 +10,7 @@ use lsp_types as lsp;
 use ropey::Rope;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -68,6 +68,10 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
     });
     let (initialize_id, params) = connection.initialize_start()?;
     let params: lsp::InitializeParams = serde_json::from_value(params)?;
+    let trace = Arc::new(AtomicU64::new(trace_level(
+        params.trace.unwrap_or_default(),
+    )));
+    let worker_trace = Arc::clone(&trace);
     let versioned_edits = params
         .capabilities
         .workspace
@@ -98,71 +102,124 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
     };
     let mut server = Arc::new(Workspace::load(roots, at, versioned_edits)?);
     connection.initialize_finish(initialize_id,json!({"capabilities":capabilities,"serverInfo":{"name":"axiom","version":env!("CARGO_PKG_VERSION")}}))?;
-    let (work_tx, work_rx) = crossbeam_channel::unbounded::<Work>();
-    let (done_tx, done_rx) = crossbeam_channel::unbounded::<Completed>();
+    let (work_tx, work_rx) = crossbeam_channel::bounded::<()>(1);
+    let (done_tx, done_rx) = crossbeam_channel::bounded::<Completed>(1);
     let revision = Arc::new(AtomicU64::new(0));
     let latest = Arc::clone(&revision);
-    // Diagnostics need only the newest inputs. Queue one wake-up instead of
-    // retaining a source snapshot for every keystroke behind a long analysis.
-    let diagnostic_inputs = Arc::new(Mutex::new(None::<(u64, Arc<Workspace>)>));
-    let pending_diagnostics = Arc::clone(&diagnostic_inputs);
-    // One analysis worker bounds CPU use. Its cache owns an immutable snapshot;
-    // protocol state never waits for compilation or financial evaluation.
-    std::thread::spawn(move || {
+    let stopped = Arc::new(AtomicBool::new(false));
+    let _stop_on_exit = StopOnExit(Arc::clone(&stopped));
+    let worker_stopped = Arc::clone(&stopped);
+    let pending = Arc::new(Mutex::new(Pending::new(Arc::clone(&server))));
+    let pending_work = Arc::clone(&pending);
+    // One worker, a replaceable diagnostics slot and bounded request admission.
+    // Edits preempt an attempt; accepted requests retain their dispatched view.
+    let worker = std::thread::spawn(move || {
         let mut cached = Vec::<(Arc<Server>, Snapshot)>::new();
-        for work in work_rx {
-            let (revision, view, request) = match work {
-                Work::Request {
-                    revision,
-                    view,
-                    request,
-                } => (revision, view, Some(request)),
-                Work::Diagnose => {
-                    let (revision, view) = pending_diagnostics.lock().unwrap().take().unwrap();
-                    (revision, view, None)
+        for () in work_rx {
+            loop {
+                if worker_stopped.load(Ordering::Acquire) {
+                    return;
                 }
-                Work::Stop(request) => {
-                    let _ = done_tx.send(Completed::Stop(request));
-                    break;
-                }
-            };
-            if request
-                .as_ref()
-                .is_some_and(|(_, canceled)| canceled.load(Ordering::Acquire))
-                || (request.is_none() && revision != latest.load(Ordering::Acquire))
-            {
-                continue;
-            }
-            cached.retain(|(project, _)| {
-                view.projects
-                    .iter()
-                    .any(|current| Arc::ptr_eq(project, current))
-            });
-            let result = match request {
-                Some((request, canceled)) => {
-                    if canceled.load(Ordering::Acquire) {
-                        continue;
+                let (work, current) = {
+                    let mut pending = pending_work.lock().unwrap();
+                    (pending.next(), Arc::clone(&pending.current))
+                };
+                let Some(work) = work else { break };
+                let (revision, view, request) = match work {
+                    Work::Request {
+                        revision,
+                        view,
+                        request,
+                    } => (revision, view, Some(request)),
+                    Work::Diagnose { revision, view } => (revision, view, None),
+                    Work::Stop(request) => {
+                        let _ = done_tx.send(Completed::Stop(request));
+                        return;
                     }
-                    Analysis::Response(match view.request(&request, &mut cached) {
-                        Ok(value) => Response::new_ok(request.id, value),
-                        Err(error) => Response::new_err(
-                            request.id,
-                            if error.to_string().starts_with("method not supported:") {
-                                ErrorCode::MethodNotFound
-                            } else {
-                                ErrorCode::InvalidParams
-                            } as i32,
-                            error.to_string(),
-                        ),
-                    })
+                };
+                if request
+                    .as_ref()
+                    .is_some_and(|(_, flag)| flag.load(Ordering::Acquire))
+                    || request.is_none() && revision != latest.load(Ordering::Acquire)
+                {
+                    continue;
                 }
-                None => Analysis::Diagnostics(view.diagnostics(&mut cached)),
-            };
-            if done_tx
-                .send(Completed::Analysis { revision, result })
-                .is_err()
-            {
-                break;
+                let attempt = Attempt {
+                    epoch: latest.load(Ordering::Acquire),
+                    revision,
+                    request: request.as_ref().map(|(request, _)| request.id.clone()),
+                    canceled: request.as_ref().map(|(_, flag)| Arc::clone(flag)),
+                    latest: &latest,
+                    stopped: &worker_stopped,
+                    trace: &worker_trace,
+                    done: &done_tx,
+                    stage: AtomicU64::new(0),
+                    checks: AtomicU64::new(0),
+                };
+                cached.retain(|(project, _)| {
+                    view.projects
+                        .iter()
+                        .chain(&current.projects)
+                        .any(|candidate| Arc::ptr_eq(project, candidate))
+                });
+                let result = match &request {
+                    Some((request, _)) => {
+                        Analysis::Response(match view.request(request, &mut cached, &attempt) {
+                            Ok(value) => Response::new_ok(request.id.clone(), value),
+                            Err(error) => Response::new_err(
+                                request.id.clone(),
+                                if error.to_string().starts_with("method not supported:") {
+                                    ErrorCode::MethodNotFound
+                                } else {
+                                    ErrorCode::InvalidParams
+                                } as i32,
+                                error.to_string(),
+                            ),
+                        })
+                    }
+                    None => Analysis::Diagnostics(view.diagnostics(&mut cached, &attempt)),
+                };
+                if attempt.interrupted() {
+                    attempt.finished(
+                        if attempt
+                            .canceled
+                            .as_ref()
+                            .is_some_and(|flag| flag.load(Ordering::Acquire))
+                        {
+                            "cancelled"
+                        } else {
+                            "superseded"
+                        },
+                    );
+                    if let Some((request, flag)) = request
+                        && !flag.load(Ordering::Acquire)
+                        && !worker_stopped.load(Ordering::Acquire)
+                    {
+                        let evicted = pending_work.lock().unwrap().requeue(Work::Request {
+                            revision,
+                            view,
+                            request: (request, flag),
+                        });
+                        if let Some(response) = evicted
+                            && done_tx
+                                .send(Completed::Analysis {
+                                    revision,
+                                    result: Analysis::Response(response),
+                                })
+                                .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    continue;
+                }
+                attempt.finished("completed");
+                if done_tx
+                    .send(Completed::Analysis { revision, result })
+                    .is_err()
+                {
+                    return;
+                }
             }
         }
     });
@@ -193,6 +250,9 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
             }
         };
         match message {
+            Err(Completed::Trace(notification)) => {
+                connection.sender.send(notification.into())?;
+            }
             Err(Completed::Stop(request)) => {
                 connection.handle_shutdown(&request)?;
                 break;
@@ -230,22 +290,38 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
             },
             Ok(Message::Request(request)) if request.method == "shutdown" => {
                 shutting_down = true;
-                work_tx.send(Work::Stop(request))?;
+                pending.lock().unwrap().shutdown = Some(request);
+                let _ = work_tx.try_send(());
             }
             Ok(Message::Request(request)) => {
                 let canceled = Arc::new(AtomicBool::new(false));
                 requests
                     .incoming
                     .register(request.id.clone(), Arc::clone(&canceled));
-                work_tx.send(Work::Request {
+                let work = Work::Request {
                     revision: revision.load(Ordering::Acquire),
                     view: Arc::clone(&server),
                     request: (request, canceled),
-                })?;
+                };
+                let evicted = pending.lock().unwrap().push(work);
+                if let Some(response) = evicted
+                    && requests.incoming.complete(&response.id).is_some()
+                {
+                    connection.sender.send(response.into())?;
+                }
+                let _ = work_tx.try_send(());
             }
             Ok(Message::Notification(notification)) => {
                 if notification.method == "exit" {
                     break;
+                }
+                if notification.method == "$/setTrace" {
+                    if let Ok(params) =
+                        serde_json::from_value::<lsp::SetTraceParams>(notification.params)
+                    {
+                        trace.store(trace_level(params.value), Ordering::Release);
+                    }
+                    continue;
                 }
                 if notification.method == "$/cancelRequest" {
                     if let Ok(id) = serde_json::from_value::<lsp_server::RequestId>(
@@ -253,6 +329,7 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
                     ) && let Some(canceled) = requests.incoming.complete(&id)
                     {
                         canceled.store(true, Ordering::Release);
+                        pending.lock().unwrap().remove(&id);
                         connection.sender.send(
                             Response::new_err(
                                 id,
@@ -281,10 +358,10 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
                             }
                         }
                         let revision = revision.fetch_add(1, Ordering::AcqRel) + 1;
-                        let mut pending = diagnostic_inputs.lock().unwrap();
-                        if pending.replace((revision, Arc::clone(&server))).is_none() {
-                            work_tx.send(Work::Diagnose)?;
-                        }
+                        let mut pending = pending.lock().unwrap();
+                        pending.current = Arc::clone(&server);
+                        pending.diagnostics = Some((revision, Arc::clone(&server)));
+                        let _ = work_tx.try_send(());
                     }
                     Ok(false) => {}
                     Err(error) => connection.sender.send(
@@ -313,7 +390,10 @@ pub fn serve_connection(connection: Connection, root: &Path, at: Day) -> Result<
             }
         }
     }
+    stopped.store(true, Ordering::Release);
     drop(work_tx);
+    drop(done_rx);
+    let _ = worker.join();
     Ok(())
 }
 // Work captures the exact sources and UTF-16 buffer versions at dispatch. A
@@ -324,10 +404,150 @@ enum Work {
         view: Arc<Workspace>,
         request: (Request, Arc<AtomicBool>),
     },
-    Diagnose,
+    Diagnose {
+        revision: u64,
+        view: Arc<Workspace>,
+    },
     Stop(Request),
 }
+fn trace_level(value: lsp::TraceValue) -> u64 {
+    match value {
+        lsp::TraceValue::Off => 0,
+        lsp::TraceValue::Messages => 1,
+        lsp::TraceValue::Verbose => 2,
+    }
+}
+struct Attempt<'a> {
+    epoch: u64,
+    revision: u64,
+    request: Option<lsp_server::RequestId>,
+    canceled: Option<Arc<AtomicBool>>,
+    latest: &'a AtomicU64,
+    stopped: &'a AtomicBool,
+    trace: &'a AtomicU64,
+    done: &'a crossbeam_channel::Sender<Completed>,
+    stage: AtomicU64,
+    checks: AtomicU64,
+}
+impl Attempt<'_> {
+    fn interrupted(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+            || self.latest.load(Ordering::Acquire) != self.epoch
+            || self
+                .canceled
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
+    fn enter(&self, stage: u64) {
+        self.stage.store(stage, Ordering::Relaxed);
+        self.checks.store(0, Ordering::Relaxed);
+    }
+    fn checkpoint(&self) -> bool {
+        if self.interrupted() {
+            return true;
+        }
+        if self.checks.fetch_add(1, Ordering::Relaxed) == 127 {
+            self.log("checkpoint");
+        }
+        self.interrupted()
+    }
+    fn log(&self, outcome: &str) {
+        let trace = self.trace.load(Ordering::Acquire);
+        if trace == 0 {
+            return;
+        }
+        let phase = match self.stage.load(Ordering::Relaxed) {
+            0 => "compile",
+            1 => "evaluate",
+            _ => "service",
+        };
+        let verbose = (trace > 1).then(|| {
+            json!({
+                "revision":self.revision,"request":self.request,"epoch":self.epoch,
+                "phase":phase,"checks":self.checks.load(Ordering::Relaxed),
+            })
+            .to_string()
+        });
+        let notification = Notification::new(
+            "$/logTrace".into(),
+            json!(lsp::LogTraceParams {
+                message: format!("analysis {outcome}"),
+                verbose,
+            }),
+        );
+        let _ = self.done.send(Completed::Trace(notification));
+    }
+    fn finished(&self, outcome: &str) {
+        self.log(outcome);
+    }
+    fn run<'a>(&self, snapshot: &'a Snapshot) -> Result<&'a axiom_kernel::Run> {
+        self.enter(1);
+        Ok(snapshot.try_run(&|| self.checkpoint())?)
+    }
+}
+const MAX_PENDING_REQUESTS: usize = 32;
+struct Pending {
+    requests: VecDeque<Work>,
+    diagnostics: Option<(u64, Arc<Workspace>)>,
+    current: Arc<Workspace>,
+    shutdown: Option<Request>,
+}
+impl Pending {
+    fn new(current: Arc<Workspace>) -> Self {
+        Self {
+            requests: VecDeque::new(),
+            diagnostics: None,
+            current,
+            shutdown: None,
+        }
+    }
+    fn evict(&mut self) -> Option<Response> {
+        if self.requests.len() < MAX_PENDING_REQUESTS {
+            return None;
+        }
+        let Work::Request {
+            request: (request, flag),
+            ..
+        } = self.requests.pop_front().unwrap()
+        else {
+            unreachable!()
+        };
+        flag.store(true, Ordering::Release);
+        Some(Response::new_err(
+            request.id,
+            ErrorCode::ServerCancelled as i32,
+            "analysis backlog is full; retry the request".into(),
+        ))
+    }
+    fn push(&mut self, work: Work) -> Option<Response> {
+        let evicted = self.evict();
+        self.requests.push_back(work);
+        evicted
+    }
+    fn requeue(&mut self, work: Work) -> Option<Response> {
+        let evicted = self.evict();
+        self.requests.push_front(work);
+        evicted
+    }
+    fn remove(&mut self, id: &lsp_server::RequestId) {
+        self.requests.retain(|work| !matches!(work, Work::Request { request: (request, _), .. } if &request.id == id));
+    }
+    fn next(&mut self) -> Option<Work> {
+        self.diagnostics
+            .take()
+            .map(|(revision, view)| Work::Diagnose { revision, view })
+            .or_else(|| self.requests.pop_back())
+            .or_else(|| self.shutdown.take().map(Work::Stop))
+    }
+}
+struct StopOnExit(Arc<AtomicBool>);
+impl Drop for StopOnExit {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 enum Completed {
+    Trace(Notification),
     Analysis { revision: u64, result: Analysis },
     Stop(Request),
 }
@@ -365,12 +585,13 @@ impl Workspace {
         &self,
         request: &Request,
         cached: &mut Vec<(Arc<Server>, Snapshot)>,
+        attempt: &Attempt<'_>,
     ) -> Result<Value> {
         if request.method == "workspace/symbol" {
             let mut symbols = Vec::new();
             for project in &self.projects {
-                let snapshot = snapshot_for(project, cached);
-                let Value::Array(rows) = project.request(request, snapshot)? else {
+                let snapshot = snapshot_for(project, cached, attempt)?;
+                let Value::Array(rows) = project.request(request, snapshot, attempt)? else {
                     anyhow::bail!("project returned non-array workspace symbols");
                 };
                 symbols.extend(rows);
@@ -396,15 +617,19 @@ impl Workspace {
         let project = self
             .project(uri)
             .context("document is outside the workspace")?;
-        let snapshot = snapshot_for(project, cached);
-        project.request(request, snapshot)
+        let snapshot = snapshot_for(project, cached, attempt)?;
+        project.request(request, snapshot, attempt)
     }
 
-    fn diagnostics(&self, cached: &mut Vec<(Arc<Server>, Snapshot)>) -> Result<Vec<Notification>> {
+    fn diagnostics(
+        &self,
+        cached: &mut Vec<(Arc<Server>, Snapshot)>,
+        attempt: &Attempt<'_>,
+    ) -> Result<Vec<Notification>> {
         let mut grouped = BTreeMap::<String, Notification>::new();
         for project in &self.projects {
-            let snapshot = snapshot_for(project, cached);
-            for mut notification in project.diagnostics(snapshot)? {
+            let snapshot = snapshot_for(project, cached, attempt)?;
+            for mut notification in project.diagnostics(snapshot, attempt)? {
                 let uri = notification.params["uri"]
                     .as_str()
                     .context("diagnostic has no uri")?
@@ -564,18 +789,21 @@ fn supported_document_method(method: &str) -> bool {
 fn snapshot_for<'a>(
     project: &Arc<Server>,
     cache: &'a mut Vec<(Arc<Server>, Snapshot)>,
-) -> &'a Snapshot {
-    let index = cache
+    attempt: &Attempt<'_>,
+) -> Result<&'a Snapshot> {
+    if let Some(index) = cache
         .iter()
         .position(|(cached, _)| Arc::ptr_eq(cached, project))
-        .unwrap_or_else(|| {
-            cache.push((
-                Arc::clone(project),
-                Snapshot::new(project.sources.clone(), project.at),
-            ));
-            cache.len() - 1
-        });
-    &cache[index].1
+    {
+        return Ok(&cache[index].1);
+    }
+    attempt.enter(0);
+    let snapshot = Snapshot::try_new(project.sources.clone(), project.at, &|| {
+        attempt.checkpoint()
+    })?;
+    anyhow::ensure!(!attempt.interrupted(), axiom_syntax::Cancelled);
+    cache.push((Arc::clone(project), snapshot));
+    Ok(&cache.last().unwrap().1)
 }
 
 fn normalize_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -751,7 +979,8 @@ impl Server {
             Err(at) => self.sources.insert(at, Source::new(path, text)),
         }
     }
-    fn request(&self, r: &Request, snapshot: &Snapshot) -> Result<Value> {
+    fn request(&self, r: &Request, snapshot: &Snapshot, attempt: &Attempt<'_>) -> Result<Value> {
+        attempt.enter(2);
         let book = &snapshot.book();
         match r.method.as_str() {
             "axiom/source" => {
@@ -774,6 +1003,7 @@ impl Server {
                 let p: lsp::WorkspaceSymbolParams = serde_json::from_value(r.params.clone())?;
                 let symbols: Vec<_> = book
                     .declarations()
+                    .take_while(|_| !attempt.checkpoint())
                     .filter(|d| book.text(d.name()).contains(&p.query))
                     .map(|d| {
                         json!({
@@ -938,8 +1168,8 @@ impl Server {
                             book.expression_text(property.value)
                         ));
                     }
-                    let balances: Vec<_> = snapshot
-                        .run()
+                    let balances: Vec<_> = attempt
+                        .run(snapshot)?
                         .positions
                         .iter()
                         .filter(|p| p.key.place.label() == d.name)
@@ -1009,7 +1239,7 @@ impl Server {
                     .get("newName")
                     .and_then(Value::as_str)
                     .context("newName is required")?;
-                let edits = snapshot.rename(at, new)?;
+                let edits = snapshot.try_rename(at, new, &|| attempt.checkpoint())?;
                 let mut changes = BTreeMap::<String, Vec<Value>>::new();
                 for edit in edits {
                     let source = &book.sources()[edit.file as usize];
@@ -1127,8 +1357,8 @@ impl Server {
             "textDocument/codeAction" => {
                 let params: lsp::CodeActionParams = serde_json::from_value(r.params.clone())?;
                 let mut actions = Vec::new();
-                for diagnostic in snapshot
-                    .run()
+                for diagnostic in attempt
+                    .run(snapshot)?
                     .diagnostics
                     .iter()
                     .filter(|d| d.location.file as usize == file)
@@ -1208,13 +1438,13 @@ impl Server {
         let rope = Rope::from_str(source.text());
         json!({"uri":self.uri(source.path()).unwrap_or_default(),"range":span_range(&rope,location.span)})
     }
-    fn diagnostics(&self, snapshot: &Snapshot) -> Result<Vec<Notification>> {
+    fn diagnostics(&self, snapshot: &Snapshot, attempt: &Attempt<'_>) -> Result<Vec<Notification>> {
         let mut notifications = Vec::new();
         for (file, source) in snapshot.book().all_sources().enumerate() {
             let uri = self.uri(source.path())?;
             let rope = Rope::from_str(source.text());
-            let diagnostics: Vec<_> = snapshot
-                .run()
+            let diagnostics: Vec<_> = attempt
+                .run(snapshot)?
                 .diagnostics
                 .iter()
                 .filter(|d| d.location.file as usize == file)
@@ -1412,8 +1642,27 @@ mod source_cache_tests {
                 "textDocument": {"uri": url::Url::from_file_path(root.join("a.ax")).unwrap().as_str()}
             }),
         );
-        let first = server.request(&request, &snapshot).unwrap();
-        assert_eq!(first, server.request(&request, &snapshot).unwrap());
+        let latest = AtomicU64::new(0);
+        let stopped = AtomicBool::new(false);
+        let trace = AtomicU64::new(0);
+        let (done, _) = crossbeam_channel::unbounded();
+        let attempt = Attempt {
+            epoch: 0,
+            revision: 0,
+            request: None,
+            canceled: None,
+            latest: &latest,
+            stopped: &stopped,
+            trace: &trace,
+            done: &done,
+            stage: AtomicU64::new(0),
+            checks: AtomicU64::new(0),
+        };
+        let first = server.request(&request, &snapshot, &attempt).unwrap();
+        assert_eq!(
+            first,
+            server.request(&request, &snapshot, &attempt).unwrap()
+        );
         Arc::make_mut(&mut server).replace_buffer("b.ax", "account reserve : bank\n".into());
         let next = Snapshot::new(server.sources.clone(), at);
         assert_eq!(parsed, next.book().sources()[0].document().lexemes.as_ptr());

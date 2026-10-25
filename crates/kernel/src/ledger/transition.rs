@@ -9,7 +9,7 @@ fn allocate(allocator: &mut Option<Shares>, quantity: Money) -> Result<Option<Mo
         .transpose()
 }
 
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn move_inventory(
         &mut self,
         event: &Event,
@@ -64,6 +64,8 @@ impl Fold<'_> {
             ));
         }
         let payment = self
+            .state
+            .memory
             .payment
             .filter(|(_, source)| *source == event.source.reference())
             .map(|(id, _)| id);
@@ -88,7 +90,7 @@ impl Fold<'_> {
                     .value
                     .checked_sub(restored.0)
                     .ok_or_else(Fault::overflow)?;
-                let balance = self.run.positions[p]
+                let balance = self.state.run.positions[p]
                     .balance
                     .checked_sub(leaves)
                     .ok_or_else(Fault::overflow)?;
@@ -103,7 +105,7 @@ impl Fold<'_> {
                     .value
                     .checked_sub(restored.1)
                     .ok_or_else(Fault::overflow)?;
-                let balance = self.run.positions[p]
+                let balance = self.state.run.positions[p]
                     .balance
                     .checked_add(arrives)
                     .ok_or_else(Fault::overflow)?;
@@ -136,10 +138,10 @@ impl Fold<'_> {
             if source_debt {
                 self.observed_value(quantity, event)
             } else {
-                let available = if spender != Sym(0) || self.run.plain_cash(p) < Money::ZERO {
+                let available = if spender != Sym(0) || self.state.run.plain_cash(p) < Money::ZERO {
                     quantity.value
                 } else {
-                    self.run.positions[p].balance.max(Money::ZERO)
+                    self.state.run.positions[p].balance.max(Money::ZERO)
                 };
                 plan = self.relief(p, available.min(quantity.value), event, spender)?;
                 shortfall = quantity
@@ -147,7 +149,7 @@ impl Fold<'_> {
                     .checked_sub(plan.quantity)
                     .ok_or_else(Fault::overflow)?;
                 if shortfall > Money::ZERO && quantity.unit != self.book.base {
-                    self.run.diagnostics.push(Diagnostic::error(Code::Insufficient, event.location,
+                    self.state.run.diagnostics.push(Diagnostic::error(Code::Insufficient, event.location,
                         format!("{} does not hold {} {}; the missing {shortfall} remains as a negative plain balance",
                             self.book.text(from_place.label()), quantity.value, self.book.text(quantity.unit))));
                 }
@@ -179,18 +181,21 @@ impl Fold<'_> {
         // actual outgoing cash establishes cost; other disposals use proceeds.
         let gross_proceeds = if realizes {
             let observed = if purchase || exchange && event.exchange == ExchangeKind::Buy {
-                out.and_then(|quantity| self.run.convert(quantity, self.book.base, event.day))
+                out.and_then(|quantity| self.state.run.convert(quantity, self.book.base, event.day))
             } else {
                 incoming.and_then(|quantity| {
-                    self.run
+                    self.state
+                        .run
                         .convert(quantity, self.book.base, event.day)
                         .or_else(|| {
-                            out.and_then(|out| self.run.convert(out, self.book.base, event.day))
+                            out.and_then(|out| {
+                                self.state.run.convert(out, self.book.base, event.day)
+                            })
                         })
                 })
             };
             if observed.is_none() && amounts.complete().is_some() {
-                self.run.diagnostics.push(Diagnostic::error(
+                self.state.run.diagnostics.push(Diagnostic::error(
                     Code::MissingPrice,
                     event.location,
                     "realization needs a price in the reporting currency",
@@ -234,7 +239,7 @@ impl Fold<'_> {
         };
         let mut movement = Movement::with_amounts(
             amounts,
-            self.run.realizations.len(),
+            self.state.run.realizations.len(),
             crate::recognition::Fact::Posted(PostId(posting)),
         );
         if realizes {
@@ -269,7 +274,7 @@ impl Fold<'_> {
         }
         let resource = SourceRef::posting(posting)
             .map_err(|code| Fault::new(code, "posting source exceeds compact domain"))?;
-        let issued_first = self.run.claims.len();
+        let issued_first = self.state.run.claims.len();
         if let Some((p, quantity, leaves, balance)) = departure {
             if source_debt {
                 if event.reversal || !from_place.is_claim(self.book) {
@@ -303,12 +308,12 @@ impl Fold<'_> {
                 self.rebase(p, basis, event)?;
             }
             self.save_position(p);
-            self.run.positions[p].balance = balance;
+            self.state.run.positions[p].balance = balance;
             self.record(p, event.day, HistoryOrigin::Posting(posting));
         }
         if let Some((p, quantity, balance)) = arrival {
             self.save_position(p);
-            self.run.positions[p].balance = balance;
+            self.state.run.positions[p].balance = balance;
             if destination_debt && quantity.value > Money::ZERO {
                 let paid = self.relief(p, quantity.value, event, Sym(0))?;
                 self.consume_motion(p, &paid, event.day, posting)?;
@@ -317,18 +322,18 @@ impl Fold<'_> {
                     .checked_sub(paid.quantity)
                     .ok_or_else(Fault::overflow)?;
                 if !excess.is_zero() {
-                    self.run.parcels.push(
-                        &mut self.run.positions,
+                    self.state.run.parcels.push(
+                        &mut self.state.run.positions,
                         Lot {
                             basis: Money::ZERO,
                             ..Lot::cash(p.try_into().map_err(|_| Fault::overflow())?, excess)
                         },
-                        &mut self.undo,
+                        &mut self.state.memory.undo,
                     )?;
                 }
             }
             if !destination_debt && quantity.value > Money::ZERO {
-                let mut deliver = if self.run.plain_cash(p) < Money::ZERO {
+                let mut deliver = if self.state.run.plain_cash(p) < Money::ZERO {
                     quantity.value
                 } else {
                     quantity.value.min(balance.max(Money::ZERO))
@@ -522,9 +527,9 @@ impl Fold<'_> {
         )?;
         row.basis = basis.unwrap_or(Money::ZERO);
         row.gain = movement.gain.unwrap_or(Money::ZERO);
-        if self.run.claims.len() > issued_first {
+        if self.state.run.claims.len() > issued_first {
             row.cause = PostingCause::Issued(ClaimIssue {
-                claims: ClaimRange::new(issued_first, self.run.claims.len())?,
+                claims: ClaimRange::new(issued_first, self.state.run.claims.len())?,
                 payment,
                 course: if event.reversal {
                     Course::Back

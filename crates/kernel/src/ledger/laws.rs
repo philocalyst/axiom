@@ -411,7 +411,7 @@ enum Evaluation {
     Commit,
     Probe,
 }
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn deadline_day(
         &self,
         binding: Binding,
@@ -434,15 +434,10 @@ impl Fold<'_> {
         };
         let mut frame = RuleFrame::new(binding, input, None);
         frame.phase = ReadPhase::Deadline;
-        match self.book.expression(expression).evaluate(&Context::new(
-            self.book,
-            &self.run,
-            None,
-            &event,
-            &frame,
-            &[],
-            None,
-        ))? {
+        match self.book.expression(expression).evaluate(
+            &Context::new(self.book, &self.state.run, None, &event, &frame, &[], None)
+                .controlled(self.control),
+        )? {
             Value::Date(day) => Ok(day),
             _ => Err(expr::Error::Type(
                 "a deadline expression must produce a date",
@@ -454,8 +449,14 @@ impl Fold<'_> {
         expression: ExprId,
         event: &Event,
     ) -> Result<Quantity, Fault> {
-        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), event)
-            .origin(self.temporal_origin());
+        let context = Context::at(
+            self.book,
+            &self.state.run,
+            self.state.memory.purpose.as_ref(),
+            event,
+        )
+        .controlled(self.control)
+        .origin(self.temporal_origin());
 
         self.book
             .expression(expression)
@@ -480,8 +481,14 @@ impl Fold<'_> {
     ) -> Result<Quantity, crate::flow::Error> {
         let mut due = event.clone();
         due.day = reading.due;
-        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), &due)
-            .origin(self.temporal_origin());
+        let context = Context::at(
+            self.book,
+            &self.state.run,
+            self.state.memory.purpose.as_ref(),
+            &due,
+        )
+        .controlled(self.control)
+        .origin(self.temporal_origin());
 
         let contract = self.book.stream_contract(reading.stream);
         let input = InputContext {
@@ -511,7 +518,7 @@ impl Fold<'_> {
     ) -> Result<(), Fault> {
         let occurrence = Occurrence {
             holding: stream.header.holding,
-            supplied: supplied_from..self.run.postings.len(),
+            supplied: supplied_from..self.state.run.postings.len(),
         };
         self.fire(
             event,
@@ -545,8 +552,8 @@ impl Fold<'_> {
     pub(super) fn permits_spend(&mut self, subject: Sym, event: &Event) -> Result<bool, Fault> {
         let book = self.book;
         let bindings = book.governance.places.get(&(Trigger::Spend, subject));
-        let mut locals = std::mem::take(&mut self.machine.locals);
-        let mut made = std::mem::take(&mut self.machine.made);
+        let mut locals = std::mem::take(&mut self.state.memory.machine.locals);
+        let mut made = std::mem::take(&mut self.state.memory.machine.made);
         let mark = self.checkpoint();
         let result = (|| {
             for &binding in bindings
@@ -577,10 +584,11 @@ impl Fold<'_> {
                     Evaluation::Probe,
                 )?;
             }
-            Ok(!self.run.diagnostics[mark.diagnostics..]
+            Ok(!self.state.run.diagnostics[mark.diagnostics..]
                 .iter()
                 .any(|diagnostic| diagnostic.severity == Severity::Error)
                 && !self
+                    .state
                     .run
                     .effects
                     .since(mark.effects)
@@ -589,8 +597,8 @@ impl Fold<'_> {
         self.rollback(mark);
         locals.clear();
         made.clear();
-        self.machine.locals = locals;
-        self.machine.made = made;
+        self.state.memory.machine.locals = locals;
+        self.state.memory.machine.made = made;
         result
     }
     /// A law finishes before its cause's derived flows post. A flush barrier
@@ -605,7 +613,7 @@ impl Fold<'_> {
         if self.book.rules.is_empty() {
             return Ok(());
         }
-        let mut machine = std::mem::take(&mut self.machine);
+        let mut machine = std::mem::take(&mut self.state.memory.machine);
         machine.events.push(MachineEvent {
             event: event.clone(),
             parent: None,
@@ -685,14 +693,11 @@ impl Fold<'_> {
                 if self.book.is_asset(binding.subject) {
                     if self.asset_parcel(binding.subject).is_ok() {
                         for (index, part) in
-                            self.run
-                                .asset_parts
-                                .iter()
-                                .enumerate()
-                                .rev()
-                                .filter(|(_, part)| {
+                            self.state.run.asset_parts.iter().enumerate().rev().filter(
+                                |(_, part)| {
                                     part.asset == binding.subject && part.recorded <= event.day
-                                })
+                                },
+                            )
                         {
                             let mut hash = blake3::Hasher::new();
                             hash.update(&event.anchor.0);
@@ -715,6 +720,9 @@ impl Fold<'_> {
         }
         let result = (|| {
             while let Some(task) = machine.tasks.pop() {
+                if self.control.cancelled() {
+                    break;
+                }
                 match task {
                     RuleTask::Law(frame) => {
                         let parent = frame.input.event;
@@ -743,7 +751,7 @@ impl Fold<'_> {
                                 ancestor = machine.events[lineage.parent()].parent;
                             }
                             if cycle || frame.input.depth >= 8 {
-                                self.run.diagnostics.push(Diagnostic::error(Code::Cycle, derived.location,
+                                self.state.run.diagnostics.push(Diagnostic::error(Code::Cycle, derived.location,
                                     "derived flow lineage repeats a law or exceeds eight generations"));
                                 continue;
                             }
@@ -807,7 +815,7 @@ impl Fold<'_> {
         machine.made.clear();
         machine.fresh.clear();
         machine.before.clear();
-        self.machine = machine;
+        self.state.memory.machine = machine;
         self.sample_watches(event.day);
         result
     }
@@ -825,7 +833,7 @@ impl Fold<'_> {
         } = movement.quantities;
         let ends = movement
             .fact
-            .places(&self.run)
+            .places(&self.state.run)
             .unwrap_or((Place::Account(event.from), Place::Account(event.to)));
         let input = Occasion {
             at: OccasionAt::Other,
@@ -848,7 +856,7 @@ impl Fold<'_> {
         ] {
             if trigger == Trigger::Gain {
                 for realized in movement.realizations.clone().rev() {
-                    let slice = &self.run.realizations[realized];
+                    let slice = &self.state.run.realizations[realized];
                     self.queue_trigger(
                         tasks,
                         event,
@@ -902,10 +910,16 @@ impl Fold<'_> {
                     },
                     trigger,
                 );
-                if trigger == Trigger::Post && movement.fact.has_purpose(self.book, &self.run) {
+                if trigger == Trigger::Post && movement.fact.has_purpose(self.book, &self.state.run)
+                {
                     let mut pieces = crate::recognition::Pieces::new();
-                    crate::recognition::project(self.book, &self.run, movement.fact, &mut pieces)
-                        .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
+                    crate::recognition::project(
+                        self.book,
+                        &self.state.run,
+                        movement.fact,
+                        &mut pieces,
+                    )
+                    .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
                     crate::recognition::coalesce_occasions(&mut pieces)
                         .map_err(|code| Fault::new(code, "purpose recognition failed"))?;
                     for piece in pieces {
@@ -913,7 +927,7 @@ impl Fold<'_> {
                         // Write-offs have no physical movement and enter through
                         // their separate fact, never this posting boundary.
                         let projected = Occasion {
-                            amount: piece.occasion_amount(&self.run),
+                            amount: piece.occasion_amount(&self.state.run),
                             at: OccasionAt::Purpose(Focus {
                                 purpose: piece.purpose,
                                 object: piece.object,
@@ -954,7 +968,7 @@ impl Fold<'_> {
     ) {
         let book = self.book;
         let from = input.realized.map_or(from, |index| {
-            Place::Account(self.run.realizations[index].from)
+            Place::Account(self.state.run.realizations[index].from)
         });
         let endpoints = match trigger {
             Trigger::In => [Some(to), None],
@@ -1069,6 +1083,7 @@ impl Fold<'_> {
         } = read;
         let before = before.filter(|_| frame.phase == ReadPhase::InventoryBefore);
         let book = self.book;
+        let control = self.control;
         let rule = &book.rules[frame.binding.rule];
         let (gain, subject) = (frame.input.gain, frame.binding.subject);
         locals.clear();
@@ -1078,8 +1093,10 @@ impl Fold<'_> {
         let origin = self.temporal_origin();
         // Every expression in one program observes the same component input.
         // Earlier programs have already committed their consumption.
-        let asset_part = frame.asset_part.map(|index| self.run.asset_parts[index]);
-        let before = before.map(|mark| inventory::Before::new(mark, &self.undo));
+        let asset_part = frame
+            .asset_part
+            .map(|index| self.state.run.asset_parts[index]);
+        let before = before.map(|mark| inventory::Before::new(mark, &self.state.memory.undo));
         let evaluate = |id: &ExprId,
                         locals: &[(Sym, Value)],
                         run: &Run,
@@ -1089,6 +1106,7 @@ impl Fold<'_> {
                         step: usize| {
             let context =
                 Context::new(book, run, totals, event, frame, locals, asset_part.as_ref())
+                    .controlled(control)
                     .inventory(inventory::Read {
                         run,
                         undo,
@@ -1101,13 +1119,16 @@ impl Fold<'_> {
         };
         if let Some(read) = captured {
             for &(step, prefix) in &read.guards {
+                if self.control.cancelled() {
+                    return Ok(());
+                }
                 let Instruction::When { test, unless } = rule.steps[step].kind else {
                     unreachable!()
                 };
                 let context = Context::new(
                     book,
-                    &self.run,
-                    self.purpose.as_ref(),
+                    &self.state.run,
+                    self.state.memory.purpose.as_ref(),
                     event,
                     frame,
                     &[],
@@ -1115,7 +1136,8 @@ impl Fold<'_> {
                 )
                 .motion(motion)
                 .origin(origin)
-                .history(self.watches.as_ref(), Some(test), step);
+                .history(self.state.memory.watches.as_ref(), Some(test), step)
+                .controlled(self.control);
                 let context = Context {
                     captured: Some(crate::watch::Captured::Values(&read.locals()[..prefix])),
                     checking: Some(CheckRead {
@@ -1147,7 +1169,10 @@ impl Fold<'_> {
             _ => unreachable!(),
         });
         while next < end {
-            self.sample_watches_read(event.day, before.as_ref(), &self.undo);
+            if self.control.cancelled() {
+                return Ok(());
+            }
+            self.sample_watches_read(event.day, before.as_ref(), &self.state.memory.undo);
             let step = next;
             next += 1;
             let instruction = &rule.steps[step];
@@ -1162,21 +1187,26 @@ impl Fold<'_> {
                 let reads = WindowReads::default();
                 let context = Context::new(
                     book,
-                    &self.run,
-                    self.purpose.as_ref(),
+                    &self.state.run,
+                    self.state.memory.purpose.as_ref(),
                     event,
                     frame,
                     locals,
                     asset_part.as_ref(),
                 )
+                .controlled(control)
                 .inventory(inventory::Read {
-                    run: &self.run,
-                    undo: &self.undo,
+                    run: &self.state.run,
+                    undo: &self.state.memory.undo,
                     before: before.as_ref(),
                 })
                 .motion(motion)
                 .origin(origin)
-                .history(self.watches.as_ref(), test.expression(), step);
+                .history(
+                    self.state.memory.watches.as_ref(),
+                    test.expression(),
+                    step,
+                );
                 let context = Context {
                     checking: test.expression().map(|_| CheckRead {
                         state: &reads,
@@ -1184,7 +1214,10 @@ impl Fold<'_> {
                     }),
                     ..context
                 };
-                match context.check(test, self.agenda.budget_start(frame.binding.rule)) {
+                match context.check(
+                    test,
+                    self.state.memory.agenda.budget_start(frame.binding.rule),
+                ) {
                     Ok(read) => {
                         let read_period = reads
                             .borrow()
@@ -1239,16 +1272,17 @@ impl Fold<'_> {
                         {
                             let context = Context::new(
                                 book,
-                                &self.run,
-                                self.purpose.as_ref(),
+                                &self.state.run,
+                                self.state.memory.purpose.as_ref(),
                                 event,
                                 frame,
                                 locals,
                                 asset_part.as_ref(),
                             )
+                            .controlled(control)
                             .inventory(inventory::Read {
-                                run: &self.run,
-                                undo: &self.undo,
+                                run: &self.state.run,
+                                undo: &self.state.memory.undo,
                                 before: before.as_ref(),
                             })
                             .motion(motion)
@@ -1256,7 +1290,7 @@ impl Fold<'_> {
                             let (from, until) = if let Predicate::Budget(index) = test {
                                 book.budgets[index as usize]
                                     .segment(
-                                        self.agenda.budget_start(frame.binding.rule),
+                                        self.state.memory.agenda.budget_start(frame.binding.rule),
                                         context.budget_day(&book.budgets[index as usize]),
                                     )
                                     .unwrap()
@@ -1270,7 +1304,7 @@ impl Fold<'_> {
                                 )
                             };
                             let key = (frame.binding.rule, step, subject, from);
-                            let previous = self.run.limits.get(&key).copied();
+                            let previous = self.state.run.limits.get(&key).copied();
                             already_reported = previous.is_some_and(|read| read.reported);
                             let value = LimitRead {
                                 reported: already_reported || native_budget && !read.passes,
@@ -1279,8 +1313,8 @@ impl Fold<'_> {
                                 until,
                                 comparison,
                             };
-                            let previous = self.run.limits.insert(key, value);
-                            self.undo.push(Undo::Limit(key, previous));
+                            let previous = self.state.run.limits.insert(key, value);
+                            self.state.memory.undo.push(Undo::Limit(key, previous));
                         }
                         if read.passes
                             || native_budget && already_reported
@@ -1339,9 +1373,12 @@ impl Fold<'_> {
                             diagnostic = diagnostic.warning();
                         }
                         if diagnostic.severity == Severity::Error {
-                            self.blocked.get_or_insert(self.run.diagnostics.len());
+                            self.state
+                                .memory
+                                .blocked
+                                .get_or_insert(self.state.run.diagnostics.len());
                         }
-                        self.run.diagnostics.push(diagnostic);
+                        self.state.run.diagnostics.push(diagnostic);
                     }
                     Err(error) => {
                         next = otherwise.end;
@@ -1354,21 +1391,25 @@ impl Fold<'_> {
                 Instruction::When { test, unless } => {
                     let context = Context::new(
                         book,
-                        &self.run,
-                        self.purpose.as_ref(),
+                        &self.state.run,
+                        self.state.memory.purpose.as_ref(),
                         event,
                         frame,
                         locals,
                         asset_part.as_ref(),
                     )
                     .inventory(inventory::Read {
-                        run: &self.run,
-                        undo: &self.undo,
+                        run: &self.state.run,
+                        undo: &self.state.memory.undo,
                         before: before.as_ref(),
                     })
                     .motion(motion)
                     .origin(origin)
-                    .history(self.watches.as_ref(), Some(*test), step);
+                    .history(
+                        self.state.memory.watches.as_ref(),
+                        Some(*test),
+                        step,
+                    );
                     let context = Context {
                         checking: Some(CheckRead {
                             state: &guard_reads,
@@ -1395,27 +1436,28 @@ impl Fold<'_> {
                     match evaluate(
                         expression,
                         locals,
-                        &self.run,
-                        self.purpose.as_ref(),
-                        &self.undo,
-                        self.watches.as_ref(),
+                        &self.state.run,
+                        self.state.memory.purpose.as_ref(),
+                        &self.state.memory.undo,
+                        self.state.memory.watches.as_ref(),
                         step,
                     ) {
                         Ok(value) => {
                             locals.push((*name, value));
-                            if let Some(history) = &self.watches {
+                            if let Some(history) = &self.state.memory.watches {
                                 let local = crate::watch::Local {
                                     rule: frame.binding.rule,
                                     subject,
                                     owner: Context::new(
                                         book,
-                                        &self.run,
-                                        self.purpose.as_ref(),
+                                        &self.state.run,
+                                        self.state.memory.purpose.as_ref(),
                                         event,
                                         frame,
                                         locals,
                                         asset_part.as_ref(),
                                     )
+                                    .controlled(control)
                                     .owner(),
                                     step,
                                 };
@@ -1428,7 +1470,11 @@ impl Fold<'_> {
                                     );
                                 }
                             }
-                            self.sample_watches_read(event.day, before.as_ref(), &self.undo);
+                            self.sample_watches_read(
+                                event.day,
+                                before.as_ref(),
+                                &self.state.memory.undo,
+                            );
                         }
                         Err(error) => {
                             self.rule_error(rule, error);
@@ -1443,10 +1489,10 @@ impl Fold<'_> {
                     match evaluate(
                         expression,
                         locals,
-                        &self.run,
-                        self.purpose.as_ref(),
-                        &self.undo,
-                        self.watches.as_ref(),
+                        &self.state.run,
+                        self.state.memory.purpose.as_ref(),
+                        &self.state.memory.undo,
+                        self.state.memory.watches.as_ref(),
                         step,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
@@ -1459,7 +1505,7 @@ impl Fold<'_> {
                                 self.count(frame, event, step, *name, Quantity::new(value, unit))
                             {
                                 self.rollback(mark);
-                                self.run.diagnostics.push(Diagnostic::error(
+                                self.state.run.diagnostics.push(Diagnostic::error(
                                     fault.code,
                                     rule.location,
                                     fault.message,
@@ -1478,10 +1524,10 @@ impl Fold<'_> {
                 } => match evaluate(
                     expression,
                     locals,
-                    &self.run,
-                    self.purpose.as_ref(),
-                    &self.undo,
-                    self.watches.as_ref(),
+                    &self.state.run,
+                    self.state.memory.purpose.as_ref(),
+                    &self.state.memory.undo,
+                    self.state.memory.watches.as_ref(),
                     step,
                 )
                 .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
@@ -1503,10 +1549,10 @@ impl Fold<'_> {
                                 match evaluate(
                                     text,
                                     locals,
-                                    &self.run,
-                                    self.purpose.as_ref(),
-                                    &self.undo,
-                                    self.watches.as_ref(),
+                                    &self.state.run,
+                                    self.state.memory.purpose.as_ref(),
+                                    &self.state.memory.undo,
+                                    self.state.memory.watches.as_ref(),
                                     step,
                                 ) {
                                     Ok(Value::Date(day)) => day,
@@ -1546,7 +1592,7 @@ impl Fold<'_> {
                             );
                             note.severity = Severity::Information;
                             note.related.push(instruction.location);
-                            self.run.diagnostics.push(note);
+                            self.state.run.diagnostics.push(note);
                             if event.waived && evaluation == Evaluation::Commit {
                                 continue;
                             }
@@ -1567,7 +1613,7 @@ impl Fold<'_> {
                             .input
                             .covers(event)
                             .map_or(event.day, |window| window.0);
-                        self.run.effects.push(Effect {
+                        self.state.run.effects.push(Effect {
                             anchor,
                             cause: Some(frame.input.anchor),
                             day: recognized,
@@ -1596,22 +1642,23 @@ impl Fold<'_> {
                     let derived = {
                         let context = Context::new(
                             book,
-                            &self.run,
-                            self.purpose.as_ref(),
+                            &self.state.run,
+                            self.state.memory.purpose.as_ref(),
                             event,
                             frame,
                             locals,
                             asset_part.as_ref(),
                         )
+                        .controlled(control)
                         .inventory(inventory::Read {
-                            run: &self.run,
-                            undo: &self.undo,
+                            run: &self.state.run,
+                            undo: &self.state.memory.undo,
                             before: before.as_ref(),
                         })
                         .motion(motion)
                         .origin(origin)
                         .history(
-                            self.watches.as_ref(),
+                            self.state.memory.watches.as_ref(),
                             Some(flow.amount),
                             step,
                         );
@@ -1671,10 +1718,10 @@ impl Fold<'_> {
                     match evaluate(
                         expression,
                         locals,
-                        &self.run,
-                        self.purpose.as_ref(),
-                        &self.undo,
-                        self.watches.as_ref(),
+                        &self.state.run,
+                        self.state.memory.purpose.as_ref(),
+                        &self.state.memory.undo,
+                        self.state.memory.watches.as_ref(),
                         step,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
@@ -1690,7 +1737,7 @@ impl Fold<'_> {
                                     event.day,
                                     frame.input.anchor,
                                 ) {
-                                    self.run.diagnostics.push(Diagnostic::error(
+                                    self.state.run.diagnostics.push(Diagnostic::error(
                                         fault.code,
                                         instruction.location,
                                         fault.message,
@@ -1717,19 +1764,19 @@ impl Fold<'_> {
                         let amount = evaluate(
                             expression,
                             locals,
-                            &self.run,
-                            self.purpose.as_ref(),
-                            &self.undo,
-                            self.watches.as_ref(),
+                            &self.state.run,
+                            self.state.memory.purpose.as_ref(),
+                            &self.state.memory.undo,
+                            self.state.memory.watches.as_ref(),
                             step,
                         )?;
                         let Value::Unit(unit, _) = evaluate(
                             unit,
                             locals,
-                            &self.run,
-                            self.purpose.as_ref(),
-                            &self.undo,
-                            self.watches.as_ref(),
+                            &self.state.run,
+                            self.state.memory.purpose.as_ref(),
+                            &self.state.memory.undo,
+                            self.state.memory.watches.as_ref(),
                             step,
                         )?
                         else {
@@ -1760,7 +1807,7 @@ impl Fold<'_> {
                                 },
                             ) {
                                 self.rollback(mark);
-                                self.run.diagnostics.push(Diagnostic::error(
+                                self.state.run.diagnostics.push(Diagnostic::error(
                                     fault.code,
                                     instruction.location,
                                     fault.message,
@@ -1800,8 +1847,8 @@ impl Fold<'_> {
         } else {
             let context = Context::new(
                 self.book,
-                &self.run,
-                self.purpose.as_ref(),
+                &self.state.run,
+                self.state.memory.purpose.as_ref(),
                 event,
                 frame,
                 locals,
@@ -1828,7 +1875,7 @@ impl Fold<'_> {
                 step,
                 locals: (!locals.is_empty()).then(|| Arc::from(locals)),
                 owner: frame.input.owner(self.book, event, frame.binding.subject),
-                order: self.agenda.reach_order,
+                order: self.state.memory.agenda.reach_order,
                 signature: inputs.as_ref().map(|_| 0),
                 inputs,
                 period,
@@ -1851,35 +1898,45 @@ impl Fold<'_> {
             owner: read.owner,
             order: read.order,
         };
-        if let Some(key) = self.agenda.equivalent_check(key, &read) {
-            let previous = &self.agenda.reaching[&key];
+        if let Some(key) = self.state.memory.agenda.equivalent_check(key, &read) {
+            let previous = &self.state.memory.agenda.reaching[&key];
             let reporting = previous.reporting.merge(read.reporting);
             if reporting != previous.reporting {
                 let merged = Subscription {
                     reporting,
                     ..(**previous).clone()
                 };
-                let previous = self.agenda.replace_check(key, Some(Arc::new(merged)));
-                self.undo.push(Undo::Reach(key, previous));
+                let previous = self
+                    .state
+                    .memory
+                    .agenda
+                    .replace_check(key, Some(Arc::new(merged)));
+                self.state.memory.undo.push(Undo::Reach(key, previous));
             }
             return;
         }
-        if read.order == self.agenda.reach_order {
-            self.agenda.reach_order = self
+        if read.order == self.state.memory.agenda.reach_order {
+            self.state.memory.agenda.reach_order = self
+                .state
+                .memory
                 .agenda
                 .reach_order
                 .checked_add(1)
                 .expect("check subscription identity");
         }
-        let previous = self.agenda.replace_check(key, Some(Arc::new(read)));
-        self.undo.push(Undo::Reach(key, previous));
+        let previous = self
+            .state
+            .memory
+            .agenda
+            .replace_check(key, Some(Arc::new(read)));
+        self.state.memory.undo.push(Undo::Reach(key, previous));
     }
     fn next_check(&self, reads: &[WindowRead], after: Day, cut: Option<Day>) -> Option<Day> {
-        let support = self.purpose.as_ref().and_then(|totals| {
+        let support = self.state.memory.purpose.as_ref().and_then(|totals| {
             reads
                 .iter()
                 .filter_map(|read| {
-                    totals.next_window(self.book, &self.run, read.window, read.period, after)
+                    totals.next_window(self.book, &self.state.run, read.window, read.period, after)
                 })
                 .min()
         });
@@ -1900,7 +1957,7 @@ impl Fold<'_> {
         self.fire(&event, read.frame.input.gain, Selection::Reached(read))
     }
     fn rule_error(&mut self, rule: &Rule, error: expr::Error) {
-        self.run.diagnostics.push(Diagnostic::error(
+        self.state.run.diagnostics.push(Diagnostic::error(
             match error {
                 expr::Error::UnknownAmount(_) => Code::Inference,
                 expr::Error::ExpectedKind => Code::WrongKind,
@@ -1991,7 +2048,7 @@ impl Fold<'_> {
             hash.update(&year.to_le_bytes());
             let mut anchor = Anchor::default();
             anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-            self.run.effects.push(Effect {
+            self.state.run.effects.push(Effect {
                 anchor,
                 cause: Some(frame.input.anchor),
                 day: from.max(first),
@@ -2013,13 +2070,13 @@ impl Fold<'_> {
         Ok(())
     }
     fn add_tally(&mut self, key: TallyKey, value: Money) -> Result<(), Fault> {
-        let previous = self.run.tallies.get(&key).copied();
+        let previous = self.state.run.tallies.get(&key).copied();
         let next = previous
             .unwrap_or_default()
             .checked_add(value)
             .ok_or_else(Fault::overflow)?;
-        self.undo.push(Undo::Tally(key, previous));
-        self.run.tallies.insert(key, next);
+        self.state.memory.undo.push(Undo::Tally(key, previous));
+        self.state.run.tallies.insert(key, next);
         Ok(())
     }
 }
@@ -2062,7 +2119,8 @@ struct BudgetFrame {
     purpose: Sym,
     scope: Sym,
 }
-struct Context<'a> {
+struct Context<'a, C: axiom_syntax::Control + Copy = axiom_syntax::Never> {
+    control: C,
     book: &'a Book,
     run: &'a Run,
     totals: Option<&'a purpose::Totals>,
@@ -2089,6 +2147,7 @@ impl<'a> Context<'a> {
         event: &'a Event,
     ) -> Self {
         Self {
+            control: axiom_syntax::Never,
             book,
             run,
             totals,
@@ -2130,6 +2189,30 @@ impl<'a> Context<'a> {
                 .as_deref()
                 .map(|read| crate::watch::Captured::Values(read.locals())),
             ..Self::at(book, run, totals, event)
+        }
+    }
+}
+impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
+    fn controlled<D: axiom_syntax::Control + Copy>(self, control: D) -> Context<'a, D> {
+        Context {
+            control,
+            checking: self.checking,
+            book: self.book,
+            run: self.run,
+            totals: self.totals,
+            inventory: self.inventory,
+            motion: self.motion,
+            asset_part: self.asset_part,
+            event: self.event,
+            frame: self.frame,
+            read: self.read,
+            locals: self.locals,
+            depth: self.depth,
+            history: self.history,
+            expression: self.expression,
+            historical_owner: self.historical_owner,
+            captured: self.captured,
+            read_start: self.read_start,
         }
     }
     fn history(
@@ -3312,7 +3395,10 @@ impl<'a> Context<'a> {
         Ok(self.amount(sum, self.book.base))
     }
 }
-impl Environment for Context<'_> {
+impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
+    fn cancelled(&self) -> bool {
+        self.control.cancelled()
+    }
     fn next_change(&self, text: &str, role: expr::NameRole, after: Day) -> Option<Day> {
         self.enter().ok()?;
         let next = self.next_name_change(text, role, after);
@@ -3784,12 +3870,15 @@ fn binding_owner(book: &Book, event: &Event, subject: Sym) -> Sym {
     }
 }
 
-struct InputContext<'a, 'b> {
-    inner: Context<'a>,
+struct InputContext<'a, 'b, C: axiom_syntax::Control + Copy = axiom_syntax::Never> {
+    inner: Context<'a, C>,
     bindings: &'a [InputBinding],
     reading: OccurrenceReading<'b>,
 }
-impl Environment for InputContext<'_, '_> {
+impl<C: axiom_syntax::Control + Copy> Environment for InputContext<'_, '_, C> {
+    fn cancelled(&self) -> bool {
+        self.inner.cancelled()
+    }
     fn bound(&self, node: u32) -> Option<Result<Value, expr::Error>> {
         let i = self.bindings.binary_search_by_key(&node, |b| b.node).ok()?;
         let binding = self.bindings[i];
@@ -3861,25 +3950,33 @@ impl Environment for InputContext<'_, '_> {
     }
 }
 
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     fn temporal_origin(&self) -> Option<Day> {
         self.selected
             .iter()
             .next()
             .map(|event| event.day)
             .into_iter()
-            .chain(self.run.observation_start(self.book))
-            .chain(self.changes.first().map(|change| change.step.day))
-            .chain(self.agenda.observation_start)
+            .chain(self.state.run.observation_start(self.book))
+            .chain(
+                self.state
+                    .memory
+                    .changes
+                    .first()
+                    .map(|change| change.step.day),
+            )
+            .chain(self.state.memory.agenda.observation_start)
             .min()
     }
     /// Borrow the same AST roots and financial state used by actual law calls.
     /// Only actual Let outcomes are retained; initializers are never replayed.
     pub(super) fn sample_watches(&self, day: Day) {
-        self.sample_watches_read(day, None, &self.undo);
+        self.sample_watches_read(day, None, &self.state.memory.undo);
     }
     fn sample_watches_read(&self, day: Day, before: Option<&inventory::Before>, undo: &[Undo]) {
-        let Some(history) = &self.watches else { return };
+        let Some(history) = &self.state.memory.watches else {
+            return;
+        };
         self.watch_frames(day, before, undo, |column, part, read, context| {
             let value = read.evaluate(context);
             history
@@ -3893,11 +3990,16 @@ impl Fold<'_> {
     }
     fn next_watch_change(&self, after: Day) -> Option<Day> {
         let mut next = None;
-        self.watch_frames(after, None, &self.undo, |_, _, read, context| {
-            if let Some(day) = read.next_change(context, after) {
-                next = Some(next.map_or(day, |previous: Day| previous.min(day)));
-            }
-        });
+        self.watch_frames(
+            after,
+            None,
+            &self.state.memory.undo,
+            |_, _, read, context| {
+                if let Some(day) = read.next_change(context, after) {
+                    next = Some(next.map_or(day, |previous: Day| previous.min(day)));
+                }
+            },
+        );
         next
     }
     fn watch_frames(
@@ -3905,10 +4007,15 @@ impl Fold<'_> {
         day: Day,
         before: Option<&inventory::Before>,
         undo: &[Undo],
-        mut visit: impl FnMut(usize, Option<usize>, expr::TemporalRead<'_>, &Context<'_>),
+        mut visit: impl FnMut(usize, Option<usize>, expr::TemporalRead<'_>, &Context<'_, C>),
     ) {
-        let Some(history) = &self.watches else { return };
+        let Some(history) = &self.state.memory.watches else {
+            return;
+        };
         for (column, query) in history.plan.queries.iter().enumerate() {
+            if self.control.cancelled() {
+                return;
+            }
             let site = query.site;
             let Ok(program) = self.book.expression(site.expression).program() else {
                 continue;
@@ -3933,17 +4040,18 @@ impl Fold<'_> {
                 frame.asset_part = part;
                 let mut context = Context::new(
                     self.book,
-                    &self.run,
-                    self.purpose.as_ref(),
+                    &self.state.run,
+                    self.state.memory.purpose.as_ref(),
                     &event,
                     &frame,
                     &[],
-                    part.map(|index| &self.run.asset_parts[index]),
+                    part.map(|index| &self.state.run.asset_parts[index]),
                 )
+                .controlled(self.control)
                 .origin(self.temporal_origin())
                 .history(Some(history), Some(site.expression), site.step)
                 .inventory(inventory::Read {
-                    run: &self.run,
+                    run: &self.state.run,
                     undo,
                     before,
                 });
@@ -3957,12 +4065,16 @@ impl Fold<'_> {
             };
             if self.book.is_asset(site.subject) {
                 for (index, _) in self
+                    .state
                     .run
                     .asset_parts
                     .iter()
                     .enumerate()
                     .filter(|(_, part)| part.asset == site.subject && part.recorded <= day)
                 {
+                    if self.control.cancelled() {
+                        return;
+                    }
                     sample(Some(index));
                 }
             } else {
@@ -3972,7 +4084,9 @@ impl Fold<'_> {
     }
 
     pub(super) fn sample_watches_through(&self, through: Day) {
-        let Some(history) = &self.watches else { return };
+        let Some(history) = &self.state.memory.watches else {
+            return;
+        };
         let previous = history.state.lock().unwrap().through;
         let mut cursor = previous.unwrap_or_else(|| {
             history
@@ -3988,6 +4102,9 @@ impl Fold<'_> {
             self.sample_watches(cursor);
         }
         loop {
+            if self.control.cancelled() {
+                return;
+            }
             let clock = history.plan.clocks.next(cursor);
             let date = history.plan.dates.iter().copied().find(|&day| day > cursor);
             let next = clock
@@ -4023,19 +4140,28 @@ mod subscription_phase_tests {
         let book = crate::compile(vec![Source::new("book.ax", source)]);
         let at = Day::ymd(2026, 1, 31).unwrap();
         let start = Day::ymd(2026, 1, 2).unwrap();
-        let (mut fold, _) = prepare(
+        let (mut fold, _) = prepare_controlled(
             &book,
             crate::ledger::EventSelection::all(&book),
             at,
             &[],
             Some(start),
             true,
+            axiom_syntax::Never,
         );
         fold.advance_open(book.events.iter(), start, true, true, None);
         fold.advance_open(std::iter::empty::<&Event>(), at, true, true, None);
         let mark = fold.checkpoint();
         assert_eq!(
-            fold.watches.as_ref().unwrap().state.lock().unwrap().through,
+            fold.state
+                .memory
+                .watches
+                .as_ref()
+                .unwrap()
+                .state
+                .lock()
+                .unwrap()
+                .through,
             Some(start)
         );
         for quantity in [1, 20, 1] {
@@ -4046,14 +4172,19 @@ mod subscription_phase_tests {
             trial.anchor.0[0] ^= 1;
             let full = evaluate_events(&book, at, std::slice::from_ref(&trial), true);
             fold.advance(std::iter::once(&trial), at, true, true);
-            assert!(!fold.run.has_errors(), "{:?}", fold.run.diagnostics);
+            assert!(
+                !fold.state.run.has_errors(),
+                "{:?}",
+                fold.state.run.diagnostics
+            );
             for name in ["observed", "closed"] {
                 let name = book.names.get(name).unwrap();
-                assert_eq!(fold.run.counted(name, 2026), Some(Money::from(400)));
-                assert_eq!(fold.run.counted(name, 2026), full.counted(name, 2026));
+                assert_eq!(fold.state.run.counted(name, 2026), Some(Money::from(400)));
+                assert_eq!(fold.state.run.counted(name, 2026), full.counted(name, 2026));
             }
             let observed = book.names.get("observed").unwrap();
             let amounts: Vec<_> = fold
+                .state
                 .run
                 .effects
                 .iter()
@@ -4063,7 +4194,15 @@ mod subscription_phase_tests {
             assert_eq!(amounts, vec![Money::from(100), Money::from(300)]);
             fold.rollback(mark);
             assert_eq!(
-                fold.watches.as_ref().unwrap().state.lock().unwrap().through,
+                fold.state
+                    .memory
+                    .watches
+                    .as_ref()
+                    .unwrap()
+                    .state
+                    .lock()
+                    .unwrap()
+                    .through,
                 Some(start)
             );
         }

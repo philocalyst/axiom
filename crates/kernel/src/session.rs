@@ -4,6 +4,7 @@ use crate::{
     Anchor, Book, Code, Day, FileEdit, Run, Severity, Source, compile, evaluate,
     query::{Query, Table},
 };
+use axiom_syntax::Control;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -15,7 +16,7 @@ pub struct Snapshot {
     book: Book,
     at: Day,
     revision: String,
-    run: OnceLock<Run>,
+    run: OnceLock<crate::ledger::CachedExecution>,
 }
 impl Snapshot {
     pub const fn book(&self) -> &Book {
@@ -31,6 +32,16 @@ impl Snapshot {
         let book = compile(sources);
         Self::from_book(book, at)
     }
+    pub fn try_new(
+        sources: Vec<Source>,
+        at: Day,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Self, axiom_syntax::Cancelled> {
+        let control = axiom_syntax::Cancellation::new(cancelled);
+        let book = crate::compile::compile_controlled(sources, &control)?;
+        control.checkpoint()?;
+        Ok(Self::from_book(book, at))
+    }
     pub(crate) fn from_book(book: Book, at: Day) -> Self {
         let revision = book.revision();
         Self {
@@ -41,7 +52,74 @@ impl Snapshot {
         }
     }
     pub fn run(&self) -> &Run {
-        self.run.get_or_init(|| evaluate(&self.book, self.at))
+        self.run
+            .get_or_init(|| crate::ledger::CachedExecution::minimal(evaluate(&self.book, self.at)))
+            .run()
+    }
+    pub fn try_run(
+        &self,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<&Run, axiom_syntax::Cancelled> {
+        let control = axiom_syntax::Cancellation::new(cancelled);
+        self.run_controlled(&control)
+    }
+    pub(crate) fn run_controlled(
+        &self,
+        control: &impl axiom_syntax::Control,
+    ) -> Result<&Run, axiom_syntax::Cancelled> {
+        control.checkpoint()?;
+        if self.run.get().is_none() {
+            let run = crate::ledger::evaluate_controlled(&self.book, self.at, control)?;
+            control.checkpoint()?;
+            let _ = self.run.set(crate::ledger::CachedExecution::minimal(run));
+        }
+        Ok(self.run.get().unwrap().run())
+    }
+    /// Select prepared retention only when a projection is the first consumer.
+    /// A prior minimal Run stays valid and uses the existing cold fallback.
+    pub(crate) fn prepare_controlled(
+        &self,
+        control: &impl axiom_syntax::Control,
+    ) -> Result<(), axiom_syntax::Cancelled> {
+        control.checkpoint()?;
+        if self.run.get().is_none() {
+            let completed =
+                crate::ledger::Completed::controlled(&self.book, self.at, &self.revision, control)?;
+            control.checkpoint()?;
+            let _ = self
+                .run
+                .set(crate::ledger::CachedExecution::prepared(completed));
+        }
+        Ok(())
+    }
+    pub(crate) fn continuation<'a>(
+        &self,
+        start: Day,
+        at: Day,
+        additional: impl crate::ledger::EventProgram<'a>,
+        closed: bool,
+    ) -> crate::ledger::Continuation<'_> {
+        if let Some(completed) = self.run.get() {
+            return completed.continuation(
+                &self.book,
+                &self.revision,
+                start,
+                at,
+                additional,
+                closed,
+            );
+        }
+        if closed {
+            crate::ledger::Continuation::new(&self.book, start, at, additional)
+        } else {
+            crate::ledger::Continuation::capture(
+                crate::ledger::Selection::all(&self.book),
+                start,
+                at,
+                additional,
+                false,
+            )
+        }
     }
     pub fn query(&self, query: &Query) -> Table<'_> {
         crate::query::query(self, query)
@@ -333,5 +411,119 @@ mod lots_ordering_tests {
                 "{visible:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod execution_cache_tests {
+    use super::*;
+    use crate::{ledger::continuation_tests::checked, query::View};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    #[test]
+    fn cache_retention_follows_the_first_consumer_without_changing_available() {
+        let sources = || {
+            vec![Source::new(
+                "book.ax",
+                include_str!("../tests/fixtures/available-tax.ax"),
+            )]
+        };
+        let at = "2026-12-31".parse().unwrap();
+        let ordinary = Snapshot::new(sources(), at);
+        ordinary.run();
+        assert!(matches!(ordinary.run.get(),Some(cache) if !cache.retains_preparation()));
+        let prepared = Snapshot::new(sources(), at);
+        prepared.prepare_controlled(&axiom_syntax::Never).unwrap();
+        assert!(matches!(prepared.run.get(),Some(cache) if cache.retains_preparation()));
+        assert_eq!(
+            checked(ordinary.book(), ordinary.run()),
+            checked(prepared.book(), prepared.run())
+        );
+        let query = Query {
+            view: View::Available,
+            ..Query::default()
+        };
+        assert_eq!(
+            serde_json::to_value(ordinary.query(&query)).unwrap(),
+            serde_json::to_value(prepared.query(&query)).unwrap()
+        );
+        assert!(matches!(ordinary.run.get(),Some(cache) if !cache.retains_preparation()));
+        assert!(matches!(prepared.run.get(),Some(cache) if cache.retains_preparation()));
+    }
+    struct Quota {
+        seen: AtomicUsize,
+        stop: usize,
+    }
+    impl axiom_syntax::Control for Quota {
+        fn cancelled(&self) -> bool {
+            self.seen.fetch_add(1, Ordering::Relaxed) + 1 >= self.stop
+        }
+    }
+    #[test]
+    fn interrupted_preparation_never_publishes_partial_owned_execution() {
+        let mut text = String::from(
+            "base USD\naccount checking\nentity client\nopening 2026-01-01\n  checking 100 USD\n",
+        );
+        for _ in 0..400 {
+            text.push_str("2026-01-02 client -> checking 1 USD\n");
+        }
+        let source = Source::new("book.ax", text);
+        let at = "2026-01-31".parse().unwrap();
+        let reference = Snapshot::new(vec![source.clone()], at);
+        let count = Quota {
+            seen: AtomicUsize::new(0),
+            stop: usize::MAX,
+        };
+        reference.prepare_controlled(&count).unwrap();
+        let total = count.seen.load(Ordering::Relaxed);
+        assert!(total > 400);
+        for stop in [1, total / 2, total - 1] {
+            let snapshot = Snapshot::new(vec![source.clone()], at);
+            let control = Quota {
+                seen: AtomicUsize::new(0),
+                stop,
+            };
+            assert_eq!(
+                snapshot.prepare_controlled(&control),
+                Err(axiom_syntax::Cancelled)
+            );
+            assert!(snapshot.run.get().is_none());
+            assert_eq!(
+                checked(snapshot.book(), snapshot.run()),
+                checked(reference.book(), reference.run())
+            );
+            assert!(matches!(snapshot.run.get(),Some(cache) if !cache.retains_preparation()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn interrupted_started_run_never_populates_the_completed_cache() {
+        let source = format!(
+            "use std\naccount cash : bank\n{}",
+            "2026-01-01 cash <- client 1 USD\n".repeat(2_000)
+        );
+        let at = "2026-01-31".parse().unwrap();
+        let snapshot = Snapshot::new(vec![Source::new("book.ax", source.clone())], at);
+        let calls = AtomicUsize::new(0);
+        assert!(
+            snapshot
+                .try_run(&|| calls.fetch_add(1, Ordering::Relaxed) >= 256)
+                .is_err()
+        );
+        assert!(calls.load(Ordering::Relaxed) > 256);
+        assert!(snapshot.run.get().is_none());
+        let run = snapshot.run();
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        let reference = Snapshot::new(vec![Source::new("book.ax", source)], at);
+        assert_eq!(
+            format!("{:?}", run.positions),
+            format!("{:?}", reference.run().positions)
+        );
+        assert!(snapshot.run.get().is_some());
     }
 }

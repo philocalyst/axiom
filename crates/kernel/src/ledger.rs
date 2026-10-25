@@ -1847,14 +1847,16 @@ impl OccurrenceReading<'_> {
     }
 }
 #[derive(Clone)]
-struct Fold<'b> {
+struct ExecutionState {
+    run: Run,
+    memory: ExecutionMemory,
+}
+#[derive(Clone)]
+struct ExecutionMemory {
     blocked: Option<usize>,
     payment_match: Option<PaymentMatch>,
     payment: Option<(PaymentId, SourceRef)>,
-    book: &'b Book,
-    selected: Selection<'b>,
     has_custody: bool,
-    run: Run,
     changes: Vec<HistoryRecord>,
     candidates: Vec<u32>,
     cursors: Vec<usize>,
@@ -1870,6 +1872,13 @@ struct Fold<'b> {
     controls: payment::Controls,
     occurrences: std::collections::HashMap<(SourceSiteId, Day), SourceInstanceId>,
     solutions: Option<std::sync::Arc<[crate::inference::SolvedOperand]>>,
+}
+#[derive(Clone)]
+struct Fold<'b, C: axiom_syntax::Control + Copy = axiom_syntax::Never> {
+    control: C,
+    book: &'b Book,
+    selected: Selection<'b>,
+    state: ExecutionState,
 }
 fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
     if let Some(quantity) = event
@@ -1951,15 +1960,35 @@ pub(crate) fn evaluate_selected<'a>(
     additional: impl EventProgram<'a>,
     plans: bool,
 ) -> Run {
+    evaluate_selected_controlled(selected, at, additional, plans, axiom_syntax::Never)
+        .expect("uncancellable evaluation")
+}
+pub(crate) fn evaluate_controlled(
+    book: &Book,
+    at: Day,
+    control: &impl axiom_syntax::Control,
+) -> Result<Run, axiom_syntax::Cancelled> {
+    evaluate_selected_controlled(Selection::all(book), at, &[], false, control)
+}
+fn evaluate_selected_controlled<'a, C: axiom_syntax::Control + Copy>(
+    selected: Selection<'a>,
+    at: Day,
+    additional: impl EventProgram<'a>,
+    plans: bool,
+    control: C,
+) -> Result<Run, axiom_syntax::Cancelled> {
+    control.checkpoint()?;
     let book = selected.book();
-    let (mut fold, resolved) = prepare(
+    let (mut fold, resolved) = prepare_controlled(
         book,
         selected,
         at,
         additional.control_sources(),
         None,
         plans,
+        control,
     );
+    fold.control.checkpoint()?;
     let (projected, mut observations) = additional.parts();
     if let Some(program) = &resolved {
         fold.execute(
@@ -1978,25 +2007,34 @@ pub(crate) fn evaluate_selected<'a>(
             &mut observations,
         );
     }
+    fold.control.checkpoint()?;
     fold.monitor();
+    fold.control.checkpoint()?;
     fold.freeze();
-    fold.run
+    fold.control.checkpoint()?;
+    Ok(fold.state.run)
 }
 
 /// A dynamic quantity may inspect inventory only after its affine source is
 /// known. Reuse the numeric fold, leaving every unresolved motion unapplied.
-pub(crate) fn inventory_before(
-    book: &Book,
+pub(crate) fn inventory_before_controlled(
+    selected: Selection<'_>,
     before: Anchor,
     account: Sym,
     unit: Sym,
     day: Day,
-) -> Result<crate::flow::Inventory, crate::flow::Error> {
-    if book
-        .authored_sources()
-        .take_while(|source| source.header.anchor != before)
-        .any(|source| {
-            source.mode() != Mode::Planned
+    control: &impl axiom_syntax::Control,
+) -> Result<Result<crate::flow::Inventory, crate::flow::Error>, axiom_syntax::Cancelled> {
+    let book = selected.book();
+    control.checkpoint()?;
+    for (id, event) in selected
+        .indexed()
+        .take_while(|(_, event)| event.anchor != before)
+    {
+        control.checkpoint()?;
+        for source in book.event_sources(id, event) {
+            control.checkpoint()?;
+            if source.mode() != Mode::Planned
                 && match source.part {
                     Some((_, part)) => matches!(part.amount, crate::flow::Amount::Hole(_)),
                     None => {
@@ -2004,17 +2042,29 @@ pub(crate) fn inventory_before(
                             && !source.header.unknown.is_empty()
                     }
                 }
-        })
-    {
-        return Err(crate::flow::Error::Inference(
-            "source inventory follows an unresolved amount",
-        ));
+            {
+                return Ok(Err(crate::flow::Error::Inference(
+                    "source inventory follows an unresolved amount",
+                )));
+            }
+        }
     }
-    let mut fold = initialize(book, Selection::all(book), day, &[], None, false);
-    fold.advance_until(book.events.iter(), day, false, false, Some(before));
-    fold.inventory(account, unit)
+    let mut fold = initialize_controlled(
+        book,
+        selected,
+        day,
+        &[],
+        ExecutionCapacity::Run(None),
+        false,
+        control,
+    );
+    control.checkpoint()?;
+    fold.advance_until(selected.iter(), day, false, false, Some(before));
+    control.checkpoint()?;
+    Ok(fold.inventory(account, unit))
 }
 
+#[cfg(test)]
 fn initialize<'b>(
     book: &'b Book,
     selected: Selection<'b>,
@@ -2023,112 +2073,187 @@ fn initialize<'b>(
     prefix: Option<Day>,
     plans: bool,
 ) -> Fold<'b> {
-    let capacity = selected.len().saturating_add(additional.len());
-    let history_capacity = prefix.map_or(capacity, |through| {
-        selected.partition_point(|event| event.day <= through)
-    });
-    let mut f = Fold {
-        blocked: None,
-        payment_match: None,
-        payment: None,
-        occurrences: Default::default(),
-        solutions: None,
+    initialize_controlled(
         book,
         selected,
-        // Book is immutably borrowed throughout this fold. Additional motions
-        // cannot introduce declarations or change the reference's static via binding.
-        has_custody: book.names.get("via").is_some(),
-        run: Run {
-            observation_start: selected.observation_start(),
-            at,
-            base: book.base,
-            positions: Vec::new(),
-            index: BTreeMap::new(),
-            parcels: Parcels::with_capacity(capacity.min(65_536)),
-            asset_parts: Vec::new(),
-            consumptions: Journal::default(),
-            postings: Journal::with_capacity(capacity),
-            statements: Journal::default(),
-            source_instances: Journal::default(),
-            amount_details: Journal::default(),
-            realizations: Journal::default(),
-            adjustments: Journal::default(),
-            pending_carries: BTreeMap::new(),
-            claims: Vec::new(),
-            settlements: Journal::default(),
-            written_off: Journal::default(),
-            effects: Journal::default(),
-            limits: BTreeMap::new(),
-            diagnostics: book.diagnostics.clone(),
-            histories: Histories::default(),
-            payments: Vec::new(),
-            rates: BTreeMap::new(),
-            tallies: BTreeMap::new(),
-            kept: Journal::default(),
-            omitted_inputs: Journal::default(),
-            loans: BTreeMap::new(),
-        },
-        changes: Vec::with_capacity(history_capacity.saturating_mul(2)),
-        candidates: Vec::new(),
-        cursors: Vec::new(),
-        machine: laws::RuleMachine::default(),
-        purpose: (!book.budgets.is_empty()
-            || book.expressions.iter().any(|expression| {
-                expression
-                    .program()
-                    .is_ok_and(crate::expr::Program::reads_total)
-            }))
-        .then(purpose::Totals::default),
-        watches: crate::watch::History::compile(selected),
-        agenda: calendar::Agenda::default(),
-        checks: BTreeMap::new(),
-        unsolved: BTreeMap::new(),
-        progress: vec![StreamProgress::default(); book.promises.streams.len()],
-        undo: Vec::with_capacity(32),
-        controls: payment::Controls::new(selected.iter(), additional, plans),
+        at,
+        additional,
+        ExecutionCapacity::Run(prefix),
+        plans,
+        axiom_syntax::Never,
+    )
+}
+fn initialize_controlled<'b, C: axiom_syntax::Control + Copy>(
+    book: &'b Book,
+    selected: Selection<'b>,
+    at: Day,
+    additional: &[Event],
+    storage: ExecutionCapacity,
+    plans: bool,
+    control: C,
+) -> Fold<'b, C> {
+    let (capacity, history_capacity) = match storage {
+        ExecutionCapacity::Run(prefix) => {
+            let capacity = selected.len().saturating_add(additional.len());
+            (
+                capacity,
+                prefix.map_or(capacity, |through| {
+                    selected.partition_point(|event| event.day <= through)
+                }),
+            )
+        }
+        ExecutionCapacity::Preparation => (0, 0),
     };
-    f.controls.compounds(book, selected, additional);
+    let mut f = Fold {
+        book,
+        selected,
+        control,
+        state: ExecutionState {
+            run: Run {
+                observation_start: selected.observation_start(),
+                at,
+                base: book.base,
+                positions: Vec::new(),
+                index: BTreeMap::new(),
+                parcels: Parcels::with_capacity(capacity.min(65_536)),
+                asset_parts: Vec::new(),
+                consumptions: Journal::default(),
+                postings: Journal::with_capacity(capacity),
+                statements: Journal::default(),
+                source_instances: Journal::default(),
+                amount_details: Journal::default(),
+                realizations: Journal::default(),
+                adjustments: Journal::default(),
+                pending_carries: BTreeMap::new(),
+                claims: Vec::new(),
+                settlements: Journal::default(),
+                written_off: Journal::default(),
+                effects: Journal::default(),
+                limits: BTreeMap::new(),
+                diagnostics: book.diagnostics.clone(),
+                histories: Histories::default(),
+                payments: Vec::new(),
+                rates: BTreeMap::new(),
+                tallies: BTreeMap::new(),
+                kept: Journal::default(),
+                omitted_inputs: Journal::default(),
+                loans: BTreeMap::new(),
+            },
+            memory: ExecutionMemory {
+                blocked: None,
+                payment_match: None,
+                payment: None,
+                occurrences: Default::default(),
+                solutions: None,
+                // Book is immutably borrowed throughout this fold. Additional motions
+                // cannot introduce declarations or change the reference's static via binding.
+                has_custody: book.names.get("via").is_some(),
+
+                changes: Vec::with_capacity(history_capacity.saturating_mul(2)),
+                candidates: Vec::new(),
+                cursors: Vec::new(),
+                machine: laws::RuleMachine::default(),
+                purpose: (!book.budgets.is_empty()
+                    || book.expressions.iter().any(|expression| {
+                        expression
+                            .program()
+                            .is_ok_and(crate::expr::Program::reads_total)
+                    }))
+                .then(purpose::Totals::default),
+                watches: crate::watch::History::compile(selected),
+                agenda: calendar::Agenda::default(),
+                checks: BTreeMap::new(),
+                unsolved: BTreeMap::new(),
+                progress: vec![StreamProgress::default(); book.promises.streams.len()],
+                undo: Vec::with_capacity(32),
+                controls: payment::Controls::new(selected.iter(), additional, plans),
+            },
+        },
+    };
+    if f.control.cancelled() {
+        return f;
+    }
+    f.state
+        .memory
+        .controls
+        .compounds(book, selected, additional);
     for event in selected.iter() {
+        if f.control.cancelled() {
+            return f;
+        }
         if event.action == Action::Price
             && let Some(q) = event.quantity.filter(|q| q.value > Money::ZERO)
         {
-            f.run.rates.entry((event.from, q.unit)).or_default().push((
-                event.day,
-                q.value,
-                event.anchor,
-            ));
+            f.state
+                .run
+                .rates
+                .entry((event.from, q.unit))
+                .or_default()
+                .push((event.day, q.value, event.anchor));
         }
     }
-    for rates in f.run.rates.values_mut() {
+    for rates in f.state.run.rates.values_mut() {
         rates.sort_by_key(|r| r.0);
     }
-    let (agenda, diagnostics) =
-        calendar::Agenda::compile(book, selected, additional, at, |binding, expression| {
-            f.deadline_day(binding, expression)
-        });
-    f.agenda = agenda;
-    f.run.diagnostics.extend(diagnostics);
-    f.undo.clear();
+    let (agenda, diagnostics) = calendar::Agenda::compile(
+        book,
+        selected,
+        additional,
+        at,
+        &f.control,
+        |binding, expression| f.deadline_day(binding, expression),
+    );
+    f.state.memory.agenda = agenda;
+    f.state.run.diagnostics.extend(diagnostics);
+    f.state.memory.undo.clear();
     f
 }
 
-fn prepare<'b>(
+fn prepare_controlled<'b, C: axiom_syntax::Control + Copy>(
     book: &'b Book,
     selected: Selection<'b>,
     at: Day,
     additional: &[Event],
     prefix: Option<Day>,
     plans: bool,
-) -> (Fold<'b>, Option<crate::inference::ResolvedProgram<'b>>) {
-    let mut f = initialize(book, selected, at, additional, prefix, plans);
-    let resolved = crate::inference::resolve_with_controls(book, selected, at, &f.controls).map(
-        |(program, diagnostics)| {
-            f.run.diagnostics.extend(diagnostics);
-            program
-        },
-    );
+    control: C,
+) -> (Fold<'b, C>, Option<crate::inference::ResolvedProgram<'b>>) {
+    prepare_reserved(
+        book,
+        selected,
+        at,
+        additional,
+        ExecutionCapacity::Run(prefix),
+        plans,
+        control,
+    )
+}
+fn prepare_reserved<'b, C: axiom_syntax::Control + Copy>(
+    book: &'b Book,
+    selected: Selection<'b>,
+    at: Day,
+    additional: &[Event],
+    storage: ExecutionCapacity,
+    plans: bool,
+    control: C,
+) -> (Fold<'b, C>, Option<crate::inference::ResolvedProgram<'b>>) {
+    let mut f = initialize_controlled(book, selected, at, additional, storage, plans, control);
+    if f.control.cancelled() {
+        return (f, None);
+    }
+    let resolved = crate::inference::resolve_with_controls_controlled(
+        book,
+        selected,
+        at,
+        &f.state.memory.controls,
+        &f.control,
+    )
+    .map(|(program, diagnostics)| {
+        f.state.run.diagnostics.extend(diagnostics);
+        program
+    });
     if let Some(program) = &resolved {
-        f.solutions = program.solutions.clone();
+        f.state.memory.solutions = program.solutions.clone();
         f.remember_unknowns(program.iter());
     } else {
         f.remember_unknowns(selected.iter());
@@ -2136,13 +2261,13 @@ fn prepare<'b>(
     (f, resolved.filter(|program| program.has_replacements()))
 }
 
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     fn bind_occurrence(
         &mut self,
         header: SourceSiteId,
         day: Day,
     ) -> Result<SourceInstanceId, Fault> {
-        if let Some(&source) = self.occurrences.get(&(header, day)) {
+        if let Some(&source) = self.state.memory.occurrences.get(&(header, day)) {
             return Ok(source);
         }
         let Some(SourceTemplate::Event(event)) = self.book.source_template(header) else {
@@ -2151,14 +2276,14 @@ impl Fold<'_> {
                 "a projected source needs a written header",
             ));
         };
-        let id = SourceInstanceId::new(self.run.source_instances.len())
+        let id = SourceInstanceId::new(self.state.run.source_instances.len())
             .map_err(|code| Fault::new(code, "source instance table exceeds compact domain"))?;
         let mut hash = blake3::Hasher::new();
         hash.update(&event.anchor.0);
         hash.update(&day.0.to_le_bytes());
         let mut anchor = Anchor::default();
         anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-        self.run.source_instances.push(SourceInstance {
+        self.state.run.source_instances.push(SourceInstance {
             site: Some(header),
             anchor,
             day,
@@ -2166,7 +2291,7 @@ impl Fold<'_> {
             group: SourceRef::Instance(id),
             codes: event.codes.clone(),
         });
-        self.occurrences.insert((header, day), id);
+        self.state.memory.occurrences.insert((header, day), id);
         Ok(id)
     }
     fn source_event<'a>(&mut self, event: &'a Event) -> Result<std::borrow::Cow<'a, Event>, Fault> {
@@ -2176,7 +2301,7 @@ impl Fold<'_> {
                 if site == header {
                     let mut resolved = event.clone();
                     resolved.source = SourceUse::Instance(parent);
-                    resolved.anchor = self.run.source_instances[parent.index()].anchor;
+                    resolved.anchor = self.state.run.source_instances[parent.index()].anchor;
                     return Ok(std::borrow::Cow::Owned(resolved));
                 }
                 let Some(SourceSite::Part { part, .. }) = self.book.source_site(site) else {
@@ -2186,7 +2311,7 @@ impl Fold<'_> {
                     ));
                 };
                 let mut hash = blake3::Hasher::new();
-                hash.update(&self.run.source_instances[parent.index()].anchor.0);
+                hash.update(&self.state.run.source_instances[parent.index()].anchor.0);
                 hash.update(&self.book.parts[part.index()].anchor.0);
                 let mut anchor = Anchor::default();
                 anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
@@ -2226,18 +2351,18 @@ impl Fold<'_> {
         if compiled {
             return Ok(std::borrow::Cow::Borrowed(event));
         }
-        let id = SourceInstanceId::new(self.run.source_instances.len())
+        let id = SourceInstanceId::new(self.state.run.source_instances.len())
             .map_err(|code| Fault::new(code, "source instance table exceeds compact domain"))?;
         let group = if matches!(
             site.and_then(|site| self.book.source_site(site)),
             Some(SourceSite::Part { .. })
         ) {
-            self.run.source_group(self.book, parent)
+            self.state.run.source_group(self.book, parent)
         } else {
             SourceRef::Instance(id)
         };
         let anchor = projected.map_or(event.anchor, |(_, _, anchor)| anchor);
-        self.run.source_instances.push(SourceInstance {
+        self.state.run.source_instances.push(SourceInstance {
             site,
             anchor,
             day: event.day,
@@ -2256,8 +2381,11 @@ impl Fold<'_> {
         events: impl Iterator<Item = E>,
     ) {
         for source in events {
+            if self.control.cancelled() {
+                return;
+            }
             let event = source.borrow();
-            if self.controls.voids(event) || event.mode == Mode::Planned {
+            if self.state.memory.controls.voids(event) || event.mode == Mode::Planned {
                 continue;
             }
             if matches!(event.action, Action::Transfer | Action::Exchange)
@@ -2276,7 +2404,7 @@ impl Fold<'_> {
                     if let crate::flow::Amount::Hole(unit) = part.amount {
                         let id = crate::PartId::new(index).expect("checked part index");
                         if crate::inference::solution(
-                            self.solutions.as_deref().unwrap_or(&[]),
+                            self.state.memory.solutions.as_deref().unwrap_or(&[]),
                             crate::inference::Operand::Part(id),
                         )
                         .is_none()
@@ -2290,7 +2418,7 @@ impl Fold<'_> {
                                 to: part.to,
                             }
                             .event(event);
-                            if !self.controls.voids(&source) {
+                            if !self.state.memory.controls.voids(&source) {
                                 self.remember_hole(&source, unit, [source.from, source.to]);
                             }
                         }
@@ -2303,7 +2431,9 @@ impl Fold<'_> {
         for account in ends {
             let account = self.book.custody(account).unwrap_or(account);
             if self.book.owned(account) {
-                self.unsolved
+                self.state
+                    .memory
+                    .unsolved
                     .entry(PositionKey {
                         place: Place::Account(account),
                         unit,
@@ -2318,13 +2448,14 @@ impl Fold<'_> {
 /// copy live state once per batch; each path then rewinds only its own writes.
 /// Historical postings and parcel relief are never replayed for another path.
 #[derive(Clone)]
-pub(crate) struct Continuation<'b> {
-    fold: Fold<'b>,
+pub(crate) struct Continuation<'b, C: axiom_syntax::Control + Copy = axiom_syntax::Never> {
+    fold: Fold<'b, C>,
     resolved: Option<crate::inference::ResolvedProgram<'b>>,
     split: usize,
     mark: Checkpoint,
     change_capacity: usize,
     through: Day,
+    prepared_diagnostics: usize,
 }
 #[derive(Debug)]
 pub(crate) enum TrialError {
@@ -2358,70 +2489,26 @@ impl<'b> Continuation<'b> {
     pub fn open(book: &'b Book, start: Day, at: Day) -> Self {
         Self::capture(Selection::all(book), start, at, &[], false)
     }
-    fn capture<'a>(
+    pub(crate) fn capture<'a>(
         selected: Selection<'b>,
         start: Day,
         at: Day,
         additional: impl EventProgram<'a>,
         closed: bool,
     ) -> Self {
-        let book = selected.book();
-        let sources = additional.control_sources();
-        let (mut fold, resolved) = prepare(book, selected, at, sources, Some(start), true);
-        let authored = selected;
-        let split = authored.partition_point(|event| event.day <= start);
-        let change_capacity = authored
-            .len()
-            .saturating_sub(split)
-            .saturating_add(sources.len())
-            .saturating_mul(2);
-        if let Some(program) = &resolved {
-            fold.advance_open(program.iter_range(0..split), start, true, false, None);
-        } else {
-            fold.advance_open(authored.iter_range(0..split), start, true, false, None);
-        }
-        if closed {
-            fold.close_through(start, true);
-            fold.sample_watches_through(start);
-        }
-        fold.freeze();
-        let parent = Arc::new(std::mem::take(&mut fold.run.histories));
-        fold.run.histories.parent = Some(parent);
-        fold.run.postings.seal();
-        if !fold.run.source_instances.is_empty() {
-            fold.run.source_instances.seal();
-        }
-        if !fold.run.amount_details.is_empty() {
-            fold.run.amount_details.seal();
-        }
-        fold.run.statements.seal();
-        fold.run.realizations.seal();
-        fold.run.adjustments.seal();
-        fold.run.effects.seal();
-        fold.run.settlements.seal();
-        fold.run.written_off.seal();
-        fold.run.kept.seal();
-        fold.run.consumptions.seal();
-        if let Some(history) = &fold.watches {
-            history.state.lock().unwrap().seal();
-        }
-        fold.changes.clear();
-        fold.undo.clear();
-        if let Some(purpose) = &fold.purpose {
-            purpose.seal();
-        }
-        let mark = fold.checkpoint();
-        Self {
-            fold,
-            resolved,
-            split,
-            mark,
-            change_capacity,
-            through: start,
-        }
+        Self::capture_controlled(
+            selected,
+            start,
+            at,
+            additional,
+            closed,
+            true,
+            axiom_syntax::Never,
+        )
+        .expect("uncancellable capture")
     }
     pub fn prefix(&self) -> &Run {
-        &self.fold.run
+        &self.fold.state.run
     }
     /// Apply one current-day trial before closings, judge the same suffix, and
     /// roll back to the shared prefix. Only immediate blocking checks veto it.
@@ -2430,22 +2517,28 @@ impl<'b> Continuation<'b> {
         movement: Option<&Event>,
         read: impl FnOnce(&Run) -> R,
     ) -> Result<R, TrialError> {
-        debug_assert!(self.fold.controls.matches_additional(self.fold.book, &[]));
-        self.fold.blocked = None;
-        let diagnostic_start = self.fold.run.diagnostics.len();
+        debug_assert!(
+            self.fold
+                .state
+                .memory
+                .controls
+                .matches_additional(self.fold.book, &[])
+        );
+        self.fold.state.memory.blocked = None;
+        let diagnostic_start = self.fold.state.run.diagnostics.len();
         if let Some(event) = movement {
             debug_assert_eq!(event.day, self.through);
             debug_assert!(matches!(event.action, Action::Transfer | Action::Exchange));
             self.fold
                 .advance_open(std::iter::once(event), event.day, true, true, None);
-            if let Some(index) = self.fold.blocked {
-                let failure = self.fold.run.diagnostics[index].clone();
+            if let Some(index) = self.fold.state.memory.blocked {
+                let failure = self.fold.state.run.diagnostics[index].clone();
                 self.fold.freeze();
                 self.rewind();
                 return Err(TrialError::Blocked(failure));
             }
             if let Some(failure) =
-                TrialError::unavailable(&self.fold.run.diagnostics[diagnostic_start..])
+                TrialError::unavailable(&self.fold.state.run.diagnostics[diagnostic_start..])
             {
                 self.fold.freeze();
                 self.rewind();
@@ -2480,20 +2573,22 @@ impl<'b> Continuation<'b> {
                         .observation_start()
                         .is_none_or(|first| event.day < first)
                 });
-        let price_changes_prefix = sources
+        let changes_prefix = sources
             .iter()
-            .any(|event| event.action == Action::Price && event.day <= self.through);
+            .any(|event| event.day <= self.through || event.action == Action::Price);
         if budget_start_changed
-            || price_changes_prefix
+            || changes_prefix
             || additional.after().is_some_and(|after| after < self.through)
             || !self
                 .fold
+                .state
+                .memory
                 .controls
                 .matches_additional(self.fold.book, sources)
         {
             return read(&evaluate_selected(
                 self.fold.selected,
-                self.fold.run.at,
+                self.fold.state.run.at,
                 additional,
                 true,
             ));
@@ -2501,8 +2596,8 @@ impl<'b> Continuation<'b> {
         let (projected, mut observations) = additional.parts();
         // Empty branch buffers clone without allocating; each worker reserves
         // its suffix once, rather than pinning future capacity in the prefix.
-        self.fold.changes.reserve(self.change_capacity);
-        let at = self.fold.run.at;
+        self.fold.state.memory.changes.reserve(self.change_capacity);
+        let at = self.fold.state.run.at;
         if let Some(program) = &self.resolved {
             self.fold.execute(
                 merge_events(program.iter_range(self.split..program.len()), projected),
@@ -2528,20 +2623,15 @@ impl<'b> Continuation<'b> {
         }
         self.fold.monitor();
         self.fold.freeze();
-        let value = read(&self.fold.run);
+        let value = read(&self.fold.state.run);
         self.rewind();
         value
     }
     fn rewind(&mut self) {
-        // Return the moved branch tape before undo truncates it, retaining its
-        // capacity for the next path. The immutable parent is never moved.
-        self.fold.changes = std::mem::take(&mut self.fold.run.histories.records);
-        self.fold.rollback(self.mark);
-        self.fold.run.histories.offsets.clear();
-        self.fold.run.histories.daily.clear();
+        self.fold.state.rewind(self.mark);
     }
 }
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     fn execute<E: std::borrow::Borrow<Event>>(
         &mut self,
         events: impl Iterator<Item = E>,
@@ -2561,12 +2651,12 @@ impl Fold<'_> {
                     retain_undo,
                     None,
                 );
-                match observations.materialize(&self.run) {
+                match observations.materialize(&self.state.run) {
                     Ok(Some(event)) => {
                         self.advance_open(std::iter::once(&event), due, plans, retain_undo, None);
                     }
                     Ok(None) => {}
-                    Err(code) => self.run.diagnostics.push(Diagnostic::error(
+                    Err(code) => self.state.run.diagnostics.push(Diagnostic::error(
                         code,
                         Location::default(),
                         "planned movement cannot be materialized",
@@ -2579,7 +2669,7 @@ impl Fold<'_> {
                 plans,
                 retain_undo,
             );
-            observations.observe(&self.run, day);
+            observations.observe(&self.state.run, day);
         }
         self.advance(events, at, plans, retain_undo);
     }
@@ -2617,6 +2707,9 @@ impl Fold<'_> {
     ) -> bool {
         let mut events = events.peekable();
         while let Some(mut source) = events.next() {
+            if self.control.cancelled() {
+                return false;
+            }
             let mut event: &Event = source.borrow();
             if event.day > at {
                 break;
@@ -2626,6 +2719,9 @@ impl Fold<'_> {
             }
             self.close_through(event.day, false);
             self.sample_watches_through(event.day);
+            if self.control.cancelled() {
+                return false;
+            }
             if before == Some(event.anchor) {
                 return false;
             }
@@ -2652,13 +2748,15 @@ impl Fold<'_> {
             }
             if let Some((location, fault)) = failure {
                 self.rollback(mark);
-                self.run
-                    .diagnostics
-                    .push(Diagnostic::error(fault.code, location, fault.message));
+                self.state.run.diagnostics.push(Diagnostic::error(
+                    fault.code,
+                    location,
+                    fault.message,
+                ));
             }
             if !retain_undo {
-                self.undo.clear();
-                if let Some(purpose) = &self.purpose {
+                self.state.memory.undo.clear();
+                if let Some(purpose) = &self.state.memory.purpose {
                     purpose.commit();
                 }
             }
@@ -2667,148 +2765,28 @@ impl Fold<'_> {
         true
     }
 }
-impl<'book> Fold<'book> {
+impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     fn checkpoint(&self) -> Checkpoint {
-        Checkpoint {
-            blocked: self.blocked,
-            watches: self
-                .watches
-                .as_ref()
-                .map(|history| history.state.lock().unwrap().mark()),
-            undo: self.undo.len(),
-            purpose: self.purpose.as_ref().map_or(0, purpose::Totals::mark),
-            agenda: self.agenda.next,
-            reach_order: self.agenda.reach_order,
-            positions: self.run.positions.len(),
-            parcels: self.run.parcels.quantity.len(),
-            source_instances: self.run.source_instances.len(),
-            amount_details: self.run.amount_details.len(),
-            postings: self.run.postings.len(),
-            statements: self.run.statements.len(),
-            realizations: self.run.realizations.len(),
-            adjustments: self.run.adjustments.len(),
-            claims: self.run.claims.len(),
-            payments: self.run.payments.len(),
-            effects: self.run.effects.len(),
-            settlements: self.run.settlements.len(),
-            written_off: self.run.written_off.len(),
-            changes: self.changes.len(),
-            diagnostics: self.run.diagnostics.len(),
-            kept: self.run.kept.len(),
-            omitted_inputs: self.run.omitted_inputs.len(),
-            asset_parts: self.run.asset_parts.len(),
-            consumptions: self.run.consumptions.len(),
-        }
+        self.state.checkpoint()
     }
     fn rollback(&mut self, mark: Checkpoint) {
-        self.blocked = mark.blocked;
-        if let Some(history) = &self.watches {
-            history
-                .state
-                .lock()
-                .unwrap()
-                .rollback(mark.watches.unwrap());
-        }
-        if let Some(purpose) = &self.purpose {
-            purpose.rollback(mark.purpose);
-        }
-        self.agenda.next = mark.agenda;
-        self.agenda.reach_order = mark.reach_order;
-        for undo in self.undo.drain(mark.undo..).rev() {
-            match undo {
-                Undo::Reach(key, previous) => {
-                    self.agenda.replace_check(key, previous);
-                }
-                Undo::Limit(key, previous) => {
-                    if let Some(previous) = previous {
-                        self.run.limits.insert(key, previous);
-                    } else {
-                        self.run.limits.remove(&key);
-                    }
-                }
-                Undo::Position(i, p) => self.run.positions[i] = p,
-                Undo::Parcel(i, p) => self.run.parcels.restore(i, p),
-                Undo::RestoreFree(i) => self.run.parcels.free.push(i),
-                Undo::RemoveFree => {
-                    self.run.parcels.free.pop();
-                }
-                Undo::Payment(i, state) => self.run.payments[i].restore(state),
-                Undo::Rate(key, index) => {
-                    if let Some(values) = self.run.rates.get_mut(&key) {
-                        values.remove(index);
-                        if values.is_empty() {
-                            self.run.rates.remove(&key);
-                        }
-                    }
-                }
-                Undo::Loan(name, value) => {
-                    if let Some(value) = value {
-                        self.run.loans.insert(name, value);
-                    } else {
-                        self.run.loans.remove(&name);
-                    }
-                }
-                Undo::Stream(index, value) => self.progress[index] = value,
-                Undo::AssetPart(index, value) => self.run.asset_parts[index] = value,
-                Undo::Tally(key, value) => {
-                    if let Some(value) = value {
-                        self.run.tallies.insert(key, value);
-                    } else {
-                        self.run.tallies.remove(&key);
-                    }
-                }
-                Undo::Carry(key, value) => {
-                    if let Some(value) = value {
-                        self.run.pending_carries.insert(key, value);
-                    } else {
-                        self.run.pending_carries.remove(&key);
-                    }
-                }
-                Undo::Check(key, value) => {
-                    if let Some(value) = value {
-                        self.checks.insert(key, value);
-                    } else {
-                        self.checks.remove(&key);
-                    }
-                }
-            }
-        }
-        self.run.positions.truncate(mark.positions);
-        self.run.index.retain(|_, i| *i < mark.positions);
-        self.run.parcels.truncate(mark.parcels);
-        self.run.postings.truncate(mark.postings);
-        self.run.source_instances.truncate(mark.source_instances);
-        self.occurrences
-            .retain(|_, id| id.index() < mark.source_instances);
-        self.run.amount_details.truncate(mark.amount_details);
-        self.run.statements.truncate(mark.statements);
-        self.run.realizations.truncate(mark.realizations);
-        self.run.adjustments.truncate(mark.adjustments);
-        self.run.claims.truncate(mark.claims);
-        self.run.payments.truncate(mark.payments);
-        self.run.effects.truncate(mark.effects);
-        self.run.settlements.truncate(mark.settlements);
-        self.run.written_off.truncate(mark.written_off);
-        self.changes.truncate(mark.changes);
-        self.run.diagnostics.truncate(mark.diagnostics);
-        self.run.kept.truncate(mark.kept);
-        self.run.omitted_inputs.truncate(mark.omitted_inputs);
-        self.run.asset_parts.truncate(mark.asset_parts);
-        self.run.consumptions.truncate(mark.consumptions);
+        self.state.rollback(mark)
     }
     fn save_position(&mut self, i: usize) {
-        self.undo
-            .push(Undo::Position(i, self.run.positions[i].clone()));
+        self.state
+            .memory
+            .undo
+            .push(Undo::Position(i, self.state.run.positions[i].clone()));
     }
     fn rate(&mut self, key: (Sym, Sym), day: Day, value: Money, anchor: Anchor) {
-        let rates = self.run.rates.entry(key).or_default();
+        let rates = self.state.run.rates.entry(key).or_default();
         if rates.iter().any(|r| r.0 == day) {
             return;
         }
         let at = rates.partition_point(|r| r.0 < day);
-        self.undo.push(Undo::Rate(key, at));
+        self.state.memory.undo.push(Undo::Rate(key, at));
         rates.insert(at, (day, value, anchor));
-        if let Some(purpose) = &self.purpose {
+        if let Some(purpose) = &self.state.memory.purpose {
             purpose.invalidate(day);
         }
     }
@@ -2831,36 +2809,36 @@ impl<'book> Fold<'book> {
     }
     fn place_position(&mut self, place: Place, unit: Sym) -> usize {
         let key = PositionKey { place, unit };
-        if let Some(&i) = self.run.index.get(&key) {
+        if let Some(&i) = self.state.run.index.get(&key) {
             return i;
         }
-        let i = self.run.positions.len();
-        self.run.positions.push(Position {
+        let i = self.state.run.positions.len();
+        self.state.run.positions.push(Position {
             key,
             balance: Money::ZERO,
             contents: Contents::Cash(None),
         });
-        self.run.index.insert(key, i);
+        self.state.run.index.insert(key, i);
         i
     }
     fn record(&mut self, p: usize, day: Day, origin: HistoryOrigin) {
-        self.changes.push(HistoryRecord {
+        self.state.memory.changes.push(HistoryRecord {
             series: Series::position(p),
             previous: NO_RECORD,
             step: Step {
                 day,
-                value: self.run.positions[p].balance,
+                value: self.state.run.positions[p].balance,
                 origin,
             },
         });
     }
     fn record_claim(&mut self, index: usize, day: Day, origin: HistoryOrigin) {
-        self.changes.push(HistoryRecord {
+        self.state.memory.changes.push(HistoryRecord {
             series: Series::claim(index),
             previous: NO_RECORD,
             step: Step {
                 day,
-                value: self.run.claims[index].remaining(&self.run),
+                value: self.state.run.claims[index].remaining(&self.state.run),
                 origin,
             },
         });
@@ -2871,13 +2849,15 @@ impl<'book> Fold<'book> {
         seed: ParcelSeed,
         origin: HistoryOrigin,
     ) -> Result<ClaimId, Fault> {
-        let id = ClaimId(self.run.claims.len());
+        let id = ClaimId(self.state.run.claims.len());
         let day = source.made;
-        let parcel =
-            self.run
-                .parcels
-                .push_claim(&mut self.run.positions, seed, id, &mut self.undo)?;
-        self.run.claims.push(Claim { source, parcel });
+        let parcel = self.state.run.parcels.push_claim(
+            &mut self.state.run.positions,
+            seed,
+            id,
+            &mut self.state.memory.undo,
+        )?;
+        self.state.run.claims.push(Claim { source, parcel });
         self.record_claim(id.0, day, origin);
         Ok(id)
     }
@@ -2887,7 +2867,7 @@ impl<'book> Fold<'book> {
         event: &Event,
         origin: HistoryOrigin,
     ) -> Result<(), Fault> {
-        let place = self.run.positions[seed.position as usize].key.place;
+        let place = self.state.run.positions[seed.position as usize].key.place;
         let tracked = if place.is_debt(self.book) {
             seed.quantity < Money::ZERO
         } else {
@@ -2899,16 +2879,18 @@ impl<'book> Fold<'book> {
                 place.owner(self.book),
                 Quantity::new(
                     seed.quantity.abs(),
-                    self.run.positions[seed.position as usize].key.unit,
+                    self.state.run.positions[seed.position as usize].key.unit,
                 ),
             );
 
             self.attach_claim(source, seed, origin)?;
             Ok(())
         } else {
-            self.run
-                .parcels
-                .push(&mut self.run.positions, seed, &mut self.undo)
+            self.state.run.parcels.push(
+                &mut self.state.run.positions,
+                seed,
+                &mut self.state.memory.undo,
+            )
         }
     }
     fn add_claim(&mut self, source: ClaimSource, origin: HistoryOrigin) -> Result<ClaimId, Fault> {
@@ -2921,7 +2903,7 @@ impl<'book> Fold<'book> {
         } else {
             -source.amount.value
         };
-        let basis = self.run.convert(source.amount, self.book.base, day);
+        let basis = self.state.run.convert(source.amount, self.book.base, day);
         let id = self.attach_claim(
             source,
             ParcelSeed {
@@ -2938,7 +2920,7 @@ impl<'book> Fold<'book> {
                 carriage: Carriage::Part,
                 origin: match origin {
                     HistoryOrigin::Source(anchor) => anchor,
-                    HistoryOrigin::Posting(post) => self.run.postings[post].anchor,
+                    HistoryOrigin::Posting(post) => self.state.run.postings[post].anchor,
                 },
                 provenance,
                 tie: Sym(0),
@@ -2946,7 +2928,7 @@ impl<'book> Fold<'book> {
             origin,
         )?;
         self.save_position(p);
-        self.run.positions[p].balance = self.run.positions[p]
+        self.state.run.positions[p].balance = self.state.run.positions[p]
             .balance
             .checked_add(quantity)
             .ok_or_else(Fault::overflow)?;
@@ -2955,7 +2937,7 @@ impl<'book> Fold<'book> {
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
         // Suppression is a committed transition, never a prediction from a code.
-        if self.run.payments.iter().any(|payment| {
+        if self.state.run.payments.iter().any(|payment| {
             payment.event.anchor == e.anchor
                 && payment.event.mode == Mode::Posted
                 && payment.voided()
@@ -2981,7 +2963,7 @@ impl<'book> Fold<'book> {
             Action::Compound(id) | Action::ClaimItems(id) => self.compound(e, id),
             Action::Transfer | Action::Exchange => {
                 if e.mode == Mode::Pending {
-                    self.run.payments.push(
+                    self.state.run.payments.push(
                         Payment::new(e.clone(), |unit| self.book.precision(unit))
                             .map_err(|error| Fault::new(error.code(), error.to_string()))?,
                     );
@@ -3006,7 +2988,7 @@ impl<'book> Fold<'book> {
                 let q = e
                     .quantity
                     .ok_or_else(|| Fault::new(Code::InvalidAmount, "measure needs a quantity"))?;
-                self.run.postings.push(Posting {
+                self.state.run.postings.push(Posting {
                     day: e.day,
                     provenance: e.source.reference(),
                     from: Place::Account(e.from),
@@ -3026,8 +3008,8 @@ impl<'book> Fold<'book> {
                     Movement::new(
                         q,
                         q,
-                        self.run.realizations.len(),
-                        crate::recognition::Fact::Posted(PostId(self.run.postings.len() - 1)),
+                        self.state.run.realizations.len(),
+                        crate::recognition::Fact::Posted(PostId(self.state.run.postings.len() - 1)),
                     ),
                 )?;
                 Ok(())
@@ -3065,7 +3047,7 @@ impl<'book> Fold<'book> {
             .book
             .custody(account)
             .map_err(crate::flow::Error::Inventory)?;
-        let Some(&index) = self.run.index.get(&PositionKey {
+        let Some(&index) = self.state.run.index.get(&PositionKey {
             place: Place::Account(account),
             unit,
         }) else {
@@ -3075,8 +3057,8 @@ impl<'book> Fold<'book> {
                 available: Money::ZERO,
             });
         };
-        let position = &self.run.positions[index];
-        let plain = self.run.plain_cash(index);
+        let position = &self.state.run.positions[index];
+        let plain = self.state.run.plain_cash(index);
         Ok(crate::flow::Inventory {
             account,
             balance: position.balance,
@@ -3101,7 +3083,7 @@ impl<'book> Fold<'book> {
             |account| {
                 let account = book.custody(account).ok()?;
                 let mut unit = None;
-                for holding in self.run.holdings(book) {
+                for holding in self.state.run.holdings(book) {
                     if holding.account == account
                         && self
                             .inventory(account, holding.quantity.unit)
@@ -3142,13 +3124,13 @@ impl<'book> Fold<'book> {
                 }
             },
             crate::flow::Operands {
-                control: axiom_syntax::Never,
+                control: self.control,
                 literal: |quantity, index| {
                     reading.map_or(Ok(quantity), |r| r.at_part(index).scale(quantity, book))
                 },
                 hole: |id, _| {
                     crate::inference::solution(
-                        self.solutions.as_deref().unwrap_or(&[]),
+                        self.state.memory.solutions.as_deref().unwrap_or(&[]),
                         crate::inference::Operand::Part(id),
                     )
                 },
@@ -3228,7 +3210,7 @@ impl<'book> Fold<'book> {
                 }
             }
         }
-        let previous = self.payment_match;
+        let previous = self.state.memory.payment_match;
         if !matches!(header.action, Action::ClaimItems(_)) && !book.owned(header.from) {
             let mut total: Option<Quantity> = None;
             for value in &bound {
@@ -3247,7 +3229,7 @@ impl<'book> Fold<'book> {
                     });
                 }
             }
-            self.payment_match = total.map(|remaining| PaymentMatch {
+            self.state.memory.payment_match = total.map(|remaining| PaymentMatch {
                 header: header.anchor,
                 party: header.from,
                 remaining,
@@ -3289,7 +3271,7 @@ impl<'book> Fold<'book> {
             }
             Ok(())
         })();
-        self.payment_match = previous;
+        self.state.memory.payment_match = previous;
         result
     }
     fn opening(&mut self, e: &Event, origin: HistoryOrigin) -> Result<(), Fault> {
@@ -3355,7 +3337,7 @@ impl<'book> Fold<'book> {
         let basis_known = basis.is_some();
         let basis = basis.unwrap_or(Money::ZERO);
         let position = self.position(e.to, quantity.unit);
-        let before = self.run.positions[position].balance;
+        let before = self.state.run.positions[position].balance;
         if value < Money::ZERO && !debt {
             let plan = if before > Money::ZERO {
                 self.relief(position, (-value).min(before), e, Sym(0))?
@@ -3371,16 +3353,16 @@ impl<'book> Fold<'book> {
             }
         }
         self.save_position(position);
-        self.run.positions[position].balance = self.run.positions[position]
+        self.state.run.positions[position].balance = self.state.run.positions[position]
             .balance
             .checked_add(value)
             .ok_or_else(Fault::overflow)?;
-        let delivered = if self.run.plain_cash(position) < Money::ZERO {
+        let delivered = if self.state.run.plain_cash(position) < Money::ZERO {
             value.max(Money::ZERO)
         } else {
             value
                 .max(Money::ZERO)
-                .min(self.run.positions[position].balance.max(Money::ZERO))
+                .min(self.state.run.positions[position].balance.max(Money::ZERO))
         };
         if delivered > Money::ZERO && !debt {
             let basis = if delivered == value {
@@ -3464,7 +3446,7 @@ impl<'book> Fold<'book> {
         e: &Event,
         spender: Sym,
     ) -> Result<ReliefPlan, Fault> {
-        let place = self.run.positions[p].key.place;
+        let place = self.state.run.positions[p].key.place;
         let selector = self.book.text(e.selector);
         let override_policy = match selector {
             "fifo" => Some(Relief::Fifo),
@@ -3477,7 +3459,7 @@ impl<'book> Fold<'book> {
         let constrained = !selector.is_empty() && override_policy.is_none();
         let debt = place.is_debt(self.book);
         let signed = |value: Money| if debt { -value } else { value };
-        if let Contents::Cash(cash) = self.run.positions[p].contents {
+        if let Contents::Cash(cash) = self.state.run.positions[p].contents {
             let selector = self.book.text(e.selector);
             let selected = !constrained
                 || selector == "1970"
@@ -3504,7 +3486,7 @@ impl<'book> Fold<'book> {
                 ..ReliefPlan::default()
             });
         }
-        self.candidates.clear();
+        self.state.memory.candidates.clear();
         let internal = self.book.owned(e.to) && self.book.owner(e.from) == self.book.owner(e.to);
         let mut permissions = SmallVec::<[(Sym, bool); 4]>::new();
         let selector = self.book.text(e.selector);
@@ -3514,41 +3496,43 @@ impl<'book> Fold<'book> {
         } else {
             None
         };
-        let mut i = self.run.positions[p].head();
+        let mut i = self.state.run.positions[p].head();
         while i != NONE {
             let at = i as usize;
             let selected = !constrained
-                || selected_year == Some(self.run.parcels.acquired[at].year())
-                || selected_day == Some(self.run.parcels.acquired[at])
+                || selected_year == Some(self.state.run.parcels.acquired[at].year())
+                || selected_day == Some(self.state.run.parcels.acquired[at])
                 || self
+                    .state
                     .run
                     .parcel_codes(self.book, at)
                     .iter()
                     .any(|code| self.book.text(*code) == selector);
             if selected
-                && signed(self.run.parcels.quantity[at]) > Money::ZERO
+                && signed(self.state.run.parcels.quantity[at]) > Money::ZERO
                 && (spender == Sym(0)
-                    || self.run.parcels.tie[at] == Sym(0)
-                    || self.run.parcels.tie[at] == spender)
+                    || self.state.run.parcels.tie[at] == Sym(0)
+                    || self.state.run.parcels.tie[at] == spender)
             {
-                self.candidates.push(i);
-                let tie = self.run.parcels.tie[at];
+                self.state.memory.candidates.push(i);
+                let tie = self.state.run.parcels.tie[at];
                 if tie != Sym(0) && !permissions.iter().any(|&(known, _)| known == tie) {
                     permissions.push((tie, false));
                 }
             }
-            i = self.run.parcels.next[at];
+            i = self.state.run.parcels.next[at];
         }
         if place.is_claim(self.book) && !constrained {
-            let codes = self.run.source_codes(self.book, e.source.reference());
+            let codes = self.state.run.source_codes(self.book, e.source.reference());
             let named = |&index: &u32| {
-                self.run
+                self.state
+                    .run
                     .parcel_codes(self.book, index as usize)
                     .iter()
                     .any(|code| codes.contains(code))
             };
-            if self.candidates.iter().any(named) {
-                self.candidates.retain(named);
+            if self.state.memory.candidates.iter().any(named) {
+                self.state.memory.candidates.retain(named);
             }
         }
         if !internal && spender == Sym(0) {
@@ -3556,7 +3540,7 @@ impl<'book> Fold<'book> {
                 *allowed = self.permits_spend(*subject, e)?;
             }
         }
-        let lots = &self.run.parcels;
+        let lots = &self.state.run.parcels;
         let policy = override_policy.unwrap_or_else(|| {
             if place.is_claim(self.book) && self.book.property(place.label(), "select").is_none() {
                 Relief::Exact
@@ -3566,6 +3550,8 @@ impl<'book> Fold<'book> {
         });
         if policy == Relief::Hifo
             && self
+                .state
+                .memory
                 .candidates
                 .iter()
                 .any(|&index| !lots.metadata[index as usize].status.basis_known())
@@ -3588,11 +3574,11 @@ impl<'book> Fold<'book> {
             }
         };
         let mut claims = std::collections::HashMap::<(SourceRef, u8), Money>::new();
-        if policy == Relief::Exact && self.candidates.len() > 1 {
-            for &index in &self.candidates {
+        if policy == Relief::Exact && self.state.memory.candidates.len() > 1 {
+            for &index in &self.state.memory.candidates {
                 let index = index as usize;
                 let quantity = claims
-                    .entry((self.run.parcel_group(self.book, index), colour(index)))
+                    .entry((self.state.run.parcel_group(self.book, index), colour(index)))
                     .or_default();
                 *quantity = quantity
                     .checked_add(signed(lots.quantity[index]))
@@ -3600,24 +3586,26 @@ impl<'book> Fold<'book> {
             }
         }
         let exact = self
+            .state
+            .memory
             .payment_match
             .filter(|payment| {
                 e.cause == Some(payment.header)
                     && e.from == payment.party
-                    && self.run.positions[p].key.unit == payment.remaining.unit
+                    && self.state.run.positions[p].key.unit == payment.remaining.unit
             })
             .map_or(amount, |payment| payment.remaining.value);
-        self.candidates.sort_unstable_by(|&a, &b| {
+        self.state.memory.candidates.sort_unstable_by(|&a, &b| {
             let (a, b) = (a as usize, b as usize);
             let whole = |index: usize| {
                 claims
-                    .get(&(self.run.parcel_group(self.book, index), colour(index)))
+                    .get(&(self.state.run.parcel_group(self.book, index), colour(index)))
                     .copied()
                     .unwrap_or(signed(lots.quantity[index]))
             };
             let exact = |index: usize| {
                 policy == Relief::Exact
-                    && self.run.positions[p].plain() != index as u32
+                    && self.state.run.positions[p].plain() != index as u32
                     && whole(index) == exact
             };
             let order = match policy {
@@ -3639,6 +3627,8 @@ impl<'book> Fold<'book> {
                 .then_with(|| lots.origin[a].cmp(&lots.origin[b]))
         });
         let total = self
+            .state
+            .memory
             .candidates
             .iter()
             .try_fold(Money::ZERO, |sum, &i| {
@@ -3649,11 +3639,13 @@ impl<'book> Fold<'book> {
         if amount.is_zero() {
             return Ok(ReliefPlan::default());
         }
-        let precision = self.book.precision(self.run.positions[p].key.unit);
+        let precision = self.book.precision(self.state.run.positions[p].key.unit);
         let mut left = amount;
         let mut takes = SmallVec::new();
         let mut relieved_basis = Money::ZERO;
         for group in self
+            .state
+            .memory
             .candidates
             .chunk_by(|a, b| colour(*a as usize) == colour(*b as usize))
         {
@@ -3704,7 +3696,7 @@ impl<'book> Fold<'book> {
                     origin: lots.origin[i],
                     provenance: lots.provenance[i],
                     tie: lots.tie[i],
-                    plain: self.run.positions[p].plain() == i as u32,
+                    plain: self.state.run.positions[p].plain() == i as u32,
                 });
                 left = left.checked_sub(quantity).ok_or_else(Fault::overflow)?;
             }
@@ -3725,7 +3717,7 @@ impl<'book> Fold<'book> {
     /// Shortfall is signed plain value at the actual custody position. It is
     /// repaid by plain arrivals without changing restricted parcel ownership.
     fn borrow_plain(&mut self, position: usize, amount: Money) -> Result<(), Fault> {
-        let key = self.run.positions[position].key;
+        let key = self.state.run.positions[position].key;
         let basis = if key.unit == self.book.base
             && !key.place.is_claim(self.book)
             && !key.place.is_debt(self.book)
@@ -3734,8 +3726,8 @@ impl<'book> Fold<'book> {
         } else {
             Money::ZERO
         };
-        self.run.parcels.push(
-            &mut self.run.positions,
+        self.state.run.parcels.push(
+            &mut self.state.run.positions,
             ParcelSeed {
                 position: position as u32,
                 quantity: -amount,
@@ -3748,17 +3740,21 @@ impl<'book> Fold<'book> {
                 provenance: SourceRef::Plain,
                 tie: Sym(0),
             },
-            &mut self.undo,
+            &mut self.state.memory.undo,
         )
     }
     fn consume(&mut self, position: usize, plan: &ReliefPlan) -> Result<(), Fault> {
-        let sign = if self.run.positions[position].key.place.is_debt(self.book) {
+        let sign = if self.state.run.positions[position]
+            .key
+            .place
+            .is_debt(self.book)
+        {
             -Money::ONE
         } else {
             Money::ONE
         };
         if !plan.cash.is_zero() {
-            let Contents::Cash(Some(cash)) = self.run.positions[position].contents else {
+            let Contents::Cash(Some(cash)) = self.state.run.positions[position].contents else {
                 unreachable!("scalar relief requires cash")
             };
             let quantity = cash
@@ -3770,22 +3766,27 @@ impl<'book> Fold<'book> {
                 .checked_sub(plan.basis * sign)
                 .ok_or_else(Fault::overflow)?;
             self.save_position(position);
-            self.run.positions[position].contents =
+            self.state.run.positions[position].contents =
                 Contents::Cash((!quantity.is_zero()).then_some(Cash::new(quantity, basis)));
         }
         for take in &plan.takes {
-            self.undo
-                .push(Undo::Parcel(take.index, self.run.parcels.state(take.index)));
-            self.run.parcels.quantity[take.index] = self.run.parcels.quantity[take.index]
+            self.state.memory.undo.push(Undo::Parcel(
+                take.index,
+                self.state.run.parcels.state(take.index),
+            ));
+            self.state.run.parcels.quantity[take.index] = self.state.run.parcels.quantity
+                [take.index]
                 .checked_sub(take.quantity * sign)
                 .ok_or_else(Fault::overflow)?;
-            self.run.parcels.basis[take.index] = self.run.parcels.basis[take.index]
+            self.state.run.parcels.basis[take.index] = self.state.run.parcels.basis[take.index]
                 .checked_sub(take.basis * sign)
                 .ok_or_else(Fault::overflow)?;
-            if self.run.parcels.quantity[take.index].is_zero() {
-                self.run
-                    .parcels
-                    .remove(&mut self.run.positions, take.index, &mut self.undo);
+            if self.state.run.parcels.quantity[take.index].is_zero() {
+                self.state.run.parcels.remove(
+                    &mut self.state.run.positions,
+                    take.index,
+                    &mut self.state.memory.undo,
+                );
             }
         }
         Ok(())
@@ -3799,9 +3800,9 @@ impl<'book> Fold<'book> {
     ) -> Result<(), Fault> {
         self.consume(position, plan)?;
         for take in &plan.takes {
-            if let Some(claim) = self.run.parcels.claim(take.index) {
+            if let Some(claim) = self.state.run.parcels.claim(take.index) {
                 self.record_claim(claim.0, day, HistoryOrigin::Posting(posting));
-                self.run.settlements.push(Settlement {
+                self.state.run.settlements.push(Settlement {
                     claim,
                     posting: PostId(posting),
                     amount: take.quantity,
@@ -3812,7 +3813,7 @@ impl<'book> Fold<'book> {
         Ok(())
     }
     fn motion<'a>(&self, event: &'a Event) -> Result<(std::borrow::Cow<'a, Event>, Sym), Fault> {
-        if !self.has_custody {
+        if !self.state.memory.has_custody {
             return Ok((std::borrow::Cow::Borrowed(event), Sym(0)));
         }
         self.book
@@ -3820,23 +3821,27 @@ impl<'book> Fold<'book> {
             .map_err(|code| Fault::new(code, "an entity's via must name one physical account"))
     }
     fn post_controlled(&mut self, e: &Event, cost: Money) -> Result<(), Fault> {
-        if e.mode != Mode::Posted || !self.controls.tracks(e) {
+        if e.mode != Mode::Posted || !self.state.memory.controls.tracks(e) {
             return self.post(e, cost);
         }
         let sourced = self.source_event(e)?;
         let source = oriented(sourced.as_ref())?;
-        let id = PaymentId::new(self.run.payments.len())?;
+        let id = PaymentId::new(self.state.run.payments.len())?;
         let (physical, _) = self.motion(&source)?;
-        self.run.payments.push(
+        self.state.run.payments.push(
             Payment::new(physical.into_owned(), |unit| self.book.precision(unit))
                 .map_err(|error| Fault::new(error.code(), error.to_string()))?,
         );
-        let before = self.run.postings.len();
-        let previous = self.payment.replace((id, source.source.reference()));
+        let before = self.state.run.postings.len();
+        let previous = self
+            .state
+            .memory
+            .payment
+            .replace((id, source.source.reference()));
         let result = self.post(&source, cost);
-        self.payment = previous;
+        self.state.memory.payment = previous;
         result?;
-        if self.run.postings.len() == before
+        if self.state.run.postings.len() == before
             && let Some((out, incoming)) = source
                 .amounts(|unit| self.book.precision(unit))
                 .map_err(|code| Fault::new(code, "invalid controlled source amounts"))?
@@ -3844,7 +3849,7 @@ impl<'book> Fold<'book> {
             && !out.value.is_zero()
             && !incoming.value.is_zero()
         {
-            self.run.payments.pop();
+            self.state.run.payments.pop();
         }
         Ok(())
     }
@@ -3882,7 +3887,7 @@ impl<'book> Fold<'book> {
             self.pre_disposal(asset, e.day)?;
         }
         let before = inventory::Mark::at(self);
-        let posting = self.run.postings.len();
+        let posting = self.state.run.postings.len();
         let Some(mut movement) = self.move_inventory(e, amounts, cost, posting, spender)? else {
             return Ok(None);
         };
@@ -3938,8 +3943,8 @@ impl<'book> Fold<'book> {
         {
             return Ok((primary, None));
         }
-        let id = DetailId::new(self.run.amount_details.len())?;
-        self.run.amount_details.push(MotionDetail {
+        let id = DetailId::new(self.state.run.amount_details.len())?;
+        self.state.run.amount_details.push(MotionDetail {
             counterpart,
             basis,
             gain_known,
@@ -3948,11 +3953,11 @@ impl<'book> Fold<'book> {
     }
     fn financial_places(&self, event: &Event) -> (Place, Place) {
         if event.reversal
-            && let Some((id, source)) = self.payment
+            && let Some((id, source)) = self.state.memory.payment
             && source == event.source.reference()
-            && let Some(post) = self.run.payments[id.index()].first_post
+            && let Some(post) = self.state.run.payments[id.index()].first_post
         {
-            let post = &self.run.postings[post.0];
+            let post = &self.state.run.postings[post.0];
             return (post.to, post.from);
         }
         if event.action == Action::Claim
@@ -3980,28 +3985,31 @@ impl<'book> Fold<'book> {
         gain_known: bool,
     ) -> Result<Posting, Fault> {
         let payment = self
+            .state
+            .memory
             .payment
             .filter(|(_, source)| *source == event.source.reference())
             .map(|(id, _)| id);
-        let cause = if event.reversal || self.controls.settlement_cause(event).is_some() {
-            let id = payment.ok_or_else(|| {
-                Fault::new(
-                    Code::Assertion,
-                    "a payment control needs its source identity",
-                )
-            })?;
-            if event.reversal {
-                PostingCause::Returned(id)
+        let cause =
+            if event.reversal || self.state.memory.controls.settlement_cause(event).is_some() {
+                let id = payment.ok_or_else(|| {
+                    Fault::new(
+                        Code::Assertion,
+                        "a payment control needs its source identity",
+                    )
+                })?;
+                if event.reversal {
+                    PostingCause::Returned(id)
+                } else {
+                    PostingCause::Settled(id)
+                }
+            } else if let Some(id) = payment {
+                PostingCause::Controlled(id)
             } else {
-                PostingCause::Settled(id)
-            }
-        } else if let Some(id) = payment {
-            PostingCause::Controlled(id)
-        } else {
-            event
-                .cause
-                .map_or(PostingCause::Source, PostingCause::Derived)
-        };
+                event
+                    .cause
+                    .map_or(PostingCause::Source, PostingCause::Derived)
+            };
         let (primary, detail) = self.amount_detail(quantities, basis, gain_known)?;
         Ok(Posting {
             primary,
@@ -4021,11 +4029,11 @@ impl<'book> Fold<'book> {
     }
     fn append_posting(&mut self, row: Posting) {
         if let Some(payment) = row.payment() {
-            self.run.payments[payment.index()]
+            self.state.run.payments[payment.index()]
                 .first_post
-                .get_or_insert(PostId(self.run.postings.len()));
+                .get_or_insert(PostId(self.state.run.postings.len()));
         }
-        self.run.postings.push(row);
+        self.state.run.postings.push(row);
     }
     /// Pricing is observational: a missing quote is diagnosed and remains
     /// unknown. It cannot erase an accepted native quantity from inventory.
@@ -4033,7 +4041,7 @@ impl<'book> Fold<'book> {
         match self.value(quantity, event.day) {
             Ok(value) => Some(value),
             Err(error) => {
-                self.run.diagnostics.push(Diagnostic::error(
+                self.state.run.diagnostics.push(Diagnostic::error(
                     error.code,
                     event.location,
                     error.message,
@@ -4043,7 +4051,8 @@ impl<'book> Fold<'book> {
         }
     }
     fn value(&self, q: Quantity, day: Day) -> Result<Money, Fault> {
-        self.run
+        self.state
+            .run
             .convert(q, self.book.base, day)
             .map(|v| v.round_dp(self.book.precision(self.book.base)))
             .ok_or_else(|| {
@@ -4064,8 +4073,8 @@ impl<'book> Fold<'book> {
         day: Day,
         origin: HistoryOrigin,
     ) -> Result<Money, Fault> {
-        let i = self.run.claims[id.0].parcel.index();
-        let lot = self.run.parcels.lot(i);
+        let i = self.state.run.claims[id.0].parcel.index();
+        let lot = self.state.run.parcels.lot(i);
         let basis = Shares::new(
             lot.basis.abs(),
             lot.quantity.abs(),
@@ -4092,13 +4101,13 @@ impl<'book> Fold<'book> {
         };
         let p = lot.position as usize;
         self.consume(p, &plan)?;
-        let change = if self.run.positions[p].key.place.is_debt(self.book) {
+        let change = if self.state.run.positions[p].key.place.is_debt(self.book) {
             amount
         } else {
             -amount
         };
         self.save_position(p);
-        self.run.positions[p].balance = self.run.positions[p]
+        self.state.run.positions[p].balance = self.state.run.positions[p]
             .balance
             .checked_add(change)
             .ok_or_else(Fault::overflow)?;
@@ -4114,37 +4123,42 @@ impl<'book> Fold<'book> {
         day: Day,
         origin: HistoryOrigin,
     ) -> Result<(), Fault> {
-        let i = self.run.claims[id.0].parcel.index();
-        let p = self.run.parcels.position[i] as usize;
-        if self.run.parcels.quantity[i].is_zero() {
-            self.run
-                .parcels
-                .revive(&mut self.run.positions, i, &mut self.undo);
+        let i = self.state.run.claims[id.0].parcel.index();
+        let p = self.state.run.parcels.position[i] as usize;
+        if self.state.run.parcels.quantity[i].is_zero() {
+            self.state.run.parcels.revive(
+                &mut self.state.run.positions,
+                i,
+                &mut self.state.memory.undo,
+            );
         } else {
-            self.undo.push(Undo::Parcel(i, self.run.parcels.state(i)));
+            self.state
+                .memory
+                .undo
+                .push(Undo::Parcel(i, self.state.run.parcels.state(i)));
         }
-        let sign = if self.run.positions[p].key.place.is_debt(self.book) {
+        let sign = if self.state.run.positions[p].key.place.is_debt(self.book) {
             -Money::ONE
         } else {
             Money::ONE
         };
-        self.run.parcels.quantity[i] = self.run.parcels.quantity[i]
+        self.state.run.parcels.quantity[i] = self.state.run.parcels.quantity[i]
             .checked_add(amount * sign)
             .ok_or_else(Fault::overflow)?;
         if let Some(basis) = basis {
-            self.run.parcels.basis[i] = self.run.parcels.basis[i]
+            self.state.run.parcels.basis[i] = self.state.run.parcels.basis[i]
                 .checked_add(basis * sign)
                 .ok_or_else(Fault::overflow)?;
         } else {
-            self.run.parcels.metadata[i].status =
-                if self.run.parcels.metadata[i].status.wash_matched() {
+            self.state.run.parcels.metadata[i].status =
+                if self.state.run.parcels.metadata[i].status.wash_matched() {
                     ParcelStatus::UnknownMatched
                 } else {
                     ParcelStatus::Unknown
                 };
         }
         self.save_position(p);
-        self.run.positions[p].balance = self.run.positions[p]
+        self.state.run.positions[p].balance = self.state.run.positions[p]
             .balance
             .checked_add(amount * sign)
             .ok_or_else(Fault::overflow)?;
@@ -4154,20 +4168,20 @@ impl<'book> Fold<'book> {
     }
     fn write_off(&mut self, event: &Event) -> Result<(), Fault> {
         let mut found = false;
-        let start = self.run.written_off.len();
-        for index in 0..self.run.claims.len() {
-            let claim = &self.run.claims[index];
+        let start = self.state.run.written_off.len();
+        for index in 0..self.state.run.claims.len() {
+            let claim = &self.state.run.claims[index];
             if !claim.source.codes.contains(&event.from) {
                 continue;
             }
             found = true;
-            if claim.remaining(&self.run).is_zero() {
+            if claim.remaining(&self.state.run).is_zero() {
                 continue;
             }
             let off = WriteOff {
                 day: event.day,
                 claim: ClaimId(index),
-                quantity: Quantity::new(claim.remaining(&self.run), claim.source.amount.unit),
+                quantity: Quantity::new(claim.remaining(&self.state.run), claim.source.amount.unit),
                 anchor: event.anchor,
                 description: event.attribution.description,
                 location: event.location,
@@ -4178,7 +4192,7 @@ impl<'book> Fold<'book> {
                 event.day,
                 HistoryOrigin::Source(event.anchor),
             )?;
-            self.run.written_off.push(off);
+            self.state.run.written_off.push(off);
         }
         if !found {
             return Err(Fault::new(
@@ -4186,8 +4200,8 @@ impl<'book> Fold<'book> {
                 "no earlier claim has this code",
             ));
         }
-        if self.run.written_off.len() == start {
-            self.run.diagnostics.push(
+        if self.state.run.written_off.len() == start {
+            self.state.run.diagnostics.push(
                 Diagnostic::error(
                     Code::Assertion,
                     event.location,
@@ -4227,7 +4241,7 @@ impl<'book> Fold<'book> {
         if matches!(e.action, Action::Exchange | Action::Claim) {
             return Ok(());
         }
-        let matching = self.payment_match.filter(|payment| {
+        let matching = self.state.memory.payment_match.filter(|payment| {
             e.cause == Some(payment.header)
                 && e.from == payment.party
                 && q.unit == payment.remaining.unit
@@ -4248,7 +4262,7 @@ impl<'book> Fold<'book> {
             party,
             incoming: !from_owned,
         };
-        if let Some(&position) = self.run.index.get(&PositionKey {
+        if let Some(&position) = self.state.run.index.get(&PositionKey {
             place,
             unit: q.unit,
         }) {
@@ -4257,8 +4271,8 @@ impl<'book> Fold<'book> {
             } else {
                 Money::ONE
             };
-            let plain = self.run.plain_cash(position) * sign;
-            let open = (self.run.positions[position].balance * sign)
+            let plain = self.state.run.plain_cash(position) * sign;
+            let open = (self.state.run.positions[position].balance * sign)
                 .checked_sub(plain.min(Money::ZERO))
                 .ok_or_else(Fault::overflow)?;
             let plan = self.relief(position, q.value.min(open.max(Money::ZERO)), e, Sym(0))?;
@@ -4268,14 +4282,14 @@ impl<'book> Fold<'book> {
             };
             self.consume_motion(position, &plan, e.day, posting)?;
             self.save_position(position);
-            self.run.positions[position].balance = self.run.positions[position]
+            self.state.run.positions[position].balance = self.state.run.positions[position]
                 .balance
                 .checked_sub(plan.quantity * sign)
                 .ok_or_else(Fault::overflow)?;
             self.record(position, e.day, origin);
         }
         if matching.is_some()
-            && let Some(payment) = &mut self.payment_match
+            && let Some(payment) = &mut self.state.memory.payment_match
         {
             payment.remaining.value = payment
                 .remaining
@@ -4295,8 +4309,8 @@ impl<'book> Fold<'book> {
     ) -> Result<(Money, Money), Fault> {
         let mut restored = (Money::ZERO, Money::ZERO);
         let mut net = BTreeMap::<ClaimId, (Money, Option<Money>)>::new();
-        for settlement in self.run.settlements.iter().filter(|s| {
-            let post = s.posting(&self.run);
+        for settlement in self.state.run.settlements.iter().filter(|s| {
+            let post = s.posting(&self.state.run);
             s.posting.0 < posting.0
                 && post.payment() == Some(payment)
                 && !(post.from.is_claim(self.book) && !post.from.is_debt(self.book))
@@ -4318,17 +4332,17 @@ impl<'book> Fold<'book> {
             if amount <= Money::ZERO {
                 continue;
             }
-            let remaining = self.run.claims[claim.0]
-                .remaining(&self.run)
+            let remaining = self.state.run.claims[claim.0]
+                .remaining(&self.state.run)
                 .checked_add(amount)
                 .ok_or_else(Fault::overflow)?;
-            if remaining > self.run.claims[claim.0].source.amount.value {
+            if remaining > self.state.run.claims[claim.0].source.amount.value {
                 return Err(Fault::new(
                     Code::Assertion,
                     "return would reopen more than the original claim",
                 ));
             }
-            let place = self.run.claims[claim.0].place(&self.run);
+            let place = self.state.run.claims[claim.0].place(&self.state.run);
             if place == from {
                 restored.0 = restored.0.checked_add(amount).ok_or_else(Fault::overflow)?;
             }
@@ -4336,7 +4350,7 @@ impl<'book> Fold<'book> {
                 restored.1 = restored.1.checked_add(amount).ok_or_else(Fault::overflow)?;
             }
             self.restore_claim(claim, amount, basis, day, HistoryOrigin::Posting(posting.0))?;
-            self.run.settlements.push(Settlement {
+            self.state.run.settlements.push(Settlement {
                 claim,
                 posting,
                 amount: -amount,
@@ -4347,20 +4361,25 @@ impl<'book> Fold<'book> {
     }
     fn post_payment(&mut self, id: PaymentId, posted: Option<Event>) -> Result<(), Fault> {
         if let Some(posted) = posted {
-            let previous = self.payment.replace((id, posted.source.reference()));
+            let previous = self
+                .state
+                .memory
+                .payment
+                .replace((id, posted.source.reference()));
             let result = self.post(&posted, Money::ZERO);
-            self.payment = previous;
+            self.state.memory.payment = previous;
             result?;
         }
         Ok(())
     }
     fn lifecycle(&mut self, e: &Event) -> Result<(), Fault> {
         let book = self.book;
-        let existing = self.run.payments.len();
+        let existing = self.state.run.payments.len();
         let mut found = false;
         let mut invalid = None;
-        for source in self.controls.early(e) {
+        for source in self.state.memory.controls.early(e) {
             if self
+                .state
                 .run
                 .payments
                 .iter()
@@ -4374,7 +4393,7 @@ impl<'book> Fold<'book> {
             })
             .map_err(|error| Fault::new(error.code(), error.to_string()))?;
             match payment.apply(e, |unit| book.precision(unit)) {
-                Ok(None) => self.run.payments.push(payment),
+                Ok(None) => self.state.run.payments.push(payment),
                 // early() proves a posted return dated on/before its source:
                 // Payment.apply can only void it, never emit a movement.
                 Ok(Some(_)) => unreachable!("an early return cannot move value"),
@@ -4384,13 +4403,15 @@ impl<'book> Fold<'book> {
             }
         }
         for index in 0..existing {
-            if !self.run.payments[index].targeted_by(e) {
+            if !self.state.run.payments[index].targeted_by(e) {
                 continue;
             }
             found = true;
-            self.undo
-                .push(Undo::Payment(index, self.run.payments[index].checkpoint()));
-            match self.run.payments[index].apply(e, |unit| book.precision(unit)) {
+            self.state.memory.undo.push(Undo::Payment(
+                index,
+                self.state.run.payments[index].checkpoint(),
+            ));
+            match self.state.run.payments[index].apply(e, |unit| book.precision(unit)) {
                 Ok(posted) => self.post_payment(PaymentId::new(index)?, posted)?,
                 Err(error) => {
                     invalid.get_or_insert(error);
@@ -4400,14 +4421,14 @@ impl<'book> Fold<'book> {
         // A control can name several sources. Validation rejects only its
         // ineligible source; an actual posting fault still escapes to group undo.
         if let Some(error) = invalid {
-            self.run.diagnostics.push(Diagnostic::error(
+            self.state.run.diagnostics.push(Diagnostic::error(
                 error.code(),
                 e.location,
                 error.to_string(),
             ));
         }
         if !found {
-            return Err(if self.controls.names_posted(e.from) {
+            return Err(if self.state.memory.controls.names_posted(e.from) {
                 Fault::new(
                     Code::WrongKind,
                     "only a deferred payment can be settled or voided",
@@ -4422,7 +4443,7 @@ impl<'book> Fold<'book> {
         Ok(())
     }
     fn keep(&mut self, e: &Event) -> Result<(), Fault> {
-        let supplied_from = self.run.postings.len();
+        let supplied_from = self.state.run.postings.len();
         let index = self.book.promises.index_of(e.from).ok_or_else(|| {
             Fault::new(
                 Code::UnknownName,
@@ -4455,7 +4476,7 @@ impl<'book> Fold<'book> {
             return Ok(()); // An exhausted stream cannot post another installment.
         }
         self.resolve_stream(stream_id.index(), due, e.day, true)?;
-        self.run.kept.push(Kept {
+        self.state.run.kept.push(Kept {
             stream: stream_id,
             due,
             day: e.day,
@@ -4515,7 +4536,7 @@ impl<'book> Fold<'book> {
                 match self.occurrence_quantity(id, &event, reading) {
                     Ok(q) => q,
                     Err(crate::flow::Error::Omitted(_)) => {
-                        reading.finish(&mut self.run);
+                        reading.finish(&mut self.state.run);
                         return Ok(());
                     }
                     Err(e) => return Err(e.into()),
@@ -4528,7 +4549,8 @@ impl<'book> Fold<'book> {
         };
         let amount = if let StreamKind::Standing(bought) = stream.kind {
             let convert = |q: Quantity, to: Sym| {
-                self.run
+                self.state
+                    .run
                     .convert(q, to, due)
                     .map(|value| Quantity::new(value, to).rounded(self.book.precision(to)))
                     .ok_or_else(|| {
@@ -4567,8 +4589,10 @@ impl<'book> Fold<'book> {
         event.quantity = Some(amount);
         let mut event = self.source_event(&event)?.into_owned();
         if let Some(schedule) = schedule {
-            self.undo
-                .push(Undo::Loan(p.name, self.run.loans.get(&p.name).copied()));
+            self.state.memory.undo.push(Undo::Loan(
+                p.name,
+                self.state.run.loans.get(&p.name).copied(),
+            ));
             let expected = *schedule.payment(due).unwrap();
             if e.quantity
                 .is_some_and(|q| q.unit != p.loan.as_ref().unwrap().principal.unit)
@@ -4621,7 +4645,7 @@ impl<'book> Fold<'book> {
             if !principal.is_zero() {
                 self.post(&event, Money::ZERO)?;
             }
-            self.run.loans.insert(p.name, state);
+            self.state.run.loans.insert(p.name, state);
             event.to = p.party;
             event.attribution.purpose = stream.header.attribution.purpose;
             event.attribution.object = stream.header.attribution.object;
@@ -4638,7 +4662,7 @@ impl<'book> Fold<'book> {
             Some(id) => self.compound_reading(&event, id.index(), Some(reading)),
             None => self.post_controlled(&event, Money::ZERO),
         }?;
-        reading.finish(&mut self.run);
+        reading.finish(&mut self.state.run);
         self.contract_rules(p, stream, &event, supplied_from)?;
         Ok(())
     }
@@ -4660,21 +4684,22 @@ impl<'book> Fold<'book> {
             ));
         }
         let mut updates = Vec::new();
-        for i in self.run.parcels.live().filter(|&i| {
-            self.run.positions[self.run.parcels.position[i] as usize]
+        for i in self.state.run.parcels.live().filter(|&i| {
+            self.state.run.positions[self.state.run.parcels.position[i] as usize]
                 .key
                 .unit
                 == e.from
         }) {
             updates.push((
                 i,
-                self.run.parcels.quantity[i]
+                self.state.run.parcels.quantity[i]
                     .checked_mul(ratio)
                     .ok_or_else(Fault::overflow)?,
             ));
         }
         let mut balances = Vec::new();
         for (i, p) in self
+            .state
             .run
             .positions
             .iter()
@@ -4684,24 +4709,27 @@ impl<'book> Fold<'book> {
             balances.push((i, p.balance.checked_mul(ratio).ok_or_else(Fault::overflow)?));
         }
         for (i, q) in updates {
-            self.undo.push(Undo::Parcel(i, self.run.parcels.state(i)));
-            self.run.parcels.quantity[i] = q;
-            let p = &self.run.positions[self.run.parcels.position[i] as usize];
+            self.state
+                .memory
+                .undo
+                .push(Undo::Parcel(i, self.state.run.parcels.state(i)));
+            self.state.run.parcels.quantity[i] = q;
+            let p = &self.state.run.positions[self.state.run.parcels.position[i] as usize];
             if p.plain() == i as u32 && p.key.unit == self.book.base {
-                self.run.parcels.basis[i] = q;
+                self.state.run.parcels.basis[i] = q;
             }
         }
         for (i, q) in balances {
             self.save_position(i);
-            self.run.positions[i].balance = q;
-            if let Contents::Cash(Some(cash)) = self.run.positions[i].contents
+            self.state.run.positions[i].balance = q;
+            if let Contents::Cash(Some(cash)) = self.state.run.positions[i].contents
                 && !cash.quantity.is_zero()
             {
                 let quantity = cash
                     .quantity
                     .checked_mul(ratio)
                     .ok_or_else(Fault::overflow)?;
-                self.run.positions[i].contents = Contents::Cash(Some(Cash::new(
+                self.state.run.positions[i].contents = Contents::Cash(Some(Cash::new(
                     quantity,
                     match cash.basis {
                         PlainBasis::Face(_) => quantity,
@@ -4720,7 +4748,7 @@ impl<'book> Fold<'book> {
         found: Day,
         kept: bool,
     ) -> Result<(), Fault> {
-        let previous = self.progress[promise];
+        let previous = self.state.memory.progress[promise];
         if previous.through.is_some_and(|previous| previous >= due) {
             return Ok(());
         }
@@ -4740,9 +4768,11 @@ impl<'book> Fold<'book> {
         // observation. Conversely, a forecast with no observations starts its
         // diagnostics at the final horizon. Neither changes the claim window.
         let monitor_from = self
+            .state
+            .memory
             .agenda
             .observation_start
-            .unwrap_or(self.run.at)
+            .unwrap_or(self.state.run.at)
             .max(terms.start);
         let from = if previous.through.is_none() {
             claim_from.min(monitor_from)
@@ -4766,8 +4796,8 @@ impl<'book> Fold<'book> {
             }
         }
         next.through = Some(due);
-        self.undo.push(Undo::Stream(promise, previous));
-        self.progress[promise] = next;
+        self.state.memory.undo.push(Undo::Stream(promise, previous));
+        self.state.memory.progress[promise] = next;
         Ok(())
     }
     fn claim_missed(&mut self, promise: usize, due: Day, found: Day) -> Result<(), Fault> {
@@ -4788,7 +4818,7 @@ impl<'book> Fold<'book> {
         let id = self.add_claim(
             ClaimSource {
                 anchor,
-                provenance: SourceRef::claim(self.run.claims.len())
+                provenance: SourceRef::claim(self.state.run.claims.len())
                     .map_err(|code| Fault::new(code, "claim source exceeds compact domain"))?,
                 debtor: terms.party,
                 creditor: self.book.owner(stream.header.holding),
@@ -4810,7 +4840,7 @@ impl<'book> Fold<'book> {
             HistoryOrigin::Source(anchor),
         )?;
         let mut event = Event::at(found, terms.party, Action::Claim, terms.location, anchor);
-        if let SourceRef::Claim(source) = self.run.claims[id.0].source.provenance {
+        if let SourceRef::Claim(source) = self.state.run.claims[id.0].source.provenance {
             event.source = SourceUse::Claim(source);
         }
         event.to = self.book.owner(stream.header.holding);
@@ -4824,19 +4854,22 @@ impl<'book> Fold<'book> {
             Movement::new(
                 amount,
                 amount,
-                self.run.realizations.len(),
+                self.state.run.realizations.len(),
                 crate::recognition::Fact::Claim(id),
             ),
         )?;
         Ok(())
     }
     fn monitor(&mut self) {
-        let at = self.run.at;
+        let at = self.state.run.at;
         self.expire_carries(at);
-        let start = self.agenda.observation_start.unwrap_or(at);
+        let start = self.state.memory.agenda.observation_start.unwrap_or(at);
         for (index, stream) in self.book.promises.streams.iter().enumerate() {
+            if self.control.cancelled() {
+                return;
+            }
             let p = self.book.stream_contract(stream);
-            let progress = self.progress[index];
+            let progress = self.state.memory.progress[index];
             let from = progress
                 .through
                 .map_or(start, |day| day.add_days(1).unwrap_or(Day::MAX))
@@ -4845,6 +4878,9 @@ impl<'book> Fold<'book> {
             let mut missed = progress.missed;
             let mut since = progress.first;
             for due in self.book.occurrence_days(stream, from, at) {
+                if self.control.cancelled() {
+                    return;
+                }
                 if self
                     .book
                     .missed_on(stream, due)
@@ -4855,7 +4891,7 @@ impl<'book> Fold<'book> {
                 }
             }
             if missed > 0 {
-                self.run.diagnostics.push(
+                self.state.run.diagnostics.push(
                     Diagnostic::error(
                         Code::Missed,
                         p.location,
@@ -4871,50 +4907,7 @@ impl<'book> Fold<'book> {
         }
     }
     fn freeze(&mut self) {
-        debug_assert!(
-            self.changes
-                .iter()
-                .filter(|r| r.series.0 & 1 == 0)
-                .map(|r| r.step.day)
-                .is_sorted(),
-            "canonical position changes follow the dated agenda"
-        );
-        let positions = self.run.positions.len();
-        let count = positions + self.run.claims.len();
-        let history = &mut self.run.histories;
-        history.positions = positions;
-        history.offsets.clear();
-        history.offsets.resize(count + 1, 0);
-        self.cursors.clear();
-        self.cursors.resize(count, NO_RECORD);
-        // Changes for each logical series are chronological. Link every raw
-        // record, while counting just the distinct end-of-day lookup slots.
-        for index in 0..self.changes.len() {
-            let record = self.changes[index];
-            let row = record.series.row(positions);
-            let previous = self.cursors[row];
-            if previous == NO_RECORD || self.changes[previous].step.day != record.step.day {
-                history.offsets[row + 1] += 1;
-            }
-            self.changes[index].previous = previous;
-            self.cursors[row] = index;
-        }
-        for i in 1..history.offsets.len() {
-            history.offsets[i] += history.offsets[i - 1];
-        }
-        self.cursors.copy_from_slice(&history.offsets[..count]);
-        history.daily.resize(history.offsets[count], 0);
-        for (index, record) in self.changes.iter().enumerate() {
-            let row = record.series.row(positions);
-            let same_day = record.previous != NO_RECORD
-                && self.changes[record.previous].step.day == record.step.day;
-            if !same_day {
-                self.cursors[row] += 1;
-            }
-            history.daily[self.cursors[row] - 1] = index;
-        }
-        // The only retained Step array is the chronological tape itself.
-        history.records = std::mem::take(&mut self.changes);
+        self.state.freeze(&self.control)
     }
 }
 /// Level payment; a zero-rate loan has the continuous limiting value P / n.
@@ -5257,7 +5250,7 @@ pub(crate) mod continuation_tests {
         );
         let unchanged = evaluate_selected(selected, day("2026-01-31"), &[], true);
         let mut cold = Continuation::selected(selected, day("2026-01-04"), day("2026-01-31"), &[]);
-        assert!(cold.fold.run.payments.is_empty());
+        assert!(cold.fold.state.run.payments.is_empty());
         for _ in 0..2 {
             assert_eq!(
                 cold.with_events(std::slice::from_ref(&returned), observable),
@@ -5504,10 +5497,10 @@ mod tape_tests {
         let selected = Selection::all(&book).prefix(1);
         let mut branch =
             Continuation::selected(selected, day("2025-01-31"), day("2025-02-28"), &program);
-        let prefix = branch.fold.run.histories.parent.as_ref().unwrap();
+        let prefix = branch.fold.state.run.histories.parent.as_ref().unwrap();
         assert_eq!(prefix.records.len(), 1);
         assert!(prefix.records.capacity() <= 2);
-        assert_eq!(branch.fold.changes.capacity(), 0);
+        assert_eq!(branch.fold.state.memory.changes.capacity(), 0);
         let original = branch.with_events(&program, |run| {
             continuation_tests::assert_provenance(&book, run);
             (
@@ -5518,7 +5511,7 @@ mod tape_tests {
         assert!(original.1 >= 20_000);
         println!(
             "{}",
-            serde_json::json!({"variant":"tape_usize","record_bytes":std::mem::size_of::<HistoryRecord>(),"parent_records_capacity":branch.fold.run.histories.parent.as_ref().unwrap().records.capacity(),"parent_daily_capacity":branch.fold.run.histories.parent.as_ref().unwrap().daily.capacity(),"branch_records_capacity":branch.fold.changes.capacity(),"branch_daily_capacity":branch.fold.run.histories.daily.capacity()})
+            serde_json::json!({"variant":"tape_usize","record_bytes":std::mem::size_of::<HistoryRecord>(),"parent_records_capacity":branch.fold.state.run.histories.parent.as_ref().unwrap().records.capacity(),"parent_daily_capacity":branch.fold.state.run.histories.parent.as_ref().unwrap().daily.capacity(),"branch_records_capacity":branch.fold.state.memory.changes.capacity(),"branch_daily_capacity":branch.fold.state.run.histories.daily.capacity()})
         );
         assert_eq!(
             branch.with_events(&program, |run| {
@@ -5541,7 +5534,7 @@ mod tape_tests {
         let selected = Selection::all(&book).prefix(1);
         let mut branch =
             Continuation::selected(selected, day("2025-01-31"), day("2025-02-28"), &program);
-        let parent = Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap());
+        let parent = Arc::as_ptr(branch.fold.state.run.histories.parent.as_ref().unwrap());
         let first = branch.with_events(&program, |run| {
             continuation_tests::assert_provenance(&book, run);
             (
@@ -5550,9 +5543,9 @@ mod tape_tests {
                 run.histories.changes().count(),
             )
         });
-        assert_eq!(branch.fold.changes.as_ptr(), first.0);
-        assert_eq!(branch.fold.changes.capacity(), first.1);
-        assert!(branch.fold.changes.is_empty());
+        assert_eq!(branch.fold.state.memory.changes.as_ptr(), first.0);
+        assert_eq!(branch.fold.state.memory.changes.capacity(), first.1);
+        assert!(branch.fold.state.memory.changes.is_empty());
         let second = branch.with_events(&program, |run| {
             continuation_tests::assert_provenance(&book, run);
             (
@@ -5563,7 +5556,7 @@ mod tape_tests {
         });
         assert_eq!(first, second);
         assert_eq!(
-            Arc::as_ptr(branch.fold.run.histories.parent.as_ref().unwrap()),
+            Arc::as_ptr(branch.fold.state.run.histories.parent.as_ref().unwrap()),
             parent
         );
     }
@@ -5991,7 +5984,7 @@ mod future_check_tests {
                 "2026-02-15".parse().unwrap(),
                 &[],
             );
-            assert!(prefix.fold.agenda.reaching.is_empty());
+            assert!(prefix.fold.state.memory.agenda.reaching.is_empty());
         }
     }
     #[test]
@@ -6003,11 +5996,27 @@ mod future_check_tests {
         let start = "2026-01-31".parse().unwrap();
         let until = "2026-02-02".parse().unwrap();
         let prefix = Continuation::new(&book, start, until, &[]);
-        assert_eq!(prefix.fold.agenda.reaching.len(), 1);
+        assert_eq!(prefix.fold.state.memory.agenda.reaching.len(), 1);
         let mut worker = prefix.clone();
         assert!(Arc::ptr_eq(
-            prefix.fold.agenda.reaching.first_key_value().unwrap().1,
-            worker.fold.agenda.reaching.first_key_value().unwrap().1
+            prefix
+                .fold
+                .state
+                .memory
+                .agenda
+                .reaching
+                .first_key_value()
+                .unwrap()
+                .1,
+            worker
+                .fold
+                .state
+                .memory
+                .agenda
+                .reaching
+                .first_key_value()
+                .unwrap()
+                .1
         ));
         let expected = continuation_tests::observable(&evaluate(&book, until));
         for _ in 0..20 {
@@ -6015,9 +6024,341 @@ mod future_check_tests {
                 worker.with_events(&[], continuation_tests::observable),
                 expected
             );
-            assert_eq!(worker.fold.agenda.reaching.len(), 1);
-            let (key, read) = worker.fold.agenda.reaching.first_key_value().unwrap();
-            assert!(worker.fold.agenda.equivalent_check(*key, read).is_some());
+            assert_eq!(worker.fold.state.memory.agenda.reaching.len(), 1);
+            let (key, read) = worker
+                .fold
+                .state
+                .memory
+                .agenda
+                .reaching
+                .first_key_value()
+                .unwrap();
+            assert!(
+                worker
+                    .fold
+                    .state
+                    .memory
+                    .agenda
+                    .equivalent_check(*key, read)
+                    .is_some()
+            );
         }
     }
+}
+
+impl ExecutionState {
+    fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            blocked: self.memory.blocked,
+            watches: self
+                .memory
+                .watches
+                .as_ref()
+                .map(|history| history.state.lock().unwrap().mark()),
+            undo: self.memory.undo.len(),
+            purpose: self
+                .memory
+                .purpose
+                .as_ref()
+                .map_or(0, purpose::Totals::mark),
+            agenda: self.memory.agenda.next,
+            reach_order: self.memory.agenda.reach_order,
+            positions: self.run.positions.len(),
+            parcels: self.run.parcels.quantity.len(),
+            source_instances: self.run.source_instances.len(),
+            amount_details: self.run.amount_details.len(),
+            postings: self.run.postings.len(),
+            statements: self.run.statements.len(),
+            realizations: self.run.realizations.len(),
+            adjustments: self.run.adjustments.len(),
+            claims: self.run.claims.len(),
+            payments: self.run.payments.len(),
+            effects: self.run.effects.len(),
+            settlements: self.run.settlements.len(),
+            written_off: self.run.written_off.len(),
+            changes: self.memory.changes.len(),
+            diagnostics: self.run.diagnostics.len(),
+            kept: self.run.kept.len(),
+            omitted_inputs: self.run.omitted_inputs.len(),
+            asset_parts: self.run.asset_parts.len(),
+            consumptions: self.run.consumptions.len(),
+        }
+    }
+    fn rollback(&mut self, mark: Checkpoint) {
+        self.memory.blocked = mark.blocked;
+        if let Some(history) = &self.memory.watches {
+            history
+                .state
+                .lock()
+                .unwrap()
+                .rollback(mark.watches.unwrap());
+        }
+        if let Some(purpose) = &self.memory.purpose {
+            purpose.rollback(mark.purpose);
+        }
+        self.memory.agenda.next = mark.agenda;
+        self.memory.agenda.reach_order = mark.reach_order;
+        for undo in self.memory.undo.drain(mark.undo..).rev() {
+            match undo {
+                Undo::Reach(key, previous) => {
+                    self.memory.agenda.replace_check(key, previous);
+                }
+                Undo::Limit(key, previous) => {
+                    if let Some(previous) = previous {
+                        self.run.limits.insert(key, previous);
+                    } else {
+                        self.run.limits.remove(&key);
+                    }
+                }
+                Undo::Position(i, p) => self.run.positions[i] = p,
+                Undo::Parcel(i, p) => self.run.parcels.restore(i, p),
+                Undo::RestoreFree(i) => self.run.parcels.free.push(i),
+                Undo::RemoveFree => {
+                    self.run.parcels.free.pop();
+                }
+                Undo::Payment(i, state) => self.run.payments[i].restore(state),
+                Undo::Rate(key, index) => {
+                    if let Some(values) = self.run.rates.get_mut(&key) {
+                        values.remove(index);
+                        if values.is_empty() {
+                            self.run.rates.remove(&key);
+                        }
+                    }
+                }
+                Undo::Loan(name, value) => {
+                    if let Some(value) = value {
+                        self.run.loans.insert(name, value);
+                    } else {
+                        self.run.loans.remove(&name);
+                    }
+                }
+                Undo::Stream(index, value) => self.memory.progress[index] = value,
+                Undo::AssetPart(index, value) => self.run.asset_parts[index] = value,
+                Undo::Tally(key, value) => {
+                    if let Some(value) = value {
+                        self.run.tallies.insert(key, value);
+                    } else {
+                        self.run.tallies.remove(&key);
+                    }
+                }
+                Undo::Carry(key, value) => {
+                    if let Some(value) = value {
+                        self.run.pending_carries.insert(key, value);
+                    } else {
+                        self.run.pending_carries.remove(&key);
+                    }
+                }
+                Undo::Check(key, value) => {
+                    if let Some(value) = value {
+                        self.memory.checks.insert(key, value);
+                    } else {
+                        self.memory.checks.remove(&key);
+                    }
+                }
+            }
+        }
+        self.run.positions.truncate(mark.positions);
+        self.run.index.retain(|_, i| *i < mark.positions);
+        self.run.parcels.truncate(mark.parcels);
+        self.run.postings.truncate(mark.postings);
+        self.run.source_instances.truncate(mark.source_instances);
+        self.memory
+            .occurrences
+            .retain(|_, id| id.index() < mark.source_instances);
+        self.run.amount_details.truncate(mark.amount_details);
+        self.run.statements.truncate(mark.statements);
+        self.run.realizations.truncate(mark.realizations);
+        self.run.adjustments.truncate(mark.adjustments);
+        self.run.claims.truncate(mark.claims);
+        self.run.payments.truncate(mark.payments);
+        self.run.effects.truncate(mark.effects);
+        self.run.settlements.truncate(mark.settlements);
+        self.run.written_off.truncate(mark.written_off);
+        self.memory.changes.truncate(mark.changes);
+        self.run.diagnostics.truncate(mark.diagnostics);
+        self.run.kept.truncate(mark.kept);
+        self.run.omitted_inputs.truncate(mark.omitted_inputs);
+        self.run.asset_parts.truncate(mark.asset_parts);
+        self.run.consumptions.truncate(mark.consumptions);
+    }
+    fn freeze(&mut self, control: &impl axiom_syntax::Control) {
+        debug_assert!(
+            self.memory
+                .changes
+                .iter()
+                .filter(|r| r.series.0 & 1 == 0)
+                .map(|r| r.step.day)
+                .is_sorted(),
+            "canonical position changes follow the dated agenda"
+        );
+        let positions = self.run.positions.len();
+        let count = positions + self.run.claims.len();
+        let history = &mut self.run.histories;
+        history.positions = positions;
+        history.offsets.clear();
+        history.offsets.resize(count + 1, 0);
+        self.memory.cursors.clear();
+        self.memory.cursors.resize(count, NO_RECORD);
+        // Changes for each logical series are chronological. Link every raw
+        // record, while counting just the distinct end-of-day lookup slots.
+        for index in 0..self.memory.changes.len() {
+            if control.cancelled() {
+                return;
+            }
+            let record = self.memory.changes[index];
+            let row = record.series.row(positions);
+            let previous = self.memory.cursors[row];
+            if previous == NO_RECORD || self.memory.changes[previous].step.day != record.step.day {
+                history.offsets[row + 1] += 1;
+            }
+            self.memory.changes[index].previous = previous;
+            self.memory.cursors[row] = index;
+        }
+        for i in 1..history.offsets.len() {
+            if control.cancelled() {
+                return;
+            }
+            history.offsets[i] += history.offsets[i - 1];
+        }
+        self.memory
+            .cursors
+            .copy_from_slice(&history.offsets[..count]);
+        history.daily.resize(history.offsets[count], 0);
+        for (index, record) in self.memory.changes.iter().enumerate() {
+            if control.cancelled() {
+                return;
+            }
+            let row = record.series.row(positions);
+            let same_day = record.previous != NO_RECORD
+                && self.memory.changes[record.previous].step.day == record.step.day;
+            if !same_day {
+                self.memory.cursors[row] += 1;
+            }
+            history.daily[self.memory.cursors[row] - 1] = index;
+        }
+        // The only retained Step array is the chronological tape itself.
+        history.records = std::mem::take(&mut self.memory.changes);
+    }
+    fn seal(&mut self) {
+        let parent = Arc::new(std::mem::take(&mut self.run.histories));
+        self.run.histories.parent = Some(parent);
+        self.run.postings.seal();
+        if !self.run.source_instances.is_empty() {
+            self.run.source_instances.seal();
+        }
+        if !self.run.amount_details.is_empty() {
+            self.run.amount_details.seal();
+        }
+        self.run.statements.seal();
+        self.run.realizations.seal();
+        self.run.adjustments.seal();
+        self.run.effects.seal();
+        self.run.settlements.seal();
+        self.run.written_off.seal();
+        self.run.kept.seal();
+        self.run.consumptions.seal();
+        if let Some(history) = &self.memory.watches {
+            history.state.lock().unwrap().seal();
+        }
+        self.memory.changes.clear();
+        self.memory.undo.clear();
+        if let Some(purpose) = &self.memory.purpose {
+            purpose.seal();
+        }
+    }
+    fn trim_scratch(&mut self) {
+        self.memory.candidates = Vec::new();
+        self.memory.cursors = Vec::new();
+        self.memory.machine = laws::RuleMachine::default();
+        if self.memory.undo.is_empty() {
+            self.memory.undo = Vec::new();
+        }
+    }
+}
+
+impl<'b, C: axiom_syntax::Control + Copy> Continuation<'b, C> {
+    fn capture_controlled<'a>(
+        selected: Selection<'b>,
+        start: Day,
+        at: Day,
+        additional: impl EventProgram<'a>,
+        closed: bool,
+        plans: bool,
+        control: C,
+    ) -> Result<Self, axiom_syntax::Cancelled> {
+        control.checkpoint()?;
+        let book = selected.book();
+        let sources = additional.control_sources();
+        let (mut fold, resolved) =
+            prepare_controlled(book, selected, at, sources, Some(start), plans, control);
+        control.checkpoint()?;
+        let prepared_diagnostics = fold.state.run.diagnostics.len();
+        let authored = selected;
+        let split = authored.partition_point(|event| event.day <= start);
+        let change_capacity = authored
+            .len()
+            .saturating_sub(split)
+            .saturating_add(sources.len())
+            .saturating_mul(2);
+        if let Some(program) = &resolved {
+            fold.advance_open(program.iter_range(0..split), start, plans, false, None);
+        } else {
+            fold.advance_open(authored.iter_range(0..split), start, plans, false, None);
+        }
+        control.checkpoint()?;
+        if closed {
+            fold.close_through(start, true);
+            fold.sample_watches_through(start);
+        }
+        control.checkpoint()?;
+        fold.freeze();
+        control.checkpoint()?;
+        fold.state.seal();
+        let mark = fold.checkpoint();
+        Ok(Self {
+            fold,
+            resolved,
+            split,
+            mark,
+            change_capacity,
+            through: start,
+            prepared_diagnostics,
+        })
+    }
+}
+
+impl ExecutionState {
+    fn rewind(&mut self, mark: Checkpoint) {
+        self.memory.changes = std::mem::take(&mut self.run.histories.records);
+        self.rollback(mark);
+        self.run.histories.offsets.clear();
+        self.run.histories.daily.clear();
+    }
+}
+
+mod completed;
+pub(crate) use completed::{CachedExecution, Completed};
+
+impl ExecutionState {
+    /// Keep the original shared journals; a saved closing tail is already
+    /// owned by this fork and rewinds to its new checkpoint without resealing.
+    fn branch_boundary(&mut self) {
+        if !self.run.histories.records.is_empty() {
+            let parent = Arc::new(std::mem::take(&mut self.run.histories));
+            self.run.histories.parent = Some(parent);
+        }
+        self.memory.changes.clear();
+        self.memory.undo.clear();
+        if let Some(purpose) = &self.memory.purpose {
+            purpose.commit();
+        }
+        self.trim_scratch();
+    }
+}
+
+/// Witness preparation needs no financial output buffers. A cold fallback may
+/// still execute this state, growing its ordinary vectors as required.
+enum ExecutionCapacity {
+    Run(Option<Day>),
+    Preparation,
 }

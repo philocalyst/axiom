@@ -116,3 +116,34 @@ fn a_selected_observation_keeps_generated_claims_on_the_original_stream_site() {
         matches!(run.source_template(&book, run.claims[0].source.provenance), Some(SourceTemplate::Stream { stream: actual, .. }) if std::ptr::eq(actual, book.stream(stream)))
     );
 }
+#[test]
+fn selected_dynamic_inventory_ignores_excluded_balance_and_excluded_hole() {
+    for excluded_hole in [false, true] {
+        let source = format!(
+            "base USD\naccount checking\naccount savings\naccount reserve\nentity client\nentity vendor\nopening 2026-01-01\n  checking 10000 USD\n2026-01-02 client -> savings 100 USD\n{}2026-01-05 checking ->\n  -> reserve ? USD\n  -> savings = 5 USD\n2026-01-05 reserve = 7 USD\n2026-01-05 checking = 9988 USD\n",
+            if excluded_hole {
+                "2026-01-03 checking -> vendor ? USD\n"
+            } else {
+                ""
+            }
+        );
+        let book = crate::compile(vec![Source::new("selected-inventory.ax", source)]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        let ids: Vec<_> = Selection::all(&book)
+            .indexed()
+            .filter(|(_, event)| ![day("2026-01-02"), day("2026-01-03")].contains(&event.day))
+            .map(|(id, _)| id)
+            .collect();
+        let selected = Selection::from_ids(&book, &ids);
+        let at = day("2026-01-31");
+        let run = evaluate_selected(selected, at, &[], false);
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        for (name, amount) in [("checking", 9988), ("savings", 5), ("reserve", 7)] {
+            assert_eq!(
+                run.balance(book.names.get(name).unwrap(), book.base, at),
+                Money::from(amount)
+            );
+        }
+        continuation_tests::checked(&book, &run);
+    }
+}

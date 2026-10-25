@@ -39,7 +39,7 @@ pub(super) struct LastCheck {
     unsolved_said: bool,
 }
 
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     /// Revaluation changes quantity without spending its basis. The relieved
     /// basis follows the surviving parcels, with cumulative currency rounding.
     pub(super) fn rebase(
@@ -48,13 +48,15 @@ impl Fold<'_> {
         amount: Money,
         event: &Event,
     ) -> Result<(), Fault> {
-        if self.run.plain_cash(position) > Money::ZERO && !amount.is_zero() {
-            self.run
-                .parcels
-                .promote(&mut self.run.positions, position, &mut self.undo)?;
+        if self.state.run.plain_cash(position) > Money::ZERO && !amount.is_zero() {
+            self.state.run.parcels.promote(
+                &mut self.state.run.positions,
+                position,
+                &mut self.state.memory.undo,
+            )?;
         }
-        let lots = &self.run.parcels;
-        let mut index = self.run.positions[position].head();
+        let lots = &self.state.run.parcels;
+        let mut index = self.state.run.positions[position].head();
         let mut whole = Money::ZERO;
         while index != NONE {
             if lots.quantity[index as usize] > Money::ZERO {
@@ -68,27 +70,30 @@ impl Fold<'_> {
             return Ok(());
         }
         let mut shares = Shares::new(amount, whole, self.book.precision(self.book.base))?;
-        index = self.run.positions[position].head();
+        index = self.state.run.positions[position].head();
         while index != NONE {
             let at = index as usize;
-            if self.run.parcels.quantity[at] <= Money::ZERO {
-                index = self.run.parcels.next[at];
+            if self.state.run.parcels.quantity[at] <= Money::ZERO {
+                index = self.state.run.parcels.next[at];
                 continue;
             }
-            let share = shares.take(self.run.parcels.quantity[at])?;
-            self.undo.push(Undo::Parcel(at, self.run.parcels.state(at)));
-            self.run.parcels.basis[at] = self.run.parcels.basis[at]
+            let share = shares.take(self.state.run.parcels.quantity[at])?;
+            self.state
+                .memory
+                .undo
+                .push(Undo::Parcel(at, self.state.run.parcels.state(at)));
+            self.state.run.parcels.basis[at] = self.state.run.parcels.basis[at]
                 .checked_add(share)
                 .ok_or_else(Fault::overflow)?;
             // A formerly plain cash parcel now carries a different cost.
-            if self.run.positions[position].plain() == index {
+            if self.state.run.positions[position].plain() == index {
                 self.save_position(position);
-                self.run.positions[position].links_mut().plain = NONE;
-                self.run.parcels.acquired[at] = event.day;
-                self.run.parcels.held_since[at] = event.day;
-                self.run.parcels.origin[at] = event.anchor;
+                self.state.run.positions[position].links_mut().plain = NONE;
+                self.state.run.parcels.acquired[at] = event.day;
+                self.state.run.parcels.held_since[at] = event.day;
+                self.state.run.parcels.origin[at] = event.anchor;
             }
-            index = self.run.parcels.next[at];
+            index = self.state.run.parcels.next[at];
         }
         Ok(())
     }
@@ -100,7 +105,7 @@ impl Fold<'_> {
         if self.book.is_a(event.from, "gauge") {
             let position = self.position(event.from, expected.unit);
             self.save_position(position);
-            self.run.positions[position].balance = expected.value;
+            self.state.run.positions[position].balance = expected.value;
             self.record(position, event.day, HistoryOrigin::Source(event.anchor));
             return Ok(());
         }
@@ -108,20 +113,30 @@ impl Fold<'_> {
             place: Place::Account(event.from),
             unit: expected.unit,
         };
-        let raw = self.run.index.get(&key).map_or(Money::ZERO, |&position| {
-            self.run.positions[position].balance
-        });
+        let raw = self
+            .state
+            .run
+            .index
+            .get(&key)
+            .map_or(Money::ZERO, |&position| {
+                self.state.run.positions[position].balance
+            });
         let debt = self.book.is_debt(event.from);
         let actual = if debt { -raw } else { raw };
         let difference = expected
             .value
             .checked_sub(actual)
             .ok_or_else(Fault::overflow)?;
-        let last = self.checks.get(&key).copied();
-        let previous = last.map(|last| &self.run.statements[last.index]);
+        let last = self.state.memory.checks.get(&key).copied();
+        let previous = last.map(|last| &self.state.run.statements[last.index]);
         let carried = previous.map_or(Money::ZERO, Statement::carried);
         let mut unsolved_said = last.is_some_and(|last| last.unsolved_said);
-        let unresolved = self.unsolved.get(&key).filter(|(day, _)| *day <= event.day);
+        let unresolved = self
+            .state
+            .memory
+            .unsolved
+            .get(&key)
+            .filter(|(day, _)| *day <= event.day);
         let disposition = if event.gap == Gap::Refused
             && let Some(&(_, location)) = unresolved
         {
@@ -133,7 +148,7 @@ impl Fold<'_> {
                 );
                 note.severity = Severity::Information;
                 note.related.push(location);
-                self.run.diagnostics.push(note);
+                self.state.run.diagnostics.push(note);
                 unsolved_said = true;
             }
             Disposition::Unchecked
@@ -180,7 +195,7 @@ impl Fold<'_> {
                     ),
                 );
                 note.severity = Severity::Information;
-                self.run.diagnostics.push(note);
+                self.state.run.diagnostics.push(note);
             }
             Disposition::Adjusted { counter }
         } else {
@@ -202,7 +217,8 @@ impl Fold<'_> {
                     diagnostic.related.push(previous.location);
                 }
                 diagnostic.related.extend(
-                    self.run
+                    self.state
+                        .run
                         .postings
                         .iter()
                         .filter(|posting| {
@@ -217,12 +233,12 @@ impl Fold<'_> {
                     .related
                     .sort_by_key(|location| (location.file, location.span.start));
                 diagnostic.related.dedup();
-                self.run.diagnostics.push(diagnostic);
+                self.state.run.diagnostics.push(diagnostic);
             }
             Disposition::Refused
         };
-        let index = self.run.statements.len();
-        self.run.statements.push(Statement {
+        let index = self.state.run.statements.len();
+        self.state.run.statements.push(Statement {
             day: event.day,
             account: event.from,
             expected,
@@ -233,8 +249,8 @@ impl Fold<'_> {
             anchor: event.anchor,
             location: event.location,
         });
-        self.undo.push(Undo::Check(key, last));
-        self.checks.insert(
+        self.state.memory.undo.push(Undo::Check(key, last));
+        self.state.memory.checks.insert(
             key,
             LastCheck {
                 index,

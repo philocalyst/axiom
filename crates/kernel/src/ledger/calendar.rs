@@ -19,12 +19,12 @@ pub(super) fn occasion(book: &Book, binding: Binding, window: (Day, Day), day: D
     event
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) struct Deadline {
     pub day: Day,
     work: Work,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Work {
     LoanOpening {
         promise: usize,
@@ -108,6 +108,7 @@ impl Agenda {
         selected: Selection<'_>,
         additional: &[Event],
         at: Day,
+        control: &impl axiom_syntax::Control,
         mut evaluate: impl FnMut(Binding, ExprId) -> Result<Day, crate::expr::Error>,
     ) -> (Self, Vec<Diagnostic>) {
         if book.governance.timed.is_empty()
@@ -202,6 +203,9 @@ impl Agenda {
                     while let Some(start) =
                         first.filter(|&start| start <= at && start <= binding.until)
                     {
+                        if control.cancelled() {
+                            return (Self::default(), Vec::new());
+                        }
                         let end = start
                             .add_months(1)
                             .and_then(|day| day.add_days(-1))
@@ -241,6 +245,9 @@ impl Agenda {
                 .start(budget_observation_start, at)
                 .max(budget.starts);
             while day <= at {
+                if control.cancelled() {
+                    return (Self::default(), Vec::new());
+                }
                 let Some(window) = budget.segment(budget_observation_start, day) else {
                     break;
                 };
@@ -271,6 +278,9 @@ impl Agenda {
             }
             let contract = book.stream_contract(stream);
             for owed in book.occurrence_days(stream, start.max(contract.start), at) {
+                if control.cancelled() {
+                    return (Self::default(), Vec::new());
+                }
                 if let Some(day) = book.missed_on(stream, owed).filter(|&day| day <= at) {
                     due.push(Deadline {
                         day,
@@ -308,29 +318,37 @@ impl Agenda {
         self.due.as_deref()?.get(self.next).copied()
     }
 }
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn close_through(&mut self, day: Day, inclusive: bool) {
         loop {
+            if self.control.cancelled() {
+                return;
+            }
             let reached = self
+                .state
+                .memory
                 .agenda
                 .reaching
                 .first_key_value()
                 .filter(|(key, _)| key.day <= day)
                 .map(|(key, read)| (*key, read.clone()));
             if let Some((key, read)) = reached.filter(|(key, _)| {
-                self.agenda.peek().is_none_or(|deadline| {
+                self.state.memory.agenda.peek().is_none_or(|deadline| {
                     let (day, phase, rule, subject, _, _) = deadline.key();
                     key.calendar_order() <= (day, phase, rule, subject)
                 })
             }) {
                 self.sample_watches_through(key.day);
-                self.agenda.replace_check(key, None);
-                self.undo.push(Undo::Reach(key, Some(read.clone())));
+                self.state.memory.agenda.replace_check(key, None);
+                self.state
+                    .memory
+                    .undo
+                    .push(Undo::Reach(key, Some(read.clone())));
                 let mark = self.checkpoint();
                 let location = read.location();
                 if let Err(fault) = self.reach_check(read, key.day) {
                     self.rollback(mark);
-                    self.run.diagnostics.push(Diagnostic::error(
+                    self.state.run.diagnostics.push(Diagnostic::error(
                         fault.code,
                         location,
                         fault.message,
@@ -339,7 +357,7 @@ impl Fold<'_> {
                 }
                 continue;
             }
-            let Some(deadline) = self.agenda.peek().filter(|deadline| {
+            let Some(deadline) = self.state.memory.agenda.peek().filter(|deadline| {
                 deadline.day < day
                     || deadline.day == day
                         && (inclusive || !matches!(deadline.work, Work::Law { .. }))
@@ -347,7 +365,7 @@ impl Fold<'_> {
                 break;
             };
             self.sample_watches_through(deadline.day);
-            self.agenda.next += 1;
+            self.state.memory.agenda.next += 1;
             let (binding, window) = match deadline.work {
                 Work::Law { binding, window } | Work::Budget { binding, window } => {
                     (binding, window)
@@ -358,7 +376,7 @@ impl Fold<'_> {
                         self.begin_loan(promise, loans::LoanStart::Reconstructed(deadline.day))
                     {
                         self.rollback(mark);
-                        self.run.diagnostics.push(Diagnostic::error(
+                        self.state.run.diagnostics.push(Diagnostic::error(
                             fault.code,
                             self.book.promises[promise].location,
                             fault.message,
@@ -370,7 +388,7 @@ impl Fold<'_> {
                     let mark = self.checkpoint();
                     if let Err(fault) = self.resolve_stream(promise, due, deadline.day, false) {
                         self.rollback(mark);
-                        self.run.diagnostics.push(Diagnostic::error(
+                        self.state.run.diagnostics.push(Diagnostic::error(
                             fault.code,
                             self.book
                                 .stream_contract(&self.book.promises.streams[promise])
@@ -386,12 +404,39 @@ impl Fold<'_> {
             let mark = self.checkpoint();
             if let Err(fault) = self.deadline(&event, binding) {
                 self.rollback(mark);
-                self.run.diagnostics.push(Diagnostic::error(
+                self.state.run.diagnostics.push(Diagnostic::error(
                     fault.code,
                     event.location,
                     fault.message,
                 ));
             }
         }
+    }
+}
+
+impl Agenda {
+    pub(super) fn same_prefix(&self, other: &Self, at: Day) -> bool {
+        self.observation_start == other.observation_start
+            && self
+                .due
+                .as_deref()
+                .unwrap_or(&[])
+                .iter()
+                .take_while(|due| due.day <= at)
+                .eq(other
+                    .due
+                    .as_deref()
+                    .unwrap_or(&[])
+                    .iter()
+                    .take_while(|due| due.day <= at))
+    }
+}
+
+impl Agenda {
+    /// Preparation can replace immutable calendar work while actual captured
+    /// subscriptions, their ordering and the proved frontier remain owned here.
+    pub(super) fn replace_plan(&mut self, prepared: Self) {
+        self.due = prepared.due;
+        self.observation_start = prepared.observation_start;
     }
 }

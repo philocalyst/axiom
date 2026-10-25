@@ -14,7 +14,7 @@ pub enum Operand {
     Header(crate::EventId, crate::QuantitySlot),
     Part(crate::PartId),
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SolvedOperand {
     pub operand: Operand,
     pub quantity: Quantity,
@@ -160,6 +160,9 @@ pub(crate) fn resolve_with_controls_controlled<'a>(
     let solved = crate::map(&units, |(unit, variables)| {
         solve_unit(book, selected, *unit, variables, at, controls, control)
     });
+    if control.cancelled() {
+        return None;
+    }
     let mut solutions = Vec::new();
     let mut diagnostics = Vec::new();
     for ((unit, _), results) in units.iter().zip(solved) {
@@ -275,7 +278,7 @@ impl Payments<'_> {
 }
 #[allow(clippy::too_many_arguments)]
 fn project(
-    book: &Book,
+    selected: Selection<'_>,
     event: &Event,
     positions: &mut BTreeMap<Sym, Position>,
     unit: Sym,
@@ -284,6 +287,7 @@ fn project(
     columns: &BTreeMap<Operand, usize>,
     control: &impl axiom_syntax::Control,
 ) -> Result<(), &'static str> {
+    let book = selected.book();
     if event.mode != Mode::Posted {
         if let Some(payments) = payments {
             payments.record(event, [None; 2], book)?;
@@ -354,52 +358,56 @@ fn project(
                 }
             }
         }
-        let bound = flow
-            .bind_operands(
-                &header,
-                book,
-                |account, commodity| {
-                    let account = book
-                        .custody(account)
-                        .map_err(crate::flow::Error::Inventory)?;
-                    if commodity != unit
-                        || positions
-                            .get(&account)
-                            .is_some_and(|position| !position.equation.terms.is_empty())
-                    {
-                        valid.set(false);
-                        return Err(crate::flow::Error::Inference(
-                            "source inventory depends on an unresolved amount",
-                        ));
-                    }
-                    crate::ledger::inventory_before(book, before, account, commodity, event.day)
-                },
-                |_| {
+        let bound = flow.bind_operands(
+            &header,
+            book,
+            |account, commodity| {
+                let account = book
+                    .custody(account)
+                    .map_err(crate::flow::Error::Inventory)?;
+                if commodity != unit
+                    || positions
+                        .get(&account)
+                        .is_some_and(|position| !position.equation.terms.is_empty())
+                {
                     valid.set(false);
-                    None
-                },
-                |expression, _| {
-                    book.expression(expression)
-                        .evaluate(&crate::expr::Constant(book))
-                        .and_then(|value| {
-                            value.quantity(book.base, book.precision(book.base) as u8)
-                        })
-                        .map_err(|_| {
-                            crate::flow::Error::Inference(
-                                "a computed operand reads live ledger state",
-                            )
-                        })
-                },
-                crate::flow::Operands {
-                    control,
-                    literal: |q, _| Ok(q),
-                    hole: |_, _| None,
-                },
-            )
-            .map_err(|error| match error {
-                crate::flow::Error::Inference(message) => message,
-                _ => "a compound flow cannot be resolved independently of unknown balances",
-            })?;
+                    return Err(crate::flow::Error::Inference(
+                        "source inventory depends on an unresolved amount",
+                    ));
+                }
+                // Flow's callback can only carry binding errors. The
+                // administrative error remains on the sticky outer control;
+                // Invalid only unwinds binding and is never diagnosed below.
+                crate::ledger::inventory_before_controlled(
+                    selected, before, account, commodity, event.day, control,
+                )
+                .unwrap_or(Err(crate::flow::Error::Invalid))
+            },
+            |_| {
+                valid.set(false);
+                None
+            },
+            |expression, _| {
+                book.expression(expression)
+                    .evaluate(&crate::expr::Constant(book))
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                    .map_err(|_| {
+                        crate::flow::Error::Inference("a computed operand reads live ledger state")
+                    })
+            },
+            crate::flow::Operands {
+                control,
+                literal: |q, _| Ok(q),
+                hole: |_, _| None,
+            },
+        );
+        if control.cancelled() {
+            return Ok(());
+        }
+        let bound = bound.map_err(|error| match error {
+            crate::flow::Error::Inference(message) => message,
+            _ => "a compound flow cannot be resolved independently of unknown balances",
+        })?;
         if !valid.get() {
             return Err("a balance-dependent component reads an unresolved amount");
         }
@@ -444,7 +452,7 @@ fn project(
         if let Some(residual) = bound.residual {
             let event = residual.event(&header);
             project(
-                book, &event, positions, unit, None, before, columns, control,
+                selected, &event, positions, unit, None, before, columns, control,
             )?;
             for (id, part) in &bound.holes {
                 if !matches!(
@@ -471,7 +479,7 @@ fn project(
         for value in bound.motions {
             let event = value.event(&header);
             project(
-                book,
+                selected,
                 &event,
                 positions,
                 unit,
@@ -611,7 +619,7 @@ fn solve_unit(
                             .collect();
                     }
                 } else if let Err(error) = project(
-                    book,
+                    selected,
                     event,
                     &mut positions,
                     unit,
@@ -655,7 +663,7 @@ fn solve_unit(
             }
             Action::Compound(_) | Action::Keep => {
                 if let Err(error) = project(
-                    book,
+                    selected,
                     event,
                     &mut positions,
                     unit,
@@ -739,4 +747,73 @@ fn solve_unit(
             control,
         ))
         .collect()
+}
+
+#[cfg(test)]
+mod controlled_inventory_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Quota {
+        seen: AtomicUsize,
+        stop: usize,
+    }
+    impl axiom_syntax::Control for Quota {
+        fn cancelled(&self) -> bool {
+            self.seen.fetch_add(1, Ordering::Relaxed) + 1 >= self.stop
+        }
+    }
+    fn book(dynamic: bool, rows: usize) -> Book {
+        let mut text = String::from(
+            "base USD\naccount checking\naccount savings\naccount reserve\nentity client\nopening 2026-01-01\n  checking 10000 USD\n",
+        );
+        for _ in 0..rows {
+            text.push_str("2026-01-02 client -> checking 1 USD\n");
+        }
+        text.push_str(&format!("2026-01-05 checking ->\n  -> reserve ? USD\n  -> savings {}5 USD\n2026-01-05 reserve = 7 USD\n",if dynamic{"= "}else{""}));
+        crate::compile(vec![crate::Source::new("inventory-cancel.ax", text)])
+    }
+    fn resolve<'a>(
+        book: &'a Book,
+        control: &impl axiom_syntax::Control,
+    ) -> Option<(ResolvedProgram<'a>, Vec<Diagnostic>)> {
+        let selected = Selection::all(book);
+        let mut controls = Controls::new(selected.iter(), &[], false);
+        controls.compounds(book, selected, &[]);
+        resolve_with_controls_controlled(
+            book,
+            selected,
+            "2026-01-31".parse().unwrap(),
+            &controls,
+            control,
+        )
+    }
+    #[test]
+    fn interruption_reaches_dynamic_inventory_scanning_and_its_nested_fold() {
+        let rows = 600;
+        let literal = book(false, rows);
+        let dynamic = book(true, rows);
+        let count = Quota {
+            seen: AtomicUsize::new(0),
+            stop: usize::MAX,
+        };
+        assert!(resolve(&literal, &count).unwrap().1.is_empty());
+        let ordinary = count.seen.load(Ordering::Relaxed);
+        let full = Quota {
+            seen: AtomicUsize::new(0),
+            stop: usize::MAX,
+        };
+        assert!(resolve(&dynamic, &full).unwrap().1.is_empty());
+        assert!(full.seen.load(Ordering::Relaxed) > ordinary + 3 * rows);
+        for stop in [ordinary + rows / 2, ordinary + 3 * rows] {
+            let control = Quota {
+                seen: AtomicUsize::new(0),
+                stop,
+            };
+            assert!(
+                resolve(&dynamic, &control).is_none(),
+                "administrative cancellation must not become numeric solution diagnostics"
+            );
+            assert!(control.seen.load(Ordering::Relaxed) >= stop);
+        }
+    }
 }

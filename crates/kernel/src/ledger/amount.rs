@@ -219,7 +219,7 @@ mod tests {
         {
             fold.event(event).unwrap();
         }
-        let before = continuation_tests::observable(&fold.run);
+        let before = continuation_tests::observable(&fold.state.run);
         let mark = fold.checkpoint();
         for event in book
             .events
@@ -228,16 +228,18 @@ mod tests {
         {
             fold.event(event).unwrap();
         }
-        assert_eq!(fold.run.postings.len(), 2);
+        assert_eq!(fold.state.run.postings.len(), 2);
         assert!(
-            fold.run
+            fold.state.run.parcels.live().all(|index| fold
+                .state
+                .run
                 .parcels
-                .live()
-                .all(|index| fold.run.parcels.basis(index).is_none())
+                .basis(index)
+                .is_none())
         );
         fold.rollback(mark);
-        assert_eq!(continuation_tests::observable(&fold.run), before);
-        assert!(fold.run.amount_details.is_empty());
+        assert_eq!(continuation_tests::observable(&fold.state.run), before);
+        assert!(fold.state.run.amount_details.is_empty());
     }
     #[test]
     fn continued_branches_restore_partial_cost_and_never_reuse_another_paths_knowledge() {

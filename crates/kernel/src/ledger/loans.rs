@@ -541,7 +541,7 @@ pub(crate) fn compile(book: &Book) -> (LoanSchedules, Vec<Diagnostic>) {
     schedules.entries.shrink_to_fit();
     (schedules, diagnostics)
 }
-impl Fold<'_> {
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn begin_loan(&mut self, index: usize, start: LoanStart<'_>) -> Result<(), Fault> {
         let promise = &self.book.promises[index];
         let schedule_stream = self
@@ -576,7 +576,7 @@ impl Fold<'_> {
                 (event, state)
             }
             LoanStart::Written(event) => {
-                let state = match self.run.loans.get(&promise.name) {
+                let state = match self.state.run.loans.get(&promise.name) {
                     Some(state) => *state,
                     None => {
                         self.book
@@ -589,7 +589,7 @@ impl Fold<'_> {
                 (event.clone(), state)
             }
             LoanStart::Advance(event) => {
-                if self.run.loans.contains_key(&promise.name) {
+                if self.state.run.loans.contains_key(&promise.name) {
                     return Err(Fault::new(
                         Code::Duplicate,
                         "loan origination was already recorded",
@@ -631,11 +631,11 @@ impl Fold<'_> {
                 )
             }
         };
-        self.undo.push(Undo::Loan(
+        self.state.memory.undo.push(Undo::Loan(
             promise.name,
-            self.run.loans.get(&promise.name).copied(),
+            self.state.run.loans.get(&promise.name).copied(),
         ));
-        self.run.loans.insert(promise.name, state);
+        self.state.run.loans.insert(promise.name, state);
         match event.action {
             Action::Opening => self.opening(&event, HistoryOrigin::Source(event.anchor)),
             _ => self.post(&event, Money::ZERO),
@@ -690,40 +690,41 @@ mod tests {
     #[test]
     fn future_openings_are_absent_from_prepared_and_early_live_state() {
         let book = book();
-        let (mut fold, _) = prepare(
+        let (mut fold, _) = prepare_controlled(
             &book,
             Selection::all(&book),
             day("2026-02-01"),
             &[],
             None,
             false,
+            axiom_syntax::Never,
         );
-        assert!(fold.run.loans.is_empty());
-        assert!(fold.run.positions.is_empty());
+        assert!(fold.state.run.loans.is_empty());
+        assert!(fold.state.run.positions.is_empty());
         fold.advance(
             std::iter::empty::<&Event>(),
             day("2026-01-14"),
             false,
             false,
         );
-        assert!(fold.run.loans.is_empty());
-        assert!(fold.run.positions.is_empty());
+        assert!(fold.state.run.loans.is_empty());
+        assert!(fold.state.run.positions.is_empty());
         fold.advance(
             std::iter::empty::<&Event>(),
             day("2026-02-01"),
             false,
             false,
         );
-        assert_eq!(fold.run.loans.len(), 1);
-        assert_eq!(fold.run.positions.len(), 1);
-        assert_eq!(fold.run.positions[0].balance, Money::from(-300));
-        assert!(fold.run.postings.is_empty());
+        assert_eq!(fold.state.run.loans.len(), 1);
+        assert_eq!(fold.state.run.positions.len(), 1);
+        assert_eq!(fold.state.run.positions[0].balance, Money::from(-300));
+        assert!(fold.state.run.postings.is_empty());
     }
     #[test]
     fn future_loan_opening_is_rewound_with_each_speculative_branch() {
         let book = book();
         let mut continuation = Continuation::new(&book, day("2026-01-14"), day("2026-02-01"), &[]);
-        assert!(continuation.fold.run.loans.is_empty());
+        assert!(continuation.fold.state.run.loans.is_empty());
         for _ in 0..3 {
             continuation.with_events(&[], |run| {
                 assert_eq!(run.loans.len(), 1);
@@ -732,8 +733,8 @@ mod tests {
                     Money::from(700)
                 );
             });
-            assert!(continuation.fold.run.loans.is_empty());
-            assert!(continuation.fold.run.positions.is_empty());
+            assert!(continuation.fold.state.run.loans.is_empty());
+            assert!(continuation.fold.state.run.positions.is_empty());
         }
     }
     #[test]
@@ -755,10 +756,10 @@ mod tests {
                 );
             });
             assert_eq!(
-                branch.fold.run.loans[&name].rate,
+                branch.fold.state.run.loans[&name].rate,
                 crate::scalar::decimal("6%").unwrap()
             );
-            assert_eq!(branch.fold.run.loans[&name].payments, 6);
+            assert_eq!(branch.fold.state.run.loans[&name].payments, 6);
         }
     }
 }

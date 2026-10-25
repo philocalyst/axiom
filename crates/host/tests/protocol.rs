@@ -1895,6 +1895,236 @@ fn pending_parameter_rename_retains_utf16_binding_and_captured_version() {
     }
 }
 
+fn analysis_trace(
+    value: &serde_json::Value,
+    outcome: &str,
+    phase: &str,
+    request: i32,
+) -> Option<serde_json::Value> {
+    if value["method"] != "$/logTrace"
+        || value["params"]["message"] != format!("analysis {outcome}")
+    {
+        return None;
+    }
+    let details: serde_json::Value =
+        serde_json::from_str(value["params"]["verbose"].as_str()?).ok()?;
+    (details["phase"] == phase && details["request"] == request).then_some(details)
+}
+
+#[test]
+fn memory_started_compile_yields_to_latest_then_retries_the_original_ranges() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let original = format!(
+        "account cash : bank\n{}",
+        "// real parser work\n".repeat(1_000_000)
+    );
+    std::fs::write(&path, original).unwrap();
+    let root = directory.path().to_path_buf();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let (server, client) = lsp_server::Connection::memory();
+    let worker = thread::spawn(move || {
+        axiom::lsp::serve_connection(server, &root, "2026-01-31".parse().unwrap())
+    });
+    let send = |value: serde_json::Value| {
+        client
+            .sender
+            .send(serde_json::from_value::<lsp_server::Message>(value).unwrap())
+            .unwrap()
+    };
+    let receive = || {
+        serde_json::to_value(
+            client
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .expect("analysis deadline"),
+        )
+        .unwrap()
+    };
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"trace":"verbose","rootUri":url::Url::from_directory_path(directory.path()).unwrap().as_str()}}),
+    );
+    assert_eq!(receive()["id"], 1);
+    send(serde_json::json!({"jsonrpc":"2.0","method":"initialized","params":{}}));
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":{"line":0,"character":9}}}),
+    );
+    loop {
+        let value = receive();
+        assert_ne!(
+            value["id"], 2,
+            "old analysis finished before the started-work barrier"
+        );
+        if analysis_trace(&value, "checkpoint", "compile", 2).is_some() {
+            break;
+        }
+    }
+    let latest = "\n\naccount cash : bank\n2026-01-01 cash <- client 9 USD\n";
+    send(
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":latest}}}),
+    );
+    for (id, method, line) in [
+        (3, "textDocument/definition", 2),
+        (4, "textDocument/hover", 3),
+    ] {
+        let character = if id == 3 { 9 } else { 13 };
+        send(
+            serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}}),
+        );
+    }
+    let mut order = Vec::new();
+    let mut current_diagnostics = false;
+    let mut superseded = false;
+    while order.len() < 3 || !current_diagnostics {
+        let value = receive();
+        if let Some(trace) = analysis_trace(&value, "superseded", "compile", 2) {
+            assert!(trace["checks"].as_u64().unwrap() < 1_000_000);
+            eprintln!("started compile supersession: {trace}");
+            superseded = true;
+        }
+        if value["method"] == "textDocument/publishDiagnostics" && value["params"]["uri"] == uri {
+            assert_eq!(value["params"]["version"], 1);
+            current_diagnostics = true;
+        }
+        if let Some(id) = value["id"].as_i64() {
+            assert!(value.get("error").is_none(), "{value}");
+            order.push(id);
+            match id {
+                2 => assert_eq!(value["result"]["range"]["start"]["line"], 0),
+                3 => assert_eq!(value["result"]["range"]["start"]["line"], 2),
+                4 => assert!(
+                    value["result"]["contents"]["value"]
+                        .as_str()
+                        .unwrap()
+                        .contains("9 USD")
+                ),
+                _ => panic!("unexpected response {value}"),
+            }
+        }
+    }
+    assert!(superseded);
+    assert_eq!(
+        order.last(),
+        Some(&2),
+        "latest work must complete before the old retry: {order:?}"
+    );
+    send(serde_json::json!({"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}));
+    loop {
+        if receive()["id"] == 99 {
+            break;
+        }
+    }
+    send(serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}));
+    worker.join().unwrap().unwrap();
+}
+
+#[test]
+fn stdio_started_evaluation_cancels_and_latest_hover_remains_responsive() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let source = format!(
+        "use std\naccount cash : bank\n{}",
+        "2026-01-01 cash <- client 1 USD\n".repeat(10_000)
+    );
+    let complete = axiom_kernel::Snapshot::new(
+        vec![axiom_kernel::Source::new("axiom.ax", source.clone())],
+        "2026-01-31".parse().unwrap(),
+    );
+    let full_checks = std::sync::atomic::AtomicU64::new(0);
+    complete
+        .try_run(&|| {
+            full_checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            false
+        })
+        .unwrap();
+    let full_checks = full_checks.load(std::sync::atomic::Ordering::Relaxed);
+    std::fs::write(&path, source).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    client.send(
+        serde_json::json!({"jsonrpc":"2.0","method":"$/setTrace","params":{"value":"verbose"}}),
+    );
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":uri},"position":{"line":2,"character":13}}}));
+    let receive = |client: &Client| {
+        serde_json::to_value(
+            client
+                .output
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .expect("analysis deadline"),
+        )
+        .unwrap()
+    };
+    loop {
+        let value = receive(&client);
+        assert_ne!(
+            value["id"], 2,
+            "evaluation finished before the started-work barrier"
+        );
+        if analysis_trace(&value, "checkpoint", "evaluate", 2).is_some() {
+            break;
+        }
+    }
+    for id in 100..164 {
+        client.send(
+            serde_json::json!({"jsonrpc":"2.0","id":id,"method":"unsupported/queued","params":{}}),
+        );
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}));
+    client.send(serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":"use std\naccount cash : bank\n2026-01-01 cash <- client 7 USD\n"}}}));
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":uri},"position":{"line":2,"character":13}}}));
+    let mut canceled = 0;
+    let mut stopped = false;
+    let mut latest = false;
+    let mut diagnosed = false;
+    let mut queued = std::collections::BTreeSet::new();
+    let mut overloaded = 0;
+    while canceled == 0 || !stopped || !latest || !diagnosed || queued.len() < 64 {
+        let value = receive(&client);
+        if let Some(trace) = analysis_trace(&value, "cancelled", "evaluate", 2) {
+            assert!(
+                trace["checks"].as_u64().unwrap() < full_checks,
+                "{trace}; full run {full_checks}"
+            );
+            eprintln!("started evaluation cancellation: {trace}; full run {full_checks}");
+            stopped = true;
+        }
+        if let Some(id) = value["id"].as_i64().filter(|id| (100..164).contains(id)) {
+            assert!(queued.insert(id), "duplicate terminal response: {value}");
+            let code = value["error"]["code"].as_i64().unwrap();
+            assert!([-32802, -32601].contains(&code), "{value}");
+            overloaded += usize::from(code == -32802);
+        }
+        if value["id"] == 2 {
+            assert_eq!(value["error"]["code"], -32800);
+            canceled += 1;
+        }
+        if value["id"] == 3 {
+            assert!(
+                value["result"]["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("7 USD"),
+                "{value}"
+            );
+            latest = true;
+        }
+        if value["method"] == "textDocument/publishDiagnostics" && value["params"]["uri"] == uri {
+            assert_eq!(value["params"]["version"], 1);
+            diagnosed = true;
+        }
+    }
+    assert_eq!(canceled, 1);
+    assert!(
+        overloaded > 0,
+        "the started evaluation must hold admission while the queue fills"
+    );
+    eprintln!(
+        "bounded admission: {overloaded} overloaded, {} completed",
+        queued.len() - overloaded
+    );
+    client.finish();
+}
+
 #[test]
 fn stdio_kind_totals_share_conditional_navigation_and_overload_help() {
     let directory = tempfile::tempdir().unwrap();

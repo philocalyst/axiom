@@ -12,6 +12,10 @@ Inheritance intervals follow declaration order within each tree. The compiler bo
 
 `Book` exposes borrowed collections and scalar accessors, including when owned or cloned. The compiler alone builds its indexed arenas. Editing source and recompiling produces a new graph; standalone expression programs do not mutate the compiled graph. `Snapshot` lazily initializes its `Run`. Hosts supply files and an evaluation date, so a kernel call needs neither filesystem access nor an ambient clock.
 
+Execution owns a `Run` and its replay memory; a temporary `Fold` borrows the book, selection and control. The first consumer selects retention: an ordinary run caches only its result, while Available or Forecast can retain the prepared prefix. Reuse checks preparation, including rates, solved operands, controls and the agenda. Changed preparation uses the cold fold. Open, closed and monitored checkpoints are distinct; a financial result cannot substitute for the execution state that produced it.
+
+Cancellation is an administrative completion result. Compilation and execution build locally and publish into their existing `OnceLock` only after completion. The generic `Never` control leaves ordinary callers free of a callback. The LSP keeps one analysis worker, a replaceable diagnostic view and bounded logical requests. Edits interrupt an attempt; accepted older requests retain their captured source versions and retry after current work.
+
 `EventSelection` borrows a prefix or ordered canonical IDs without changing that graph. Preparation, inference, controls, calendars and continuations retain original source identities even when events are excluded. Temporal origins use the selected observations. Independent provenance checks validate the formerly mutating continuation fixtures against the complete graph before comparing financial results.
 
 ```mermaid

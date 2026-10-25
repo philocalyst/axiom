@@ -186,7 +186,11 @@ pub(super) fn table<'a>(
             })
             .max()
             .unwrap_or(last);
-        let mut branch = Continuation::open(book, today, horizon);
+        let mut branch = if today == snapshot.at() {
+            snapshot.continuation(today, horizon, &[], false)
+        } else {
+            Continuation::open(book, today, horizon)
+        };
         let prefix = branch.prefix();
         let mut to: Option<(Place, Money)> = None;
         let mut hands = BTreeMap::new();
