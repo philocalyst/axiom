@@ -1,0 +1,11 @@
+base USD
+account checking
+account savings
+opening 2026-01-01
+  checking 100 USD
+commodity GROW : security
+  grows 10% yearly
+account broker : brokerage
+opening 2026-01-01
+  broker 100 GROW basis 100 USD
+2026-01-01 GROW = 1 USD

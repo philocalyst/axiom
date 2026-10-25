@@ -210,7 +210,8 @@ fn compiled_fields_compound_legs_and_forecasts_use_the_same_canonical_holding() 
             &AtomicBool::new(false),
         );
         assert!(!value.cancelled);
-        assert_eq!(value.bands.last().unwrap().median, Money::from(111));
+        assert_eq!(value.bands.last().unwrap().worth, Money::from(111));
+        assert_eq!(value.bands.last().unwrap().committed, Money::from(81));
     }
 }
 #[test]

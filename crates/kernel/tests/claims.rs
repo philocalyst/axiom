@@ -383,7 +383,7 @@ opening 2026-01-01
         forecast
             .bands
             .iter()
-            .all(|band| band.median == money("1250"))
+            .all(|band| band.worth == money("1250") && band.committed == money("1050"))
     );
 }
 

@@ -179,7 +179,11 @@ fn literal_compound_principal_is_collected_through_the_shared_binder() {
 #[test]
 fn completed_contract_principal_cannot_be_learned_as_a_second_payment_habit() {
     let snapshot = book("kept-all");
-    assert!(forecast::streams(snapshot.book(), snapshot.run()).is_empty());
+    assert!(
+        forecast::streams(snapshot.book(), snapshot.run())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

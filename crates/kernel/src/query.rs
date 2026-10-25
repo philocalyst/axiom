@@ -1032,11 +1032,11 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 "Recurring streams",
                 &["From", "To", "Cadence days", "Typical amount"],
             );
-            for s in crate::forecast::streams(book, run) {
+            for s in crate::forecast::streams(book, run).unwrap_or_default() {
                 table.push(
                     [
-                        text(book, s.from),
-                        text(book, s.to),
+                        text(book, s.from.label()),
+                        text(book, s.to.label()),
                         Cell::Number(s.interval as i64),
                         amount(book, Quantity::new(s.median, s.unit)),
                     ],

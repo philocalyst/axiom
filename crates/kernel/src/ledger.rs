@@ -59,7 +59,8 @@ mod payment;
 mod program;
 mod purpose;
 pub(crate) use payment::Controls;
-pub(crate) use program::{EventProgram, Projection};
+use program::Observations;
+pub(crate) use program::{EventProgram, Projection, ScheduledEvents};
 mod realization;
 mod reconciliation;
 pub use reconciliation::{Disposition, Statement};
@@ -1440,6 +1441,25 @@ impl Run {
         }
     }
 
+    /// Current money not tied to another entity, before title allocation.
+    pub(crate) fn free_quantity(&self, position: usize) -> Result<Money, Code> {
+        if matches!(self.positions[position].contents, Contents::Cash(_)) {
+            return Ok(self.plain_cash(position));
+        }
+        let mut quantity = Money::ZERO;
+        let mut next = self.positions[position].head();
+        while next != NONE {
+            let index = next as usize;
+            if self.parcels.tie[index] == Sym(0) {
+                quantity = quantity
+                    .checked_add(self.parcels.quantity[index])
+                    .ok_or(Code::Overflow)?;
+            }
+            next = self.parcels.next[index];
+        }
+        Ok(quantity)
+    }
+
     pub(crate) fn lot_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.parcels
             .live()
@@ -1866,11 +1886,17 @@ pub(crate) fn evaluate_events<'a>(
     plans: bool,
 ) -> Run {
     let (mut fold, resolved) = prepare(book, at, additional.control_sources(), None, plans);
-    let projected = additional.events();
+    let (projected, mut observations) = additional.parts();
     if let Some(program) = &resolved {
-        fold.advance(merge_events(program.iter(), projected), at, plans, false);
+        fold.execute(
+            merge_events(program.iter(), projected),
+            at,
+            plans,
+            false,
+            &mut observations,
+        );
     } else {
-        fold.advance(
+        fold.execute(
             merge_events(
                 book.events.iter().map(std::borrow::Cow::Borrowed),
                 projected,
@@ -1878,6 +1904,7 @@ pub(crate) fn evaluate_events<'a>(
             at,
             plans,
             false,
+            &mut observations,
         );
     }
     fold.monitor();
@@ -2319,20 +2346,21 @@ impl<'b> Continuation<'b> {
                 true,
             ));
         }
-        let projected = additional.events();
+        let (projected, mut observations) = additional.parts();
         // Empty branch buffers clone without allocating; each worker reserves
         // its suffix once, rather than pinning future capacity in the prefix.
         self.fold.changes.reserve(self.change_capacity);
         let at = self.fold.run.at;
         if let Some(program) = &self.resolved {
-            self.fold.advance(
+            self.fold.execute(
                 merge_events(program.iter_range(self.split..program.len()), projected),
                 at,
                 true,
                 true,
+                &mut observations,
             );
         } else {
-            self.fold.advance(
+            self.fold.execute(
                 merge_events(
                     self.fold.book.events[self.split..]
                         .iter()
@@ -2342,6 +2370,7 @@ impl<'b> Continuation<'b> {
                 at,
                 true,
                 true,
+                &mut observations,
             );
         }
         self.fold.monitor();
@@ -2357,6 +2386,47 @@ impl<'b> Continuation<'b> {
     }
 }
 impl Fold<'_> {
+    fn execute<E: std::borrow::Borrow<Event>>(
+        &mut self,
+        events: impl Iterator<Item = E>,
+        at: Day,
+        plans: bool,
+        retain_undo: bool,
+        observations: &mut impl Observations,
+    ) {
+        let mut events = events.peekable();
+        for index in 0..observations.checkpoints().len() {
+            let day = observations.checkpoints()[index];
+            while let Some(due) = observations.next_day().filter(|due| *due <= day) {
+                self.advance_open(
+                    std::iter::from_fn(|| events.next_if(|e| e.borrow().day <= due)),
+                    due,
+                    plans,
+                    retain_undo,
+                    None,
+                );
+                match observations.materialize(&self.run) {
+                    Ok(Some(event)) => {
+                        self.advance_open(std::iter::once(&event), due, plans, retain_undo, None);
+                    }
+                    Ok(None) => {}
+                    Err(code) => self.run.diagnostics.push(Diagnostic::error(
+                        code,
+                        Location::default(),
+                        "planned movement cannot be materialized",
+                    )),
+                }
+            }
+            self.advance(
+                std::iter::from_fn(|| events.next_if(|e| e.borrow().day <= day)),
+                day,
+                plans,
+                retain_undo,
+            );
+            observations.observe(&self.run, day);
+        }
+        self.advance(events, at, plans, retain_undo);
+    }
     /// Nested marks let a failed compound roll back within a speculative path,
     /// and let the entire path rewind without discarding the historical prefix.
     fn advance<E: std::borrow::Borrow<Event>>(
@@ -2376,6 +2446,19 @@ impl Fold<'_> {
         retain_undo: bool,
         before: Option<Anchor>,
     ) {
+        if self.advance_open(events, at, plans, retain_undo, before) {
+            self.close_through(at, true);
+            self.sample_watches_through(at);
+        }
+    }
+    fn advance_open<E: std::borrow::Borrow<Event>>(
+        &mut self,
+        events: impl Iterator<Item = E>,
+        at: Day,
+        plans: bool,
+        retain_undo: bool,
+        before: Option<Anchor>,
+    ) -> bool {
         let mut events = events.peekable();
         while let Some(mut source) = events.next() {
             let mut event: &Event = source.borrow();
@@ -2388,7 +2471,7 @@ impl Fold<'_> {
             self.close_through(event.day, false);
             self.sample_watches_through(event.day);
             if before == Some(event.anchor) {
-                return;
+                return false;
             }
 
             let key = (event.day, event.cause.unwrap_or(event.anchor));
@@ -2424,8 +2507,8 @@ impl Fold<'_> {
                 }
             }
         }
-        self.close_through(at, true);
-        self.sample_watches_through(at);
+        self.close_through(at, false);
+        true
     }
 }
 impl<'book> Fold<'book> {

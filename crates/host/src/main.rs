@@ -245,9 +245,6 @@ fn run() -> Result<()> {
         no_infer,
     } = cli.command
     {
-        if cli.owner.is_some() {
-            bail!("owner filtering is not implemented for forecast");
-        }
         let result = forecast(
             &snapshot,
             &Spec {
@@ -256,6 +253,7 @@ fn run() -> Result<()> {
                 seed,
                 infer: !no_infer,
                 scenarios: Vec::new(),
+                owner: cli.owner,
             },
             &AtomicBool::new(false),
         );

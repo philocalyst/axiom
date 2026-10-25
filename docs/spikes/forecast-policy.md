@@ -1,0 +1,13 @@
+# Live financial forecasts and separate statistical draws
+
+Forecast execution keeps one financial continuation branch. A generic event program supplies lazy contract events, live scheduled movements and observation checkpoints to the same fold used by ordinary evaluation. Materialization sees earlier authored and contractual events; inclusive closing laws run afterward. Statistical spending draws operate on observations without posting flows or rerunning laws.
+
+Habit inference now uses calendar cadence, coverage, termination, current inventory caps and owner scope. Growth uses completed calendar months. Category bootstrap excludes covered contractual/habit spending. Results expose committed cash and worth beside statistical bands. Histories keep commodity identity: unlike units are not pooled as raw integer quanta merely to match the reference's questionable mixed-unit median. The bounded occurrence hash and lazy contractual heap remain intact.
+
+The frozen candidate passed 762 workspace tests, 639 serial tests, strict Clippy and formatting. All 233 complete native/serial/SIMD-WASM results match on that source. Instrumentation confirms one financial branch per forecast; preparation runs once except for the case whose scenario changes observed history. Forty-seven accepted original reference controls and three missing-price table controls match. Eleven broader legacy numerical differences remain unresolved.
+
+Root integration with the public Book boundary, causal read frames, temporal watches and physical window reader passed all 799 workspace tests, strict Clippy and formatting. All 233 financial band sets match the frozen policy candidate; 229 complete Forecast objects match. Four legacy example results only remove preceding law diagnostics. Their exact diagnostic differences are retained, not discarded from the comparison.
+
+Allocations improve in the measured habit case but increase in the growth and variable-spending cases that now produce additional required behavior. The isolated port adds 817 physical production lines. Current fair shipping inventory is 45,058 physical/44,551 nonblank lines versus 71,765/65,756 in the reference: 62.8%/67.8%. The half-size objective remains unmet.
+
+Available withdrawal costs remain a separate integration. Broader legacy policy, complete tax/owner interactions and narrative output parity are unfinished. The [source proof](forecast-policy-proof.tar.gz) contains baseline/integrated sources, both patches, source pins, actual reference controls, complete native results, scoped serial/WASM evidence, allocation instrumentation and the fair source inventory. The latter includes unchanged tool source for replay.

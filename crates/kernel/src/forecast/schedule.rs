@@ -1,12 +1,12 @@
-//! A replayable merge of finite contract calendars and learned intervals.
+//! A replayable merge of finite contract calendars.
 //! Retain one cursor per stream; construct events only when they are consumed.
 use super::*;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 #[derive(Clone)]
-enum Cursor<I> {
-    Contract { stream: StreamId, days: I },
-    Inferred { stream: usize, ordinal: u64 },
+struct Cursor<I> {
+    stream: StreamId,
+    days: I,
 }
 
 type LandingOrder = (Day, u8, u32, u32, usize);
@@ -28,8 +28,6 @@ fn installment_anchor(contract: Anchor, standing: bool, day: Day) -> Anchor {
 
 struct Schedule<'a, I> {
     book: &'a Book,
-    inferred: &'a [Stream],
-    until: Day,
     cursors: Vec<Cursor<I>>,
     coming: BinaryHeap<Reverse<LandingOrder>>,
     kept: Vec<(StreamId, Day)>,
@@ -39,8 +37,6 @@ impl<I: Clone> Clone for Schedule<'_, I> {
     fn clone(&self) -> Self {
         Self {
             book: self.book,
-            inferred: self.inferred,
-            until: self.until,
             cursors: self.cursors.clone(),
             coming: self.coming.clone(),
             kept: self.kept.clone(),
@@ -48,43 +44,18 @@ impl<I: Clone> Clone for Schedule<'_, I> {
     }
     fn clone_from(&mut self, source: &Self) {
         self.book = source.book;
-        self.inferred = source.inferred;
-        self.until = source.until;
         self.cursors.clone_from(&source.cursors);
         self.coming.clone_from(&source.coming);
         self.kept.clone_from(&source.kept);
     }
 }
 
-fn next_inferred(stream: &Stream, after: Day, until: Day) -> Option<Day> {
-    let elapsed = (i64::from(after.0) - i64::from(stream.last.0)).max(0);
-    let interval = i64::from(stream.interval);
-    stream
-        .last
-        .add_days((elapsed / interval + 1) * interval)
-        .filter(|day| *day <= until)
-}
-
-/// Sampling support needs only draw identities, never materialized events.
-pub(super) fn draws(
-    streams: &[Stream],
-    after: Day,
-    until: Day,
-) -> impl Iterator<Item = (usize, u64)> + Clone + '_ {
-    streams.iter().enumerate().flat_map(move |(index, stream)| {
-        let count = next_inferred(stream, after, until).map_or(0, |first| {
-            (i64::from(until.0) - i64::from(first.0)) as u64 / u64::from(stream.interval) + 1
-        });
-        (0..count).map(move |ordinal| (index, ordinal))
-    })
-}
-
 pub(super) fn program<'a>(
     book: &'a Book,
-    inferred: &'a [Stream],
     after: Day,
     until: Day,
-) -> impl Iterator<Item = Planned> + Clone + 'a {
+    scope: crate::ownership::Scope<'_>,
+) -> impl Iterator<Item = Event> + Clone + 'a {
     let mut kept: Vec<_> = book
         .events
         .iter()
@@ -104,58 +75,41 @@ pub(super) fn program<'a>(
         .promises
         .iter()
         .flat_map(|contract| book.promises.streams(contract))
-        .map(|(stream, terms)| Cursor::Contract {
+        .filter(|(_, terms)| scope.owns(book.owner(terms.header.holding)))
+        .map(|(stream, terms)| Cursor {
             stream,
             days: book.occurrence_days(terms, first, until),
         })
-        .chain(
-            inferred
-                .iter()
-                .enumerate()
-                .map(|(stream, _)| Cursor::Inferred { stream, ordinal: 0 }),
-        )
         .collect();
     let mut schedule = Schedule {
         book,
-        inferred,
-        until,
         cursors,
         coming: BinaryHeap::new(),
         kept,
     };
     schedule.coming.reserve(schedule.cursors.len());
     for index in 0..schedule.cursors.len() {
-        schedule.advance(index, after);
+        schedule.advance(index);
     }
     schedule
 }
 
 impl<I: Iterator<Item = Day>> Schedule<'_, I> {
-    fn advance(&mut self, index: usize, after: Day) {
-        let (day, action, from, location) = match &mut self.cursors[index] {
-            Cursor::Contract { stream, days } => {
-                let contract = self.book.stream_contract(self.book.stream(*stream));
-                (
-                    days.find(|&day| self.kept.binary_search(&(*stream, day)).is_err()),
-                    Action::Installment(*stream),
-                    contract.name,
-                    contract.location,
-                )
-            }
-            Cursor::Inferred { stream, .. } => (
-                next_inferred(&self.inferred[*stream], after, self.until),
-                Action::Transfer,
-                self.inferred[*stream].from,
-                Location::default(),
-            ),
-        };
+    fn advance(&mut self, index: usize) {
+        let Cursor { stream, days } = &mut self.cursors[index];
+        let contract = self.book.stream_contract(self.book.stream(*stream));
+        let day = days.find(|&day| self.kept.binary_search(&(*stream, day)).is_err());
         if let Some(day) = day {
-            let phase = crate::ledger::event_phase(action, Mode::Planned, from);
+            let phase = crate::ledger::event_phase(
+                Action::Installment(*stream),
+                Mode::Planned,
+                contract.name,
+            );
             self.coming.push(Reverse((
                 day,
                 phase,
-                location.file,
-                location.span.start,
+                contract.location.file,
+                contract.location.span.start,
                 index,
             )));
         }
@@ -163,58 +117,34 @@ impl<I: Iterator<Item = Day>> Schedule<'_, I> {
 }
 
 impl<I: Iterator<Item = Day>> Iterator for Schedule<'_, I> {
-    type Item = Planned;
-
+    type Item = Event;
     fn next(&mut self) -> Option<Self::Item> {
         let Reverse((day, _, _, _, index)) = self.coming.pop()?;
-        let (mut event, draw, cause) = match &mut self.cursors[index] {
-            Cursor::Contract { stream, .. } => {
-                let terms = self.book.stream(*stream);
-                let contract = self.book.stream_contract(terms);
-                let anchor = installment_anchor(
-                    contract.anchor,
-                    matches!(terms.kind, StreamKind::Standing(_)),
-                    day,
-                );
-                (
-                    Event::at(
-                        day,
-                        contract.name,
-                        Action::Installment(*stream),
-                        contract.location,
-                        anchor,
-                    ),
-                    None,
-                    contract.anchor,
-                )
-            }
-            Cursor::Inferred { stream, ordinal } => {
-                let terms = &self.inferred[*stream];
-                let mut event = Event::at(
-                    day,
-                    terms.from,
-                    Action::Transfer,
-                    Location::default(),
-                    terms.anchor,
-                );
-                event.to = terms.to;
-                event.quantity = Some(Quantity::new(terms.median, terms.unit));
-                let draw = Some((*stream, *ordinal));
-                *ordinal += 1;
-                (event, draw, terms.anchor)
-            }
-        };
+        let terms = self.book.stream(self.cursors[index].stream);
+        let contract = self.book.stream_contract(terms);
+        let anchor = installment_anchor(
+            contract.anchor,
+            matches!(terms.kind, StreamKind::Standing(_)),
+            day,
+        );
+        let mut event = Event::at(
+            day,
+            contract.name,
+            Action::Installment(self.cursors[index].stream),
+            contract.location,
+            anchor,
+        );
         event.mode = Mode::Planned;
-        event.cause = Some(cause);
-        self.advance(index, day);
-        Some(Planned { event, draw })
+        event.cause = Some(contract.anchor);
+        self.advance(index);
+        Some(event)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use crate::ledger::{Continuation, Projection, evaluate_events};
     #[test]
     fn fixed_message_hash_matches_incremental_oracle() {
         let days = [
@@ -243,41 +173,6 @@ mod tests {
         }
     }
 
-    fn eager(book: &Book, streams: &[Stream], after: Day, until: Day) -> Vec<Planned> {
-        let mut plans = contract_program(book, after, until);
-        for (index, stream) in streams.iter().enumerate() {
-            let mut day = stream.last;
-            let mut ordinal = 0;
-            while let Some(next) = day
-                .add_days(i64::from(stream.interval))
-                .filter(|d| *d <= until)
-            {
-                day = next;
-                if day <= after {
-                    continue;
-                }
-                let mut event = Event::at(
-                    day,
-                    stream.from,
-                    Action::Transfer,
-                    Location::default(),
-                    stream.anchor,
-                );
-                event.to = stream.to;
-                event.quantity = Some(Quantity::new(stream.median, stream.unit));
-                event.mode = Mode::Planned;
-                event.cause = Some(stream.anchor);
-                plans.push(Planned {
-                    event,
-                    draw: Some((index, ordinal)),
-                });
-                ordinal += 1;
-            }
-        }
-        plans.sort_by_key(|plan| crate::ledger::event_order(&plan.event));
-        plans
-    }
-
     #[test]
     fn lazy_calendars_match_the_eager_program_and_complete_fold() {
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -293,11 +188,17 @@ mod tests {
                     "book.ax",
                     std::fs::read_to_string(&path).unwrap(),
                 )]);
-                let expected: Vec<_> = eager(&book, &[], after, until)
-                    .into_iter()
-                    .map(|plan| plan.event)
-                    .collect();
-                let actual = program(&book, &[], after, until).map(|plan| plan.event);
+                let mut expected = contract_program(&book, after, until);
+                expected.sort_by_key(crate::ledger::event_order);
+                let actual = program(
+                    &book,
+                    after,
+                    until,
+                    crate::ownership::Scope {
+                        book: &book,
+                        owner: None,
+                    },
+                );
                 assert_eq!(
                     format!("{:#?}", actual.clone().collect::<Vec<_>>()),
                     format!("{expected:#?}"),
@@ -323,52 +224,6 @@ mod tests {
     }
 
     #[test]
-    fn learned_draws_keep_ordinals_and_clones_resume_exactly() {
-        let after = "2026-01-17".parse().unwrap();
-        let until = "2026-03-31".parse().unwrap();
-        let book = crate::compile(vec![Source::new("book.ax", "base USD\n")]);
-        let streams: Vec<_> = [1, 7, 14, 30]
-            .into_iter()
-            .enumerate()
-            .map(|(index, interval)| Stream {
-                anchor: Anchor([index as u8; 16]),
-                from: Sym(1),
-                to: Sym(2),
-                unit: book.base,
-                interval,
-                median: Money::ONE,
-                samples: vec![Money::ONE],
-                last: "2025-12-31".parse().unwrap(),
-            })
-            .collect();
-        let expected = eager(&book, &streams, after, until);
-        let mut actual = program(&book, &streams, after, until);
-        for expected in expected {
-            let next = actual.next().unwrap();
-            assert_eq!(next.draw, expected.draw);
-            assert_eq!(format!("{:?}", next.event), format!("{:?}", expected.event));
-        }
-        assert!(actual.next().is_none());
-        let mut actual = program(&book, &streams, after, until);
-        actual.nth(12).unwrap();
-        let remaining = actual
-            .clone()
-            .map(|plan| (plan.event.day, plan.draw))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            remaining,
-            actual
-                .map(|plan| (plan.event.day, plan.draw))
-                .collect::<Vec<_>>()
-        );
-        let mut actual: Vec<_> = program(&book, &streams, after, until)
-            .filter_map(|p| p.draw)
-            .collect();
-        actual.sort_unstable();
-        assert_eq!(actual, draws(&streams, after, until).collect::<Vec<_>>());
-    }
-
-    #[test]
     fn the_first_projected_occurrence_establishes_monthly_closings() {
         let book = crate::compile(vec![Source::new(
             "book.ax",
@@ -377,10 +232,8 @@ mod tests {
         assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
         let after = "2025-12-31".parse().unwrap();
         let until = "2026-03-31".parse().unwrap();
-        let expected: Vec<_> = eager(&book, &[], after, until)
-            .into_iter()
-            .map(|p| p.event)
-            .collect();
+        let mut expected = contract_program(&book, after, until);
+        expected.sort_by_key(crate::ledger::event_order);
         let eager = evaluate_events(&book, until, &expected, true);
         assert_eq!(
             eager
@@ -390,8 +243,20 @@ mod tests {
                 .sum::<Money>(),
             Money::from(3)
         );
-        let projection =
-            || Projection::new(after, program(&book, &[], after, until).map(|p| p.event));
+        let projection = || {
+            Projection::new(
+                after,
+                program(
+                    &book,
+                    after,
+                    until,
+                    crate::ownership::Scope {
+                        book: &book,
+                        owner: None,
+                    },
+                ),
+            )
+        };
         let observed = crate::ledger::continuation_tests::observable;
         assert_eq!(
             observed(&evaluate_events(&book, until, projection(), true)),

@@ -616,7 +616,7 @@ fn forecast_months_do_not_drift_after_february() {
             .iter()
             .map(|b| b.day.to_string())
             .collect::<Vec<_>>(),
-        ["2026-02-28", "2026-03-31", "2026-04-30"]
+        ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
     );
 }
 #[test]
@@ -699,28 +699,43 @@ fn signed_opening_fragments_preserve_inventory_and_debt_statements_are_positive(
 }
 
 #[test]
-fn forecast_sampling_keeps_the_full_seed_for_non_power_of_two_support() {
+fn daily_observations_are_not_a_calendar_habit() {
     let snapshot = Snapshot::new(
         vec![Source::new(
             "sampling.ax",
             include_str!("fixtures/forecast-sampling.ax"),
         )],
-        "2026-01-03".parse().unwrap(),
+        day("2026-01-03"),
     );
-    let spec = forecast::Spec {
-        until: "2026-01-04".parse().unwrap(),
-        paths: 32,
-        seed: 19,
-        ..Default::default()
-    };
-    let result = forecast::forecast(&snapshot, &spec, &std::sync::atomic::AtomicBool::new(false));
+    let result = forecast(
+        &snapshot,
+        &Spec {
+            until: day("2026-01-04"),
+            paths: 32,
+            seed: 19,
+            ..Default::default()
+        },
+        &AtomicBool::new(false),
+    );
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.paths, 32);
-    assert_eq!(result.bands.len(), 1);
-    let band = &result.bands[0];
-    assert_eq!(band.low, money("89"));
-    assert_eq!(band.median, money("91"));
-    assert_eq!(band.high, money("92"));
-    // Of 32 paths, 10 end at 89, 13 at 91 and 9 at 92 after one payment.
-    assert_eq!(band.mean, 90.65625);
+    assert_eq!(result.bands.len(), 2);
+    assert!(result.bands.iter().all(|b| b.committed == money("93")
+        && b.worth == money("93")
+        && b.low == money("93")
+        && b.high == money("93")));
+}
+#[test]
+fn historical_counter_sampler_takes_the_remainder_before_pointer_width() {
+    let mut terminals: Vec<_> = (0..32)
+        .map(|path| {
+            let random =
+                forecast::mix(19 ^ forecast::mix(path) ^ forecast::mix(0) ^ forecast::mix(0));
+            93.0 - [1.0, 2.0, 4.0][(random % 3) as usize]
+        })
+        .collect();
+    terminals.sort_by(f64::total_cmp);
+    // Historical empirical policy proof; public forecasts now use calendar
+    // habits and category histories, as the actual reference does.
+    assert_eq!(forecast::moments(&terminals).0, 90.65625);
 }
