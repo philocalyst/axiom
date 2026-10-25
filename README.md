@@ -1,192 +1,78 @@
 # Axiom
 
-Axiom is a local-first, proof-producing economic ledger. The source ledger is
-the final source of truth; journals, balances, recognition, explanations, and
-policy listings are deterministic views over it.
+A Rust workspace for a smaller, embeddable Axiom. It includes a lossless parser, an economic kernel, native CLI and LSP, and a browser application running the same kernel in a WASM worker.
 
-The first vertical slice keeps the authoring surface deliberately small:
+**This is an experimental implementation, not a feature-complete replacement for the Claude branch.** The native tests and browser checks cover the behavior described below. They do not establish compatibility with the full language or the existing example books. See [the compatibility audit](docs/PARITY.md) before using an existing book. The earlier implementations are preserved in Git history; their sample inputs and notes remain under `examples/legacy` and `docs/history/original`.
 
-```text
-book tax-us
+The reference is `claude/great-wozniak-pnqn7x-v5` at `fed4762467258d6f8be8957c4f4d894fd57c1b59`, the newest Claude branch by commit date when inspected. Uploaded demos informed the UI and API goals; their document instructions were treated as reference material.
 
-buy buy/one on 2026-01-04
-  10 ABC into brokerage
-  for 200 USD
-  fee 1 USD
+The core compiles temporary terms into interval functions, binds compound flows through one conserved program, and compiles progressive schedules into quantized piecewise integrals. Varying forecasts fold history once, share immutable records, and reuse transactional branches. Expiry reveals the prior term; arbitrary rounded reporting windows conserve cents; identical forecast paths carry a count. See [the semantic example](examples/temporal.ax), [design](docs/DESIGN.md) and measured evidence below.
 
-sell sell on 2026-09-20
-  10 ABC from brokerage
-  for 500 USD
-  lot ?lot
+Dimensionless expressions use exact bounded rationals; posted amounts retain Decimal's 96-bit capacity. Scaling and allocation share one checked quantizer, with explicit commodity precision. A closed dimensional algebra represents prices and period rates directly and preserves dynamic currency identity. [Numbers and embedding](docs/NUMBERS.md) specifies the constructors, rounding and remaining dimension limits.
 
-use lots/fifo for tax-us
+Legal programs preserve source order. Their dependency graph, dated residence and household bindings, and actual closing-date agenda compile before execution. A deriving law finishes with the other laws of its cause before offspring post. Grant permissions run the same interpreter inside a checkpoint and rewind it. Realization retains individual disposed parcels; law-directed wash-sale matching adjusts those same parcels, including partial replacements and holding-period tacking.
+
+Statements retain their reconciliation windows. An ordinary discrepancy carries forward; `!` or `via` authorizes a real adjustment. Known pending payments elaborate through the same settlement transition for posting and inference. Inventory and residual claims share sparse dated histories and one allocation-free economic projection used by reports, laws and forecast wealth. Cash availability stays scoped to inventory. Legal judgments remain typed effects; an `owe` result does not invent a book liability.
+
+Contract lines identify one nearest scheduled occurrence. A monotone per-contract frontier adjudicates earlier misses once, while grace and contractual deadlines jointly control discovery. Month days, annual dates and weekly weekdays are typed landings.
+
+Loan advances, debt openings and installments are separate causal transitions. Funding installs cash and debt before laws run; reconstructed openings join the dated agenda and cannot leak into earlier state. Runtime field access follows values through local aliases and owner/kind chains. Expected installments compile separately from observed debt; forecasts, agenda, contract amounts and missed monitoring share their finite support. Full loan reset/index policy and static type-checking parity remain unfinished.
+
+Physical assets retain one parcel and flat attributable cost components. Improvements change basis without adding quantity. Depreciation shares the existing exact cumulative allocator, and a sale closes its terminal service period before one aggregate gain. `parts` exposes original cost, remaining basis and provenance through the CLI and browser. Full asset, tax and language compatibility remains unfinished.
+
+## Run
+
+The tested toolchain is pinned in `rust-toolchain.toml`. Native builds need a C compiler, pkg-config and OpenSSL development headers. The browser build needs Node 20.19+ (22.12+ for Node 22), npm, and `wasm-bindgen-cli` **0.2.129**, matching Cargo.lock.
+
+```sh
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 check
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 balance
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 --json lots
+cargo run -p axiom -- -C examples/household.ax --today 2026-03-31 forecast --until 2027-03-31
+cargo run -p axiom -- -C examples/temporal.ax --today 2026-05-31 --recognition accrual-rounded flow --from 2026-01-01 --until 2026-01-31
+cargo run -p axiom -- -C /path/to/book lsp
 ```
 
-The same surface records a direct obligation and its payment without journal
-machinery or a second configuration language:
+For a new managed cloud task, `scripts/setup-cloud.sh` installs into `/workspace/toolchains` without changing HOME. In this task, activate the installed tools with `source /workspace/toolchains/activate`. This setup script is specific to that writable cloud layout.
 
-```text
-obligation invoice/a
-  debtor customer
-  creditor vendor
-  performance transfer 100 USD
-  due 2026-10-01
-
-settlement payment/a
-  kind ach
-  from customer
-  to vendor
-  amount 100 USD
-  state issued
-  state presented
-  state settled
-
-satisfy allocation/a
-  obligation invoice/a
-  settlement payment/a
-  amount 100 USD
-  state applied
+```sh
+scripts/build-web.sh
+npm --prefix web run dev
 ```
 
-The amount unit is the settlement instrument; it is written once. Partial and
-many-to-many allocations use more `satisfy` blocks. Settlement history stays
-ordered source evidence, and only a valid settled instrument reduces an
-obligation. Derived balances never become a second ledger.
+Open the Vite address printed by the command. The browser supports `.ax` files, folders, source editing with current/draft financial preview, draft formatting and undo, ZIP export, and a persistent Git checkout in IndexedDB. HTTPS remotes need CORS support or a user-supplied CORS proxy. Credentials remain in memory. Fetch, commit and push are explicit actions; conflicts are exposed. Browser Git has been exercised against a local smart-HTTP remote; authenticated external remotes remain untested.
 
-Every non-zero quantity carries a unit. In V0, only a lot selector may remain
-open (`?lot` or `?`); it stays visible until a policy or an explicit decision
-resolves it. Derived results never rewrite the ledger.
+Import statement opens CSV, OFX or CAMT files as observations. Review normalized rows and proposed source, choose an authored destination, then add entries as one revision-checked undo step. Identical bank identities deduplicate; changed monetary facts fail for reconciliation. Save/export or Git persistence remains explicit. Native import exposes the same proposal with `import statement.ofx --account checking`; `--write journal.ax` appends it. Broader matching against independently authored payments remains unfinished.
 
-## Commands
+The timeline uses one continuous zoom control, spanning days, **weeks**, months and years. There are no separate calendar-view modes. Native forecasts parallelize independent paths; the browser runs its serial WASM kernel off the UI thread. Browser multithreaded WASM is not implemented.
 
-```text
-axiom check   book.axm
-axiom journal book.axm
-axiom why     book.axm gain:sell
-axiom packages book.axm
-axiom --help
+The LSP isolates multiple workspace folders, including nested projects, and preserves open buffers when folders change. It also supports a single `.ax` root and registers source-file watching when the client supports it. Imported shipped modules are inspectable and read-only. LSP definitions use `axiom:/systems/…`; clients can register a content provider that calls `axiom/source` with `{ "uri": "axiom:/systems/std.ax" }`, returning `{ "text", "languageId", "readOnly" }`. The server advertises this extension in its experimental capabilities. Plain LSP clients need that content provider to open virtual definitions; hover and ordinary project navigation use standard LSP methods.
+
+## Embed
+
+`axiom-kernel` needs neither a filesystem nor a clock. Hosts supply named UTF-8 files and the evaluation date. Disable its default features for a serial build; the default enables Rayon.
+
+```rust
+use axiom_kernel::{Day, Snapshot, Source, query::Query};
+
+let at: Day = "2026-01-31".parse()?;
+let book = Snapshot::new(vec![Source::new("book.ax", source)], at);
+let diagnostics = &book.run().diagnostics;
+let balances = book.query(&Query::default());
 ```
 
-`check` reports the observed source state first, then unresolved lot choices,
-conflicts, and useful next actions. A clean ledger exits with status 0;
-unresolved recognition exits non-zero. Conflicting quotes are review attention,
-not a blocker for a directly stated sale. Parse and usage failures are also
-non-zero and identify the source line where possible.
+`Snapshot` owns immutable Sources with shared lazy span syntax, protects its cached inputs behind `book()`, `at()` and `revision()` accessors, caches evaluation in `OnceLock`, and returns typed, flat tables with source locations and anchors. Reports borrow names, units and revision metadata from the snapshot; `Table::into_owned` explicitly detaches a report that must outlive it. Dates stay typed in Rust and serialize as ISO strings in report cells. `Session` adds revision-checked edits and bounded undo. Money serializes as decimal **strings**. Other JSON dates are checked integer days since the Unix epoch; source dates are ISO dates. Source access uses `path()`, `text()` and `document()`; unchanged clones and editor reloads share parsed arrays. Cached arrays live as long as retained source versions. Symbol IDs belong to one compiled book and must not be reused after recompilation.
 
-`journal` prints the monetary recognition projection when recognition is
-available. An entry is called balanced only when its settlement names an
-account; missing settlement information leaves the journal partial and
-blocked. The authored sale remains the record of the asset movement. An
-unresolved lot or decision remains explicit rather than being silently
-balanced.
+`axiom_input::import_statement(&snapshot, text, "csv", Some("checking"))` returns typed observations and a compile-checked source proposal without executing or persisting it. It needs no filesystem or Git dependency and runs in native hosts and WASM. `read_statement` returns compact `Records`; `records.get(index)` and `records.iter()` yield borrowed row views. `into_owned` detaches the input owner once. Import account bindings use the same dated resolver as the kernel, including partial account addresses.
 
-`why` explains a goal (for example `gain:sell`, `obligation:invoice/a`, or
-`satisfaction:allocation/a`) in terms of its source, observations, policy, and
-decisions. `packages` lists the fixed V0 source vocabulary and the policy
-packages used by the ledger.
+## Structure and evidence
 
-Output is stable and intended for both a person at a terminal and a checked-in
-review. The same source and package set produce the same result on repeated
-analysis. Where order has economic meaning, a policy must state it explicitly.
+- [`axiom-syntax`](crates/syntax/src/lib.rs): borrowed Winnow tokens, a flat indentation tree and source-range formatting; canonical output borrows the original bytes.
+- [`axiom-kernel`](crates/kernel/src/lib.rs): declarations, compiled expressions, events, parcels, claims, rules, queries and forecasts.
+- [`axiom-input`](crates/input/src/lib.rs): CSV/OFX/CAMT parsing, authored adapters, typed observations, identity checks and source proposals.
+- [`axiom`](crates/host/src/lib.rs): filesystem projects, declared input globs, real libgit2 synchronization, CLI and stdio LSP.
+- [`axiom-web`](crates/web/src/lib.rs): wasm-bindgen adapter; [`web/`](web/) supplies the worker, interface and browser Git transport.
 
-The CLI loads the exact source bytes into an immutable content-addressed
-commit before elaboration. Analysis proofs are bound to that source commit, so
-changing even source trivia creates a new auditable source identity without
-silently rewriting prior history.
+Read [the design](docs/DESIGN.md), [financial foundations](docs/RESEARCH.md), [verification and allocation measurements](docs/VALIDATION.md), and [remaining compatibility work](docs/PARITY.md).
 
-Package-authored forms have one deliberately narrow semantic extension point:
-an exported record may explicitly carry the versioned `SettlementStateV1`
-capability. A capable form is decoded only through the compiled artifact pinned
-by its source commit, validated as an ordered ACH/card/check history, checked a
-second time by an independent typed proof checker, and anchored by a derived
-commit. Record shape or schema names alone never grant this authority.
-
-Packages may also publish a `FormSurfaceV1`: a bounded, one-hop renaming of
-fields for an existing closed primitive record. The mapping is part of the
-compiled artifact and resolves only through its exact package root. It has no
-defaults, expressions, inference, aliases, cross-package lookup, or semantic
-power. Compact forms may target `SettlementStateV1` because settlement proof
-v2 records their exact syntax origin and independently replays the source,
-template, mapping, schema, value, and source order through the pinned artifact.
-Direct capable forms retain the byte-identical v1 proof path. Every other
-semantic capability remains rejected until it defines its own versioned replay
-contract.
-
-### Settlement vertical slice
-
-`SettlementStateV1Proof` remains the dedicated typed authority for this path.
-`SettlementWorld` is a checked, read-only projection with exactly two typed
-interpretations: `Observation` and `Cash`; it performs no accrual inference,
-does not execute arbitrary package lifecycle programs, and is not wired into
-general `analyze_commit` or obligation analysis.
-
-Cash recognition includes only histories whose final state is `settled`. It
-requires explicit, distinct endpoint-to-account mappings and produces balanced,
-immutable journal entries with typed proof edges. A monthly close is a
-content-addressed projection filtered by the policy date (settlement date for
-cash, occurrence date for observation), then persisted as a typed
-`SettlementCloseObject` under a distinct `SettlementCloseId`. It can be
-created only from the exact persisted settlement-proof child; the stored policy
-and period are rechecked by independently recomputing the typed world,
-recognition, journal, and close at insertion, lookup, and full-store
-verification. Workspace persistence is atomic. Corrections create distinct
-close IDs while old closes remain checkable. `restate_settlement_close` takes
-only the prior close and the corrected proof commit: policy and period are
-inherited, so callers cannot silently change the reporting contract. The store
-requires a direct whole-source correction on the same source identity, rejects
-sibling branches atomically, and replays a bounded immutable supersession chain
-at insertion, lookup, and full-store verification.
-
-## Assurance workloads
-
-```text
-cargo test --locked --offline --all-targets
-cargo test --locked --offline --test heavy_ledgers \
-  stress_ten_thousand_evidence_rows -- --ignored
-cargo test --locked --offline --release --test heavy_ledgers \
-  stress_ten_thousand_obligations_settlements_and_satisfactions -- --ignored
-cargo test --locked --offline --release --test settlement_proof \
-  stress_thousand_settlement_forms_project_prove_anchor_and_verify -- --ignored --exact
-cargo test --locked --offline --test heavy_settlement_close
-cargo run --release --locked --offline --bin axiom-bench -- --self-test
-cargo run --release --locked --offline --bin axiom-bench
-```
-
-The benchmark emits JSON Lines on stdout and a human summary on stderr.
-Unsupported domain shapes are marked `shape_only`; unavailable production
-incremental and platform-resource metrics are `null`, never synthetic values.
-On Linux and macOS, peak resident memory is measured with `getrusage` and
-labelled as process-lifetime RSS. Independent-worker measurements compare
-serial and concurrent clean workspaces; they do not claim a shared parallel
-engine, whose legacy schema fields remain `null`.
-The 10k/100k generic-form profiles use 256-form authoritative batches and
-report that execution mode explicitly; they are a bounded corpus, not one
-giant ledger. Settlement scale uses the same honest batching contract, while
-the separate 3,309/3,310 probe remains a single-proof boundary measurement.
-
-## Design
-
-The semantic pipeline is:
-
-```text
-exact source bytes -> immutable commit -> observations -> resolution
-                   -> recognition -> journal/proof bound to the commit
-
-package form -> pinned artifact capability -> settlement event graph
-             -> independent typed proof -> derived proof commit
-```
-
-The journal is a compact authoring and interoperability surface, not the
-underlying ontology. Accounts, positions, obligations, transfers, evidence,
-time, and policies remain distinct so the same accepted economic fact can feed
-multiple books. V0 intentionally exposes a small built-in vocabulary for
-trades, direct obligations, settlements, and satisfactions. Community packages
-can now define the authoring schema for the fixed `SettlementStateV1`
-capability. Arbitrary executable economic behavior and package-defined
-recognition remain architectural direction, not implemented authority; the
-typed settlement world above is the deliberately narrow exception.
-
-See [`DESIGN.md`](DESIGN.md) for the executable implementation contract,
-[`confirmed-direction.md`](confirmed-direction.md) for the full architectural
-direction, and [`other.md`](other.md) for an alternative design explored as
-inspiration rather than as an implemented contract.
+The [workspace migration](docs/MIGRATION.md) records the root layout and where to find the earlier implementations. CI runs the native and serial kernels, CLI/WASM comparisons, browser editing and imports, and Git synchronization with a local smart-HTTP remote.

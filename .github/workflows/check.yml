@@ -1,0 +1,51 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup show
+      - run: npm --prefix web ci --no-audit --no-fund
+      - run: scripts/check.sh
+
+  browser:
+    runs-on: ubuntu-latest
+    env:
+      AXIOM_NATIVE_BIN: ${{ github.workspace }}/target/release/axiom
+      AXIOM_PURE_IMPORT_BIN: ${{ github.workspace }}/target/release/examples/preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+      - run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - run: cargo build --release -p axiom --locked
+      - run: cargo build --release -p axiom --example preview --locked
+      - run: scripts/build-web.sh
+      - run: npm --prefix web test
+      - run: npm --prefix web run test:parity
+      - run: npm --prefix web run test:browser -- --production
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm --prefix web run test:git-browser -- --production
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
