@@ -4,7 +4,7 @@ use super::*;
 use crate::recognition::{Cursor as Through, Pieces, Recognition};
 use std::{collections::BTreeSet, sync::Mutex};
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(super) enum Target {
     Purpose { owner: Sym, purpose: Sym },
     In(Sym),
@@ -197,6 +197,7 @@ struct Reading {
     observed: bool,
     latest_fx: Option<Day>,
     until: Option<Day>,
+    pending: Option<Day>,
     // Short covered supports stay inline through transaction snapshots.
     active: smallvec::SmallVec<[crate::recognition::Fact; 16]>,
 }
@@ -518,12 +519,19 @@ impl Totals {
         }
         let query = Window { until, ..window };
         let previous = reading.until;
+        if previous != Some(until) {
+            reading.pending = None;
+        }
         let mut active = std::mem::take(&mut reading.active);
         let mut advance = |fact, old: bool| {
             let mut active = false;
             let result = window.project(book, run, fact, |measure, sign| {
                 let (first, last) = window.support(measure);
                 active |= last > until;
+                if last > until {
+                    reading.pending =
+                        Some(reading.pending.map_or(first, |pending| pending.min(first)));
+                }
                 let overlaps = first <= until && last >= window.from;
                 reading.observed |= overlaps;
                 if overlaps && measure.quantity.unit() != book.base {
@@ -589,6 +597,31 @@ impl Totals {
             || total(book, run, Window { until, ..window }),
             |sum| Ok(sum.value()),
         )
+    }
+    /// The same sparse unfinished support that advances a window tells the
+    /// agenda when a checked read can acquire value in a later window.
+    pub fn next_window(
+        &self,
+        book: &Book,
+        run: &Run,
+        window: Window,
+        period: crate::expr::ReadPeriod,
+        after: Day,
+    ) -> Option<Day> {
+        let (from, until) = period.window(after);
+        let window = Window {
+            from,
+            until,
+            ..window
+        };
+        self.advance(book, run, window, until);
+        let cache = self.0.lock().unwrap();
+        let reading = cache
+            .current
+            .get(&window)
+            .or_else(|| cache.prefix.as_deref().and_then(|rows| rows.get(&window)))?;
+        let next = until.add_days(1)?;
+        Some(period.window(reading.pending?.max(next)).0.max(next))
     }
     pub fn observed(&self, book: &Book, run: &Run, window: Window) -> bool {
         self.advance(book, run, window, window.until).1

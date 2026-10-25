@@ -1743,6 +1743,7 @@ struct ParcelState {
 }
 #[derive(Clone)]
 enum Undo {
+    Reach(laws::ReachKey, Option<Arc<laws::Subscription>>),
     Position(usize, Position),
     Parcel(usize, ParcelState),
     RestoreFree(u32),
@@ -1764,6 +1765,7 @@ struct Checkpoint {
     undo: usize,
     purpose: usize,
     agenda: usize,
+    reach_order: usize,
     positions: usize,
     parcels: usize,
     postings: usize,
@@ -2676,6 +2678,7 @@ impl<'book> Fold<'book> {
             undo: self.undo.len(),
             purpose: self.purpose.as_ref().map_or(0, purpose::Totals::mark),
             agenda: self.agenda.next,
+            reach_order: self.agenda.reach_order,
             positions: self.run.positions.len(),
             parcels: self.run.parcels.quantity.len(),
             source_instances: self.run.source_instances.len(),
@@ -2710,8 +2713,12 @@ impl<'book> Fold<'book> {
             purpose.rollback(mark.purpose);
         }
         self.agenda.next = mark.agenda;
+        self.agenda.reach_order = mark.reach_order;
         for undo in self.undo.drain(mark.undo..).rev() {
             match undo {
+                Undo::Reach(key, previous) => {
+                    self.agenda.replace_check(key, previous);
+                }
                 Undo::Limit(key, previous) => {
                     if let Some(previous) = previous {
                         self.run.limits.insert(key, previous);
@@ -5947,3 +5954,70 @@ mod temporal_budget_tests {
 
 #[cfg(test)]
 mod available_tests;
+
+#[cfg(test)]
+mod future_check_tests {
+    use super::*;
+    #[test]
+    fn future_window_reporting_rewinds_with_the_captured_subscription() {
+        let book = crate::compile(vec![Source::new(
+            "reporting.ax",
+            "base USD\nentity merchant\nentity treasury\naccount checking\n  ceiling 200 USD\n  law cap\n    on out\n    let captured = 1 USD\n    count captured as once\n    require value(total(out, month), USD) <= self.ceiling else owe captured to treasury as failure\nopening 2026-01-01\n  checking 1000 USD\n2026-01-05 checking -> merchant 360 USD for 2026-02-01..2026-03-31\n2026-02-10 checking now ceiling 100 USD\n2026-02-12 checking now ceiling 200 USD\n2026-02-15 checking now ceiling 100 USD\n",
+        )]);
+        let until = "2026-03-01".parse().unwrap();
+        let expected = continuation_tests::observable(&evaluate(&book, until));
+        let mut worker = Continuation::new(&book, "2026-01-31".parse().unwrap(), until, &[]);
+        for _ in 0..20 {
+            assert_eq!(
+                worker.with_events(&[], continuation_tests::observable),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn unused_and_short_circuited_clocks_do_not_create_subscriptions() {
+        for steps in [
+            "    warn true or self.ceiling > 0 USD\n",
+            "    let ignored = self.ceiling\n    warn true\n",
+        ] {
+            let source = format!(
+                "base USD\nentity merchant\naccount checking\n  ceiling if month == 2 then 100 USD else 200 USD\n  law cap\n    on out\n{steps}opening 2026-01-01\n  checking 1000 USD\n2026-01-05 checking -> merchant 180 USD\n"
+            );
+            let book = crate::compile(vec![Source::new("unused.ax", source)]);
+            assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+            let prefix = Continuation::new(
+                &book,
+                "2026-01-31".parse().unwrap(),
+                "2026-02-15".parse().unwrap(),
+                &[],
+            );
+            assert!(prefix.fold.agenda.reaching.is_empty());
+        }
+    }
+    #[test]
+    fn forecast_workers_share_and_restore_captured_check_subscriptions() {
+        let book = crate::compile(vec![Source::new(
+            "reach.ax",
+            "base USD\naccount checking\nentity merchant\nentity treasury\npurpose fee : spending\n  law cap\n    on flow\n    let ceiling = 100 USD\n    count 1 USD as once\n    require value(total(month), USD) <= ceiling else owe 1 USD to treasury as failed\nopening 2026-01-01\n  checking 1000 USD\n2026-01-05 checking -> merchant 180 USD #fee for 2026-02\n",
+        )]);
+        let start = "2026-01-31".parse().unwrap();
+        let until = "2026-02-02".parse().unwrap();
+        let prefix = Continuation::new(&book, start, until, &[]);
+        assert_eq!(prefix.fold.agenda.reaching.len(), 1);
+        let mut worker = prefix.clone();
+        assert!(Arc::ptr_eq(
+            prefix.fold.agenda.reaching.first_key_value().unwrap().1,
+            worker.fold.agenda.reaching.first_key_value().unwrap().1
+        ));
+        let expected = continuation_tests::observable(&evaluate(&book, until));
+        for _ in 0..20 {
+            assert_eq!(
+                worker.with_events(&[], continuation_tests::observable),
+                expected
+            );
+            assert_eq!(worker.fold.agenda.reaching.len(), 1);
+            let (key, read) = worker.fold.agenda.reaching.first_key_value().unwrap();
+            assert!(worker.fold.agenda.equivalent_check(*key, read).is_some());
+        }
+    }
+}

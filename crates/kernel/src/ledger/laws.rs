@@ -1,6 +1,7 @@
 //! Law occasions, compiled expression bindings and stack-safe derived effects.
 //! The parent fold alone owns parcel and balance mutations.
 use super::*;
+mod dependencies;
 use crate::{
     expr::{self, Environment, Value},
     governance::Binding,
@@ -113,6 +114,7 @@ struct RuleFrame {
     asset_part: Option<usize>,
     terminal: bool,
     phase: ReadPhase,
+    resume: Option<Arc<Subscription>>,
 }
 impl RuleFrame {
     fn new(binding: Binding, input: Occasion, occurrence: Option<Occurrence>) -> Self {
@@ -123,7 +125,179 @@ impl RuleFrame {
             asset_part: None,
             terminal: false,
             phase: ReadPhase::Current,
+            resume: None,
         }
+    }
+}
+#[derive(Clone, Copy)]
+struct WindowRead {
+    window: purpose::Window,
+    period: expr::ReadPeriod,
+}
+#[derive(Default)]
+struct Reads {
+    windows: smallvec::SmallVec<[WindowRead; 2]>,
+    next: Option<Day>,
+    discovering: bool,
+}
+type WindowReads = std::cell::RefCell<Reads>;
+struct EnteredCheck<'a> {
+    step: usize,
+    locals: &'a [(Sym, Value)],
+    guards: &'a [(usize, usize)],
+    reads: &'a Reads,
+    period: expr::ReadPeriod,
+    passes: bool,
+    reporting: Reporting,
+}
+#[derive(Clone, Copy)]
+struct CheckRead<'a> {
+    state: &'a WindowReads,
+    full_window: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) struct ReachKey {
+    pub day: Day,
+    rule: usize,
+    step: usize,
+    subject: Sym,
+    owner: Sym,
+    order: usize,
+}
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) struct ReachGroup {
+    day: Day,
+    rule: usize,
+    step: usize,
+    subject: Sym,
+    owner: Sym,
+    signature: u64,
+}
+impl ReachKey {
+    pub(super) fn calendar_order(self) -> (Day, u8, usize, u32) {
+        (self.day, 2, self.rule, self.subject.0)
+    }
+    pub(super) fn group(self, read: &Subscription) -> Option<ReachGroup> {
+        Some(ReachGroup {
+            day: self.day,
+            rule: self.rule,
+            step: self.step,
+            subject: self.subject,
+            owner: self.owner,
+            signature: read.signature?,
+        })
+    }
+}
+/// A resumed constraint reports once in its finest proved read window. A
+/// windowless predicate reports the beginning of each failing episode.
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum Reporting {
+    #[default]
+    Ready,
+    Window(Day, Day),
+    Active,
+}
+impl Reporting {
+    fn update(self, period: Option<expr::ReadPeriod>, day: Day, passes: bool) -> (Self, bool) {
+        if let Some(period) = period {
+            let (from, until) = period.window(day);
+            if passes {
+                (self, false)
+            } else {
+                (Self::Window(from, until), self == Self::Window(from, until))
+            }
+        } else if passes {
+            (Self::Ready, false)
+        } else {
+            (Self::Active, self == Self::Active)
+        }
+    }
+    fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Active, _) | (_, Self::Active) => Self::Active,
+            (Self::Window(a, b), Self::Window(c, d)) => {
+                if a >= c {
+                    Self::Window(a, b)
+                } else {
+                    Self::Window(c, d)
+                }
+            }
+            (Self::Ready, value) | (value, Self::Ready) => value,
+        }
+    }
+}
+#[derive(Clone)]
+pub(super) struct Subscription {
+    frame: RuleFrame,
+    event: Event,
+    motion: Option<crate::recognition::Fact>,
+    step: usize,
+    locals: Option<Arc<[(Sym, Value)]>>,
+    owner: Sym,
+    order: usize,
+    signature: Option<u64>,
+    inputs: Option<dependencies::Inputs>,
+    period: Option<expr::ReadPeriod>,
+    reporting: Reporting,
+    guards: smallvec::SmallVec<[(usize, usize); 4]>,
+    reads: smallvec::SmallVec<[WindowRead; 2]>,
+}
+impl Subscription {
+    fn locals(&self) -> &[(Sym, Value)] {
+        self.locals.as_deref().unwrap_or_default()
+    }
+    fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.inputs.hash(&mut hash);
+        self.period.hash(&mut hash);
+        if let Some(inputs) = &self.inputs {
+            for &row in &inputs.rows {
+                self.locals()[row].hash(&mut hash);
+            }
+        }
+        self.guards.hash(&mut hash);
+        self.event.waived.hash(&mut hash);
+        self.frame.terminal.hash(&mut hash);
+        (self.frame.binding.from, self.frame.binding.until).hash(&mut hash);
+        for read in &self.reads {
+            (read.window.target, read.window.policy, read.period).hash(&mut hash);
+        }
+        hash.finish()
+    }
+    pub(super) fn equivalent(&self, other: &Self) -> bool {
+        self.signature.is_some()
+            && self.signature == other.signature
+            && self.inputs == other.inputs
+            && self.period == other.period
+            && self.inputs.as_ref().is_some_and(|inputs| {
+                inputs
+                    .rows
+                    .iter()
+                    .all(|&row| self.locals()[row] == other.locals()[row])
+            })
+            && self.guards == other.guards
+            && self.event.waived == other.event.waived
+            && self.frame.terminal == other.frame.terminal
+            && self.frame.binding.from == other.frame.binding.from
+            && self.frame.binding.until == other.frame.binding.until
+            && self.reads.len() == other.reads.len()
+            && self.reads.iter().zip(&other.reads).all(|(a, b)| {
+                a.window.target == b.window.target
+                    && a.window.policy == b.window.policy
+                    && a.period == b.period
+            })
+    }
+    fn window(&self, day: Day) -> (Day, Day) {
+        self.reads
+            .iter()
+            .map(|read| read.period.window(day))
+            .min_by_key(|(from, until)| until.epoch_days() - from.epoch_days())
+            .unwrap_or((day, day))
+    }
+    pub(super) fn location(&self) -> Location {
+        self.event.location
     }
 }
 #[derive(Clone, Copy)]
@@ -228,6 +402,7 @@ pub(super) struct RuleMachine {
 }
 enum Selection {
     Flow(Movement),
+    Reached(Arc<Subscription>),
     Contract(Sym, Occurrence),
     Timed { binding: Binding, terminal: bool },
 }
@@ -436,6 +611,7 @@ impl Fold<'_> {
             parent: None,
             motion: match &selection {
                 Selection::Flow(movement) => Some(movement.fact),
+                Selection::Reached(read) => read.motion,
                 _ => None,
             },
             before: match &selection {
@@ -450,6 +626,17 @@ impl Fold<'_> {
         });
         machine.tasks.push(RuleTask::Flush);
         match selection {
+            Selection::Reached(read) => {
+                let mut frame = read.frame.clone();
+                frame.input.event = 0;
+                frame.phase = ReadPhase::Current;
+                if let OccasionAt::Purpose(mut focus) = frame.input.at {
+                    focus.covers = Some(read.window(event.day));
+                    frame.input.at = OccasionAt::Purpose(focus);
+                }
+                frame.resume = Some(read);
+                machine.tasks.push(RuleTask::Law(frame));
+            }
             Selection::Contract(subject, occurrence) => {
                 for &binding in self
                     .book
@@ -885,6 +1072,9 @@ impl Fold<'_> {
         let rule = &book.rules[frame.binding.rule];
         let (gain, subject) = (frame.input.gain, frame.binding.subject);
         locals.clear();
+        let captured = frame.resume.as_deref();
+        let mut guards = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+        let guard_reads = WindowReads::default();
         let origin = self.temporal_origin();
         // Every expression in one program observes the same component input.
         // Earlier programs have already committed their consumption.
@@ -909,8 +1099,54 @@ impl Fold<'_> {
                     .history(history, Some(*id), step);
             book.expression(*id).evaluate(&context)
         };
-        let mut next = 0;
-        while next < rule.steps.len() {
+        if let Some(read) = captured {
+            for &(step, prefix) in &read.guards {
+                let Instruction::When { test, unless } = rule.steps[step].kind else {
+                    unreachable!()
+                };
+                let context = Context::new(
+                    book,
+                    &self.run,
+                    self.purpose.as_ref(),
+                    event,
+                    frame,
+                    &[],
+                    asset_part.as_ref(),
+                )
+                .motion(motion)
+                .origin(origin)
+                .history(self.watches.as_ref(), Some(test), step);
+                let context = Context {
+                    captured: Some(crate::watch::Captured::Values(&read.locals()[..prefix])),
+                    checking: Some(CheckRead {
+                        state: &guard_reads,
+                        full_window: false,
+                    }),
+                    ..context
+                };
+                match book
+                    .expression(test)
+                    .evaluate(&context)
+                    .and_then(Value::truth)
+                {
+                    Ok(value) if value != unless => {}
+                    result => {
+                        if let Err(error) = result {
+                            self.rule_error(rule, error);
+                            return Ok(());
+                        }
+                        self.schedule_check(read.clone(), event.day, guard_reads.borrow().next);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let mut next = captured.map_or(0, |read| read.step);
+        let end = captured.map_or(rule.steps.len(), |read| match &rule.steps[read.step].kind {
+            Instruction::Check { otherwise, .. } => otherwise.end.max(read.step + 1),
+            _ => unreachable!(),
+        });
+        while next < end {
             self.sample_watches_read(event.day, before.as_ref(), &self.undo);
             let step = next;
             next += 1;
@@ -923,7 +1159,8 @@ impl Fold<'_> {
                 message,
             }) = Check::of(&instruction.kind, next)
             {
-                match Context::new(
+                let reads = WindowReads::default();
+                let context = Context::new(
                     book,
                     &self.run,
                     self.purpose.as_ref(),
@@ -939,11 +1176,60 @@ impl Fold<'_> {
                 })
                 .motion(motion)
                 .origin(origin)
-                .history(self.watches.as_ref(), test.expression(), step)
-                .check(test, self.agenda.budget_start(frame.binding.rule))
-                {
+                .history(self.watches.as_ref(), test.expression(), step);
+                let context = Context {
+                    checking: test.expression().map(|_| CheckRead {
+                        state: &reads,
+                        full_window: true,
+                    }),
+                    ..context
+                };
+                match context.check(test, self.agenda.budget_start(frame.binding.rule)) {
                     Ok(read) => {
+                        let read_period = reads
+                            .borrow()
+                            .windows
+                            .iter()
+                            .min_by_key(|read| {
+                                read.window.until.epoch_days() - read.window.from.epoch_days()
+                            })
+                            .map_or(read_period, |read| read.period);
                         let native_budget = matches!(test, Predicate::Budget(_));
+                        let (reporting, resumed_reported) =
+                            captured.map_or((Reporting::Ready, false), |captured| {
+                                captured
+                                    .reporting
+                                    .update(captured.period, event.day, read.passes)
+                            });
+                        if !native_budget
+                            && evaluation == Evaluation::Commit
+                            && (!reads.borrow().windows.is_empty() || reads.borrow().next.is_some())
+                        {
+                            {
+                                let guard = guard_reads.borrow();
+                                let mut reads = reads.borrow_mut();
+                                reads.windows.extend(guard.windows.iter().copied());
+                                reads.next = reads.next.into_iter().chain(guard.next).min();
+                            }
+                            self.subscribe_check(
+                                frame,
+                                RuleRead {
+                                    event,
+                                    motion,
+                                    before: None,
+                                },
+                                EnteredCheck {
+                                    step,
+                                    locals,
+                                    guards: &guards,
+                                    reads: &reads.borrow(),
+                                    period: read_period,
+                                    passes: read.passes,
+                                    reporting,
+                                },
+                            );
+                        }
+
                         let mut already_reported = false;
                         // Zero floors are balance invariants, excluded from Limits.
                         // Check them normally without retaining unused report state.
@@ -996,7 +1282,10 @@ impl Fold<'_> {
                             let previous = self.run.limits.insert(key, value);
                             self.undo.push(Undo::Limit(key, previous));
                         }
-                        if read.passes || native_budget && already_reported {
+                        if read.passes
+                            || native_budget && already_reported
+                            || captured.is_some() && resumed_reported
+                        {
                             next = otherwise.end;
                             continue;
                         }
@@ -1063,18 +1352,38 @@ impl Fold<'_> {
             }
             match &instruction.kind {
                 Instruction::When { test, unless } => {
-                    match evaluate(
-                        test,
-                        locals,
+                    let context = Context::new(
+                        book,
                         &self.run,
                         self.purpose.as_ref(),
-                        &self.undo,
-                        self.watches.as_ref(),
-                        step,
+                        event,
+                        frame,
+                        locals,
+                        asset_part.as_ref(),
                     )
-                    .and_then(Value::truth)
+                    .inventory(inventory::Read {
+                        run: &self.run,
+                        undo: &self.undo,
+                        before: before.as_ref(),
+                    })
+                    .motion(motion)
+                    .origin(origin)
+                    .history(self.watches.as_ref(), Some(*test), step);
+                    let context = Context {
+                        checking: Some(CheckRead {
+                            state: &guard_reads,
+                            full_window: false,
+                        }),
+                        ..context
+                    };
+                    match book
+                        .expression(*test)
+                        .evaluate(&context)
+                        .and_then(Value::truth)
                     {
-                        Ok(value) if value != *unless => {}
+                        Ok(value) if value != *unless => {
+                            guards.push((step, locals.len()));
+                        }
                         Ok(_) => break,
                         Err(error) => {
                             self.rule_error(rule, error);
@@ -1465,6 +1774,131 @@ impl Fold<'_> {
         }
         Ok(())
     }
+    fn subscribe_check(&mut self, frame: &RuleFrame, input: RuleRead<'_>, check: EnteredCheck<'_>) {
+        let EnteredCheck {
+            step,
+            locals,
+            guards,
+            reads,
+            period,
+            passes,
+            reporting,
+        } = check;
+        let RuleRead { event, motion, .. } = input;
+        // Timed laws already have their own authored agenda occasions.
+        if event.period_end {
+            return;
+        }
+        let next = self.next_check(&reads.windows, event.day, reads.next);
+        let Some(day) = next else { return };
+        let mut subscription = if let Some(previous) = &frame.resume {
+            Subscription {
+                reads: reads.windows.iter().copied().collect(),
+                reporting,
+                ..(**previous).clone()
+            }
+        } else {
+            let context = Context::new(
+                self.book,
+                &self.run,
+                self.purpose.as_ref(),
+                event,
+                frame,
+                locals,
+                None,
+            )
+            .motion(motion);
+            let inputs = dependencies::Inputs::check(&context, step, guards, locals);
+            let period = inputs
+                .as_ref()
+                .and_then(|inputs| inputs.period)
+                .map(|proved| {
+                    dependencies::finest(
+                        (period != expr::ReadPeriod::Day).then_some(period),
+                        proved,
+                    )
+                })
+                .unwrap_or(period);
+            let period = (period != expr::ReadPeriod::Day).then_some(period);
+            let (reporting, _) = Reporting::Ready.update(period, event.day, passes);
+            Subscription {
+                frame: frame.clone(),
+                event: event.clone(),
+                motion,
+                step,
+                locals: (!locals.is_empty()).then(|| Arc::from(locals)),
+                owner: frame.input.owner(self.book, event, frame.binding.subject),
+                order: self.agenda.reach_order,
+                signature: inputs.as_ref().map(|_| 0),
+                inputs,
+                period,
+                reporting,
+                guards: guards.iter().copied().collect(),
+                reads: reads.windows.iter().copied().collect(),
+            }
+        };
+        if subscription.signature.is_some() {
+            subscription.signature = Some(subscription.fingerprint());
+        }
+        self.insert_check(day, subscription);
+    }
+    fn insert_check(&mut self, day: Day, read: Subscription) {
+        let key = ReachKey {
+            day,
+            rule: read.frame.binding.rule,
+            step: read.step,
+            subject: read.frame.binding.subject,
+            owner: read.owner,
+            order: read.order,
+        };
+        if let Some(key) = self.agenda.equivalent_check(key, &read) {
+            let previous = &self.agenda.reaching[&key];
+            let reporting = previous.reporting.merge(read.reporting);
+            if reporting != previous.reporting {
+                let merged = Subscription {
+                    reporting,
+                    ..(**previous).clone()
+                };
+                let previous = self.agenda.replace_check(key, Some(Arc::new(merged)));
+                self.undo.push(Undo::Reach(key, previous));
+            }
+            return;
+        }
+        if read.order == self.agenda.reach_order {
+            self.agenda.reach_order = self
+                .agenda
+                .reach_order
+                .checked_add(1)
+                .expect("check subscription identity");
+        }
+        let previous = self.agenda.replace_check(key, Some(Arc::new(read)));
+        self.undo.push(Undo::Reach(key, previous));
+    }
+    fn next_check(&self, reads: &[WindowRead], after: Day, cut: Option<Day>) -> Option<Day> {
+        let support = self.purpose.as_ref().and_then(|totals| {
+            reads
+                .iter()
+                .filter_map(|read| {
+                    totals.next_window(self.book, &self.run, read.window, read.period, after)
+                })
+                .min()
+        });
+        support
+            .into_iter()
+            .chain(cut.filter(|day| *day > after))
+            .min()
+    }
+    fn schedule_check(&mut self, read: Subscription, after: Day, cut: Option<Day>) {
+        if let Some(day) = self.next_check(&read.reads, after, cut) {
+            self.insert_check(day, read);
+        }
+    }
+    pub(super) fn reach_check(&mut self, read: Arc<Subscription>, day: Day) -> Result<(), Fault> {
+        let mut event = read.event.clone();
+        event.day = day;
+        event.covers = Some(read.window(day));
+        self.fire(&event, read.frame.input.gain, Selection::Reached(read))
+    }
     fn rule_error(&mut self, rule: &Rule, error: expr::Error) {
         self.run.diagnostics.push(Diagnostic::error(
             match error {
@@ -1645,6 +2079,7 @@ struct Context<'a> {
     historical_owner: Option<Sym>,
     captured: Option<crate::watch::Captured<'a>>,
     read_start: Option<Day>,
+    checking: Option<CheckRead<'a>>,
 }
 impl<'a> Context<'a> {
     const fn at(
@@ -1674,9 +2109,10 @@ impl<'a> Context<'a> {
             historical_owner: None,
             captured: None,
             read_start: None,
+            checking: None,
         }
     }
-    const fn new(
+    fn new(
         book: &'a Book,
         run: &'a Run,
         totals: Option<&'a purpose::Totals>,
@@ -1689,6 +2125,10 @@ impl<'a> Context<'a> {
             frame: Some(frame),
             locals,
             asset_part,
+            captured: frame
+                .resume
+                .as_deref()
+                .map(|read| crate::watch::Captured::Values(read.locals())),
             ..Self::at(book, run, totals, event)
         }
     }
@@ -1850,6 +2290,7 @@ impl<'a> Context<'a> {
                     frame: None,
                     locals: &[],
                     captured: None,
+                    checking: None,
                     historical_owner: None,
                     asset_part: None,
                     depth: std::cell::Cell::new(0),
@@ -2444,6 +2885,46 @@ impl<'a> Context<'a> {
             Date => Ok(Value::Date(self.day())),
         }
     }
+    fn observe_cut(&self, day: Option<Day>) {
+        if let Some(read) = self.checking {
+            let mut state = read.state.borrow_mut();
+            if !state.discovering {
+                state.next = state
+                    .next
+                    .into_iter()
+                    .chain(day.filter(|day| *day > self.day()))
+                    .min();
+            }
+        }
+    }
+    fn observe_name(&self, text: &str, role: expr::NameRole) {
+        let Some(read) = self.checking else { return };
+        {
+            let mut state = read.state.borrow_mut();
+            if state.discovering {
+                return;
+            };
+            state.discovering = true;
+        }
+        let next = self.next_change(text, role, self.day());
+        {
+            read.state.borrow_mut().discovering = false;
+        }
+        self.observe_cut(next);
+    }
+    fn next_residence_change(&self, entity: Sym, after: Day) -> Option<Day> {
+        self.book
+            .residences
+            .iter()
+            .filter(|residence| residence.subject == entity)
+            .flat_map(|residence| {
+                [Some(residence.from), residence.until.add_days(1)]
+                    .into_iter()
+                    .flatten()
+            })
+            .filter(|day| *day > after)
+            .min()
+    }
     fn lexical(&self, text: &str) -> Option<Value> {
         let name = self.book.names.get(text)?;
         crate::watch::Captured::Values(self.locals)
@@ -2470,18 +2951,7 @@ impl<'a> Context<'a> {
             else {
                 return receiver;
             };
-            let residence = self
-                .book
-                .residences
-                .iter()
-                .filter(|residence| residence.subject == entity)
-                .flat_map(|residence| {
-                    [Some(residence.from), residence.until.add_days(1)]
-                        .into_iter()
-                        .flatten()
-                })
-                .filter(|&day| day > after)
-                .min();
+            let residence = self.next_residence_change(entity, after);
             return receiver.into_iter().chain(residence).min();
         }
         if !matches!(role, expr::NameRole::Expression | expr::NameRole::Kind)
@@ -2565,6 +3035,7 @@ impl<'a> Context<'a> {
         }))
     }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
+        self.observe_name(name, expr::NameRole::Parameter);
         let p = self.book.parameter_in(self.scope(), name)?;
         let sym = p.name;
         let day = match args.first() {
@@ -2691,7 +3162,7 @@ impl<'a> Context<'a> {
                     |read| read.purpose,
                 )))
         };
-        let window = args
+        let window_name = args
             .get(usize::from(!shorthand))
             .and_then(|v| {
                 if let Value::Name(s) = v {
@@ -2701,18 +3172,20 @@ impl<'a> Context<'a> {
                 }
             })
             .unwrap_or("ever");
-        let anchor = if self.event.period_end || self.focus().is_some() {
+        let anchor = if self.event.period_end
+            || self.focus().is_some() && !self.checking.is_some_and(|read| read.full_window)
+        {
             self.covers().map_or(self.day(), |window| window.0)
         } else {
             self.day()
         };
-        let start = match window {
+        let start = match window_name {
             "month" => anchor.month_start(),
             "year" => anchor.year_start(),
             "week" => anchor.week_start(),
             _ => Day::MIN,
         };
-        let boundary = match window {
+        let boundary = match window_name {
             "month" => start
                 .add_months(1)
                 .and_then(|day| day.add_days(-1))
@@ -2721,7 +3194,7 @@ impl<'a> Context<'a> {
             "week" => start.add_days(6).unwrap_or(Day::MAX),
             _ => Day::MAX,
         };
-        let day = if self.read.is_some() {
+        let day = if self.read.is_some() || self.checking.is_some_and(|read| read.full_window) {
             boundary
         } else {
             boundary.min(
@@ -2778,6 +3251,30 @@ impl<'a> Context<'a> {
             until: boundary,
             policy,
         };
+        if let Some(read) = self
+            .checking
+            .filter(|read| !read.state.borrow().discovering)
+        {
+            let reads = read.state;
+            let period = match window_name {
+                "week" => expr::ReadPeriod::Week,
+                "month" => expr::ReadPeriod::Month,
+                "year" => expr::ReadPeriod::Year,
+                _ => expr::ReadPeriod::Ever,
+            };
+            if period != expr::ReadPeriod::Ever
+                && !reads
+                    .borrow()
+                    .windows
+                    .iter()
+                    .any(|read| read.window == window)
+            {
+                reads
+                    .borrow_mut()
+                    .windows
+                    .push(WindowRead { window, period });
+            }
+        }
         let sum = self
             .totals
             .map_or_else(
@@ -2830,6 +3327,7 @@ impl Environment for Context<'_> {
         {
             return Err(expr::Error::Type("a residence needs an entity"));
         }
+        self.observe_cut(self.next_residence_change(entity, self.day()));
         let Some(window) = window else {
             return Ok(Value::Bool(self.book.residences.iter().any(|residence| {
                 residence.subject == entity
@@ -2991,6 +3489,7 @@ impl Environment for Context<'_> {
         if role == expr::NameRole::Kind {
             return Ok(role.literal(&self.book.names, text).map(Value::Name));
         }
+        self.observe_name(text, role);
         let purpose = text.starts_with('#');
         let text = text.trim_start_matches('#');
         if purpose {

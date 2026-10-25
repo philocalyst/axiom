@@ -1,0 +1,13 @@
+base USD
+account checking
+  law out-cap
+    on out
+    warn total(out, month) <= 100 USD
+account euros
+  law in-cap
+    on in
+    warn total(in, month) <= 100 USD
+2026-01-01 EUR = 2 USD
+opening 2026-01-01
+  checking 100 USD
+2026-01-05 checking ? USD -> euros 10 EUR for 2026-02

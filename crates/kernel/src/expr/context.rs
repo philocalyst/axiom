@@ -15,7 +15,7 @@ pub(crate) enum Availability {
     Unavailable,
     CallerDependent,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ContextName {
     Amount,
     Gain,

@@ -61,10 +61,48 @@ impl Deadline {
 #[derive(Clone, Default)]
 pub(super) struct Agenda {
     due: Option<Arc<[Deadline]>>,
+    pub(super) reaching: BTreeMap<laws::ReachKey, Arc<laws::Subscription>>,
+    groups: BTreeMap<laws::ReachGroup, smallvec::SmallVec<[laws::ReachKey; 1]>>,
+    pub(super) reach_order: usize,
     pub next: usize,
     pub observation_start: Option<Day>,
 }
 impl Agenda {
+    pub(super) fn equivalent_check(
+        &self,
+        key: laws::ReachKey,
+        read: &laws::Subscription,
+    ) -> Option<laws::ReachKey> {
+        self.groups.get(&key.group(read)?).and_then(|keys| {
+            keys.iter().copied().find(|key| {
+                self.reaching
+                    .get(key)
+                    .is_some_and(|previous| previous.equivalent(read))
+            })
+        })
+    }
+    /// Queue and closure index are one scheduling mutation, including rewind.
+    pub(super) fn replace_check(
+        &mut self,
+        key: laws::ReachKey,
+        read: Option<Arc<laws::Subscription>>,
+    ) -> Option<Arc<laws::Subscription>> {
+        let previous = self.reaching.remove(&key);
+        if let Some(group) = previous.as_ref().and_then(|previous| key.group(previous)) {
+            let keys = self.groups.get_mut(&group).unwrap();
+            keys.retain(|entry| *entry != key);
+            if keys.is_empty() {
+                self.groups.remove(&group);
+            }
+        }
+        if let Some(read) = read {
+            if let Some(group) = key.group(&read) {
+                self.groups.entry(group).or_default().push(key);
+            }
+            self.reaching.insert(key, read);
+        }
+        previous
+    }
     pub fn compile(
         book: &Book,
         selected: Selection<'_>,
@@ -252,6 +290,7 @@ impl Agenda {
                 due,
                 next: 0,
                 observation_start,
+                ..Self::default()
             },
             Vec::new(),
         )
@@ -271,10 +310,42 @@ impl Agenda {
 }
 impl Fold<'_> {
     pub(super) fn close_through(&mut self, day: Day, inclusive: bool) {
-        while let Some(deadline) = self.agenda.peek().filter(|deadline| {
-            deadline.day < day
-                || deadline.day == day && (inclusive || !matches!(deadline.work, Work::Law { .. }))
-        }) {
+        loop {
+            let reached = self
+                .agenda
+                .reaching
+                .first_key_value()
+                .filter(|(key, _)| key.day <= day)
+                .map(|(key, read)| (*key, read.clone()));
+            if let Some((key, read)) = reached.filter(|(key, _)| {
+                self.agenda.peek().is_none_or(|deadline| {
+                    let (day, phase, rule, subject, _, _) = deadline.key();
+                    key.calendar_order() <= (day, phase, rule, subject)
+                })
+            }) {
+                self.sample_watches_through(key.day);
+                self.agenda.replace_check(key, None);
+                self.undo.push(Undo::Reach(key, Some(read.clone())));
+                let mark = self.checkpoint();
+                let location = read.location();
+                if let Err(fault) = self.reach_check(read, key.day) {
+                    self.rollback(mark);
+                    self.run.diagnostics.push(Diagnostic::error(
+                        fault.code,
+                        location,
+                        fault.message,
+                    ));
+                    break;
+                }
+                continue;
+            }
+            let Some(deadline) = self.agenda.peek().filter(|deadline| {
+                deadline.day < day
+                    || deadline.day == day
+                        && (inclusive || !matches!(deadline.work, Work::Law { .. }))
+            }) else {
+                break;
+            };
             self.sample_watches_through(deadline.day);
             self.agenda.next += 1;
             let (binding, window) = match deadline.work {

@@ -66,7 +66,9 @@ Rules use one flat instruction machine for guards, local bindings, checks, effec
 
 An outgoing occasion borrows first old physical position and parcel values from the existing transaction undo range. Guards, checks and effects share this before-movement view, while obligation tabs remain at their current creation or settlement phase. Occasions retain the actual watched financial place and owner; purpose flows retain their exact moving owner.
 
-Historical watches borrow the existing expression machine and retain only changing evaluated values and successful actual local bindings. Their shared sparse tape rewinds with transactions and shares forecast prefixes; no local initializer or financial history is replayed. Direct residence days use inclusive interval unions over the existing facts. Captured receivers select their actual property and residence successor cuts through the expression environment. Generic future-window check reach remains incomplete, and dense changing nested queries can still be quadratic.
+Historical watches borrow the existing expression machine and retain only changing evaluated values and successful actual local bindings. Their shared sparse tape rewinds with transactions and shares forecast prefixes; no local initializer or financial history is replayed. Direct residence days use inclusive interval unions over the existing facts. Captured receivers select their actual property and residence successor cuts through the expression environment. Dense changing nested queries can still be quadratic.
+
+An entered Check can retain its actual locals and guard prefixes for later supported windows and semantic cuts. The same instruction machine resumes the Check and its reparation. A finite dependency proof permits equivalent closures to share future work; opaque inputs remain distinct. Actual executed reads determine successor scheduling. A resumed obligation reports or repairs once in its proved window, with rollback through the existing agenda undo. Ordinary source invocations retain their own execution.
 
 ## Contracts and forecasts
 

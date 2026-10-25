@@ -16,7 +16,7 @@ pub(crate) use builtin::{ArgumentLookup, ArgumentRole};
 pub use builtin::{Builtin, Signature};
 pub use number::Scalar;
 pub use temporal::{TemporalFunction, TemporalRead, TemporalWindow};
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub enum Value {
     Number(Money, Sym, u8),
     Scalar(Scalar),
@@ -495,7 +495,7 @@ pub struct Program {
     nodes: Vec<Node>,
     root: u32,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ReadPeriod {
     Day,
     Week,

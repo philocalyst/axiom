@@ -172,7 +172,7 @@ impl fmt::Display for Day {
         write!(f, "{:04}-{:02}-{:02}", d.year(), d.month() as u8, d.day())
     }
 }
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Span {
     pub months: i32,
     pub days: i32,

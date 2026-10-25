@@ -1,0 +1,13 @@
+# Captured future constraints
+
+An actually entered Check retains its actual locals, ordered guard prefixes and source context. Future support and executed property/parameter/residence reads determine its next useful cut. The existing rule machine resumes only the Check and its reparation; Count, Owe, Derive and local initializers are not replayed. Typed unknown support remains present until its numeric knowledge is required.
+
+A bounded graph over the canonical parsed calls and name uses proves the used-input footprint through properties and scoped parameter rows. Equivalent closures share future work; different captured values, source fields or supplied posting ranges remain distinct. The complete actual capture is retained separately from the equivalence footprint, including locals first read in a later branch. Opaque dependencies conservatively retain separate constraints.
+
+A resumed limit reports or repairs once in its finest proved predicate window. Passing does not erase that marker; a later window can report again. Windowless predicates use failure episodes. The marker rewinds with the subscription. Ordinary actual-source Checks keep their prior behavior. Intra-month successor scheduling and repair-once are bounded extensions beyond the reference's month-only scheduling, with differences recorded explicitly.
+
+Root passes 182 focused checks, including 108 unit tests, plus a new Kind composition regression and strict workspace/all-target Clippy/fmt. The regression checks literal-before-local and captured conditional Kind binding, future closure sharing and Count-once behavior. The frozen proof separately passes 165 checks. Of 24 accepted reference case/date controls, 15 match Limits/warnings and nine retain explicit original-from or intra-month sampling differences; rejected computed extensions are not counted as acceptance.
+
+In the frozen work corpus, a single supported month after 12, 120 or 1,200 empty months requires two Check instructions and one Count. Consecutive supported months still produce work/output. Subscription/Inputs/Reads/Reporting occupy 864/168/80/12 native bytes; these are meaningful retention costs. Shipping source grows 994 lines on the frozen base. Dynamic receiver chains, unknown source inputs and unsupported change clocks remain conservative; no universal reach, zero-allocation, source-reduction or parity claim is made.
+
+The [frozen proof](future-checks-proof.tar.gz) contains source reconstruction, actual reference results, work/allocation counters, bounds and reports. SHA-256: `6f48f6f92f1d257b3d020fa93c4ba4566b4a6870c041b634e3ee3392acbd243c`. Cached execution must retain these runtime subscriptions while replacing only the proved-compatible immutable calendar plan.
