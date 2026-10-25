@@ -16,7 +16,13 @@ pub struct AuthoredId {
 #[derive(Clone, Debug, Default)]
 pub struct SourceIndex {
     latest: Box<[(Place, Touching)]>,
-    first_claims: Box<[((EventId, Place), AuthoredId)]>,
+    first_claims: Box<[ClaimClause]>,
+}
+#[derive(Clone, Copy, Debug)]
+struct ClaimClause {
+    event: EventId,
+    place: Place,
+    part: Option<PartId>,
 }
 /// The reference's activity key is physical endpoints plus payee. Commodity
 /// and purpose are independent of whether another source touches the place.
@@ -69,6 +75,22 @@ impl AuthoredSource<'_> {
     }
 }
 impl<'a> AuthoredSource<'a> {
+    pub fn ends(self, book: &Book) -> Option<(Place, Place)> {
+        if let Some((_, part)) = self.part
+            && matches!(part.role, Role::Leg { .. })
+            && part.from != Sym(0)
+            && part.to != Sym(0)
+        {
+            return physical_places(
+                book,
+                part.from,
+                part.to,
+                matches!(self.header.action, Action::Claim | Action::ClaimItems(_)),
+            );
+        }
+        Context::new(book, self.event, self.header)?.places(book, self)
+    }
+
     pub fn template(self) -> SourceTemplate<'a> {
         match self.part {
             None => SourceTemplate::Event(self.header),
@@ -123,13 +145,28 @@ impl Book {
     /// First declared flow clause for this transaction and place, independent
     /// of its amount, mode, zero elision or actual posting.
     pub fn first_claim_source(&self, event: EventId, place: Place) -> Option<AuthoredSource<'_>> {
+        if !place.owned(self) || !place.is_claim(self) {
+            return None;
+        }
+        let source = self.authored_source(AuthoredId { event, part: None })?;
+        if self.authored_body(source.header).is_none() {
+            if !source.is_flow_declaration(self) {
+                return None;
+            }
+            let (from, to) = source.ends(self)?;
+            let addressed = if place.is_debt(self) { from } else { to };
+            return (addressed == place).then_some(source);
+        }
         let key = (event, place);
         let sources = self.source_index.get_or_init(|| SourceIndex::compile(self));
         let index = sources
             .first_claims
-            .binary_search_by_key(&key, |&(key, _)| key)
+            .binary_search_by_key(&key, |row| (row.event, row.place))
             .ok()?;
-        self.authored_source(sources.first_claims[index].1)
+        self.authored_source(AuthoredId {
+            event,
+            part: sources.first_claims[index].part,
+        })
     }
 }
 struct Context {
@@ -138,6 +175,7 @@ struct Context {
     remainder: (Sym, Sym),
     native_claim: bool,
     header_present: bool,
+    has_body: bool,
 }
 impl Context {
     fn new(book: &Book, event: EventId, header: &Event) -> Option<Self> {
@@ -163,11 +201,14 @@ impl Context {
                     (stream.header.holding, contract.party)
                 }
             }
+        } else if header.action == Action::Opening && book.is_debt(header.to) {
+            (header.to, header.from)
         } else {
             (header.from, header.to)
         };
         let body = book.authored_body(header).map(|body| &book.flows[body]);
         let remainder = body
+            .filter(|flow| flow.has_legs)
             .and_then(|flow| {
                 book.parts[flow.parts.clone()]
                     .iter()
@@ -186,10 +227,11 @@ impl Context {
             remainder,
             native_claim: matches!(header.action, Action::Claim | Action::ClaimItems(_)),
             header_present,
+            has_body: body.is_some(),
         })
     }
     fn places(&self, book: &Book, source: AuthoredSource<'_>) -> Option<(Place, Place)> {
-        let (mut from, mut to) = match source.part {
+        let (from, to) = match source.part {
             None if !self.header_present => return None,
             None => self.remainder,
             Some((_, part)) => match part.role {
@@ -202,15 +244,19 @@ impl Context {
                 ),
             },
         };
-        from = book.custody(from).ok()?;
-        to = book.custody(to).ok()?;
-        if self.native_claim && !book.is_claim(from) && !book.is_claim(to) {
-            return Some(
-                Place::for_claim(book, from, to, book.claim_owner(from, to)).source_ends(from, to),
-            );
-        }
-        Some((Place::Account(from), Place::Account(to)))
+        physical_places(book, from, to, self.native_claim)
     }
+}
+fn physical_places(book: &Book, from: Sym, to: Sym, native_claim: bool) -> Option<(Place, Place)> {
+    let from = book.custody(from).ok()?;
+    let to = book.custody(to).ok()?;
+    Some(
+        if native_claim && !book.is_claim(from) && !book.is_claim(to) {
+            Place::for_claim(book, from, to, book.claim_owner(from, to)).source_ends(from, to)
+        } else {
+            (Place::Account(from), Place::Account(to))
+        },
+    )
 }
 fn inherit(value: Sym, parent: Sym) -> Sym {
     if value == Sym(0) { parent } else { value }
@@ -277,7 +323,11 @@ impl SourceIndex {
                 book,
                 |_, _, _| {},
                 |claims| {
-                    first.extend(claims.iter().map(|&(place, id)| ((id.event, place), id)));
+                    first.extend(claims.iter().map(|&(place, id)| ClaimClause {
+                        event: id.event,
+                        place,
+                        part: id.part,
+                    }));
                 },
             );
         }
@@ -334,7 +384,7 @@ impl SourceIndex {
                 if !place.owned(book) {
                     continue;
                 }
-                if place.is_claim(book) && leaving == place.is_debt(book) {
+                if context.has_body && place.is_claim(book) && leaving == place.is_debt(book) {
                     if claims.len() == claims.capacity() {
                         compact_claims(&mut claims);
                         if claims
@@ -355,6 +405,38 @@ impl SourceIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_clause_claims_resolve_directly_without_an_index() {
+        let book = crate::compile(vec![crate::Source::new(
+            "claims.ax",
+            "base USD\nentity client\n2026-01-02 client owes me 1 USD due 2026-02-01\n",
+        )]);
+        let run = crate::evaluate(&book, "2026-01-03".parse().unwrap());
+        let terms = run.claims[0].terms(&book, &run).unwrap();
+        assert_eq!(terms.due.unwrap().to_string(), "2026-02-01");
+        assert!(book.source_index.get().is_none());
+    }
+
+    #[test]
+    fn closed_and_excluded_claim_reports_do_not_initialize_the_index() {
+        use crate::query::{Query, View};
+        let source = "base USD\nentity client\nentity riley : person\naccount checking : bank\n2026-01-02 client owes me 1 USD ^invoice\n2026-01-03 checking <- client 1 USD ^invoice\n";
+        for (day, owner) in [("2026-01-03", None), ("2026-01-02", Some("riley"))] {
+            let snapshot = crate::Snapshot::new(
+                vec![crate::Source::new("claims.ax", source)],
+                day.parse().unwrap(),
+            );
+            let table = snapshot.query(&Query {
+                view: View::Claims,
+                owner: owner.map(str::to_owned),
+                ..Query::default()
+            });
+            assert!(table.diagnostics.is_empty(), "{:?}", table.diagnostics);
+            assert!(table.rows.is_empty());
+            assert!(snapshot.book().source_index.get().is_none());
+        }
+    }
+
     #[test]
     fn ordinary_folding_leaves_the_shared_index_uninitialized() {
         let mut text = String::from(
@@ -379,7 +461,7 @@ mod tests {
             size_of::<std::sync::OnceLock<SourceIndex>>(),
             size_of::<AuthoredId>(),
             size_of::<(Place, Touching)>(),
-            size_of::<((EventId, Place), AuthoredId)>()
+            size_of::<ClaimClause>()
         );
     }
 }

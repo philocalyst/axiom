@@ -1,0 +1,10 @@
+base USD
+entity me : person
+entity jordan : person
+entity riley : person
+entity client
+entity studio
+  owner me 60%, jordan 40%
+2026-01-02 client owes studio ^invoice
+  0 USD due 2026-02-01
+  1 USD due 2026-03-01

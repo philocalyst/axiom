@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('claims borrow first-clause terms and allocate the current financial title', async () => {
+  const ledger = new Ledger('2026-02-02');
+  try {
+    const text = await readFile(
+      new URL('../../crates/kernel/tests/fixtures/claim-terms.ax', import.meta.url),
+      'utf8',
+    );
+    ledger.load(JSON.stringify([{ path: 'claim-terms.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const table = JSON.parse(ledger.query(JSON.stringify({ view: 'claims', owner: 'me' })));
+    assert.equal(table.rows.length, 1);
+    const cells = table.cells;
+    assert.equal(cells[2].value, '2026-02-01');
+    assert.deepEqual(cells[4].value, { value: '0.6', unit: 'USD' });
+    assert.equal(cells[5].value, '2026-01-02');
+    assert.equal(cells[7].value, 'overdue');
+    const other = JSON.parse(ledger.query(JSON.stringify({ view: 'claims', owner: 'riley' })));
+    assert.deepEqual(other.rows, []);
+  } finally {
+    ledger.free();
+  }
+});
 test('inherited template flows keep occurrence codes and parse shared code glob lists', async () => {
   const ledger = new Ledger('2026-02-02');
   try {

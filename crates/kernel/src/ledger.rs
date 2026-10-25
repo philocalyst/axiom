@@ -9,6 +9,7 @@ use crate::{
     },
     scalar::{Day, Money, Quantity},
 };
+pub use claim_metadata::ClaimTerms;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};

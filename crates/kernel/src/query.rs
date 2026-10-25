@@ -221,6 +221,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 | View::Why
                 | View::Limits
                 | View::Budget
+                | View::Claims
         ) {
             return failure(
                 snapshot,
@@ -538,31 +539,71 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             let mut table = Table::new(
                 snapshot,
                 "Claims",
-                &["Debtor", "Creditor", "Due", "Original", "Remaining"],
+                &[
+                    "Debtor",
+                    "Creditor",
+                    "Due",
+                    "Original",
+                    "Remaining",
+                    "Made",
+                    "Age (days)",
+                    "Status",
+                ],
             );
             for c in &run.claims {
-                if c.remaining(run).is_zero()
-                    || !(matches(c.source.debtor) || matches(c.source.creditor))
-                {
+                let place = c.place(run);
+                let remaining = c.remaining(run);
+                if remaining.is_zero() || !scope.owns(place.title()) {
                     continue;
                 }
+                let terms = c.terms(book, run);
+                let party = terms.and_then(|terms| terms.payee).unwrap_or(place.label());
+                if !(matches(party) || matches(place.label()) || matches(place.owner(book))) {
+                    continue;
+                }
+                let Some([original, remaining]) = table.project(
+                    scope,
+                    place.title(),
+                    [
+                        c.source.amount,
+                        Quantity::new(remaining, c.source.amount.unit),
+                    ],
+                    c.source.location,
+                ) else {
+                    continue;
+                };
+                if remaining.value.is_zero() {
+                    continue;
+                }
+                let (debtor, creditor) = if place.is_debt(book) {
+                    (place.owner(book), party)
+                } else {
+                    (party, place.owner(book))
+                };
+                let due = terms.and_then(|terms| terms.due);
                 table.push(
                     [
-                        text(
-                            book,
-                            if c.source.debtor == Sym(0) {
-                                c.source.creditor
-                            } else {
-                                c.source.debtor
-                            },
+                        text(book, debtor),
+                        text(book, creditor),
+                        due.map_or(Cell::Empty, date),
+                        amount(book, original),
+                        amount(book, remaining),
+                        date(c.acquired(run)),
+                        Cell::Number(
+                            i64::from(at.epoch_days()) - i64::from(c.acquired(run).epoch_days()),
                         ),
-                        text(book, c.source.creditor),
-                        c.source.due.map_or(Cell::Empty, date),
-                        amount(book, c.source.amount),
-                        amount(book, Quantity::new(c.remaining(run), c.source.amount.unit)),
+                        if due.is_some_and(|due| due < at) {
+                            "overdue"
+                        } else {
+                            "owed"
+                        }
+                        .into(),
                     ],
-                    Some(c.source.anchor),
-                    Some(c.source.location),
+                    Some(run.parcels.origin[c.parcel.index()]),
+                    Some(
+                        run.source_metadata(book, c.provenance(run))
+                            .map_or(c.source.location, |metadata| metadata.location),
+                    ),
                 );
             }
             table
@@ -687,12 +728,19 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             for c in &run.claims {
                 if c.remaining(run) > Money::ZERO {
+                    let terms = c.terms(book, run);
+                    let due = terms.and_then(|terms| terms.due);
                     table.push(
                         [
-                            c.source.due.map_or(Cell::Empty, date),
-                            text(book, c.source.debtor),
+                            due.map_or(Cell::Empty, date),
+                            text(
+                                book,
+                                terms
+                                    .and_then(|terms| terms.payee)
+                                    .unwrap_or(c.place(run).label()),
+                            ),
                             amount(book, Quantity::new(c.remaining(run), c.source.amount.unit)),
-                            if c.source.due.is_some_and(|due| due < at) {
+                            if due.is_some_and(|due| due < at) {
                                 "overdue".into()
                             } else {
                                 "owed".into()

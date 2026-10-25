@@ -4,12 +4,12 @@ The financial-place integration was checked on 2026-10-25 with Rust 1.99.1, Node
 
 | Check | Executed result |
 |---|---|
-| Workspace and all targets | 736 tests passed, no failures |
-| Serial kernel | 614 tests passed, no failures |
+| Workspace and all targets | 746 tests passed, no failures |
+| Serial kernel | 624 tests passed, no failures |
 | Strict workspace/all-target Clippy | Passed |
 | Rust and browser formatting | Passed |
 | Release native host and SIMD-enabled WASM | Built |
-| Actual WASM/Node tests | 19 passed; includes six complete pure/native/WASM import previews |
+| Actual WASM/Node tests | 20 passed; includes six complete pure/native/WASM import previews |
 | Native/WASM comparison | 101 complete typed query tables, 17 varying forecast paths, 4,096 identical paths and four expected loan programs matched |
 | Production browser | Worker, draft formatting/editing, preview, zoom, register, recognition, forecast, statement review/apply/undo and identity conflicts passed |
 | Production browser Git | Local smart-HTTP clone, dirty-edit protection, undo/redo, commit/push, fast-forward and divergence preservation passed |
@@ -36,7 +36,7 @@ npm --prefix web run test:git-browser -- --production
 
 ## Evidence and limits
 
-[Source bindings](spikes/source-bindings.md) records the static/runtime source distinction, direct header-code read and paired allocation proof. [Financial places](spikes/financial-places.md) records the integrated representation, changed assertions, reference controls and source proof. [Temporal budgets](spikes/temporal-budgets.md) records the separately frozen numeric/window proof and its measured costs. [Property bindings](spikes/property-source.md) records the removal of a second property-reference scan, including overwritten-property and residence controls. Their isolated counts and measurements belong to their pinned source versions.
+[Borrowed claim terms](spikes/claim-terms.md) records the shared source-derived report projection and removal of singleton binding rows. [Source bindings](spikes/source-bindings.md) records the static/runtime source distinction, direct header-code read and paired allocation proof. [Financial places](spikes/financial-places.md) records the integrated representation, changed assertions, reference controls and source proof. [Temporal budgets](spikes/temporal-budgets.md) records the separately frozen numeric/window proof and its measured costs. [Property bindings](spikes/property-source.md) records the removal of a second property-reference scan, including overwritten-property and residence controls. Their isolated counts and measurements belong to their pinned source versions.
 
 The half-size objective remains unmet. Use the syntax-aware source inventory, which separates inline tests, examples, bundled language programs and browser glue on both sides. Moving source to another crate, generated table or macro does not count as a reduction. The financial representation adds functionality and source; no whole-program speedup or allocation reduction is claimed for this integration.
 
