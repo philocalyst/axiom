@@ -45,6 +45,7 @@ mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
 mod claim_metadata;
 mod holdings;
+mod inventory;
 mod motion_history;
 pub use motion_history::MotionHistory;
 mod laws;
@@ -1627,6 +1628,7 @@ impl ReliefPlan {
     }
 }
 struct Movement {
+    before: Option<inventory::Mark>,
     fact: crate::recognition::Fact,
     quantities: (Quantity, Quantity),
     gain: Money,
@@ -1641,6 +1643,7 @@ impl Movement {
         fact: crate::recognition::Fact,
     ) -> Self {
         Self {
+            before: None,
             fact,
             quantities: (out, incoming),
             gain: Money::ZERO,
@@ -3555,6 +3558,7 @@ impl<'book> Fold<'book> {
         if let Some((asset, true)) = capital {
             self.pre_disposal(asset, e.day)?;
         }
+        let before = inventory::Mark::at(self);
         let posting = self.run.postings.len();
         let Some(mut movement) = self.move_inventory(e, cost, posting, spender)? else {
             return Ok(None);
@@ -3566,6 +3570,7 @@ impl<'book> Fold<'book> {
                 self.capitalize_asset(asset, e, posting)?;
             }
         }
+        movement.before = Some(before.finish(self));
         Ok(Some(movement))
     }
     fn arrival(&mut self, out: Quantity, received: Quantity) -> Result<Option<ArrivalId>, Fault> {

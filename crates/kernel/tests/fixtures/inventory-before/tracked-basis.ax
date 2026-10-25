@@ -1,0 +1,16 @@
+base USD
+commodity VTI
+  precision 3
+entity vendor
+account broker
+  select hifo
+  law leaving
+    on out
+    count self.balance as out-value
+    count self.basis as out-basis
+account checking
+opening 2026-01-01
+  broker 5 VTI basis 50 USD since 2025-01-01
+  broker 5 VTI basis 100 USD since 2025-01-02
+2026-01-01 VTI = 30 USD
+2026-01-02 broker 5 VTI -> checking @ 30 USD

@@ -1,0 +1,15 @@
+use std
+base USD
+entity me : person
+  books accrual
+entity invoice-party
+account checking
+  law leaving
+    on out
+    when value(amount, USD) == 40 USD
+    count checking.balance as cash-before
+    count open(^bill) as unpaid-now
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 me owes invoice-party 100 USD ^bill
+2026-01-03 checking -> invoice-party 40 USD

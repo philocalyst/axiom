@@ -19,8 +19,14 @@ struct Focus {
     covers: Option<(Day, Day)>,
 }
 #[derive(Clone, Copy)]
+enum OccasionAt {
+    Other,
+    Motion(Place),
+    Purpose(Focus),
+}
+#[derive(Clone, Copy)]
 struct Occasion {
-    focus: Option<Focus>,
+    at: OccasionAt,
     event: usize,
     // Components share a calendar event while retaining distinct audit causes.
     anchor: Anchor,
@@ -30,15 +36,66 @@ struct Occasion {
     depth: u16,
 }
 impl Occasion {
+    fn focus(self) -> Option<Focus> {
+        match self.at {
+            OccasionAt::Purpose(focus) => Some(focus),
+            _ => None,
+        }
+    }
+    fn watched(self) -> Option<Place> {
+        match self.at {
+            OccasionAt::Motion(place) => Some(place),
+            _ => None,
+        }
+    }
+    fn owner(self, book: &Book, event: &Event, subject: Sym) -> Sym {
+        match self.at {
+            OccasionAt::Other => binding_owner(book, event, subject),
+            OccasionAt::Motion(place) => {
+                if book
+                    .definitions
+                    .get(&subject)
+                    .is_some_and(|d| d.sort == Sort::Entity)
+                {
+                    subject
+                } else if book.owned(subject) {
+                    book.owner(subject)
+                } else {
+                    place.owner(book)
+                }
+            }
+            OccasionAt::Purpose(focus) => focus.owner,
+        }
+    }
+    fn identify(self, book: &Book, hash: &mut blake3::Hasher) {
+        if let Some(place) = self.watched() {
+            match place {
+                Place::Account(account) => {
+                    hash.update(&[0]);
+                    hash.update(book.text(account).as_bytes());
+                }
+                Place::Claim {
+                    owner,
+                    party,
+                    incoming,
+                } => {
+                    hash.update(&[1, u8::from(incoming)]);
+                    hash.update(book.text(owner).as_bytes());
+                    hash.update(&[0]);
+                    hash.update(book.text(party).as_bytes());
+                }
+            }
+        }
+    }
     fn covers(self, event: &Event) -> Option<(Day, Day)> {
-        self.focus.map_or(event.covers, |focus| focus.covers)
+        self.focus().map_or(event.covers, |focus| focus.covers)
     }
     fn purpose(self, event: &Event) -> Sym {
-        self.focus
+        self.focus()
             .map_or(event.attribution.purpose, |focus| focus.purpose)
     }
     fn object(self, event: &Event) -> Sym {
-        self.focus
+        self.focus()
             .map_or(event.attribution.object, |focus| focus.object)
     }
 }
@@ -46,6 +103,7 @@ impl Occasion {
 enum ReadPhase {
     Current,
     Deadline,
+    InventoryBefore,
 }
 #[derive(Clone)]
 struct RuleFrame {
@@ -121,10 +179,43 @@ enum RuleTask {
     Law(RuleFrame),
     Post { event: usize, depth: u16 },
 }
+#[derive(Clone, Copy)]
+struct Lineage {
+    parent: std::num::NonZeroUsize,
+    law: usize,
+}
+impl Lineage {
+    fn new(parent: usize, law: usize) -> Self {
+        Self {
+            parent: std::num::NonZeroUsize::new(parent.checked_add(1).expect("event arena index"))
+                .unwrap(),
+            law,
+        }
+    }
+    fn parent(self) -> usize {
+        self.parent.get() - 1
+    }
+}
 #[derive(Clone)]
 struct MachineEvent {
     event: Event,
-    parent: Option<(usize, usize)>,
+    parent: Option<Lineage>,
+    before: Option<std::num::NonZeroUsize>,
+    motion: Option<crate::recognition::Fact>,
+}
+struct RuleRead<'a> {
+    event: &'a Event,
+    motion: Option<crate::recognition::Fact>,
+    before: Option<inventory::Mark>,
+}
+impl MachineEvent {
+    fn read<'a>(&'a self, before: &[inventory::Mark]) -> RuleRead<'a> {
+        RuleRead {
+            event: &self.event,
+            motion: self.motion,
+            before: self.before.map(|index| before[index.get() - 1]),
+        }
+    }
 }
 #[derive(Clone, Default)]
 pub(super) struct RuleMachine {
@@ -133,6 +224,7 @@ pub(super) struct RuleMachine {
     locals: Vec<(Sym, Value)>,
     made: Vec<Event>,
     fresh: Vec<(usize, u16)>,
+    before: Vec<inventory::Mark>,
 }
 enum Selection {
     Flow(Movement),
@@ -157,7 +249,7 @@ impl Fold<'_> {
             binding.from,
         );
         let input = Occasion {
-            focus: None,
+            at: OccasionAt::Other,
             event: 0,
             anchor: event.anchor,
             gain: Money::ZERO,
@@ -187,17 +279,8 @@ impl Fold<'_> {
         expression: ExprId,
         event: &Event,
     ) -> Result<Quantity, Fault> {
-        let context = Context {
-            book: self.book,
-            run: &self.run,
-            totals: self.purpose.as_ref(),
-            event,
-            frame: None,
-            read: None,
-            locals: &[],
-            asset_part: None,
-            depth: std::cell::Cell::new(0),
-        };
+        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), event);
+
         self.book
             .expression(expression)
             .evaluate(&context)
@@ -221,17 +304,8 @@ impl Fold<'_> {
     ) -> Result<Quantity, crate::flow::Error> {
         let mut due = event.clone();
         due.day = reading.due;
-        let context = Context {
-            book: self.book,
-            run: &self.run,
-            totals: self.purpose.as_ref(),
-            event: &due,
-            frame: None,
-            read: None,
-            locals: &[],
-            asset_part: None,
-            depth: std::cell::Cell::new(0),
-        };
+        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), &due);
+
         let contract = self.book.stream_contract(reading.stream);
         let input = InputContext {
             inner: context,
@@ -300,7 +374,7 @@ impl Fold<'_> {
                 .filter(|binding| binding.active(event.day))
             {
                 let input = Occasion {
-                    focus: None,
+                    at: OccasionAt::Other,
                     event: 0,
                     anchor: event.anchor,
                     gain: Money::ZERO,
@@ -312,7 +386,11 @@ impl Fold<'_> {
                 };
                 self.apply_rule(
                     &RuleFrame::new(binding, input, None),
-                    event,
+                    RuleRead {
+                        event,
+                        motion: None,
+                        before: None,
+                    },
                     &mut locals,
                     &mut made,
                     Evaluation::Probe,
@@ -345,6 +423,19 @@ impl Fold<'_> {
         machine.events.push(MachineEvent {
             event: event.clone(),
             parent: None,
+            motion: match &selection {
+                Selection::Flow(movement) => Some(movement.fact),
+                _ => None,
+            },
+            before: match &selection {
+                Selection::Flow(movement) if self.book.governance.watches(Trigger::Out) => {
+                    movement.before.map(|mark| {
+                        machine.before.push(mark);
+                        std::num::NonZeroUsize::new(machine.before.len()).unwrap()
+                    })
+                }
+                _ => None,
+            },
         });
         machine.tasks.push(RuleTask::Flush);
         match selection {
@@ -362,7 +453,7 @@ impl Fold<'_> {
                         && binding.active(event.day)
                     {
                         let input = Occasion {
-                            focus: None,
+                            at: OccasionAt::Other,
                             event: 0,
                             anchor: event.anchor,
                             gain,
@@ -385,7 +476,7 @@ impl Fold<'_> {
             }
             Selection::Timed { binding, terminal } => {
                 let input = Occasion {
-                    focus: None,
+                    at: OccasionAt::Other,
                     event: 0,
                     anchor: event.anchor,
                     gain,
@@ -431,7 +522,7 @@ impl Fold<'_> {
                         let parent = frame.input.event;
                         self.apply_rule(
                             &frame,
-                            &machine.events[parent].event,
+                            machine.events[parent].read(&machine.before),
                             &mut machine.locals,
                             &mut machine.made,
                             Evaluation::Commit,
@@ -440,18 +531,18 @@ impl Fold<'_> {
                             let law = frame.binding.rule;
                             if machine.events[parent]
                                 .parent
-                                .is_some_and(|(_, previous)| previous == law)
+                                .is_some_and(|lineage| lineage.law == law)
                             {
                                 continue; // A law does not derive from its own offspring.
                             }
                             let mut ancestor = machine.events[parent].parent;
                             let mut cycle = false;
-                            while let Some((parent, previous)) = ancestor {
-                                if previous == law {
+                            while let Some(lineage) = ancestor {
+                                if lineage.law == law {
                                     cycle = true;
                                     break;
                                 }
-                                ancestor = machine.events[parent].parent;
+                                ancestor = machine.events[lineage.parent()].parent;
                             }
                             if cycle || frame.input.depth >= 8 {
                                 self.run.diagnostics.push(Diagnostic::error(Code::Cycle, derived.location,
@@ -461,7 +552,9 @@ impl Fold<'_> {
                             let event = machine.events.len();
                             machine.events.push(MachineEvent {
                                 event: derived,
-                                parent: Some((parent, law)),
+                                parent: Some(Lineage::new(parent, law)),
+                                before: None,
+                                motion: None,
                             });
                             machine.fresh.push((event, frame.input.depth + 1));
                         }
@@ -488,6 +581,14 @@ impl Fold<'_> {
                         if let Some(movement) =
                             self.post_movement(&machine.events[event].event, Money::ZERO, spender)?
                         {
+                            machine.events[event].motion = Some(movement.fact);
+                            if self.book.governance.watches(Trigger::Out)
+                                && let Some(mark) = movement.before
+                            {
+                                machine.before.push(mark);
+                                machine.events[event].before =
+                                    std::num::NonZeroUsize::new(machine.before.len());
+                            }
                             machine.tasks.push(RuleTask::Flush);
                             self.queue_rules(
                                 &mut machine.tasks,
@@ -507,6 +608,7 @@ impl Fold<'_> {
         machine.locals.clear();
         machine.made.clear();
         machine.fresh.clear();
+        machine.before.clear();
         self.machine = machine;
         result
     }
@@ -519,8 +621,12 @@ impl Fold<'_> {
         depth: u16,
     ) -> Result<(), Fault> {
         let (out, incoming) = movement.quantities;
+        let ends = movement
+            .fact
+            .places(&self.run)
+            .unwrap_or((Place::Account(event.from), Place::Account(event.to)));
         let input = Occasion {
-            focus: None,
+            at: OccasionAt::Other,
             event: event_index,
             anchor: event.anchor,
             gain: movement.gain,
@@ -544,6 +650,7 @@ impl Fold<'_> {
                     self.queue_trigger(
                         tasks,
                         event,
+                        ends,
                         Occasion {
                             gain: slice.gain,
                             amount: slice.quantity,
@@ -579,6 +686,7 @@ impl Fold<'_> {
                 self.queue_trigger(
                     tasks,
                     event,
+                    ends,
                     Occasion {
                         amount: if trigger == Trigger::In {
                             incoming
@@ -601,7 +709,7 @@ impl Fold<'_> {
                         // their separate fact, never this posting boundary.
                         let projected = Occasion {
                             amount: piece.measure.quantity,
-                            focus: Some(Focus {
+                            at: OccasionAt::Purpose(Focus {
                                 purpose: piece.purpose,
                                 object: piece.object,
                                 owner: piece.owner,
@@ -635,75 +743,67 @@ impl Fold<'_> {
         &self,
         tasks: &mut Vec<RuleTask>,
         event: &Event,
+        (from, to): (Place, Place),
         input: Occasion,
         trigger: Trigger,
     ) {
         let book = self.book;
-        let start = tasks.len();
-        let from = input
-            .realized
-            .map_or(event.from, |index| self.run.realizations[index].from);
+        let from = input.realized.map_or(from, |index| {
+            Place::Account(self.run.realizations[index].from)
+        });
         let endpoints = match trigger {
-            Trigger::In => [event.to, Sym(0), Sym(0), Sym(0)],
-            Trigger::Out | Trigger::Gain => [from, Sym(0), Sym(0), Sym(0)],
-            Trigger::Post => [event.from, event.to, Sym(0), Sym(0)],
-            _ => [event.from, event.to, Sym(0), Sym(0)],
+            Trigger::In => [Some(to), None],
+            Trigger::Out | Trigger::Gain => [Some(from), None],
+            _ => [Some(from), (to != from).then_some(to)],
         };
-        for (slot, endpoint) in endpoints.into_iter().enumerate() {
-            if endpoint == Sym(0) || endpoints[..slot].contains(&endpoint) {
-                continue;
-            }
+        for place in endpoints.into_iter().rev().flatten() {
+            let start = tasks.len();
+            let input = Occasion {
+                at: OccasionAt::Motion(place),
+                ..input
+            };
+            let mut queue = |binding: Binding| {
+                if matches!(trigger, Trigger::In | Trigger::Out | Trigger::Post)
+                    && from.within_subject(book, binding.subject, event.day)
+                    && to.within_subject(book, binding.subject, event.day)
+                {
+                    return;
+                }
+                self.queue_binding(tasks, binding, input, event, trigger);
+            };
             for &binding in book
                 .governance
                 .places
-                .get(&(trigger, endpoint))
+                .get(&(trigger, place.label()))
                 .into_iter()
                 .flatten()
             {
-                self.queue_binding(tasks, binding, input, event, trigger);
-            }
-        }
-        let source = if book.owned(from) {
-            book.owner(from)
-        } else {
-            event.attribution.owner
-        };
-        let target = if book.owned(event.to) {
-            book.owner(event.to)
-        } else {
-            event.attribution.owner
-        };
-        let owners = match trigger {
-            Trigger::In => [target, Sym(0)],
-            Trigger::Out | Trigger::Gain => [source, Sym(0)],
-            _ => [source, target],
-        };
-        for (slot, owner) in owners.into_iter().enumerate() {
-            if owner == Sym(0) || owners[..slot].contains(&owner) {
-                continue;
+                queue(binding);
             }
             for &binding in book
                 .governance
                 .owners
-                .get(&(trigger, owner))
+                .get(&(trigger, place.owner(book)))
                 .into_iter()
                 .flatten()
             {
-                self.queue_binding(tasks, binding, input, event, trigger);
+                queue(binding);
             }
-        }
-        sort_tasks(&mut tasks[start..]);
-        let mut write = start;
-        for read in start..tasks.len() {
-            let duplicate = write > start
-                && matches!((&tasks[write - 1], &tasks[read]),
-                (RuleTask::Law(a), RuleTask::Law(b)) if a.binding.rule == b.binding.rule && a.binding.subject == b.binding.subject);
-            if !duplicate {
-                tasks.swap(write, read);
-                write += 1;
+            sort_tasks(&mut tasks[start..]);
+            let mut write = start;
+            for read in start..tasks.len() {
+                let duplicate = write > start
+                    && matches!((&tasks[write - 1], &tasks[read]),
+                (RuleTask::Law(a), RuleTask::Law(b)) if a.binding.rule == b.binding.rule
+                    && a.binding.subject == b.binding.subject
+                    && a.input.watched() == b.input.watched());
+                if !duplicate {
+                    tasks.swap(write, read);
+                    write += 1;
+                }
             }
+            tasks.truncate(write);
         }
-        tasks.truncate(write);
     }
     fn queue_binding(
         &self,
@@ -718,35 +818,51 @@ impl Fold<'_> {
             return;
         }
         if binding.subject == Sym(0) {
-            let owner = input
-                .focus
-                .map_or(event.attribution.owner, |focus| focus.owner);
-            binding.subject = if self.book.rules[binding.rule]
-                .steps
-                .iter()
-                .any(|step| matches!(step.kind, Instruction::Budget(_)))
+            let owner = input.owner(self.book, event, binding.subject);
+            binding.subject = if input.focus().is_some()
+                || self.book.rules[binding.rule]
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.kind, Instruction::Budget(_)))
             {
                 owner
             } else {
                 self.book.governance.household(owner, event.day)
             };
         }
-        if matches!(trigger, Trigger::In | Trigger::Out)
-            && self.book.contains(binding.subject, event.from, event.day)
-            && self.book.contains(binding.subject, event.to, event.day)
-        {
-            return;
+        let mut frame = RuleFrame::new(binding, input, None);
+        if trigger == Trigger::Post && self.book.rules[binding.rule].subject == Sym(0) {
+            // The existing project-level flow extension observes one fact per
+            // subject. Place invariants still have distinct watched occasions.
+            if tasks.iter().any(|task| {
+                matches!(task, RuleTask::Law(previous)
+                if previous.binding.rule == binding.rule
+                    && previous.binding.subject == binding.subject
+                    && previous.input.event == input.event)
+            }) {
+                return;
+            }
+            frame.input.at = OccasionAt::Other;
         }
-        tasks.push(RuleTask::Law(RuleFrame::new(binding, input, None)));
+        if trigger == Trigger::Out {
+            frame.phase = ReadPhase::InventoryBefore;
+        }
+        tasks.push(RuleTask::Law(frame));
     }
     fn apply_rule(
         &mut self,
         frame: &RuleFrame,
-        event: &Event,
+        read: RuleRead<'_>,
         locals: &mut Vec<(Sym, Value)>,
         made: &mut Vec<Event>,
         evaluation: Evaluation,
     ) -> Result<(), Fault> {
+        let RuleRead {
+            event,
+            motion,
+            before,
+        } = read;
+        let before = before.filter(|_| frame.phase == ReadPhase::InventoryBefore);
         let book = self.book;
         let rule = &book.rules[frame.binding.rule];
         let (gain, subject) = (frame.input.gain, frame.binding.subject);
@@ -754,18 +870,22 @@ impl Fold<'_> {
         // Every expression in one program observes the same component input.
         // Earlier programs have already committed their consumption.
         let asset_part = frame.asset_part.map(|index| self.run.asset_parts[index]);
-        let evaluate =
-            |id: &ExprId, locals: &[(Sym, Value)], run: &Run, totals: Option<&purpose::Totals>| {
-                book.expression(*id).evaluate(&Context::new(
-                    book,
-                    run,
-                    totals,
-                    event,
-                    frame,
-                    locals,
-                    asset_part.as_ref(),
-                ))
-            };
+        let before = before.map(|mark| inventory::Before::new(mark, &self.undo));
+        let evaluate = |id: &ExprId,
+                        locals: &[(Sym, Value)],
+                        run: &Run,
+                        totals: Option<&purpose::Totals>,
+                        undo: &[Undo]| {
+            let context =
+                Context::new(book, run, totals, event, frame, locals, asset_part.as_ref())
+                    .inventory(inventory::Read {
+                        run,
+                        undo,
+                        before: before.as_ref(),
+                    })
+                    .motion(motion);
+            book.expression(*id).evaluate(&context)
+        };
         let mut next = 0;
         while next < rule.steps.len() {
             let step = next;
@@ -788,6 +908,12 @@ impl Fold<'_> {
                     locals,
                     asset_part.as_ref(),
                 )
+                .inventory(inventory::Read {
+                    run: &self.run,
+                    undo: &self.undo,
+                    before: before.as_ref(),
+                })
+                .motion(motion)
                 .check(test, self.agenda.budget_start(frame.binding.rule))
                 {
                     Ok(read) => {
@@ -807,7 +933,13 @@ impl Fold<'_> {
                                 frame,
                                 locals,
                                 asset_part.as_ref(),
-                            );
+                            )
+                            .inventory(inventory::Read {
+                                run: &self.run,
+                                undo: &self.undo,
+                                before: before.as_ref(),
+                            })
+                            .motion(motion);
                             let (from, until) = if let Predicate::Budget(index) = test {
                                 book.budgets[index as usize]
                                     .segment(
@@ -901,7 +1033,7 @@ impl Fold<'_> {
             }
             match &instruction.kind {
                 Instruction::When { test, unless } => {
-                    match evaluate(test, locals, &self.run, self.purpose.as_ref())
+                    match evaluate(test, locals, &self.run, self.purpose.as_ref(), &self.undo)
                         .and_then(Value::truth)
                     {
                         Ok(value) if value != *unless => {}
@@ -913,7 +1045,13 @@ impl Fold<'_> {
                     }
                 }
                 Instruction::Let { name, expression } => {
-                    match evaluate(expression, locals, &self.run, self.purpose.as_ref()) {
+                    match evaluate(
+                        expression,
+                        locals,
+                        &self.run,
+                        self.purpose.as_ref(),
+                        &self.undo,
+                    ) {
                         Ok(value) => locals.push((*name, value)),
                         Err(error) => {
                             self.rule_error(rule, error.to_string());
@@ -925,9 +1063,15 @@ impl Fold<'_> {
                     unreachable!("checks use the shared descriptor")
                 }
                 Instruction::Count { expression, name } => {
-                    match evaluate(expression, locals, &self.run, self.purpose.as_ref()).and_then(
-                        |value| value.quantity(book.base, book.precision(book.base) as u8),
-                    ) {
+                    match evaluate(
+                        expression,
+                        locals,
+                        &self.run,
+                        self.purpose.as_ref(),
+                        &self.undo,
+                    )
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                    {
                         Ok(quantity) => {
                             let Quantity { value, unit } = quantity;
                             let unit = if unit == Sym(0) { book.base } else { unit };
@@ -952,8 +1096,14 @@ impl Fold<'_> {
                     purpose,
                     due,
                     penalty,
-                } => match evaluate(expression, locals, &self.run, self.purpose.as_ref())
-                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                } => match evaluate(
+                    expression,
+                    locals,
+                    &self.run,
+                    self.purpose.as_ref(),
+                    &self.undo,
+                )
+                .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                 {
                     Ok(quantity) => {
                         let Quantity { value, unit } = quantity;
@@ -969,7 +1119,13 @@ impl Fold<'_> {
                         }
                         let due = match due {
                             Some(text) => {
-                                match evaluate(text, locals, &self.run, self.purpose.as_ref()) {
+                                match evaluate(
+                                    text,
+                                    locals,
+                                    &self.run,
+                                    self.purpose.as_ref(),
+                                    &self.undo,
+                                ) {
                                     Ok(Value::Date(day)) => day,
                                     Ok(_) => {
                                         self.rule_error(
@@ -1013,6 +1169,7 @@ impl Fold<'_> {
                         let mut hash = blake3::Hasher::new();
                         hash.update(&rule.anchor.0);
                         hash.update(&frame.input.anchor.0);
+                        frame.input.identify(book, &mut hash);
                         hash.update(book.text(subject).as_bytes());
                         hash.update(&[subject.namespace() as u8]);
                         hash.update(&(step as u64).to_le_bytes());
@@ -1020,10 +1177,7 @@ impl Fold<'_> {
                         let mut id = [0; 16];
                         id.copy_from_slice(&hash.finalize().as_bytes()[..16]);
                         let anchor = Anchor(id);
-                        let owner = frame.input.focus.map_or_else(
-                            || binding_owner(book, event, subject),
-                            |focus| focus.owner,
-                        );
+                        let owner = frame.input.owner(book, event, subject);
                         let recognized = frame
                             .input
                             .covers(event)
@@ -1063,7 +1217,13 @@ impl Fold<'_> {
                             frame,
                             locals,
                             asset_part.as_ref(),
-                        );
+                        )
+                        .inventory(inventory::Read {
+                            run: &self.run,
+                            undo: &self.undo,
+                            before: before.as_ref(),
+                        })
+                        .motion(motion);
                         (|| {
                             let from = context.endpoint(flow.from)?;
                             let to = context.endpoint(flow.to)?;
@@ -1079,6 +1239,7 @@ impl Fold<'_> {
                             let mut hash = blake3::Hasher::new();
                             hash.update(&rule.anchor.0);
                             hash.update(&frame.input.anchor.0);
+                            frame.input.identify(book, &mut hash);
                             hash.update(&(step as u64).to_le_bytes());
                             let mut anchor = Anchor::default();
                             anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
@@ -1116,9 +1277,15 @@ impl Fold<'_> {
                     }
                 }
                 Instruction::Consume(expression) => {
-                    match evaluate(expression, locals, &self.run, self.purpose.as_ref()).and_then(
-                        |value| value.quantity(book.base, book.precision(book.base) as u8),
-                    ) {
+                    match evaluate(
+                        expression,
+                        locals,
+                        &self.run,
+                        self.purpose.as_ref(),
+                        &self.undo,
+                    )
+                    .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
+                    {
                         Ok(quantity) => {
                             let Quantity { value, unit } = quantity;
                             if let Some(part) = frame.asset_part {
@@ -1152,10 +1319,15 @@ impl Fold<'_> {
                     within,
                 } => {
                     let request = (|| {
-                        let amount =
-                            evaluate(expression, locals, &self.run, self.purpose.as_ref())?;
+                        let amount = evaluate(
+                            expression,
+                            locals,
+                            &self.run,
+                            self.purpose.as_ref(),
+                            &self.undo,
+                        )?;
                         let Value::Unit(unit, _) =
-                            evaluate(unit, locals, &self.run, self.purpose.as_ref())?
+                            evaluate(unit, locals, &self.run, self.purpose.as_ref(), &self.undo)?
                         else {
                             return Err(expr::Error::Type("carry needs a commodity"));
                         };
@@ -1219,10 +1391,7 @@ impl Fold<'_> {
         if quantity.value.is_zero() {
             return Ok(());
         }
-        let owner = frame.input.focus.map_or_else(
-            || binding_owner(self.book, event, subject),
-            |focus| focus.owner,
-        );
+        let owner = frame.input.owner(self.book, event, subject);
         let base = self.value(quantity, event.day)?;
         let measure = Measure::covered(
             event.day,
@@ -1282,6 +1451,7 @@ impl Fold<'_> {
             let mut hash = blake3::Hasher::new();
             hash.update(&rule.anchor.0);
             hash.update(&frame.input.anchor.0);
+            frame.input.identify(self.book, &mut hash);
             hash.update(self.book.text(subject).as_bytes());
             hash.update(&[subject.namespace() as u8]);
             hash.update(&(step as u64).to_le_bytes());
@@ -1332,19 +1502,9 @@ pub(crate) fn read_budget(
 ) -> Result<expr::Comparison, Code> {
     let budget = &book.budgets[index as usize];
     let event = Event::at(day, owner, Action::Keep, budget.location, budget.anchor);
-    Context {
-        book,
-        run,
-        totals: None,
-        event: &event,
-        frame: None,
-        read: None,
-        locals: &[],
-        asset_part: None,
-        depth: std::cell::Cell::new(0),
-    }
-    .budget_read(index, owner, run.observation_start(book), day)
-    .map_err(|error| error.code)
+    Context::at(book, run, None, &event)
+        .budget_read(index, owner, run.observation_start(book), day)
+        .map_err(|error| error.code)
 }
 
 struct BudgetError {
@@ -1362,6 +1522,8 @@ struct Context<'a> {
     book: &'a Book,
     run: &'a Run,
     totals: Option<&'a purpose::Totals>,
+    inventory: inventory::Read<'a>,
+    motion: Option<crate::recognition::Fact>,
     asset_part: Option<&'a AssetPart>,
     event: &'a Event,
     frame: Option<&'a RuleFrame>,
@@ -1370,6 +1532,30 @@ struct Context<'a> {
     depth: std::cell::Cell<u16>,
 }
 impl<'a> Context<'a> {
+    const fn at(
+        book: &'a Book,
+        run: &'a Run,
+        totals: Option<&'a purpose::Totals>,
+        event: &'a Event,
+    ) -> Self {
+        Self {
+            book,
+            run,
+            totals,
+            event,
+            inventory: inventory::Read {
+                run,
+                undo: &[],
+                before: None,
+            },
+            motion: None,
+            frame: None,
+            read: None,
+            locals: &[],
+            asset_part: None,
+            depth: std::cell::Cell::new(0),
+        }
+    }
     const fn new(
         book: &'a Book,
         run: &'a Run,
@@ -1380,15 +1566,10 @@ impl<'a> Context<'a> {
         asset_part: Option<&'a AssetPart>,
     ) -> Self {
         Self {
-            book,
-            run,
-            totals,
-            event,
             frame: Some(frame),
-            read: None,
             locals,
             asset_part,
-            depth: std::cell::Cell::new(0),
+            ..Self::at(book, run, totals, event)
         }
     }
     fn day(&self) -> Day {
@@ -1539,6 +1720,27 @@ impl<'a> Context<'a> {
             Predicate::Budget(index) => self.budget(index, begins),
         }
     }
+    fn inventory(mut self, read: inventory::Read<'a>) -> Self {
+        self.inventory = read;
+        self
+    }
+    fn motion(mut self, motion: Option<crate::recognition::Fact>) -> Self {
+        self.motion = motion;
+        self
+    }
+    fn actual_endpoint(&self, incoming: bool) -> Value {
+        let (from, to) = self
+            .motion
+            .and_then(|fact| fact.places(self.run))
+            .unwrap_or((
+                Place::Account(self.event.from),
+                Place::Account(self.event.to),
+            ));
+        match if incoming { to } else { from } {
+            Place::Account(account) => Value::Subject(account),
+            place => Value::Place(place),
+        }
+    }
     fn rule(&self) -> Option<&Rule> {
         self.frame.map(|frame| &self.book.rules[frame.binding.rule])
     }
@@ -1617,7 +1819,7 @@ impl<'a> Context<'a> {
         Ok(endpoint)
     }
     fn focus(&self) -> Option<Focus> {
-        self.frame.and_then(|frame| frame.input.focus)
+        self.frame.and_then(|frame| frame.input.focus())
     }
     fn covers(&self) -> Option<(Day, Day)> {
         if let Some(read) = self.read {
@@ -1635,11 +1837,12 @@ impl<'a> Context<'a> {
         if let Some(read) = self.read {
             return read.owner;
         }
-        self.focus().map_or_else(
+        self.frame.map_or_else(
             || binding_owner(self.book, self.event, self.subject()),
-            |focus| focus.owner,
+            |frame| frame.input.owner(self.book, self.event, self.subject()),
         )
     }
+
     fn property(&self, subject: Sym, name: &str) -> Result<Value, expr::Error> {
         if self.book.is_asset(subject) {
             let part = self.asset_part.filter(|part| part.asset == subject);
@@ -1769,6 +1972,44 @@ impl<'a> Context<'a> {
     fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
         let dynamic = matches!(value, Value::Subject(_));
         match (value, field) {
+            (Value::Place(place), field) => match field {
+                "owner" => Ok(Value::Subject(place.owner(self.book))),
+                "kind" => {
+                    let kind = if place.is_debt(self.book) {
+                        "debt-claim"
+                    } else {
+                        "claim"
+                    };
+                    self.book
+                        .names
+                        .get_in(Namespace::Kind, kind)
+                        .map(Value::Name)
+                        .ok_or(expr::Error::Type("claim tab kind is unavailable"))
+                }
+                "balance" | "basis" => {
+                    let amount = self
+                        .inventory
+                        .value(
+                            self.book,
+                            self.event.day,
+                            |holding| holding.place == place,
+                            field == "basis",
+                        )
+                        .map_err(|_| expr::Error::Arithmetic)?;
+                    Ok(Value::dynamic(
+                        Quantity::new(
+                            if place.is_debt(self.book) {
+                                -amount
+                            } else {
+                                amount
+                            },
+                            self.book.base,
+                        ),
+                        self.book.precision(self.book.base) as u8,
+                    ))
+                }
+                _ => Err(expr::Error::Type("field is not available on a claim tab")),
+            },
             (Value::Flow, _) => Err(expr::Error::Type("a flow has no fields")),
             (Value::Number(_, unit, precision) | Value::Any(_, unit, precision), "unit") => {
                 Ok(Value::unit_value(unit, precision))
@@ -1784,15 +2025,14 @@ impl<'a> Context<'a> {
                 let place =
                     matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
                 match field {
-                    "balance" if place || sort == Some(Sort::Entity) => {
+                    "balance" | "basis" if place || sort == Some(Sort::Entity) => {
                         let value = self
-                            .run
-                            .value_holdings(
+                            .inventory
+                            .value(
                                 self.book,
                                 self.day(),
-                                self.run.holdings(self.book).filter(|holding| {
-                                    holding.within(self.book, target, self.day())
-                                }),
+                                |holding| holding.within(self.book, target, self.day()),
+                                field == "basis",
                             )
                             .map_err(|_| expr::Error::Arithmetic)?;
                         let debt = place && (self.book.is_debt(target));
@@ -1993,8 +2233,8 @@ impl<'a> Context<'a> {
                 Value::Text(self.event.attribution.description)
             }),
             Balance => self.field(self.receiver(self.subject()), "balance"),
-            From => Ok(Value::Subject(self.event.from)),
-            To => Ok(Value::Subject(self.event.to)),
+            From => Ok(self.actual_endpoint(false)),
+            To => Ok(self.actual_endpoint(true)),
             Subject => Ok(
                 if self.frame.is_none()
                     && matches!(
@@ -2552,6 +2792,17 @@ impl Environment for Context<'_> {
         self.book.bound_name(text, Some(self.day())).ok().flatten()
     }
     fn matches(&self, value: Value, pattern: Value) -> Result<bool, expr::Error> {
+        if let (Value::Place(place), Value::Place(root)) = (value, pattern) {
+            return Ok(place == root);
+        }
+        if let (Value::Place(place), Value::Name(pattern) | Value::Subject(pattern)) =
+            (value, pattern)
+        {
+            return Ok(match place {
+                Place::Claim { party, .. } => self.is_a(party, pattern),
+                Place::Account(account) => self.is_a(account, pattern),
+            });
+        }
         if let (Value::Flow, Value::Name(code)) = (value, pattern)
             && self.book.text(code).starts_with('^')
         {
@@ -2570,7 +2821,11 @@ impl Environment for Context<'_> {
 
 fn sort_tasks(tasks: &mut [RuleTask]) {
     tasks.sort_unstable_by_key(|task| match task {
-        RuleTask::Law(frame) => std::cmp::Reverse((frame.binding.rule, frame.binding.subject)),
+        RuleTask::Law(frame) => std::cmp::Reverse((
+            frame.binding.rule,
+            frame.binding.subject,
+            frame.input.watched(),
+        )),
         RuleTask::Post { .. } | RuleTask::Flush => unreachable!("only law bindings are sorted"),
     });
 }

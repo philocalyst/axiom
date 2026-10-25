@@ -1,0 +1,13 @@
+base USD
+account checking
+  law before-guard
+    on out
+    when value(self.balance, USD) == 100 USD
+    require value(self.balance, USD) == 100 USD
+    require value(to.balance, USD) == 10 USD
+    count 1 USD as observed
+account savings
+opening 2026-01-01
+  checking 100 USD
+  savings 10 USD
+2026-01-02 checking -> savings 30 USD

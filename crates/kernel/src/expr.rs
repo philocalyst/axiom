@@ -25,6 +25,7 @@ pub enum Value {
     Bool(bool),
     Name(Sym),
     Subject(Sym),
+    Place(crate::ledger::Place),
     Flow,
     Text(Sym),
     Date(Day),

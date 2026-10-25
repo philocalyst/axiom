@@ -56,6 +56,8 @@ Budget terms are temporal values: literal, shared-purpose or computed allowances
 
 Rules use one flat instruction machine for guards, local bindings, checks, effects and reparations. A false guard stops later instructions while preserving earlier effects. Derived movements wait until the causing laws finish, then execute through an explicit task stack. Permission probes checkpoint and rewind the same fold. Dated residence/household bindings, dependency ordering and actual closing dates determine occasions. Legal obligations remain typed effects; `owe` does not manufacture a book holding.
 
+An outgoing occasion borrows first old physical position and parcel values from the existing transaction undo range. Guards, checks and effects share this before-movement view, while obligation tabs remain at their current creation or settlement phase. Occasions retain the actual watched financial place and owner; purpose flows retain their exact moving owner.
+
 Historical watches, generic future-window check reach and captured historical locals are not complete. They must share the existing expression machine, agenda and fold rather than introduce another evaluator or financial state.
 
 ## Contracts and forecasts

@@ -1,0 +1,22 @@
+base USD
+entity me : person
+entity jordan : person
+entity vendor
+account shared
+  owner me 60%, jordan 40%
+  law account-in
+    on in
+    when value(amount, USD) == 10 USD
+    count 1 USD as account-in-fired
+    count value(self.balance, USD) as account-in-balance
+    count value(amount, USD) as account-in-amount
+  law account-out
+    on out
+    when value(amount, USD) == 20 USD
+    count 1 USD as account-out-fired
+    count value(self.balance, USD) as account-out-balance
+    count value(amount, USD) as account-out-amount
+opening 2026-01-01
+  shared 100 USD
+2026-01-02 vendor -> shared 10 USD
+2026-01-03 shared -> vendor 20 USD

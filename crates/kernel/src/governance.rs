@@ -42,6 +42,11 @@ pub struct Index {
     members: BTreeMap<Sym, Temporal<Sym>>,
 }
 impl Index {
+    pub(crate) fn watches(&self, trigger: Trigger) -> bool {
+        let range = (trigger, Sym(0))..=(trigger, Sym(u32::MAX));
+        self.places.range(range.clone()).next().is_some()
+            || self.owners.range(range).next().is_some()
+    }
     pub fn member(&self, person: Sym, day: Day) -> Option<Sym> {
         self.members.get(&person)?.at(day).map(|layer| layer.value)
     }
@@ -246,7 +251,14 @@ impl Index {
                     }
                     continue;
                 }
-                for &owner in &principals {
+                // Outside places are owned by Me even when every account belongs
+                // to another owner. They watch flow laws, not timed owner laws.
+                let me = book.names.get_in(Namespace::Value, "me").unwrap();
+                for owner in principals
+                    .iter()
+                    .copied()
+                    .chain((!timed && !principals.contains(&me)).then_some(me))
+                {
                     let mut bindings = Vec::new();
                     let own: Vec<_> = residences(book, owner, rule.scope).collect();
                     if rule.scope == Sym(0) {
@@ -327,6 +339,16 @@ impl Index {
                     && matches_subject(book, rule.subject, endpoint)
                 {
                     Some(Sym(0))
+                } else if book
+                    .definitions
+                    .get(&rule.subject)
+                    .is_some_and(|definition| definition.sort == Sort::Account)
+                    && book.definitions.get(&endpoint).is_some_and(|definition| {
+                        matches!(definition.sort, Sort::Account | Sort::Asset | Sort::Gauge)
+                    })
+                    && book.contains(rule.subject, endpoint, Day::MIN)
+                {
+                    Some(rule.subject)
                 } else if matches_subject(book, rule.subject, endpoint) {
                     Some(endpoint)
                 } else if matches_subject(book, rule.subject, standing) {

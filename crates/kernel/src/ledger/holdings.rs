@@ -21,6 +21,28 @@ pub struct Holding {
     pub location: Option<Location>,
 }
 impl Holding {
+    pub(super) fn at(book: &Book, position: &Position, balance: Money) -> Self {
+        let place = position.key.place;
+        let definition = match place {
+            Place::Account(account) => book.definitions.get(&account),
+            Place::Claim { .. } => None,
+        };
+        Holding {
+            place,
+            account: place.label(),
+            owner: place.owner(book),
+            quantity: Quantity::new(balance, position.key.unit),
+            kind: if !place.is_claim(book) {
+                HoldingKind::Inventory
+            } else if place.is_debt(book) {
+                HoldingKind::Payable
+            } else {
+                HoldingKind::Receivable
+            },
+            anchor: definition.map(|definition| definition.anchor),
+            location: definition.map(|definition| definition.location),
+        }
+    }
     /// The financial title of a position, including the tab of an obligation.
     pub fn counted_at(self, _book: &Book, _run: &Run) -> crate::recognition::CountedAt {
         self.place
@@ -71,29 +93,11 @@ impl Run {
             .iter()
             .enumerate()
             .map(move |(index, position)| {
-                let place = position.key.place;
-                let definition = match place {
-                    Place::Account(account) => book.definitions.get(&account),
-                    Place::Claim { .. } => None,
-                };
-                Holding {
-                    place,
-                    account: place.label(),
-                    owner: place.owner(book),
-                    quantity: Quantity::new(
-                        day.map_or(position.balance, |day| self.histories.at(index, day)),
-                        position.key.unit,
-                    ),
-                    kind: if !place.is_claim(book) {
-                        HoldingKind::Inventory
-                    } else if place.is_debt(book) {
-                        HoldingKind::Payable
-                    } else {
-                        HoldingKind::Receivable
-                    },
-                    anchor: definition.map(|definition| definition.anchor),
-                    location: definition.map(|definition| definition.location),
-                }
+                Holding::at(
+                    book,
+                    position,
+                    day.map_or(position.balance, |day| self.histories.at(index, day)),
+                )
             })
     }
 }

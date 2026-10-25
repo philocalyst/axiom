@@ -1,0 +1,16 @@
+base USD
+account checking
+  law leaving
+    on out
+    count checking.balance as out-source
+    count savings.balance as out-target
+    count checking.basis as out-basis
+  law arriving
+    on in
+    count checking.balance as in-source
+    count savings.balance as in-target
+account savings
+opening 2026-01-01
+  checking 100 USD
+  savings 50 USD
+2026-01-02 checking -> savings 20 USD

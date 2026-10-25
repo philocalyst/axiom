@@ -1,0 +1,11 @@
+# Inventory reads at their causal phase
+
+Outgoing laws read physical balances and basis before the atomic movement. Their claims remain at the actual creation or settlement phase. A compact mark identifies the relevant range of existing undo records; a borrowed view resolves each first old position and parcel value through those records. It does not retain another financial inventory. Incoming and ordinary contexts read current state.
+
+Law occasions carry their watched account or obligation place, or their purpose focus. This preserves claim identity, exact owner, parent-account watches and distinct invocations for distinct places. Purpose-flow `self` is the moving owner before household aggregation. Guards, checks and effects share the same physical read phase. A shared context constructor replaces repeated initialization.
+
+Root integration passed all 768 workspace/all-target tests and strict Clippy. The paired audit ran both actual CLIs on 78 identical sources for Me and Jordan: all 144 accepted owner-scoped tally maps match. The remaining twelve owner cases use six global `on flow` sources rejected by the reference; the rewrite's existing extension remains tested separately. Comparisons normalize exact decimal tally values across different report schemas and do not claim complete table equality.
+
+Controls include atomic two-ended transfers, tracked HIFO basis, current unpaid claims with before-movement cash, physical guards and checks, implicit versus explicit claim tabs, project owner bindings and internal asset-versus-debt filtering. The guard audit retains rejected bare and dynamically typed spellings alongside the accepted explicit currency conversion. Source and commands are preserved rather than silently changing oracle inputs.
+
+This integration adds 496 physical production source lines, including the borrowed view and shared occasion/context logic. Allocation and optimized-layout measurements are a separate scoped review; no whole-program performance claim is made. Historical captured locals and temporal watches remain a subsequent integration. The [source proof](read-frames-proof.tar.gz) contains source snapshots, the patch, hashes, raw comparisons and validation logs.

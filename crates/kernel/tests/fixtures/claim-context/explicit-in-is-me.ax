@@ -1,0 +1,16 @@
+use std
+base USD
+entity me : person
+  books accrual
+entity invoice-party
+account checking
+account owed : receivable
+account payable-tab : payable
+purpose audit-purpose : income
+  law inspect
+    on flow
+    when to is me
+    count 1 USD as observed
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 invoice-party -> owed 100 USD #audit-purpose ^bill

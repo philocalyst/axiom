@@ -192,6 +192,18 @@ pub enum Fact {
     WrittenOff(usize),
 }
 impl Fact {
+    /// Actual endpoints; writing off a claim does not move it between places.
+    pub(crate) fn places(self, run: &crate::Run) -> Option<(CountedAt, CountedAt)> {
+        match self {
+            Self::Posted(id) => {
+                let post = &run.postings[id.0];
+                Some((post.from, post.to))
+            }
+            Self::Claim(id) => Some(run.claims[id.0].source_ends(run)),
+            Self::WrittenOff(_) => None,
+        }
+    }
+
     pub(crate) fn has_purpose(self, book: &crate::Book, run: &crate::Run) -> bool {
         match self {
             Self::Posted(id) => {
@@ -672,6 +684,23 @@ impl CountedAt {
         match self {
             Self::Account(account) => book.owned(account),
             Self::Claim { .. } => true,
+        }
+    }
+    /// Entity law boundaries contain asset places, never their debts or the
+    /// outside world. Place subjects retain their ordinary account hierarchy.
+    pub(crate) fn within_subject(self, book: &crate::Book, subject: crate::Sym, day: Day) -> bool {
+        let entity = book
+            .definitions
+            .get(&subject)
+            .is_some_and(|definition| definition.sort == crate::Sort::Entity);
+        match self {
+            Self::Account(account) => {
+                (!entity || self.owned(book) && !self.is_debt(book))
+                    && book.contains(subject, account, day)
+            }
+            Self::Claim {
+                owner, incoming, ..
+            } => entity && incoming && book.contains(subject, owner, day),
         }
     }
     pub fn owner(self, book: &crate::Book) -> crate::Sym {
