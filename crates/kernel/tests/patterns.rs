@@ -108,7 +108,7 @@ fn typed_inline_and_nested_code_filters_share_one_model() {
         "account checking : bank\ncode invoice-* on checking\n  on bank\n  known-as code:(\"INV-\" digit+)\n",
     );
     let rule = &b.code_rules[0];
-    assert_eq!(rule.pattern, "invoice-*");
+    assert_eq!(rule.patterns(&b).collect::<Vec<_>>(), ["invoice-*"]);
     assert!(matches!(
         rule.on.as_slice(),
         [CodeScope::Place(_), CodeScope::Kind(_)]
@@ -214,6 +214,7 @@ fn code_filter_whitespace_is_lexical_and_malformed_rules_do_not_silently_widen()
     ));
     for source in [
         "code\n",
+        "code on checking\n",
         "code receipt-*\n  on\n",
         "code receipt-* on , ,\n",
         "code receipt-*\n  mystery 1\n",
@@ -223,6 +224,32 @@ fn code_filter_whitespace_is_lexical_and_malformed_rules_do_not_silently_widen()
             b.diagnostics.iter().any(|d| d.severity == Severity::Error),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn multiple_code_globs_borrow_one_source_span_with_shared_scopes() {
+    for header in [
+        "code rent-* shared-* trip-* loan-* on\tchecking\n  on bank\n",
+        "code rent-* shared-* trip-* loan-*\n  on checking bank\n",
+    ] {
+        let b = book(&format!("account checking : bank\n{header}"));
+        let rule = &b.code_rules[0];
+        assert_eq!(
+            rule.patterns(&b).collect::<Vec<_>>(),
+            ["rent-*", "shared-*", "trip-*", "loan-*"]
+        );
+        assert!(matches!(
+            rule.on.as_slice(),
+            [CodeScope::Place(_), CodeScope::Kind(_)]
+        ));
+        let source = b.sources[rule.location.file as usize].text();
+        let mut end = rule.location.span.start as usize;
+        for pattern in rule.patterns(&b) {
+            let offset = source[end..].find(pattern).unwrap() + end;
+            assert_eq!(pattern.as_ptr(), source[offset..].as_ptr());
+            end = offset + pattern.len();
+        }
     }
 }
 

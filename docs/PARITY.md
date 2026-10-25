@@ -18,7 +18,7 @@ The rewrite now builds from the repository root. CLI, LSP, pure imports and brow
 
 ## Actual reference observations
 
-At 2026-12-31, seven of the 17 unchanged example projects check cleanly in the current rewrite and seven in the reference; six are shared. The rewrite additionally solves the household ATM amount through its settlement/inference transition. The reference-clean shared-book example currently fails on headers containing several code globs. This is a grammar gap, not a financial discrepancy to normalize away.
+At 2026-12-31, eight of the 17 unchanged example projects check cleanly in the current rewrite and seven in the reference; all seven reference-clean projects are shared. The rewrite additionally solves the household ATM amount through its settlement/inference transition. Multi-glob code headers borrow their complete authored source span; the unchanged shared-book example checks cleanly.
 
 ```sh
 python3 scripts/audit-parity.py /path/to/reference --binary target/release/axiom

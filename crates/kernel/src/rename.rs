@@ -840,7 +840,7 @@ fn validate(
                 }
                 _ => false,
             });
-        if !scopes || old.pattern != new.pattern || old.known_as != new.known_as {
+        if !scopes || !old.patterns(book).eq(new.patterns(next)) || old.known_as != new.known_as {
             return Err(RenameError("rename changes a code pattern or scope"));
         }
     }

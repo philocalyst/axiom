@@ -4,7 +4,7 @@ The financial-place integration was checked on 2026-10-25 with Rust 1.99.1, Node
 
 | Check | Executed result |
 |---|---|
-| Workspace and all targets | 721 tests passed, no failures |
+| Workspace and all targets | 722 tests passed, no failures |
 | Serial kernel | 599 tests passed, no failures |
 | Strict workspace/all-target Clippy | Passed |
 | Rust and browser formatting | Passed |
@@ -16,7 +16,7 @@ The financial-place integration was checked on 2026-10-25 with Rust 1.99.1, Node
 
 The native suite includes real local Git operations and child/embedded LSP transports. Financial controls cover typed obligation places, shared parcel relief, source carriage, direct motion identity, exact exchange returns, claim restoration, unavailable-price quantity retention and genuine transactional faults. The budget integration tests distinguish retained shortfalls from rollback, and independently verify that incremental readers do not count a claim's issuance and posting twice.
 
-The unchanged reference-example audit currently has seven clean projects in each engine, with six shared. The rewrite additionally resolves the household ATM unknown; the shared-book example exposes unsupported multi-glob code headers. Equal check counts are not output parity. The reference itself rejects several exploratory books. [PARITY.md](PARITY.md) distinguishes these gaps and deliberate corrections.
+The unchanged reference-example audit currently has eight clean projects in the rewrite and seven in the reference, with all seven reference-clean projects shared. The rewrite additionally resolves the household ATM unknown; multi-glob headers in the shared-book example now parse correctly. Equal check counts are not output parity. The reference itself rejects several exploratory books. [PARITY.md](PARITY.md) distinguishes these gaps and deliberate corrections.
 
 ## Reproduce
 

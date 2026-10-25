@@ -996,10 +996,16 @@ pub enum CodeScope {
 }
 #[derive(Clone, Debug)]
 pub struct CodeRule {
-    pub pattern: String,
     pub known_as: Vec<crate::pattern::PatternId>,
     pub on: Vec<CodeScope>,
+    /// The complete authored glob list; its words borrow the source owner.
     pub location: Location,
+}
+impl CodeRule {
+    pub fn patterns<'a>(&self, book: &'a Book) -> std::str::SplitWhitespace<'a> {
+        book.sources[self.location.file as usize].text()[self.location.span.range()]
+            .split_whitespace()
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]

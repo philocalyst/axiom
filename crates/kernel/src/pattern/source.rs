@@ -441,24 +441,24 @@ pub(crate) fn compile(book: &mut Book, docs: &[Document<'_>], active: &[bool]) {
                             "code accepts on and known-as declarations",
                         ));
                     }
-                    let pattern_end = header.find(char::is_whitespace).unwrap_or(header.len());
-                    let pattern = &header[..pattern_end];
-                    let mut on = Vec::new();
-                    let mut filters = Vec::new();
-                    let scopes = header[pattern_end..].trim_start();
-                    if let Some(scopes) = scopes
-                        .strip_prefix("on")
-                        .filter(|s| s.starts_with(char::is_whitespace))
-                    {
-                        let scopes = scopes.trim_start();
-                        let offset = header.len() - scopes.len();
-                        filters.push((scopes, here.span.start as usize + offset));
-                    } else if !scopes.is_empty() {
+                    let scope = words.iter().skip(1).find(|word| word.text == "on");
+                    let pattern_end = scope.map_or(header.len(), |word| {
+                        word.span.start as usize - here.span.start as usize
+                    });
+                    let patterns = header[..pattern_end].trim_end();
+                    if patterns.is_empty() {
                         book.diagnostics.push(Diagnostic::error(
                             Code::Syntax,
                             here,
-                            "expected `on` and code scopes",
+                            "code needs at least one pattern before its scopes",
                         ));
+                        continue;
+                    }
+                    let mut on = Vec::new();
+                    let mut filters = Vec::new();
+                    if let Some(scope) = scope {
+                        let offset = scope.span.end as usize - here.span.start as usize;
+                        filters.push((&header[offset..], scope.span.end as usize));
                     }
                     for child in doc
                         .children(node)
@@ -556,14 +556,13 @@ pub(crate) fn compile(book: &mut Book, docs: &[Document<'_>], active: &[bool]) {
                     }
                     let known_as = known(book, doc, node, file);
                     book.code_rules.push(CodeRule {
-                        pattern: pattern.into(),
                         known_as,
                         on,
                         location: Location {
                             file,
                             span: Span::new(
                                 here.span.start as usize,
-                                here.span.start as usize + pattern.len(),
+                                here.span.start as usize + patterns.len(),
                             ),
                         },
                     });
