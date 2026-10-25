@@ -2,6 +2,55 @@ use axiom::{project, sync};
 use axiom_kernel::{Snapshot, Source};
 use git2::{Repository, Signature};
 #[test]
+fn cli_forecast_returns_error_status_for_printed_future_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axiom.ax");
+    std::fs::write(
+        &path,
+        "base USD
+account checking
+entity insurer
+purpose premium : spending
+  law cap
+    on flow
+    require value(total(month), USD) <= 100 USD
+opening 2026-01-01
+  checking 1000 USD
+2026-01-05 checking -> insurer 180 USD #premium for 2026-02
+",
+    )
+    .unwrap();
+    for (until, expected) in [("2026-01-31", 0), ("2026-02-28", 1)] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_axiom"))
+            .arg("--project")
+            .arg(&path)
+            .args([
+                "--today",
+                "2026-01-31",
+                "--json",
+                "forecast",
+                "--until",
+                until,
+                "--paths",
+                "1",
+                "--no-infer",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected));
+        assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            result["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["severity"] == "error"),
+            expected == 1,
+        );
+    }
+}
+#[test]
 fn cli_format_checks_and_writes_the_shared_layout_idempotently() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("axiom.ax");

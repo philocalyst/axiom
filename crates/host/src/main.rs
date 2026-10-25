@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use axiom::{project, sync};
 use axiom_kernel::{
-    Day, Severity, Snapshot,
+    Day, Diagnostic, Severity, Snapshot,
     forecast::{Spec, forecast},
     query::{Cell, Query, Table, View},
 };
@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use std::{
     io::{self, IsTerminal},
     path::PathBuf,
+    process::ExitCode,
     sync::atomic::AtomicBool,
 };
 #[derive(Parser)]
@@ -125,13 +126,26 @@ enum Command {
     },
     Lsp,
 }
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("{error:#}");
-        std::process::exit(2);
+fn main() -> ExitCode {
+    match run() {
+        Ok(status) => status,
+        Err(error) => {
+            eprintln!("{error:#}");
+            ExitCode::from(2)
+        }
     }
 }
-fn run() -> Result<()> {
+fn diagnostic_status<'a>(diagnostics: impl IntoIterator<Item = &'a Diagnostic>) -> ExitCode {
+    if diagnostics
+        .into_iter()
+        .any(|d| d.severity == Severity::Error)
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     let today = cli.today.unwrap_or_else(|| {
         Day::from_epoch_days(
@@ -144,7 +158,7 @@ fn run() -> Result<()> {
         .unwrap_or(Day::MAX)
     });
     if matches!(cli.command, Command::Lsp) {
-        return axiom::lsp::serve(&cli.project, today);
+        return axiom::lsp::serve(&cli.project, today).map(|()| ExitCode::SUCCESS);
     }
     if let Command::Sync { apply, push } = cli.command {
         let state = if apply {
@@ -153,7 +167,7 @@ fn run() -> Result<()> {
             sync::status(&cli.project)?
         };
         println!("{}", serde_json::to_string_pretty(&state)?);
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let sources = project::load(&cli.project)?;
     if let Command::Fmt { check } = cli.command {
@@ -174,7 +188,7 @@ fn run() -> Result<()> {
         if check && changed > 0 {
             bail!("{changed} files need formatting");
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let snapshot = Snapshot::new(sources, today);
     if let Command::Import {
@@ -236,7 +250,7 @@ fn run() -> Result<()> {
                 result.added, result.duplicates
             );
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     if let Command::Forecast {
         until,
@@ -258,7 +272,7 @@ fn run() -> Result<()> {
             &AtomicBool::new(false),
         );
         println!("{}", serde_json::to_string_pretty(&result)?);
-        return Ok(());
+        return Ok(diagnostic_status(&result.diagnostics));
     }
     let mut query = Query {
         owner: cli.owner,
@@ -381,15 +395,9 @@ fn run() -> Result<()> {
         );
         project::render_diagnostics(&snapshot, &table.diagnostics, io::stderr().is_terminal());
     }
-    if snapshot.run().has_errors()
-        || table
-            .diagnostics
-            .iter()
-            .any(|d| d.severity == Severity::Error)
-    {
-        std::process::exit(1);
-    }
-    Ok(())
+    Ok(diagnostic_status(
+        snapshot.run().diagnostics.iter().chain(&table.diagnostics),
+    ))
 }
 fn print_table(table: &Table<'_>) {
     println!("{}", table.title);

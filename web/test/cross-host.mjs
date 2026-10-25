@@ -10,6 +10,7 @@ const binary = process.env.AXIOM_NATIVE_BIN || fileURLToPath(new URL('target/rel
 let project = fileURLToPath(new URL('examples/household.ax', root));
 let at = '2026-03-31';
 let tables = 0;
+let workflows = 0;
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
 let ledger = new Ledger(at);
 try {
@@ -147,8 +148,77 @@ try {
       `${fixture}: expected loan program`,
     );
   }
+  for (const [fixture, date, until] of [
+    ['available-tax', '2026-12-31', '2027-04-15'],
+    ['forecast-category-order', '2026-04-01', '2026-05-31'],
+    ['future-checks/unknown-covered-motion', '2026-01-31', '2026-02-28'],
+    ['watch-subscriptions/captured-switch-property/axiom', '2026-01-02', '2026-04-30'],
+  ]) {
+    project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
+    at = date;
+    const source = {
+      path: `${fixture.split('/').at(-1)}.ax`,
+      text: await readFile(project, 'utf8'),
+    };
+    const expectedForecast = native('forecast', '--until', until, '--paths', '7', '--seed', '42');
+    const expected = new Map(
+      ['available', 'balance', 'tax', 'register'].map((view) => [view, native(view)]),
+    );
+    for (const first of ['available', 'forecast', 'balance']) {
+      ledger.free();
+      ledger = new Ledger(at);
+      ledger.load(JSON.stringify([source]));
+      const forecast = () =>
+        JSON.parse(
+          ledger.forecast(
+            JSON.stringify({ until: dayNumber(until), paths: 7, seed: 42, infer: true }),
+          ),
+        );
+      if (first === 'forecast') assert.deepEqual(forecast(), expectedForecast, fixture);
+      else {
+        assert.deepEqual(
+          JSON.parse(ledger.query(JSON.stringify({ view: first }))),
+          expected.get(first),
+          fixture,
+        );
+      }
+      for (const [view, table] of expected) {
+        assert.deepEqual(
+          JSON.parse(ledger.query(JSON.stringify({ view }))),
+          table,
+          `${fixture}: ${first} then ${view}`,
+        );
+        tables += 1;
+      }
+      assert.deepEqual(forecast(), expectedForecast, `${fixture}: ${first} then forecast`);
+      workflows += 1;
+    }
+  }
+  project = fileURLToPath(new URL('crates/kernel/tests/fixtures/forecast-category-order.ax', root));
+  at = '2026-04-01';
+  ledger.free();
+  ledger = new Ledger(at);
+  ledger.load(
+    JSON.stringify([{ path: 'forecast-category-order.ax', text: await readFile(project, 'utf8') }]),
+  );
+  const seeded = [];
+  for (const seed of ['9007199254740993', '9007199254740994']) {
+    // Pass JSON text directly: a JavaScript Number cannot represent the first seed.
+    const actual = JSON.parse(
+      ledger.forecast(
+        `{"until":${dayNumber('2026-05-31')},"paths":32,"seed":${seed},"infer":true}`,
+      ),
+    );
+    assert.deepEqual(
+      actual,
+      native('forecast', '--until', '2026-05-31', '--paths', '32', '--seed', seed),
+      `full-width seed ${seed}`,
+    );
+    seeded.push(actual.bands);
+  }
+  assert.notDeepEqual(seeded[0], seeded[1], 'distinct u64 seeds retain their low bits');
   console.log(
-    `Native/WASM parity passed: ${tables} complete query tables, 17 varying paths, 4096 identical paths and four expected loan programs.`,
+    `Native/WASM parity passed: ${tables} complete query tables, 17 varying paths, 4096 identical paths, four expected loan programs, ${workflows} query-order workflows and two full-width seeds.`,
   );
 } finally {
   ledger.free();

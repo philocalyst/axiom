@@ -164,7 +164,7 @@ test('financial preview returns both snapshots without applying a draft', () => 
   ledger.free();
 });
 
-test('forecast sampling preserves a full seed with three observed amounts', async () => {
+test('daily observations do not become a calendar spending habit', async () => {
   const ledger = new Ledger('2026-01-03');
   try {
     ledger.load(
@@ -182,13 +182,12 @@ test('forecast sampling preserves a full seed with three observed amounts', asyn
     const result = JSON.parse(ledger.forecast(JSON.stringify({ until, paths: 32, seed: 19 })));
     assert.deepEqual(result.diagnostics, []);
     assert.equal(result.paths, 32);
-    assert.equal(result.bands.length, 1);
-    const { low, median, high, mean } = result.bands[0];
-    // Ten paths end at 89, 13 at 91 and 9 at 92: the exact weighted mean is 90.65625.
-    assert.deepEqual(
-      { low, median, high, mean },
-      { low: '89', median: '91', high: '92', mean: 90.65625 },
-    );
+    assert.equal(result.bands.length, 2);
+    for (const { low, median, high, committed, worth, mean } of result.bands)
+      assert.deepEqual(
+        { low, median, high, committed, worth, mean },
+        { low: '93', median: '93', high: '93', committed: '93', worth: '93', mean: 93 },
+      );
   } finally {
     ledger.free();
   }

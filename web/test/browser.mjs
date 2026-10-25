@@ -25,7 +25,12 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(address);
   await page.locator('#notice').filter({ hasText: 'Example book' }).waitFor({ timeout: 30000 });
-  assert.equal(await page.locator('#results tbody tr').count(), 2);
+  assert.deepEqual(await page.locator('#results tbody tr td:first-child').allTextContents(), [
+    'checking',
+    'savings',
+    'Money in hand',
+    'Available to spend',
+  ]);
   await page.getByRole('button', { name: 'Edit source', exact: true }).click();
   await page.locator('#editor').waitFor({ state: 'visible' });
   const source = await page.locator('#source').inputValue();
@@ -49,7 +54,7 @@ try {
     (day) => document.querySelector('#source').value.endsWith(`${day} checking -> market 1 USD\n`),
     today,
   );
-  assert.equal(await page.locator('#results tbody tr').count(), 2);
+  assert.equal(await page.locator('#results tbody tr').count(), 4);
   await page.locator('#consequences').waitFor({ state: 'visible' });
   const currentBalances = await page.locator('#current-balance tbody').innerText();
   const draftBalances = await page.locator('#draft-balance tbody').innerText();
@@ -77,9 +82,10 @@ try {
   await page.locator('#recognition').selectOption('accrual-rounded');
   assert.ok((await page.locator('#results tbody tr').count()) > 0);
   await page.locator('#views button[data-view=forecast]').click();
-  await page.locator('#paths').fill('4');
+  await page.locator('#paths').fill('8');
   await page.getByRole('button', { name: 'Project', exact: true }).click();
-  await page.locator('#notice').filter({ hasText: '4 simulated paths' }).waitFor();
+  await page.locator('#forecast-dialog').waitFor({ state: 'hidden' });
+  assert.match(await page.locator('#notice').textContent(), /8 simulated paths/);
   assert.ok((await page.locator('#results tbody tr').count()) > 0);
   assert.equal(await page.locator('#views button.active').textContent(), 'Horizon');
   await checkStatementImport(page);
