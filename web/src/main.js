@@ -266,7 +266,8 @@ $('#later').onclick = action(async () => {
   await refresh();
 });
 $('#today').onchange = action(async () => {
-  await load(JSON.parse(await call('sources')));
+  await call('set_date', $('#today').value);
+  await refresh();
 });
 $('#filter').oninput = () => {
   clearTimeout(editTimer);

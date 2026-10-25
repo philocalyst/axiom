@@ -12,21 +12,25 @@ use std::{
 };
 
 #[derive(Debug)]
-pub struct Snapshot {
+struct CompiledProgram {
     book: Book,
-    at: Day,
     revision: String,
+}
+#[derive(Debug)]
+pub struct Snapshot {
+    program: Arc<CompiledProgram>,
+    at: Day,
     run: OnceLock<crate::ledger::CachedExecution>,
 }
 impl Snapshot {
-    pub const fn book(&self) -> &Book {
-        &self.book
+    pub fn book(&self) -> &Book {
+        &self.program.book
     }
     pub const fn at(&self) -> Day {
         self.at
     }
     pub fn revision(&self) -> &str {
-        &self.revision
+        &self.program.revision
     }
     pub fn new(sources: Vec<Source>, at: Day) -> Self {
         let book = compile(sources);
@@ -45,15 +49,22 @@ impl Snapshot {
     pub(crate) fn from_book(book: Book, at: Day) -> Self {
         let revision = book.revision();
         Self {
-            book,
+            program: Arc::new(CompiledProgram { book, revision }),
             at,
-            revision,
+            run: OnceLock::new(),
+        }
+    }
+    /// A new dated view of the same source revision, with its own execution cache.
+    pub fn on(&self, at: Day) -> Self {
+        Self {
+            program: Arc::clone(&self.program),
+            at,
             run: OnceLock::new(),
         }
     }
     pub fn run(&self) -> &Run {
         self.run
-            .get_or_init(|| crate::ledger::CachedExecution::minimal(evaluate(&self.book, self.at)))
+            .get_or_init(|| crate::ledger::CachedExecution::minimal(evaluate(self.book(), self.at)))
             .run()
     }
     pub fn try_run(
@@ -69,7 +80,7 @@ impl Snapshot {
     ) -> Result<&Run, axiom_syntax::Cancelled> {
         control.checkpoint()?;
         if self.run.get().is_none() {
-            let run = crate::ledger::evaluate_controlled(&self.book, self.at, control)?;
+            let run = crate::ledger::evaluate_controlled(self.book(), self.at, control)?;
             control.checkpoint()?;
             let _ = self.run.set(crate::ledger::CachedExecution::minimal(run));
         }
@@ -83,8 +94,12 @@ impl Snapshot {
     ) -> Result<(), axiom_syntax::Cancelled> {
         control.checkpoint()?;
         if self.run.get().is_none() {
-            let completed =
-                crate::ledger::Completed::controlled(&self.book, self.at, &self.revision, control)?;
+            let completed = crate::ledger::Completed::controlled(
+                self.book(),
+                self.at,
+                self.revision(),
+                control,
+            )?;
             control.checkpoint()?;
             let _ = self
                 .run
@@ -101,8 +116,8 @@ impl Snapshot {
     ) -> crate::ledger::Continuation<'_> {
         if let Some(completed) = self.run.get() {
             return completed.continuation(
-                &self.book,
-                &self.revision,
+                self.book(),
+                self.revision(),
                 start,
                 at,
                 additional,
@@ -110,10 +125,10 @@ impl Snapshot {
             );
         }
         if closed {
-            crate::ledger::Continuation::new(&self.book, start, at, additional)
+            crate::ledger::Continuation::new(self.book(), start, at, additional)
         } else {
             crate::ledger::Continuation::capture(
-                crate::ledger::Selection::all(&self.book),
+                crate::ledger::Selection::all(self.book()),
                 start,
                 at,
                 additional,
@@ -125,7 +140,7 @@ impl Snapshot {
         crate::query::query(self, query)
     }
     pub fn preview(&self, path: &str, text: &str) -> Self {
-        let mut sources = self.book.sources.clone();
+        let mut sources = self.book().sources.clone();
         let name = path.to_string();
         sources.retain(|s| s.path() != name);
         sources.push(Source::new(name, text));
@@ -164,6 +179,19 @@ impl Session {
     pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&self.current)
     }
+    /// Change the financial date without changing source revision or editor history.
+    pub fn set_date(&mut self, at: Day) {
+        if at != self.current.at {
+            self.current = Arc::new(self.current.on(at));
+        }
+    }
+    fn dated(&self, snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
+        if snapshot.at == self.current.at {
+            snapshot
+        } else {
+            Arc::new(snapshot.on(self.current.at))
+        }
+    }
     /// File edits use UTF-8 byte coordinates and an optimistic revision check.
     /// Every file is validated before the new snapshot becomes visible.
     pub fn apply(&mut self, expected: &str, edits: &[FileEdit]) -> Result<Change, EditError> {
@@ -172,7 +200,7 @@ impl Session {
         for edit in edits {
             files.entry(edit.file).or_default().push(edit.edit.clone());
         }
-        let mut sources = self.current.book.sources.clone();
+        let mut sources = self.current.book().sources.clone();
         for (file, edits) in files {
             let source = sources
                 .get_mut(file as usize)
@@ -182,7 +210,7 @@ impl Session {
         }
         let next = Snapshot::new(sources, self.current.at);
         if next
-            .book
+            .book()
             .diagnostics
             .iter()
             .any(|d| d.code == Code::Syntax && d.severity == Severity::Error)
@@ -192,10 +220,10 @@ impl Session {
         Ok(self.install(next))
     }
     fn check_revision(&self, expected: &str) -> Result<(), EditError> {
-        if expected != self.current.revision {
+        if expected != self.current.revision() {
             return Err(EditError::Stale {
                 expected: expected.into(),
-                actual: self.current.revision.clone(),
+                actual: self.current.revision().to_owned(),
             });
         }
         Ok(())
@@ -214,7 +242,7 @@ impl Session {
     /// Editors may keep incomplete buffers; immutable readers can retain the old
     /// snapshot while the replacement is parsed and compiled.
     pub fn replace(&mut self, path: &str, text: impl Into<Arc<str>>) -> Change {
-        let mut sources = self.current.book.sources.clone();
+        let mut sources = self.current.book().sources.clone();
         let text = text.into();
         if let Some(source) = sources.iter_mut().find(|s| s.path() == path) {
             source.set_text(text);
@@ -226,7 +254,7 @@ impl Session {
     /// The LSP client owns undo. Replacing editor buffers retains no history
     /// and does not build anchor remaps that the protocol never consumes.
     pub fn replace_buffer(&mut self, path: &str, text: impl Into<Arc<str>>) {
-        let mut sources = self.current.book.sources.clone();
+        let mut sources = self.current.book().sources.clone();
         let text = text.into();
         if let Some(source) = sources.iter_mut().find(|s| s.path() == path) {
             source.set_text(text);
@@ -237,21 +265,21 @@ impl Session {
     }
     pub fn reload(&mut self, mut sources: Vec<Source>) {
         for source in &mut sources {
-            source.reuse_from(&self.current.book.sources);
+            source.reuse_from(&self.current.book().sources);
         }
         self.current = Arc::new(Snapshot::new(sources, self.current.at));
         self.undo.clear();
         self.redo.clear();
     }
     fn install(&mut self, next: Snapshot) -> Change {
-        let anchors: BTreeSet<_> = next.book.events.iter().map(|e| e.anchor).collect();
+        let anchors: BTreeSet<_> = next.book().events.iter().map(|e| e.anchor).collect();
         let mut unique = BTreeMap::new();
-        for event in &next.book.events {
+        for event in &next.book().events {
             let key = (
-                next.book.sources[event.location.file as usize].path(),
+                next.book().sources[event.location.file as usize].path(),
                 event.day,
                 event.action,
-                next.book.text(event.from),
+                next.book().text(event.from),
             );
             unique
                 .entry(key)
@@ -260,7 +288,7 @@ impl Session {
         }
         let remap = self
             .current
-            .book
+            .book()
             .events
             .iter()
             .filter_map(|old| {
@@ -268,10 +296,10 @@ impl Session {
                     return Some((old.anchor, old.anchor));
                 }
                 let key = (
-                    self.current.book.sources[old.location.file as usize].path(),
+                    self.current.book().sources[old.location.file as usize].path(),
                     old.day,
                     old.action,
-                    self.current.book.text(old.from),
+                    self.current.book().text(old.from),
                 );
                 unique
                     .get(&key)
@@ -281,8 +309,8 @@ impl Session {
             })
             .collect();
         let change = Change {
-            before: self.current.revision.clone(),
-            after: next.revision.clone(),
+            before: self.current.revision().to_owned(),
+            after: next.revision().to_owned(),
             remap,
         };
         self.undo.push_back(Arc::clone(&self.current));
@@ -295,6 +323,7 @@ impl Session {
     }
     pub fn undo(&mut self) -> bool {
         if let Some(previous) = self.undo.pop_back() {
+            let previous = self.dated(previous);
             self.redo
                 .push_back(std::mem::replace(&mut self.current, previous));
             true
@@ -304,6 +333,7 @@ impl Session {
     }
     pub fn redo(&mut self) -> bool {
         if let Some(next) = self.redo.pop_back() {
+            let next = self.dated(next);
             self.undo
                 .push_back(std::mem::replace(&mut self.current, next));
             true
@@ -357,13 +387,7 @@ mod lots_ordering_tests {
                 event.acquired = Some(acquired);
                 event.anchor = shared;
             }
-            let revision = book.revision();
-            let snapshot = Snapshot {
-                book,
-                at: "2026-01-31".parse().unwrap(),
-                revision,
-                run: OnceLock::new(),
-            };
+            let snapshot = Snapshot::from_book(book, "2026-01-31".parse().unwrap());
             assert!(
                 !snapshot.run().has_errors(),
                 "{:?}",

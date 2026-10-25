@@ -1,0 +1,13 @@
+base USD
+entity merchant
+account checking
+  ceiling 200 USD
+  law cap
+    on out
+    count 1 USD as once
+    warn value(total(out, month), USD) <= self.ceiling
+opening 2026-01-01
+  checking 1000 USD
+2026-01-05 checking -> merchant 180 USD for 2026-02
+2026-02-15 checking now ceiling 100 USD
+2026-03-01 checking -> merchant 20 USD

@@ -327,3 +327,47 @@ test('temporal budgets retain legal ownership and restore dated allowances', asy
     ledger.free();
   }
 });
+
+test('date views preserve source revision and edit history through dated properties and future checks', async () => {
+  const ledger = new Ledger('2026-01-31');
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/date-views.ax', import.meta.url),
+    'utf8',
+  );
+  const balances = () =>
+    JSON.parse(ledger.query(JSON.stringify({ view: 'balance' })))
+      .cells.filter((c) => c.type === 'amount')
+      .map((c) => c.value.value);
+  const warnings = () =>
+    JSON.parse(ledger.diagnostics()).filter((d) => d.code === 'law' && d.severity === 'warning')
+      .length;
+  try {
+    const original = ledger.load(JSON.stringify([{ path: 'date.ax', text }]));
+    assert.deepEqual(balances(), ['820']);
+    assert.equal(warnings(), 0);
+    ledger.set_date('2026-02-15');
+    assert.equal(ledger.revision(), original);
+    assert.equal(warnings(), 1);
+    assert.deepEqual(JSON.parse(ledger.sources()), [{ path: 'date.ax', text }]);
+    const edited = ledger.replace('date.ax', text.replace('merchant 20 USD', 'merchant 40 USD'));
+    ledger.set_date('2026-03-02');
+    assert.equal(ledger.revision(), edited);
+    assert.deepEqual(balances(), ['780']);
+    assert.equal(ledger.undo(), true);
+    assert.equal(ledger.revision(), original);
+    assert.deepEqual(balances(), ['800']);
+    ledger.set_date('2026-02-15');
+    assert.equal(ledger.redo(), true);
+    assert.equal(ledger.revision(), edited);
+    assert.equal(warnings(), 1);
+    ledger.set_date('2026-03-02');
+    assert.deepEqual(balances(), ['780']);
+    assert.throws(() => ledger.set_date('not-a-date'));
+    assert.equal(ledger.revision(), edited);
+    assert.deepEqual(balances(), ['780']);
+    ledger.load(JSON.stringify([{ path: 'date.ax', text }]));
+    assert.deepEqual(balances(), ['800'], 'load keeps the current book date');
+  } finally {
+    ledger.free();
+  }
+});

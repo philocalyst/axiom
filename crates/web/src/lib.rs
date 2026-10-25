@@ -1,6 +1,6 @@
 //! Small JSON boundary: money is serialized as decimal text, never JS Number.
 use axiom_kernel::{
-    Day, FileEdit, Session, Source,
+    FileEdit, Session, Source,
     forecast::{Spec, forecast},
     query::Query,
 };
@@ -9,7 +9,6 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct Ledger {
     session: Session,
-    at: Day,
 }
 fn error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
@@ -21,12 +20,16 @@ impl Ledger {
         let at = today.parse().map_err(error)?;
         Ok(Self {
             session: Session::new(Vec::new(), at),
-            at,
         })
+    }
+    /// Change the book date while preserving source and editor history.
+    pub fn set_date(&mut self, today: &str) -> Result<(), JsValue> {
+        self.session.set_date(today.parse().map_err(error)?);
+        Ok(())
     }
     pub fn load(&mut self, sources: &str) -> Result<String, JsValue> {
         let sources: Vec<Source> = serde_json::from_str(sources).map_err(error)?;
-        self.session = Session::new(sources, self.at);
+        self.session = Session::new(sources, self.session.snapshot().at());
         Ok(self.session.snapshot().revision().to_owned())
     }
     pub fn replace(&mut self, path: &str, text: &str) -> String {
