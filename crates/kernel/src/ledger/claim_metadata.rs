@@ -65,7 +65,10 @@ impl Claim {
                     _ => None,
                 };
             }
-            SourceRef::Plain | SourceRef::Posting(_) => return None,
+            SourceRef::Plain
+            | SourceRef::Posting(_)
+            | SourceRef::Part(_)
+            | SourceRef::PartWithoutLocalCodes(_) => return None,
         };
         match book.source_site(site)? {
             SourceSite::Event(event) => {

@@ -4,8 +4,8 @@ use crate::{
     journal::Journal,
     model::*,
     provenance::{
-        RuleStepId, SourceCodes, SourceInstance, SourceInstanceId, SourceRef, SourceSite,
-        SourceSiteId, SourceTemplate, SourceUse,
+        RuleStepId, SourceCodes, SourceInstance, SourceInstanceId, SourceLeafId, SourceRef,
+        SourceSite, SourceSiteId, SourceTemplate, SourceUse,
     },
     scalar::{Day, Money, Quantity},
 };
@@ -69,6 +69,8 @@ mod realization;
 mod reconciliation;
 #[cfg(test)]
 mod selection_tests;
+#[cfg(test)]
+mod source_leaf_tests;
 #[cfg(test)]
 mod source_proof;
 mod transition;
@@ -1335,9 +1337,41 @@ impl Run {
         metadata.codes = self.source_codes(book, source);
         Some(metadata)
     }
+    /// The body actually chosen for this invocation, not an emitted-part order.
+    fn source_body(&self, book: &Book, source: &SourceInstance) -> Option<std::ops::Range<usize>> {
+        let body = match book.source_template(source.site?)? {
+            SourceTemplate::Event(event) => book.authored_body(event)?,
+            SourceTemplate::Stream { stream, .. } => book
+                .promises
+                .written(source.anchor)
+                .and_then(|written| written.body)
+                .or(stream.body)?
+                .index() as usize,
+            _ => return None,
+        };
+        Some(book.flows.get(body)?.parts.clone())
+    }
+    /// A checked linear address in (actual invocation, primary part), using
+    /// the immutable Book's existing part arena as the stride. No emitted-part
+    /// ordinal, packed bits, or retained leaf table is involved.
+    fn source_leaf<'a>(
+        &'a self,
+        book: &Book,
+        id: SourceLeafId,
+    ) -> Option<(SourceInstanceId, &'a SourceInstance, usize)> {
+        let group = id.index().checked_div(book.parts.len())?;
+        Some((
+            SourceInstanceId::new(group).ok()?,
+            self.source_instances.get(group)?,
+            id.index() % book.parts.len(),
+        ))
+    }
     pub fn source_day(&self, book: &Book, source: SourceRef) -> Option<Day> {
         match self.plan_source(source)? {
             SourceRef::Instance(id) => Some(self.source_instances.get(id.index())?.day),
+            SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+                Some(self.source_leaf(book, id)?.1.day)
+            }
             SourceRef::Claim(id) => Some(self.claims.get(id.get() as usize - 1)?.source.made),
             SourceRef::Compiled(site) => match book.source_template(site)? {
                 SourceTemplate::Event(event) => Some(event.day),
@@ -1358,6 +1392,9 @@ impl Run {
         let site = match self.plan_source(source)? {
             SourceRef::Compiled(site) => Some(site),
             SourceRef::Instance(id) => self.source_instances.get(id.index())?.site,
+            SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+                book.part_source(self.source_leaf(book, id)?.2)
+            }
             SourceRef::Claim(id) => match self.claims.get(id.get() as usize - 1)?.source.origin {
                 ClaimOrigin::Generated { stream, .. } => book.stream_source(stream),
                 _ => None,
@@ -1380,6 +1417,10 @@ impl Run {
                 .source_instances
                 .get(id.index())
                 .map_or(&[], |source| &source.codes),
+            SourceRef::Part(id) => self
+                .source_leaf(book, id)
+                .map_or(&[], |(_, _, part)| &book.parts[part].codes),
+            SourceRef::PartWithoutLocalCodes(_) => &[],
             SourceRef::Claim(id) => self
                 .claims
                 .get(id.get() as usize - 1)
@@ -1414,6 +1455,19 @@ impl Run {
                     }
                 }
             }
+            SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+                let Some((_, group, part)) = self.source_leaf(book, id) else {
+                    return SourceCodes::default();
+                };
+                SourceCodes {
+                    header: &group.codes,
+                    local: if matches!(source, SourceRef::Part(_)) {
+                        &book.parts[part].codes
+                    } else {
+                        &[]
+                    },
+                }
+            }
             source => SourceCodes {
                 header: self.source_local_codes(book, source),
                 local: &[],
@@ -1421,29 +1475,49 @@ impl Run {
         }
     }
     pub fn source_group(&self, book: &Book, source: SourceRef) -> SourceRef {
-        let Some(source) = self.plan_source(source) else {
-            return SourceRef::Plain;
-        };
-        match source {
-            SourceRef::Compiled(mut site) => {
-                for _ in 0..book.source_sites().len() {
-                    match book.source_site(site) {
-                        Some(SourceSite::Part {
-                            parent: Some(parent),
-                            ..
-                        }) => site = parent,
-                        _ => return SourceRef::Compiled(site),
+        let mut source = source;
+        // Accepted parents are causal. A bounded walk also rejects malformed
+        // externally supplied references without recursive stack growth.
+        for _ in 0..self
+            .source_instances
+            .len()
+            .saturating_add(book.source_sites().len())
+            .saturating_add(2)
+        {
+            let Some(plan) = self.plan_source(source) else {
+                return SourceRef::Plain;
+            };
+            source = match plan {
+                SourceRef::Compiled(site) => match book.source_site(site) {
+                    Some(SourceSite::Part {
+                        parent: Some(parent),
+                        ..
+                    }) => SourceRef::Compiled(parent),
+                    _ => return plan,
+                },
+                SourceRef::Instance(id) => {
+                    let Some(instance) = self.source_instances.get(id.index()) else {
+                        return SourceRef::Plain;
+                    };
+                    if matches!(
+                        instance.site.and_then(|site| book.source_site(site)),
+                        Some(SourceSite::Part { .. })
+                    ) {
+                        instance.parent
+                    } else {
+                        return plan;
                     }
                 }
-                SourceRef::Plain
-            }
-            SourceRef::Instance(id) => self
-                .source_instances
-                .get(id.index())
-                .map_or(SourceRef::Plain, |source| source.group),
-            SourceRef::Claim(_) | SourceRef::Plain => source,
-            SourceRef::Posting(_) => SourceRef::Plain,
+                SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+                    return self
+                        .source_leaf(book, id)
+                        .map_or(SourceRef::Plain, |(group, _, _)| SourceRef::Instance(group));
+                }
+                SourceRef::Claim(_) | SourceRef::Plain => return plan,
+                SourceRef::Posting(_) => return SourceRef::Plain,
+            };
         }
+        SourceRef::Plain
     }
     pub fn claim_codes<'a>(&'a self, book: &'a Book, claim: &Claim) -> SourceCodes<'a> {
         let index = claim.parcel.index();
@@ -2283,14 +2357,14 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         hash.update(&day.0.to_le_bytes());
         let mut anchor = Anchor::default();
         anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-        self.state.run.source_instances.push(SourceInstance {
+        let instance = SourceInstance {
             site: Some(header),
             anchor,
             day,
             parent: SourceRef::Compiled(header),
-            group: SourceRef::Instance(id),
             codes: event.codes.clone(),
-        });
+        };
+        self.state.run.source_instances.push(instance);
         self.state.memory.occurrences.insert((header, day), id);
         Ok(id)
     }
@@ -2320,7 +2394,10 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             _ => None,
         };
         let (site, parent) = match event.source {
-            SourceUse::Instance(_) | SourceUse::Claim(_) => {
+            SourceUse::Instance(_)
+            | SourceUse::Claim(_)
+            | SourceUse::Part(_)
+            | SourceUse::PartWithoutLocalCodes(_) => {
                 return Ok(std::borrow::Cow::Borrowed(event));
             }
             SourceUse::Compiled(site) => (Some(site), SourceRef::Compiled(site)),
@@ -2351,25 +2428,46 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         if compiled {
             return Ok(std::borrow::Cow::Borrowed(event));
         }
+        let anchor = projected.map_or(event.anchor, |(_, _, anchor)| anchor);
+        if let (Some(SourceSite::Part { part, .. }), SourceRef::Instance(group_id)) =
+            (site.and_then(|site| self.book.source_site(site)), parent)
+            && let Some(group) = self.state.run.source_instances.get(group_id.index())
+            && let Some(parts) = self.state.run.source_body(self.book, group)
+        {
+            let anchored = projected.is_some() || {
+                let mut hash = blake3::Hasher::new();
+                hash.update(&group.anchor.0);
+                hash.update(&self.book.parts[part.index()].anchor.0);
+                anchor.0 == hash.finalize().as_bytes()[..16]
+            };
+            if parts.contains(&part.index()) && event.day == group.day && anchored {
+                let leaf = SourceLeafId::part(group_id, part, self.book.parts.len());
+                let source = if event.codes.as_ref() == self.book.parts[part.index()].codes.as_ref()
+                {
+                    leaf.map(SourceUse::Part)
+                } else if event.codes.is_empty() {
+                    leaf.map(SourceUse::PartWithoutLocalCodes)
+                } else {
+                    None
+                };
+                if let Some(source) = source {
+                    let mut resolved = event.clone();
+                    resolved.source = source;
+                    resolved.anchor = anchor;
+                    return Ok(std::borrow::Cow::Owned(resolved));
+                }
+            }
+        }
         let id = SourceInstanceId::new(self.state.run.source_instances.len())
             .map_err(|code| Fault::new(code, "source instance table exceeds compact domain"))?;
-        let group = if matches!(
-            site.and_then(|site| self.book.source_site(site)),
-            Some(SourceSite::Part { .. })
-        ) {
-            self.state.run.source_group(self.book, parent)
-        } else {
-            SourceRef::Instance(id)
-        };
-        let anchor = projected.map_or(event.anchor, |(_, _, anchor)| anchor);
-        self.state.run.source_instances.push(SourceInstance {
+        let instance = SourceInstance {
             site,
             anchor,
             day: event.day,
             parent,
-            group,
             codes: event.codes.clone(),
-        });
+        };
+        self.state.run.source_instances.push(instance);
         let mut resolved = event.clone();
         resolved.source = SourceUse::Instance(id);
         resolved.anchor = anchor;

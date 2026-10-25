@@ -70,6 +70,32 @@ impl SourceInstanceId {
         self.0.get() as usize - 1
     }
 }
+/// A checked address of a primary part in one actual invocation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub struct SourceLeafId(NonZeroU32);
+impl SourceLeafId {
+    pub(crate) fn part(group: SourceInstanceId, part: PartId, stride: usize) -> Option<Self> {
+        if part.index() >= stride {
+            return None;
+        }
+        Self::new(
+            group
+                .index()
+                .checked_mul(stride)?
+                .checked_add(part.index())?,
+        )
+    }
+    pub(crate) fn new(index: usize) -> Option<Self> {
+        u32::try_from(index)
+            .ok()?
+            .checked_add(1)
+            .and_then(NonZeroU32::new)
+            .map(Self)
+    }
+    pub fn index(self) -> usize {
+        self.0.get() as usize - 1
+    }
+}
 #[derive(
     Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize,
 )]
@@ -82,6 +108,10 @@ pub enum SourceRef {
     /// Exact resolved metadata of an accepted motion; its plan source never
     /// points back to a Posting, so this resource edge is acyclic.
     Posting(NonZeroU32),
+    /// Authored local codes; the actual header owns the remaining metadata.
+    Part(SourceLeafId),
+    /// Forecasts deliberately erase local codes, independently of header codes.
+    PartWithoutLocalCodes(SourceLeafId),
 }
 impl SourceRef {
     pub(crate) fn posting(index: usize) -> Result<Self, Code> {
@@ -118,6 +148,8 @@ pub enum SourceUse {
     },
     Instance(SourceInstanceId),
     Claim(NonZeroU32),
+    Part(SourceLeafId),
+    PartWithoutLocalCodes(SourceLeafId),
 }
 impl SourceUse {
     pub fn compiled(site: SourceSiteId) -> Self {
@@ -137,6 +169,8 @@ impl SourceUse {
             Self::Projected { site, .. } => SourceRef::Compiled(site),
             Self::Instance(id) => SourceRef::Instance(id),
             Self::Claim(id) => SourceRef::Claim(id),
+            Self::Part(id) => SourceRef::Part(id),
+            Self::PartWithoutLocalCodes(id) => SourceRef::PartWithoutLocalCodes(id),
         }
     }
 }
@@ -146,7 +180,6 @@ pub struct SourceInstance {
     pub anchor: Anchor,
     pub day: crate::Day,
     pub parent: SourceRef,
-    pub group: SourceRef,
     pub codes: Codes,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

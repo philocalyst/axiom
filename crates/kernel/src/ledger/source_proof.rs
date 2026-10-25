@@ -88,10 +88,40 @@ fn reference(book: &Book, run: &Run, source: SourceRef, path: &mut Vec<SourceRef
                 site(book, site_id);
             }
             reference(book, run, instance.parent, path);
-            if instance.group != source {
-                reference(book, run, instance.group, path);
+            let group = run.source_group(book, source);
+            if group != source {
+                reference(book, run, group, path);
             }
             assert_eq!(run.source_day(book, source), Some(instance.day));
+        }
+        SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+            let (group, instance, primary) = run
+                .source_leaf(book, id)
+                .expect("virtual source retains actual group and primary part");
+            let site_id = book.part_source(primary).unwrap();
+            let part = &book.parts[primary];
+            site(book, site_id);
+            let Some(SourceSite::Part { part: primary, .. }) = book.source_site(site_id) else {
+                unreachable!()
+            };
+            assert!(
+                run.source_body(book, instance)
+                    .unwrap()
+                    .contains(&primary.index()),
+                "an accepted virtual source belongs to its actual invocation body"
+            );
+            reference(book, run, SourceRef::Instance(group), path);
+            assert_eq!(run.source_day(book, source), Some(instance.day));
+            let codes = run.source_codes(book, source);
+            assert_eq!(codes.header, &instance.codes[..]);
+            assert_eq!(
+                codes.local,
+                if matches!(source, SourceRef::Part(_)) {
+                    &part.codes[..]
+                } else {
+                    &[]
+                }
+            );
         }
         SourceRef::Claim(id) => {
             let claim = run
@@ -145,6 +175,10 @@ fn anchor(book: &Book, run: &Run, source: SourceRef) -> Option<Anchor> {
             _ => None,
         },
         SourceRef::Instance(id) => Some(run.source_instances[id.index()].anchor),
+        SourceRef::Part(id) | SourceRef::PartWithoutLocalCodes(id) => {
+            let (_, group, primary) = run.source_leaf(book, id)?;
+            Some(derived(group.anchor, book.parts[primary].anchor))
+        }
         SourceRef::Claim(id) => Some(run.claims[id.get() as usize - 1].source.anchor),
         SourceRef::Posting(id) => Some(run.postings[id.get() as usize - 1].anchor),
         SourceRef::Plain => None,
@@ -222,6 +256,12 @@ pub(super) fn assert_provenance(book: &Book, run: &Run) {
             HistoryOrigin::Source(anchor) => {
                 assert!(
                     book.events.iter().any(|event| event.anchor == anchor)
+                        || run.postings.iter().any(|posting| {
+                            matches!(
+                                posting.provenance,
+                                SourceRef::Part(_) | SourceRef::PartWithoutLocalCodes(_)
+                            ) && self::anchor(book, run, posting.provenance) == Some(anchor)
+                        })
                         || run.claims.iter().any(|claim| claim.source.anchor == anchor)
                         || run
                             .source_instances
