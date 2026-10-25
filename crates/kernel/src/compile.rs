@@ -53,7 +53,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             definitions: BTreeMap::new(),
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
-            source_sites: Vec::new(),
+            source_parts: 0..0,
             source_index: Default::default(),
             computed_amounts: Vec::new(),
             flows: Vec::new(),
@@ -3629,7 +3629,7 @@ impl Compiler<'_> {
                 location,
             });
             self.book.rules.push(Rule {
-                source: None,
+                source_start: 0,
                 scope: self.book.scopes[location.file as usize],
                 anchor,
                 name: purpose,
@@ -4006,7 +4006,7 @@ impl Compiler<'_> {
         let binding_start = self.source_uses.len();
         let references_start = self.book.references.len();
         let mut rule = Rule {
-            source: None,
+            source_start: 0,
             scope: self.book.scopes[file as usize],
             anchor: self.anchor(file, words),
             name: words
@@ -4377,7 +4377,7 @@ impl Compiler<'_> {
         };
         let anchor = self.anchor(file, words);
         self.book.rules.push(Rule {
-            source: None,
+            source_start: 0,
             scope: self.book.scopes[file as usize],
             anchor,
             name: subject,

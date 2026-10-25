@@ -69,7 +69,7 @@ fn units(book: &Book, source: Option<SourceTemplate<'_>>, fallback: (Sym, Sym)) 
                 (out, out)
             }
         }
-        Some(SourceTemplate::Part { header, part }) => {
+        Some(SourceTemplate::Part { header, part, .. }) => {
             let fallback = match header {
                 TemplateHeader::Event(event) => {
                     units(book, Some(SourceTemplate::Event(event)), fallback).0

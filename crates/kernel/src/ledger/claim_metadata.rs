@@ -67,7 +67,7 @@ impl Claim {
             }
             SourceRef::Plain | SourceRef::Posting(_) => return None,
         };
-        match *book.source_site(site)? {
+        match book.source_site(site)? {
             SourceSite::Event(event) => {
                 let source = book.first_claim_source(event, self.place(run))?;
                 let metadata = source.template().metadata()?;

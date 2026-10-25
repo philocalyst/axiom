@@ -97,11 +97,13 @@ fn projected_parts_share_only_their_own_occurrence_group() {
     };
     let parts = book.flows[flow as usize].parts.clone();
     for day in ["2026-02-02", "2026-03-02"] {
-        for part in &book.parts[parts.clone()] {
+        for (offset, part) in book.parts[parts.clone()].iter().enumerate() {
+            let site = book.part_source(parts.start + offset).unwrap();
             let crate::flow::Amount::Exact(quantity) = part.amount else {
                 unreachable!()
             };
             let mut event = crate::flow::Bound {
+                site: Some(site),
                 part: Some(part),
                 quantity,
                 received: None,
@@ -111,7 +113,7 @@ fn projected_parts_share_only_their_own_occurrence_group() {
             .event(header);
             event.action = Action::Claim;
             event.day = day.parse().unwrap();
-            let template = book.source_template(part.source.unwrap()).unwrap();
+            let template = book.source_template(site).unwrap();
             event.source = template.projected_source().unwrap();
             projected.push(event);
         }
@@ -126,6 +128,7 @@ fn projected_parts_share_only_their_own_occurrence_group() {
         let Some(SourceTemplate::Part {
             header: TemplateHeader::Event(template_header),
             part,
+            ..
         }) = run.source_template(book, claim.source.provenance)
         else {
             panic!("each occurrence must retain its exact authored part and header")

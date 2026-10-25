@@ -95,6 +95,7 @@ impl<'a> AuthoredSource<'a> {
         match self.part {
             None => SourceTemplate::Event(self.header),
             Some((_, part)) => SourceTemplate::Part {
+                site: self.part_site,
                 header: TemplateHeader::Event(self.header),
                 part,
             },
@@ -104,6 +105,7 @@ impl<'a> AuthoredSource<'a> {
 impl Book {
     pub fn authored_source(&self, id: AuthoredId) -> Option<AuthoredSource<'_>> {
         Some(AuthoredSource {
+            part_site: id.part.and_then(|part| self.part_source(part.index())),
             event: id.event,
             header: self.events.get(id.event.index())?,
             part: match id.part {

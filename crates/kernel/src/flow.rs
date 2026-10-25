@@ -35,7 +35,8 @@ pub enum Role {
 }
 #[derive(Clone, Debug)]
 pub struct Part {
-    pub source: Option<crate::provenance::SourceSiteId>,
+    /// The canonical header; runtime invocations retain their own occurrence separately.
+    pub source_parent: Option<crate::provenance::SourceSiteId>,
     pub from: Sym,
     pub to: Sym,
     pub amount: Amount,
@@ -58,7 +59,7 @@ impl Part {
     /// that can differ from an occurrence's runtime header.
     pub(crate) fn new(event: Event, amount: Amount, role: Role) -> Self {
         Self {
-            source: None,
+            source_parent: None,
             from: event.from,
             to: event.to,
             amount,
@@ -90,6 +91,7 @@ pub struct Flow {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Bound<'a> {
+    pub site: Option<crate::provenance::SourceSiteId>,
     pub part: Option<&'a Part>,
     pub quantity: Quantity,
     pub received: Option<Quantity>,
@@ -112,8 +114,7 @@ impl Bound<'_> {
         let codes = self.part.map_or(&header.codes, |part| &part.codes).clone();
         let mut event = Event { codes, ..*header };
         if let Some(part) = self.part {
-            event.source =
-                crate::provenance::SourceUse::part(part.source, header.source.reference());
+            event.source = crate::provenance::SourceUse::part(self.site, header.source.reference());
             event.mode = part.mode.unwrap_or(header.mode);
             event.basis = part.basis;
             event.acquired = part.acquired;
@@ -467,13 +468,16 @@ impl Flow {
         let amounts = || {
             parts
                 .iter()
+                .enumerate()
                 .zip(&resolved)
-                .filter_map(|(part, amount)| amount.map(|amount| (part, amount)))
+                .filter_map(|((offset, part), amount)| {
+                    amount.map(|amount| (self.parts.start + offset, part, amount))
+                })
         };
         let unit = quantity
             .map(|q| q.unit)
             .or_else(|| {
-                amounts().find_map(|(part, amount)| match amount {
+                amounts().find_map(|(_, part, amount)| match amount {
                     Amount::Exact(q) | Amount::Target(q) => Some(q.unit),
                     Amount::Share { of: Some(q), .. } => Some(q.unit),
                     Amount::All(unit) => unit.or_else(|| all_unit(part.from)),
@@ -498,9 +502,10 @@ impl Flow {
         let mut carved = Money::ZERO;
         let mut discount = Money::ZERO;
         let has_legs = self.has_legs;
-        for (part, amount) in amounts() {
+        for (index, part, amount) in amounts() {
+            let site = book.part_source(index);
             if matches!(amount, Amount::Remainder) {
-                if remainder.replace(part).is_some() {
+                if remainder.replace((site, part)).is_some() {
                     return Err(Error::MultipleRemainders);
                 }
                 continue;
@@ -534,6 +539,7 @@ impl Flow {
             let headed_exchange = header.received.is_some() || header.price.is_some();
             if headed_exchange && !matches!(part.role, Role::Leg { .. } | Role::Discount) {
                 bound.push(Bound {
+                    site,
                     part: Some(part),
                     quantity,
                     received: None,
@@ -547,6 +553,7 @@ impl Flow {
                 // independently; a multi-unit split is not an implicit exchange.
                 if !has_total && matches!(part.role, Role::Leg { .. }) {
                     bound.push(Bound {
+                        site,
                         part: Some(part),
                         quantity,
                         received: None,
@@ -559,7 +566,7 @@ impl Flow {
                     && matches!(amount, Amount::Exact(_))
                     && has_total
                 {
-                    if exchange.replace((part, quantity)).is_some() {
+                    if exchange.replace((site, part, quantity)).is_some() {
                         return Err(Error::MultipleRemainders);
                     }
                     continue;
@@ -572,6 +579,7 @@ impl Flow {
                 Role::Discount => &mut discount,
                 _ => {
                     bound.push(Bound {
+                        site,
                         part: Some(part),
                         quantity,
                         received: None,
@@ -584,6 +592,7 @@ impl Flow {
             *total = total.checked_add(quantity.value).ok_or(Error::Overflow)?;
             if part.role != Role::Discount {
                 bound.push(Bound {
+                    site,
                     part: Some(part),
                     quantity,
                     received: None,
@@ -614,13 +623,14 @@ impl Flow {
         if !incomplete && rest < Money::ZERO {
             return Err(Error::Imbalance);
         }
-        if let Some((part, own)) = exchange {
+        if let Some((site, part, own)) = exchange {
             if rest <= Money::ZERO {
                 return Err(Error::Imbalance);
             }
             let rest = Quantity::new(rest, unit);
             let incoming = matches!(part.role, Role::Leg { incoming: true });
             let item = Bound {
+                site,
                 part: Some(part),
                 quantity: if incoming { own } else { rest },
                 received: Some(if incoming { rest } else { own }),
@@ -644,7 +654,7 @@ impl Flow {
                 return Err(Error::Imbalance);
             }
         }
-        let (from, to) = remainder.map_or((header.from, header.to), |p| (p.from, p.to));
+        let (from, to) = remainder.map_or((header.from, header.to), |(_, p)| (p.from, p.to));
         for item in &mut bound {
             match item.part.unwrap().role {
                 Role::Carve | Role::Add | Role::Deduct => {
@@ -663,14 +673,15 @@ impl Flow {
             && quantity.is_some()
         {
             let value = Bound {
-                part: remainder,
+                site: remainder.and_then(|(site, _)| site),
+                part: remainder.map(|(_, part)| part),
                 quantity: Quantity::new(rest, unit),
                 received: None,
                 from,
                 to,
             };
             // A base flow/remainder precedes its items, as in the authored program.
-            let at = if let Some(part) = remainder {
+            let at = if let Some((_, part)) = remainder {
                 bound
                     .iter()
                     .position(|b| b.part.unwrap().location.span.start > part.location.span.start)

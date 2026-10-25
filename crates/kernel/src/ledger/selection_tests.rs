@@ -73,6 +73,7 @@ fn projected_selected_parts_retain_their_exact_template_and_new_occurrence_day()
         let Some(SourceTemplate::Part {
             header: TemplateHeader::Event(actual),
             part,
+            ..
         }) = run.source_template(&book, claim.source.provenance)
         else {
             panic!("projection retains its exact authored clause")

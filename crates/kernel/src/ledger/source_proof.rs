@@ -29,10 +29,10 @@ fn site(book: &Book, id: SourceSiteId) {
                 parent,
                 part: index,
             },
-            SourceTemplate::Part { header, part },
+            SourceTemplate::Part { header, part, .. },
         ) => {
             assert!(std::ptr::eq(part, &book.parts[index.index()]));
-            assert_eq!(part.source, Some(id));
+            assert_eq!(book.part_source(index.index()), Some(id));
             location(book, part.location);
             let parent = parent.expect("reachable part retains its authored header");
             match (book.source_template(parent).unwrap(), header) {
@@ -59,11 +59,11 @@ fn site(book: &Book, id: SourceSiteId) {
                 step: actual_step,
             },
         ) => {
-            assert!(std::ptr::eq(actual, &book.rules[*rule as usize]));
-            assert!(std::ptr::eq(actual_step, &actual.steps[*step as usize]));
+            assert!(std::ptr::eq(actual, &book.rules[rule as usize]));
+            assert!(std::ptr::eq(actual_step, &actual.steps[step as usize]));
         }
         (SourceSite::Stream(index), SourceTemplate::Stream { contract, stream }) => {
-            assert!(std::ptr::eq(stream, book.stream(*index)));
+            assert!(std::ptr::eq(stream, book.stream(index)));
             assert!(std::ptr::eq(contract, book.stream_contract(stream)));
             location(book, contract.location);
         }
@@ -140,6 +140,7 @@ fn anchor(book: &Book, run: &Run, source: SourceRef) -> Option<Anchor> {
             SourceTemplate::Part {
                 header: TemplateHeader::Event(header),
                 part,
+                ..
             } => Some(derived(header.anchor, part.anchor)),
             _ => None,
         },
@@ -152,7 +153,7 @@ fn anchor(book: &Book, run: &Run, source: SourceRef) -> Option<Anchor> {
 pub(super) fn assert_provenance(book: &Book, run: &Run) {
     // This also checks unexecuted future sites. A drained suffix or shifted
     // middle event fails here even if both financial paths fail identically.
-    for index in 0..book.source_sites.len() {
+    for index in 0..book.source_sites().len() {
         site(book, SourceSiteId::new(index).unwrap());
     }
     let check = |source| reference(book, run, source, &mut Vec::new());

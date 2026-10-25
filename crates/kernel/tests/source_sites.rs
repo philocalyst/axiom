@@ -29,6 +29,7 @@ fn written_invoice_parts_borrow_header_and_local_codes_and_share_one_transaction
         let Some(SourceTemplate::Part {
             header: TemplateHeader::Event(header),
             part,
+            ..
         }) = run.source_template(book, source)
         else {
             panic!("part must retain borrowed header and clause")

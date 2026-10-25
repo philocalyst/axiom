@@ -1426,12 +1426,12 @@ impl Run {
         };
         match source {
             SourceRef::Compiled(mut site) => {
-                for _ in 0..book.source_sites.len() {
+                for _ in 0..book.source_sites().len() {
                     match book.source_site(site) {
                         Some(SourceSite::Part {
                             parent: Some(parent),
                             ..
-                        }) => site = *parent,
+                        }) => site = parent,
                         _ => return SourceRef::Compiled(site),
                     }
                 }
@@ -2213,9 +2213,9 @@ impl Fold<'_> {
                 parent: Some(header),
                 ..
             }) => {
-                parent == SourceRef::Compiled(*header)
+                parent == SourceRef::Compiled(header)
                     && matches!(
-                        self.book.source_template(*header),
+                        self.book.source_template(header),
                         Some(SourceTemplate::Event(_))
                     )
             }
@@ -2280,6 +2280,7 @@ impl Fold<'_> {
                         .is_none()
                         {
                             let source = crate::flow::Bound {
+                                site: self.book.part_source(index),
                                 part: Some(part),
                                 quantity: Quantity::new(Money::ZERO, unit),
                                 received: None,
@@ -3109,8 +3110,9 @@ impl<'book> Fold<'book> {
             },
             |expression, part| {
                 let part_index = part.map(|(index, _)| index);
-                let draft = part.map(|(_, part)| {
+                let draft = part.map(|(index, part)| {
                     crate::flow::Bound {
+                        site: book.part_source(index),
                         part: Some(part),
                         quantity: header
                             .quantity

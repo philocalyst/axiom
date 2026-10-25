@@ -376,7 +376,7 @@ impl Controls {
             let SourceRef::Compiled(site) = header.source.reference() else {
                 return None;
             };
-            let SourceSite::Event(id) = *book.source_site(site)? else {
+            let SourceSite::Event(id) = book.source_site(site)? else {
                 return None;
             };
             Some((id, header))

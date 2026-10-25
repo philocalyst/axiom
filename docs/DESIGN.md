@@ -38,6 +38,8 @@ Outgoing and incoming amount knowledge are independent. Known ends use ordinary 
 
 `SourceSiteId` identifies a compiled event, part, stream or rule instruction. `SourceRef` identifies a compiled clause or a dynamic invocation. `MotionRef` borrows one actual posting, its two commodity operands, its authored template and its source date. A source anchor is presentation identity, not a join key for reconstructing a posting.
 
+Static source descriptions derive from checked primary arena ranges. Parts retain their actual parent; their leaf identity derives from the canonical part index and travels with transient bindings. `source_sites()` borrows a derived iterator and `source_site()` returns a small description by value, without a retained descriptor array.
+
 A compound flow is one conserved binding program. Its parts retain the fields that can differ from the header. Literal amounts, percentages, remainders, targets and supplied occurrence inputs bind against the same pre-post reading. Independent unknown parts remain sparse operands; they do not become zero. Inherited source metadata and actual resolved money remain separate.
 
 A `Payment` owns its committed lifecycle and the direct identity of its first posting. Deferred settlement, voiding and returns use this one transition in execution and inference. A full posted exchange return swaps the actual original pair without repricing it. Partial deferred exchanges use cumulative allocation. Law offspring have their own causality and do not become owned by the parent's payment control.
@@ -57,6 +59,8 @@ The generic measure retains support even when its Amount is unknown. Window clip
 The canonical fact cursor visits standalone claims, actual postings and write-offs. A claim issued by a posting is represented once. Full reports and incremental purpose windows use this same enumeration. `Origin` preserves the actual relationship among claim creation, settlement, reversal and write-off. Financial counting can undo an original operand while a legal law observes the actual reverse movement.
 
 Budget terms are temporal values: literal, shared-purpose or computed allowances can change, expire and carry over dated windows. Compiled temporal segments reveal the previous term after expiry. Incremental totals memoize projections and cursors, with a common-scale absolute bound proving that reordered accumulation stays exact. When that proof fails, the canonical ordered reader supplies the answer. Cache updates rewind with the transaction and share a sealed prefix across forecast branches; ordinary books do not initialize this cache.
+
+Completed carry allowances reuse dated sequential prefixes only when parsed dependency analysis proves them closed. The existing totals cache owns the recurrence and undo. Finite support and FX reach conservatively invalidate earlier cells; live or opaque dependencies keep ordered evaluation.
 
 Rules use one flat instruction machine for guards, local bindings, checks, effects and reparations. A false guard stops later instructions while preserving earlier effects. Derived movements wait until the causing laws finish, then execute through an explicit task stack. Permission probes checkpoint and rewind the same fold. Dated residence/household bindings, dependency ordering and actual closing dates determine occasions. Legal obligations remain typed effects; `owe` does not manufacture a book holding.
 

@@ -815,7 +815,7 @@ impl Closing {
 }
 #[derive(Clone, Debug)]
 pub struct Rule {
-    pub source: Option<crate::provenance::SourceSiteId>,
+    pub(crate) source_start: u32,
     pub scope: Sym,
     pub anchor: Anchor,
     pub name: Sym,
@@ -825,6 +825,14 @@ pub struct Rule {
     pub steps: Vec<RuleStep>,
     pub location: Location,
 }
+impl Rule {
+    /// The first compiled instruction site, when this rule has instructions.
+    pub fn source(&self) -> Option<crate::provenance::SourceSiteId> {
+        self.steps.first()?;
+        crate::provenance::SourceSiteId::new(self.source_start as usize).ok()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RuleStep {
     pub kind: Instruction,
@@ -1228,7 +1236,7 @@ pub struct Book {
     pub(crate) definitions: BTreeMap<Sym, Definition>,
     pub(crate) commodities: BTreeMap<Sym, Commodity>,
     pub(crate) events: Vec<Event>,
-    pub(crate) source_sites: Vec<crate::provenance::SourceSite>,
+    pub(crate) source_parts: std::ops::Range<u32>,
     pub(crate) source_index: std::sync::OnceLock<crate::provenance::SourceIndex>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
     pub(crate) flows: Vec<crate::flow::Flow>,
@@ -1292,9 +1300,6 @@ impl Book {
     }
     pub fn events(&self) -> &[Event] {
         &self.events
-    }
-    pub fn source_sites(&self) -> &[crate::provenance::SourceSite] {
-        &self.source_sites
     }
     pub fn flows(&self) -> &[crate::flow::Flow] {
         &self.flows

@@ -22,8 +22,10 @@ impl SourceTemplate<'_> {
             Self::Part {
                 header: TemplateHeader::Event(header),
                 part,
+                site,
             } => (
                 Bound {
+                    site,
                     part: Some(part),
                     quantity: primary,
                     received: None,

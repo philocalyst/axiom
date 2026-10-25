@@ -123,6 +123,7 @@ pub(crate) fn resolve_with_controls<'a>(
                 let part = &book.parts[index];
                 if let crate::flow::Amount::Hole(unit) = part.amount {
                     let source = crate::flow::Bound {
+                        site: book.part_source(index),
                         part: Some(part),
                         quantity: Quantity::new(Money::ZERO, unit),
                         received: None,
@@ -400,6 +401,7 @@ fn project(
                 continue;
             };
             let source = crate::flow::Bound {
+                site: book.part_source(id.index()),
                 part: Some(part),
                 quantity: Quantity::new(Money::ZERO, commodity),
                 received: None,

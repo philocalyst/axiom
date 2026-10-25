@@ -16,6 +16,7 @@ fn a_conserved_part_keeps_its_bearing_owner_and_optional_payee() {
     part.attribution.owner = book.names().get("studio").unwrap();
     part.attribution.payee = Sym(0);
     let bound = Bound {
+        site: book.part_source(0),
         part: Some(&part),
         quantity: Quantity::new(Money::from(20), book.base()),
         received: None,
