@@ -34,7 +34,7 @@ pub(crate) fn sort(book: &mut Book, linked: &[crate::expr::ExprId]) {
         .iter()
         .enumerate()
         .flat_map(|(at, rule)| {
-            rule.steps
+            rule.steps(book)
                 .iter()
                 .map(|step| &step.kind)
                 .filter_map(move |effect| match effect {
@@ -48,7 +48,7 @@ pub(crate) fn sort(book: &mut Book, linked: &[crate::expr::ExprId]) {
     let mut edges = Vec::new();
     for (reader, rule) in book.rules.iter().enumerate() {
         for program in rule
-            .steps
+            .steps(book)
             .iter()
             .flat_map(|step| {
                 step.kind.expressions().chain(
@@ -186,4 +186,52 @@ fn diagnose_cycles(
             }
         }
     }
+}
+
+/// Keep the primary instruction arena in the same canonical order as its rules.
+/// Only the permutation is temporary; instruction values are moved in place.
+pub(crate) fn steps(
+    book: &mut Book,
+    control: &dyn axiom_syntax::Control,
+) -> Result<(), axiom_syntax::Cancelled> {
+    control.checkpoint()?;
+    if book
+        .rules
+        .windows(2)
+        .any(|rules| rules[0].steps.end != rules[1].steps.start)
+    {
+        let mut destinations = vec![usize::MAX; book.steps.len()];
+        let mut next = 0;
+        for rule in &mut book.rules {
+            control.checkpoint()?;
+            let first = next;
+            for old in rule.steps.clone() {
+                control.checkpoint()?;
+                assert_eq!(
+                    destinations[old],
+                    usize::MAX,
+                    "primary rule ranges are disjoint"
+                );
+                destinations[old] = next;
+                next += 1;
+            }
+            rule.steps = first..next;
+        }
+        assert_eq!(
+            next,
+            destinations.len(),
+            "primary rule ranges cover the arena"
+        );
+        for old in 0..destinations.len() {
+            control.checkpoint()?;
+            while destinations[old] != old {
+                control.checkpoint()?;
+                let new = destinations[old];
+                book.steps.swap(old, new);
+                destinations.swap(old, new);
+            }
+        }
+    }
+    book.steps.shrink_to_fit();
+    Ok(())
 }

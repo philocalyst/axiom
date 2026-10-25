@@ -108,6 +108,7 @@ pub(crate) fn compile_controlled<C: Control>(
             budgets: Vec::new(),
             filed: Vec::new(),
             rules: Vec::new(),
+            steps: Vec::new(),
             parameters: BTreeMap::new(),
             references: Vec::with_capacity(tokens),
             diagnostics: closure.diagnostics.clone(),
@@ -238,6 +239,7 @@ pub(crate) fn compile_controlled<C: Control>(
     linked.sort_unstable_by(|a, b| c.book.expression_text(*a).cmp(c.book.expression_text(*b)));
     control.checkpoint()?;
     crate::governance::order::sort(&mut c.book, &linked);
+    crate::governance::order::steps(&mut c.book, control)?;
     control.checkpoint()?;
     let (governance, diagnostics) = crate::governance::Index::compile(&c.book);
     control.checkpoint()?;
@@ -3748,18 +3750,19 @@ impl<'a, C: Control> Compiler<'a, C> {
                 anchor,
                 location,
             });
+            let first = self.book.steps.len();
+            self.book.steps.push(RuleStep {
+                location,
+                kind: Instruction::Budget(index),
+            });
             self.book.rules.push(Rule {
-                source_start: 0,
                 scope: self.book.scopes[location.file as usize],
                 anchor,
                 name: purpose,
                 subject: purpose,
                 trigger: Trigger::Post,
                 closing: None,
-                steps: vec![RuleStep {
-                    location,
-                    kind: Instruction::Budget(index),
-                }],
+                steps: first..self.book.steps.len(),
                 location,
             });
             at = end;
@@ -4137,8 +4140,8 @@ impl<'a, C: Control> Compiler<'a, C> {
         );
         let binding_start = self.source_uses.len();
         let references_start = self.book.references.len();
+        let first = self.book.steps.len();
         let mut rule = Rule {
-            source_start: 0,
             scope: self.book.scopes[file as usize],
             anchor: self.anchor(file, words),
             name: words
@@ -4148,7 +4151,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             subject,
             trigger: Trigger::Always,
             closing: None,
-            steps: Vec::new(),
+            steps: first..first,
             location,
         };
         for child in doc.children(node) {
@@ -4179,6 +4182,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                                 },
                                 "unknown law trigger; use on in, out, gain, spend or flow",
                             );
+                            self.book.steps.truncate(first);
                             return;
                         }
                     }
@@ -4209,6 +4213,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                         let expression = self.source_expression(words.slice(1..), file);
                         if let Err(error) = self.book.expression(expression).program() {
                             self.error(Code::Syntax, location, error.to_string());
+                            self.book.steps.truncate(first);
                             return;
                         }
                         let mut unavailable = None;
@@ -4232,24 +4237,26 @@ impl<'a, C: Control> Compiler<'a, C> {
                                 location,
                                 format!("`{name}` is not available in a deadline expression"),
                             );
+                            self.book.steps.truncate(first);
                             return;
                         }
                         rule.trigger = Trigger::By(expression);
                     }
                 }
                 "always" => rule.trigger = Trigger::Always,
-                _ => self.rule_step(doc, file, child, &mut rule.steps),
+                _ => self.rule_step(doc, file, child, first),
             }
         }
+        rule.steps.end = self.book.steps.len();
         for use_ in &mut self.source_uses[binding_start..] {
             use_.context.site = crate::expr::EvaluationSite::Law(rule.trigger);
         }
         self.reference_context = old_context;
         let derives = rule
-            .steps
+            .steps(&self.book)
             .iter()
             .any(|step| matches!(step.kind, Instruction::Derive(_)));
-        let judges = rule.steps.iter().any(|step| {
+        let judges = rule.steps(&self.book).iter().any(|step| {
             !matches!(
                 step.kind,
                 Instruction::Derive(_) | Instruction::When { .. } | Instruction::Let { .. }
@@ -4260,11 +4267,12 @@ impl<'a, C: Control> Compiler<'a, C> {
                 "a deriving law needs on flow and may contain guards and bindings; put judgments in another law");
             self.book.references.truncate(references_start);
             self.source_uses.truncate(binding_start);
+            self.book.steps.truncate(first);
             return;
         }
         self.book.rules.push(rule);
     }
-    fn rule_step(&mut self, doc: &Document<'_>, file: u32, node: usize, steps: &mut Vec<RuleStep>) {
+    fn rule_step(&mut self, doc: &Document<'_>, file: u32, node: usize, first: usize) {
         let words = doc.words(node);
         let location = Location {
             file,
@@ -4343,13 +4351,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                     .and_then(|word| serde_json::from_str::<String>(word.text).ok())
                     .map(|text| self.sym(&text));
             }
-            let index = steps.len();
-            let start = index + 1;
+            let index = self.book.steps.len();
+            let start = index + 1 - first;
             let read_period = self.book.expression(test).program().map_or(
                 crate::expr::ReadPeriod::Day,
                 crate::expr::Program::read_period,
             );
-            steps.push(RuleStep {
+            self.book.steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
                     test,
@@ -4389,19 +4397,19 @@ impl<'a, C: Control> Compiler<'a, C> {
                         if let Instruction::Owe { penalty, .. } = &mut instruction {
                             *penalty = true;
                         }
-                        steps.push(RuleStep {
+                        self.book.steps.push(RuleStep {
                             location,
                             kind: instruction,
                         });
                     }
                 }
             }
-            let end = steps.len();
-            if let Instruction::Check { otherwise, .. } = &mut steps[index].kind {
+            let end = self.book.steps.len() - first;
+            if let Instruction::Check { otherwise, .. } = &mut self.book.steps[index].kind {
                 otherwise.end = end;
             }
         } else if let Some(kind) = self.instruction(words, location) {
-            steps.push(RuleStep { location, kind });
+            self.book.steps.push(RuleStep { location, kind });
         }
     }
     fn instruction(&mut self, words: Tokens<'_, '_>, location: Location) -> Option<Instruction> {
@@ -4515,18 +4523,19 @@ impl<'a, C: Control> Compiler<'a, C> {
             return;
         };
         let anchor = self.anchor(file, words);
+        let first = self.book.steps.len();
+        self.book.steps.push(RuleStep {
+            location,
+            kind: Instruction::Derive(flow),
+        });
         self.book.rules.push(Rule {
-            source_start: 0,
             scope: self.book.scopes[file as usize],
             anchor,
             name: subject,
             subject,
             trigger: Trigger::Post,
             closing: None,
-            steps: vec![RuleStep {
-                location,
-                kind: Instruction::Derive(flow),
-            }],
+            steps: first..self.book.steps.len(),
             location,
         });
     }
@@ -4580,7 +4589,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             if let Trigger::By(expression) = rule.trigger {
                 expressions.push((expression, rule.location));
             }
-            for step in &rule.steps {
+            for step in rule.steps(&self.book) {
                 if self.control.cancelled() {
                     return;
                 }

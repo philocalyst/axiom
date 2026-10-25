@@ -217,7 +217,7 @@ impl Index {
             endpoints.extend(names);
         }
         for rule in &book.rules {
-            for consequence in &rule.steps {
+            for consequence in rule.steps(book) {
                 if let Instruction::Derive(flow) = &consequence.kind {
                     endpoints.extend(flow.from.into_iter().chain(flow.to));
                     endpoints.extend([flow.purpose, flow.object]);

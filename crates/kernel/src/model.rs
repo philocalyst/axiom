@@ -821,21 +821,24 @@ impl Closing {
 }
 #[derive(Clone, Debug)]
 pub struct Rule {
-    pub(crate) source_start: u32,
     pub scope: Sym,
     pub anchor: Anchor,
     pub name: Sym,
     pub subject: Sym,
     pub trigger: Trigger,
     pub closing: Option<Closing>,
-    pub steps: Vec<RuleStep>,
+    pub(crate) steps: std::ops::Range<usize>,
     pub location: Location,
 }
 impl Rule {
-    /// The first compiled instruction site, when this rule has instructions.
-    pub fn source(&self) -> Option<crate::provenance::SourceSiteId> {
-        self.steps.first()?;
-        crate::provenance::SourceSiteId::new(self.source_start as usize).ok()
+    /// Borrow this compiled rule's instructions from their primary arena.
+    pub fn steps<'a>(&self, book: &'a Book) -> &'a [RuleStep] {
+        &book.steps[self.steps.clone()]
+    }
+    pub fn step_id(&self, offset: usize) -> Option<crate::RuleStepId> {
+        (offset < self.steps.len())
+            .then(|| crate::RuleStepId::new(self.steps.start + offset).ok())
+            .flatten()
     }
 }
 
@@ -1252,6 +1255,7 @@ pub struct Book {
     pub(crate) budgets: Vec<Budget>,
     pub(crate) filed: Vec<Filed>,
     pub(crate) rules: Vec<Rule>,
+    pub(crate) steps: Vec<RuleStep>,
     pub(crate) parameters: BTreeMap<Sym, Parameter>,
     pub(crate) references: Vec<Reference>,
     pub(crate) diagnostics: Vec<Diagnostic>,
@@ -1321,6 +1325,23 @@ impl Book {
     }
     pub fn filed(&self) -> &[Filed] {
         &self.filed
+    }
+    /// All canonical instructions, in rule/source order.
+    pub fn steps(&self) -> &[RuleStep] {
+        &self.steps
+    }
+    /// Resolve one canonical instruction together with its owning rule.
+    pub fn step(&self, id: crate::RuleStepId) -> Option<(&Rule, &RuleStep)> {
+        let rule = self.step_rule(id)?;
+        Some((self.rules.get(rule)?, self.steps.get(id.index())?))
+    }
+    pub(crate) fn step_rule(&self, id: crate::RuleStepId) -> Option<usize> {
+        self.steps.get(id.index())?;
+        let rule = self
+            .rules
+            .partition_point(|rule| rule.steps.start <= id.index())
+            .checked_sub(1)?;
+        self.rules[rule].steps.contains(&id.index()).then_some(rule)
     }
     pub fn rules(&self) -> &[Rule] {
         &self.rules

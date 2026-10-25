@@ -112,8 +112,11 @@ fn untouched_current_windows_replace_past_static_cap_readings() {
 fn inapplicable_checks_never_make_a_limit_reading() {
     let source = SOURCE.replace("    warn total", "    when false\n    warn total");
     let snapshot = snapshot(&source, "2026-01-31");
-    assert!(snapshot.run().limits.keys().all(|(rule, _, _, _)| {
-        snapshot.book().text(snapshot.book().rules()[*rule].name) != "ceiling"
+    assert!(snapshot.run().limits.keys().all(|(step, _, _)| {
+        snapshot
+            .book()
+            .text(snapshot.book().step(*step).unwrap().0.name)
+            != "ceiling"
     }));
     assert_eq!(limits(&snapshot, 2026).rows.len(), 1);
 }

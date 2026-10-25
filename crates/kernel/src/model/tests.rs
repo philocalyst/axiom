@@ -256,3 +256,67 @@ fn interning_alone_never_introduces_an_expression_or_property_binding() {
         Some(Money::ONE)
     );
 }
+
+#[test]
+fn primary_steps_follow_dependency_order_and_keep_the_original_source_ids() {
+    let source = "base USD\naccount checking : bank\n2026-01-01 checking <- client 10 USD\nlaw last\n  on in\n  count tally(b) + 1 USD as c\nlaw vacant\n  on in\nlaw middle\n  on in\n  count tally(a) * 2 as b\nlaw first\n  on in\n  count amount as a\n";
+    let book = compile(vec![Source::new("steps.ax", source)]);
+    assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+    assert_eq!(
+        book.rules
+            .iter()
+            .map(|r| book.text(r.name))
+            .collect::<Vec<_>>(),
+        ["vacant", "first", "middle", "last"]
+    );
+    assert!(book.rules[0].step_id(0).is_none());
+    assert_eq!(book.steps.len(), 3);
+    for (offset, name) in ["a", "b", "c"].into_iter().enumerate() {
+        let id = book.rules[offset + 1].step_id(0).unwrap();
+        assert_eq!(id.index(), offset);
+        let (rule, step) = book.step(id).unwrap();
+        assert!(std::ptr::eq(rule, &book.rules[offset + 1]));
+        assert!(std::ptr::eq(step, &book.steps[offset]));
+        let site = book.step_source(id).unwrap();
+        assert_eq!(site.index(), offset + 1); // One original event precedes all instructions.
+        let Some(SourceTemplate::RuleStep {
+            rule: header,
+            step: leaf,
+        }) = book.source_template(site)
+        else {
+            panic!("canonical instruction template")
+        };
+        assert!(std::ptr::eq(header, rule));
+        assert!(std::ptr::eq(leaf, step));
+        assert_eq!(
+            source[step.location.span.range()].split_whitespace().last(),
+            Some(name)
+        );
+    }
+    let run = evaluate(&book, day("2026-01-02"));
+    assert!(!run.has_errors(), "{:?}", run.diagnostics);
+    for (name, amount) in [("a", 10), ("b", 20), ("c", 21)] {
+        assert_eq!(
+            run.counted(book.names.get(name).unwrap(), 2026),
+            Some(Money::from(amount))
+        );
+    }
+}
+#[test]
+fn rejected_rule_suffixes_do_not_become_canonical_instructions() {
+    for rejected in [
+        "  count 99 USD as rejected\n  on invalid\n",
+        "  count 99 USD as rejected\n  derive -> checking 1 USD\n",
+        "  on in\n  when purpose is nonexistent\n  count 99 USD as rejected\n",
+    ] {
+        let source = format!(
+            "base USD\naccount checking : bank\nlaw rejected\n{rejected}law accepted\n  on in\n  count 1 USD as accepted\n"
+        );
+        let book = compile(vec![Source::new("reject.ax", source.clone())]);
+        assert!(!book.diagnostics.is_empty());
+        assert_eq!(book.rules.len(), 1);
+        assert_eq!(book.steps.len(), 1);
+        assert_eq!(book.rules[0].step_id(0).unwrap().index(), 0);
+        assert!(source[book.steps[0].location.span.range()].contains("as accepted"));
+    }
+}

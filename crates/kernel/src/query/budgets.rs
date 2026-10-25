@@ -47,9 +47,12 @@ pub(super) fn report<'a>(
         let mut owners: Vec<Option<Sym>> = run
             .limits
             .iter()
-            .filter_map(|(&(rule, _, _, _), read)| {
-                (book.rules[rule].anchor == budget.anchor && scope.owns(read.owner))
-                    .then_some(Some(read.owner))
+            .filter_map(|(&(step, _, _), read)| {
+                (book
+                    .step(step)
+                    .is_some_and(|(rule, _)| rule.anchor == budget.anchor)
+                    && scope.owns(read.owner))
+                .then_some(Some(read.owner))
             })
             .collect();
         if selected.is_some() {
@@ -129,9 +132,11 @@ fn read(
     let budget = &book.budgets[index];
     let observed = owner.is_some_and(|owner| {
         let window = budget.segment(run.observation_start(book), day);
-        run.limits.iter().any(|(&(rule, _, _, from), read)| {
+        run.limits.iter().any(|(&(step, _, from), read)| {
             read.owner == owner
-                && book.rules[rule].anchor == budget.anchor
+                && book
+                    .step(step)
+                    .is_some_and(|(rule, _)| rule.anchor == budget.anchor)
                 && window.is_some_and(|(first, last)| from <= last && read.until >= first)
         })
     });

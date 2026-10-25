@@ -18,8 +18,8 @@ struct Graph<'a, 'b> {
 impl Inputs {
     pub(super) fn check(
         context: &Context<'_>,
-        step: usize,
-        guards: &[(usize, usize)],
+        step: RuleStepId,
+        guards: &[(RuleStepId, usize)],
         locals: &[(Sym, Value)],
     ) -> Option<Self> {
         let frame = context.frame?;
@@ -39,20 +39,20 @@ impl Inputs {
             seen: Default::default(),
         };
         for &(guard, visible) in guards {
-            if let Instruction::When { test, .. } = rule.steps[guard].kind {
+            if let Instruction::When { test, .. } = context.book.steps[guard.index()].kind {
                 graph.expression(test, visible, frame.binding.subject)?;
             }
         }
         let Instruction::Check {
             test, otherwise, ..
-        } = &rule.steps[step].kind
+        } = &context.book.steps[step.index()].kind
         else {
             return None;
         };
         graph.inputs.period = None;
         graph.expression(*test, locals.len(), frame.binding.subject)?;
         let period = graph.inputs.period;
-        for instruction in &rule.steps[otherwise.clone()] {
+        for instruction in &rule.steps(context.book)[otherwise.clone()] {
             if let Instruction::Owe { to, .. } = instruction.kind
                 && expr::ContextName::lookup(context.book.text(to)).is_some()
             {
@@ -244,7 +244,7 @@ impl Graph<'_, '_> {
             {
                 // A counted line is shared by the same owner/date. It is not
                 // an operand belonging to one source occasion.
-                if !book.rules.iter().flat_map(|rule| &rule.steps).any(
+                if !book.steps.iter().any(
                     |step| matches!(step.kind,Instruction::Count{name,..} if book.text(name)==head),
                 ) {
                     return None;

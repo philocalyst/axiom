@@ -90,7 +90,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             from: slice.origin,
             law: rule.anchor,
             cause: event.anchor,
-            location: rule.steps[step].location,
+            location: rule.steps(self.book)[step].location,
             order: realized,
         };
         let mut hash = blake3::Hasher::new();

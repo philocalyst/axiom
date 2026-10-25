@@ -154,7 +154,7 @@ impl Plan {
             .terms
             .keys()
             .any(|&(_, field)| book.text(field) == text);
-        let counted = book.rules.iter().flat_map(|rule| &rule.steps).any(
+        let counted = book.steps.iter().any(
             |step| matches!(step.kind, Instruction::Count { name, .. } if book.text(name) == text),
         );
         if text.contains('.') || property || counted {

@@ -234,7 +234,7 @@ impl Agenda {
             }
         }
         for (rule, program) in book.rules.iter().enumerate() {
-            let Some(index) = program.steps.iter().find_map(|step| match step.kind {
+            let Some(index) = program.steps(book).iter().find_map(|step| match step.kind {
                 Instruction::Budget(index) => Some(index),
                 _ => None,
             }) else {
@@ -332,10 +332,10 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 .first_key_value()
                 .filter(|(key, _)| key.day <= day)
                 .map(|(key, read)| (*key, read.clone()));
-            if let Some((key, read)) = reached.filter(|(key, _)| {
+            if let Some((key, read)) = reached.filter(|(key, read)| {
                 self.state.memory.agenda.peek().is_none_or(|deadline| {
                     let (day, phase, rule, subject, _, _) = deadline.key();
-                    key.calendar_order() <= (day, phase, rule, subject)
+                    key.calendar_order(read) <= (day, phase, rule, subject)
                 })
             }) {
                 self.sample_watches_through(key.day);

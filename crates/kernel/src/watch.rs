@@ -39,19 +39,17 @@ impl Clocks {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Site {
-    pub rule: usize,
     pub subject: Sym,
     pub owner: Sym,
-    pub step: usize,
+    pub step: RuleStepId,
     pub expression: ExprId,
     pub call: u32,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Local {
-    pub rule: usize,
     pub subject: Sym,
     pub owner: Sym,
-    pub step: usize,
+    pub step: RuleStepId,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Query {
@@ -81,7 +79,7 @@ impl Plan {
         let mut templates = Vec::new();
         for (rule, law) in book.rules.iter().enumerate() {
             if !law
-                .steps
+                .steps(book)
                 .iter()
                 .flat_map(|instruction| instruction.kind.expressions())
                 .any(|id| {
@@ -94,8 +92,9 @@ impl Plan {
             {
                 continue;
             }
-            let mut locals: Vec<(Sym, usize)> = Vec::new();
-            for (step, instruction) in law.steps.iter().enumerate() {
+            let mut locals: Vec<(Sym, RuleStepId)> = Vec::new();
+            for (offset, instruction) in law.steps(book).iter().enumerate() {
+                let step = law.step_id(offset).unwrap();
                 for expression in instruction.kind.expressions() {
                     let Ok(program) = book.expression(expression).program() else {
                         continue;
@@ -189,7 +188,7 @@ impl Plan {
             {
                 plan.clocks.merge(*clocks);
                 let local_start = root_locals.len();
-                let mut captured = SmallVec::<[(Sym, usize); 4]>::new();
+                let mut captured = SmallVec::<[(Sym, RuleStepId); 4]>::new();
                 if let Ok(program) = book.expression(*expression).program() {
                     let read = program.temporal_read(*call).unwrap();
                     Dependencies {
@@ -209,7 +208,6 @@ impl Plan {
                 captured.sort_unstable_by_key(|entry| entry.1);
                 for (name, declaration) in captured {
                     let local = Local {
-                        rule,
                         subject,
                         owner,
                         step: declaration,
@@ -231,7 +229,6 @@ impl Plan {
                 );
                 plan.queries.push(Query {
                     site: Site {
-                        rule,
                         subject,
                         owner,
                         step: *step,
@@ -274,10 +271,10 @@ impl Plan {
             .ok()
             .map(|index| self.queries.len() + index)
     }
-    pub fn binding(&self, index: usize) -> Binding {
+    pub fn binding(&self, book: &Book, index: usize) -> Binding {
         let site = self.queries[index].site;
         Binding {
-            rule: site.rule,
+            rule: book.step_rule(site.step).unwrap(),
             subject: site.subject,
             from: Day::MIN,
             until: Day::MAX,
@@ -291,8 +288,8 @@ struct Dependencies<'a> {
     subject: Sym,
     owner: Sym,
     scope: Sym,
-    available: &'a [(Sym, usize)],
-    captured: &'a mut SmallVec<[(Sym, usize); 4]>,
+    available: &'a [(Sym, RuleStepId)],
+    captured: &'a mut SmallVec<[(Sym, RuleStepId); 4]>,
     dates: &'a mut Vec<Day>,
     clocks: &'a mut Clocks,
     seen: BTreeSet<(ExprId, bool)>,

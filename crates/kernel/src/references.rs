@@ -76,9 +76,8 @@ pub(crate) fn resolve(
     let mut diagnostics = Vec::new();
     let mut rejected = BTreeSet::new();
     let local_names: BTreeSet<_> = book
-        .rules
+        .steps
         .iter()
-        .flat_map(|r| &r.steps)
         .filter_map(|s| {
             if let Instruction::Let { name, .. } = s.kind {
                 Some(name)
@@ -88,9 +87,8 @@ pub(crate) fn resolve(
         })
         .collect();
     let counters: BTreeSet<_> = book
-        .rules
+        .steps
         .iter()
-        .flat_map(|r| &r.steps)
         .filter_map(|s| {
             if let Instruction::Count { name, .. } = s.kind {
                 Some(name)
@@ -240,8 +238,23 @@ pub(crate) fn resolve(
     }
     book.references = refs;
     book.diagnostics.extend(diagnostics);
+    let rules = book.rules.len();
     book.rules
         .retain(|rule| !rejected.contains(&(rule.location.file, rule.location.span.start)));
+    if book.rules.len() != rules {
+        // Linking drops entire invalid laws before canonical identities exist.
+        // Compact surviving written ranges in place, just as their old Vecs were dropped.
+        let mut next = 0;
+        for rule in &mut book.rules {
+            let first = next;
+            for old in rule.steps.clone() {
+                book.steps.swap(next, old);
+                next += 1;
+            }
+            rule.steps = first..next;
+        }
+        book.steps.truncate(next);
+    }
 }
 
 fn local(

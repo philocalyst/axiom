@@ -22,16 +22,16 @@ fn nested_reparation_uses_ordered_locals_and_its_own_source_location() {
     assert_eq!(effect.quantity.value, Money::from(3));
     assert_eq!(snapshot.book().text(effect.purpose), "auditfirst");
     let law = &snapshot.book().rules()[0];
-    let Instruction::Check { otherwise, .. } = &law.steps[1].kind else {
+    let Instruction::Check { otherwise, .. } = &law.steps(snapshot.book())[1].kind else {
         panic!("expected the compiled require");
     };
     assert_eq!(otherwise.clone(), 2..3);
     assert!(matches!(
-        law.steps[2].kind,
+        law.steps(snapshot.book())[2].kind,
         Instruction::Owe { penalty: true, .. }
     ));
     assert!(
-        SOURCE[law.steps[2].location.span.range()]
+        SOURCE[law.steps(snapshot.book())[2].location.span.range()]
             .trim_start()
             .starts_with("else owe")
     );
@@ -120,4 +120,45 @@ fn child_syntax_and_message_boundaries_match_require_grammar() {
         );
         assert!(snapshot.run().effects.is_empty());
     }
+}
+
+#[test]
+fn reparation_offsets_stay_relative_when_the_primary_step_range_is_not_zero() {
+    let source = SOURCE.replace(
+        "account checking",
+        "law prior\n  on out\n  let unused = 1 USD\n  count unused as prior-line\naccount checking",
+    );
+    let snapshot = snapshot(&source);
+    assert!(
+        !snapshot.run().has_errors(),
+        "{:?}",
+        snapshot.run().diagnostics
+    );
+    let book = snapshot.book();
+    let law = book
+        .rules()
+        .iter()
+        .find(|rule| book.text(rule.name) == "auditlaw")
+        .unwrap();
+    let id = law.step_id(2).unwrap();
+    assert_eq!(id.index(), 4);
+    let Instruction::Check { otherwise, .. } = &law.steps(book)[1].kind else {
+        panic!("compiled require")
+    };
+    assert_eq!(otherwise.clone(), 2..3);
+    let (_, leaf) = book.step(id).unwrap();
+    assert!(
+        source[leaf.location.span.range()]
+            .trim_start()
+            .starts_with("else owe")
+    );
+    let effect = snapshot
+        .run()
+        .effects
+        .iter()
+        .find(|effect| book.text(effect.purpose) == "auditfirst")
+        .unwrap();
+    assert_eq!(effect.quantity.value, Money::from(3));
+    assert_eq!(effect.step, 2);
+    assert_eq!(effect.location, law.location);
 }

@@ -20,15 +20,15 @@ fn empty_rules_do_not_capture_the_next_rules_or_parts_source_sites() {
         [0, 1, 0, 2, 0]
     );
     for i in [0, 2, 4] {
-        assert_eq!(book.rules[i].source(), None);
+        assert_eq!(book.rule_source(i, 0), None);
     }
     let expected = [
         SourceSite::Event(EventId::new(0).unwrap()),
         SourceSite::Stream(StreamId(0)),
         SourceSite::Stream(StreamId(1)),
-        SourceSite::RuleStep { rule: 1, step: 0 },
-        SourceSite::RuleStep { rule: 3, step: 0 },
-        SourceSite::RuleStep { rule: 3, step: 1 },
+        SourceSite::RuleStep(book.rules[1].step_id(0).unwrap()),
+        SourceSite::RuleStep(book.rules[3].step_id(0).unwrap()),
+        SourceSite::RuleStep(book.rules[3].step_id(1).unwrap()),
     ];
     assert_eq!(book.source_sites().collect::<Vec<_>>(), expected);
     for (rule, step, index, text) in [
@@ -46,7 +46,7 @@ fn empty_rules_do_not_capture_the_next_rules_or_parts_source_sites() {
             panic!("instruction retains its authored rule")
         };
         assert!(std::ptr::eq(actual, &book.rules[rule]));
-        assert!(std::ptr::eq(instruction, &actual.steps[step]));
+        assert!(std::ptr::eq(instruction, &actual.steps(&book)[step]));
         let authored = &book.source(instruction.location.file).unwrap().text()
             [instruction.location.span.range()];
         assert_eq!(authored.trim(), text);
@@ -61,7 +61,12 @@ fn entirely_empty_rules_have_no_fabricated_instruction_identity() {
     let book = book("law before\n  on in\nlaw middle\n  on out\nlaw after\n  on flow\n");
     assert_eq!(book.rules.len(), 3);
     assert_eq!(book.source_sites().len(), 0);
-    assert!(book.rules.iter().all(|r| r.source().is_none()));
+    assert!(
+        book.rules
+            .iter()
+            .enumerate()
+            .all(|(i, _)| book.rule_source(i, 0).is_none())
+    );
     assert!(book.source_site(SourceSiteId::new(0).unwrap()).is_none());
 }
 #[test]

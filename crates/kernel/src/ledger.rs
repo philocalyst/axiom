@@ -4,8 +4,8 @@ use crate::{
     journal::Journal,
     model::*,
     provenance::{
-        SourceCodes, SourceInstance, SourceInstanceId, SourceRef, SourceSite, SourceSiteId,
-        SourceTemplate, SourceUse,
+        RuleStepId, SourceCodes, SourceInstance, SourceInstanceId, SourceRef, SourceSite,
+        SourceSiteId, SourceTemplate, SourceUse,
     },
     scalar::{Day, Money, Quantity},
 };
@@ -938,7 +938,7 @@ pub enum EffectKind {
     Penalty,
     Owe,
 }
-pub type LimitKey = (usize, usize, Sym, Day);
+pub type LimitKey = (RuleStepId, Sym, Day);
 #[derive(Clone, Copy, Debug)]
 pub struct LimitRead {
     pub owner: Sym,

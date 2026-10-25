@@ -270,7 +270,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             let rule = &book.rules[binding.rule];
             if binding.subject != asset
                 || !rule
-                    .steps
+                    .steps(book)
                     .iter()
                     .any(|step| matches!(step.kind, Instruction::Consume(_)))
             {

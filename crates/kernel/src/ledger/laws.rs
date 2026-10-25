@@ -142,9 +142,9 @@ struct Reads {
 }
 type WindowReads = std::cell::RefCell<Reads>;
 struct EnteredCheck<'a> {
-    step: usize,
+    step: RuleStepId,
     locals: &'a [(Sym, Value)],
-    guards: &'a [(usize, usize)],
+    guards: &'a [(RuleStepId, usize)],
     reads: &'a Reads,
     period: expr::ReadPeriod,
     passes: bool,
@@ -159,8 +159,7 @@ struct CheckRead<'a> {
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct ReachKey {
     pub day: Day,
-    rule: usize,
-    step: usize,
+    step: RuleStepId,
     subject: Sym,
     owner: Sym,
     order: usize,
@@ -168,20 +167,18 @@ pub(super) struct ReachKey {
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct ReachGroup {
     day: Day,
-    rule: usize,
-    step: usize,
+    step: RuleStepId,
     subject: Sym,
     owner: Sym,
     signature: u64,
 }
 impl ReachKey {
-    pub(super) fn calendar_order(self) -> (Day, u8, usize, u32) {
-        (self.day, 2, self.rule, self.subject.0)
+    pub(super) fn calendar_order(self, read: &Subscription) -> (Day, u8, usize, u32) {
+        (self.day, 2, read.frame.binding.rule, self.subject.0)
     }
     pub(super) fn group(self, read: &Subscription) -> Option<ReachGroup> {
         Some(ReachGroup {
             day: self.day,
-            rule: self.rule,
             step: self.step,
             subject: self.subject,
             owner: self.owner,
@@ -232,7 +229,7 @@ pub(super) struct Subscription {
     frame: RuleFrame,
     event: Event,
     motion: Option<crate::recognition::Fact>,
-    step: usize,
+    step: RuleStepId,
     locals: Option<Arc<[(Sym, Value)]>>,
     owner: Sym,
     order: usize,
@@ -240,7 +237,7 @@ pub(super) struct Subscription {
     inputs: Option<dependencies::Inputs>,
     period: Option<expr::ReadPeriod>,
     reporting: Reporting,
-    guards: smallvec::SmallVec<[(usize, usize); 4]>,
+    guards: smallvec::SmallVec<[(RuleStepId, usize); 4]>,
     reads: smallvec::SmallVec<[WindowRead; 2]>,
 }
 impl Subscription {
@@ -1040,7 +1037,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             let owner = input.owner(self.book, event, binding.subject);
             binding.subject = if input.focus().is_some()
                 || self.book.rules[binding.rule]
-                    .steps
+                    .steps(self.book)
                     .iter()
                     .any(|step| matches!(step.kind, Instruction::Budget(_)))
             {
@@ -1088,7 +1085,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         let (gain, subject) = (frame.input.gain, frame.binding.subject);
         locals.clear();
         let captured = frame.resume.as_deref();
-        let mut guards = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+        let mut guards = smallvec::SmallVec::<[(RuleStepId, usize); 4]>::new();
         let guard_reads = WindowReads::default();
         let origin = self.temporal_origin();
         // Every expression in one program observes the same component input.
@@ -1103,7 +1100,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         totals: Option<&purpose::Totals>,
                         undo: &[Undo],
                         history: Option<&crate::watch::History>,
-                        step: usize| {
+                        step: RuleStepId| {
             let context =
                 Context::new(book, run, totals, event, frame, locals, asset_part.as_ref())
                     .controlled(control)
@@ -1122,7 +1119,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 if self.control.cancelled() {
                     return Ok(());
                 }
-                let Instruction::When { test, unless } = rule.steps[step].kind else {
+                let Instruction::When { test, unless } = book.steps[step.index()].kind else {
                     unreachable!()
                 };
                 let context = Context::new(
@@ -1163,10 +1160,14 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 }
             }
         }
-        let mut next = captured.map_or(0, |read| read.step);
-        let end = captured.map_or(rule.steps.len(), |read| match &rule.steps[read.step].kind {
-            Instruction::Check { otherwise, .. } => otherwise.end.max(read.step + 1),
-            _ => unreachable!(),
+        let mut next = captured.map_or(0, |read| read.step.index() - rule.steps.start);
+        let end = captured.map_or(rule.steps.len(), |read| {
+            match &book.steps[read.step.index()].kind {
+                Instruction::Check { otherwise, .. } => {
+                    otherwise.end.max(read.step.index() - rule.steps.start + 1)
+                }
+                _ => unreachable!(),
+            }
         });
         while next < end {
             if self.control.cancelled() {
@@ -1175,7 +1176,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             self.sample_watches_read(event.day, before.as_ref(), &self.state.memory.undo);
             let step = next;
             next += 1;
-            let instruction = &rule.steps[step];
+            let id = rule.step_id(step).unwrap();
+            let instruction = &book.steps[id.index()];
             if let Some(Check {
                 test,
                 read_period,
@@ -1202,11 +1204,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 })
                 .motion(motion)
                 .origin(origin)
-                .history(
-                    self.state.memory.watches.as_ref(),
-                    test.expression(),
-                    step,
-                );
+                .history(self.state.memory.watches.as_ref(), test.expression(), id);
                 let context = Context {
                     checking: test.expression().map(|_| CheckRead {
                         state: &reads,
@@ -1252,7 +1250,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                     before: None,
                                 },
                                 EnteredCheck {
-                                    step,
+                                    step: id,
                                     locals,
                                     guards: &guards,
                                     reads: &reads.borrow(),
@@ -1303,7 +1301,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                     },
                                 )
                             };
-                            let key = (frame.binding.rule, step, subject, from);
+                            let key = (id, subject, from);
                             let previous = self.state.run.limits.get(&key).copied();
                             already_reported = previous.is_some_and(|read| read.reported);
                             let value = LimitRead {
@@ -1408,7 +1406,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     .history(
                         self.state.memory.watches.as_ref(),
                         Some(*test),
-                        step,
+                        id,
                     );
                     let context = Context {
                         checking: Some(CheckRead {
@@ -1423,7 +1421,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         .and_then(Value::truth)
                     {
                         Ok(value) if value != *unless => {
-                            guards.push((step, locals.len()));
+                            guards.push((id, locals.len()));
                         }
                         Ok(_) => break,
                         Err(error) => {
@@ -1440,13 +1438,12 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         self.state.memory.purpose.as_ref(),
                         &self.state.memory.undo,
                         self.state.memory.watches.as_ref(),
-                        step,
+                        id,
                     ) {
                         Ok(value) => {
                             locals.push((*name, value));
                             if let Some(history) = &self.state.memory.watches {
                                 let local = crate::watch::Local {
-                                    rule: frame.binding.rule,
                                     subject,
                                     owner: Context::new(
                                         book,
@@ -1459,7 +1456,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                     )
                                     .controlled(control)
                                     .owner(),
-                                    step,
+                                    step: id,
                                 };
                                 if let Some(column) = history.plan.capture(local) {
                                     history.state.lock().unwrap().record(
@@ -1493,7 +1490,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         self.state.memory.purpose.as_ref(),
                         &self.state.memory.undo,
                         self.state.memory.watches.as_ref(),
-                        step,
+                        id,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                     {
@@ -1528,7 +1525,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     self.state.memory.purpose.as_ref(),
                     &self.state.memory.undo,
                     self.state.memory.watches.as_ref(),
-                    step,
+                    id,
                 )
                 .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                 {
@@ -1553,7 +1550,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                     self.state.memory.purpose.as_ref(),
                                     &self.state.memory.undo,
                                     self.state.memory.watches.as_ref(),
-                                    step,
+                                    id,
                                 ) {
                                     Ok(Value::Date(day)) => day,
                                     Ok(_) => {
@@ -1660,7 +1657,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         .history(
                             self.state.memory.watches.as_ref(),
                             Some(flow.amount),
-                            step,
+                            id,
                         );
                         (|| {
                             let from = context.endpoint(flow.from)?;
@@ -1701,7 +1698,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             };
                             derived.attribution.owner = context.owner();
                             derived.source = crate::provenance::SourceUse::part(
-                                book.rule_source(frame.binding.rule, step),
+                                book.step_source(id),
                                 event.source.reference(),
                             );
                             derived.cause = Some(frame.input.anchor);
@@ -1722,7 +1719,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         self.state.memory.purpose.as_ref(),
                         &self.state.memory.undo,
                         self.state.memory.watches.as_ref(),
-                        step,
+                        id,
                     )
                     .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8))
                     {
@@ -1768,7 +1765,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             self.state.memory.purpose.as_ref(),
                             &self.state.memory.undo,
                             self.state.memory.watches.as_ref(),
-                            step,
+                            id,
                         )?;
                         let Value::Unit(unit, _) = evaluate(
                             unit,
@@ -1777,7 +1774,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             self.state.memory.purpose.as_ref(),
                             &self.state.memory.undo,
                             self.state.memory.watches.as_ref(),
-                            step,
+                            id,
                         )?
                         else {
                             return Err(expr::Error::Type("carry needs a commodity"));
@@ -1892,7 +1889,6 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     fn insert_check(&mut self, day: Day, read: Subscription) {
         let key = ReachKey {
             day,
-            rule: read.frame.binding.rule,
             step: read.step,
             subject: read.frame.binding.subject,
             owner: read.owner,
@@ -2133,7 +2129,7 @@ struct Context<'a, C: axiom_syntax::Control + Copy = axiom_syntax::Never> {
     locals: &'a [(Sym, Value)],
     depth: std::cell::Cell<u16>,
     history: Option<&'a crate::watch::History>,
-    expression: Option<(ExprId, usize)>,
+    expression: Option<(ExprId, RuleStepId)>,
     historical_owner: Option<Sym>,
     captured: Option<crate::watch::Captured<'a>>,
     read_start: Option<Day>,
@@ -2219,7 +2215,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
         mut self,
         history: Option<&'a crate::watch::History>,
         expression: Option<ExprId>,
-        step: usize,
+        step: RuleStepId,
     ) -> Self {
         self.history = history;
         self.expression = expression.map(|id| (id, step));
@@ -3492,7 +3488,6 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
             .expression
             .ok_or(expr::Error::Type("temporal expression has no instruction"))?;
         let site = crate::watch::Site {
-            rule: frame.binding.rule,
             subject: self.subject(),
             owner: self.owner(),
             step,
@@ -4024,7 +4019,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             let Some(read) = program.temporal_read(site.call) else {
                 continue;
             };
-            let binding = history.plan.binding(column);
+            let binding = history.plan.binding(self.book, column);
             let mut event = calendar::occasion(self.book, binding, (day, day), day);
             event.attribution.owner = site.owner;
             let input = Occasion {

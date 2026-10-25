@@ -36,7 +36,7 @@ pub use axiom_syntax::{Edit, Span};
 pub use compile::compile;
 pub use ledger::{Run, evaluate};
 pub use model::*;
-pub use provenance::{EventId, PartId};
+pub use provenance::{EventId, PartId, RuleStepId};
 pub use scalar::{Day, Money, Quantity};
 pub use session::{Session, Snapshot};
 

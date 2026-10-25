@@ -53,14 +53,14 @@ fn site(book: &Book, id: SourceSiteId) {
             }
         }
         (
-            SourceSite::RuleStep { rule, step },
+            SourceSite::RuleStep(id),
             SourceTemplate::RuleStep {
                 rule: actual,
                 step: actual_step,
             },
         ) => {
-            assert!(std::ptr::eq(actual, &book.rules[rule as usize]));
-            assert!(std::ptr::eq(actual_step, &actual.steps[step as usize]));
+            assert!(actual.steps.contains(&id.index()));
+            assert!(std::ptr::eq(actual_step, &book.steps[id.index()]));
         }
         (SourceSite::Stream(index), SourceTemplate::Stream { contract, stream }) => {
             assert!(std::ptr::eq(stream, book.stream(index)));

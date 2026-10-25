@@ -90,7 +90,7 @@ impl Claim {
                 })
             }
             SourceSite::Stream(stream) => Some(scheduled(stream, day)),
-            SourceSite::Part { .. } | SourceSite::RuleStep { .. } => None,
+            SourceSite::Part { .. } | SourceSite::RuleStep(_) => None,
         }
     }
 

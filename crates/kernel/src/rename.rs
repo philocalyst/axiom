@@ -1019,7 +1019,7 @@ fn validate(
         });
         let inherited_name = inherited_name
             || old
-                .steps
+                .steps(book)
                 .iter()
                 .any(|step| matches!(step.kind, crate::Instruction::Budget(_)));
         let name = if inherited_name {
@@ -1133,7 +1133,7 @@ fn validate(
             let shadowed = |book: &Book, id: crate::ExprId| {
                 book.expression(id).program().is_ok_and(|program|program.names().any(|name| {
                 let head=name.split('.').next().unwrap_or(name);
-                book.rules.iter().flat_map(|rule|&rule.steps).any(|step|matches!(step.kind,crate::Instruction::Let{name,..} if book.text(name)==head))
+                book.steps.iter().any(|step|matches!(step.kind,crate::Instruction::Let{name,..} if book.text(name)==head))
             }))
             };
             if shadowed(book, property.value) || shadowed(next, new_property.value) {

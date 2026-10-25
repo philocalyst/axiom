@@ -31,6 +31,16 @@ impl PartId {
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub struct RuleStepId(u32);
+impl RuleStepId {
+    pub(crate) fn new(index: usize) -> Result<Self, Code> {
+        Ok(Self(index.try_into().map_err(|_| Code::Overflow)?))
+    }
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct SourceSiteId(NonZeroU32);
 impl SourceSiteId {
     pub(crate) fn new(index: usize) -> Result<Self, Code> {
@@ -146,10 +156,7 @@ pub enum SourceSite {
         parent: Option<SourceSiteId>,
         part: PartId,
     },
-    RuleStep {
-        rule: u32,
-        step: u32,
-    },
+    RuleStep(RuleStepId),
     Stream(StreamId),
 }
 #[derive(Clone, Copy, Debug)]
@@ -312,16 +319,9 @@ impl Book {
         }
         let parts = self.part_source_start();
         if index < parts {
-            let rule = self
-                .rules
-                .partition_point(|rule| rule.source_start as usize <= index)
-                .checked_sub(1)?;
-            let step = index.checked_sub(self.rules[rule].source_start as usize)?;
-            self.rules[rule].steps.get(step)?;
-            return Some(SourceSite::RuleStep {
-                rule: rule.try_into().ok()?,
-                step: step.try_into().ok()?,
-            });
+            let step = index.checked_sub(self.events.len() + self.promises.streams.len())?;
+            self.steps.get(step)?;
+            return Some(SourceSite::RuleStep(RuleStepId::new(step).ok()?));
         }
         let part = PartId::new(index.checked_sub(parts)?).ok()?;
         let parent = self.parts.get(part.index())?.source_parent;
@@ -345,12 +345,9 @@ impl Book {
                     stream,
                 }
             }
-            SourceSite::RuleStep { rule, step } => {
-                let rule = self.rules.get(rule as usize)?;
-                SourceTemplate::RuleStep {
-                    rule,
-                    step: rule.steps.get(step as usize)?,
-                }
+            SourceSite::RuleStep(id) => {
+                let (rule, step) = self.step(id)?;
+                SourceTemplate::RuleStep { rule, step }
             }
             SourceSite::Part { parent, part } => SourceTemplate::Part {
                 site: Some(site),
@@ -372,12 +369,9 @@ impl Book {
                         stream,
                     })
                 }
-                SourceSite::RuleStep { rule, step } => {
-                    let rule = self.rules.get(rule as usize)?;
-                    Some(TemplateHeader::RuleStep {
-                        rule,
-                        step: rule.steps.get(step as usize)?,
-                    })
+                SourceSite::RuleStep(id) => {
+                    let (rule, step) = self.step(id)?;
+                    Some(TemplateHeader::RuleStep { rule, step })
                 }
                 SourceSite::Part { parent, .. } => {
                     site = parent?;
@@ -387,12 +381,21 @@ impl Book {
         }
         None
     }
-    pub fn rule_source(&self, rule: usize, step: usize) -> Option<SourceSiteId> {
-        let rule = self.rules.get(rule)?;
-        if step >= rule.steps.len() || self.source_count() == 0 {
+    pub fn step_source(&self, step: RuleStepId) -> Option<SourceSiteId> {
+        self.steps.get(step.index())?;
+        if self.source_count() == 0 {
             return None;
         }
-        SourceSiteId::new(rule.source()?.index().checked_add(step)?).ok()
+        SourceSiteId::new(
+            self.events
+                .len()
+                .checked_add(self.promises.streams.len())?
+                .checked_add(step.index())?,
+        )
+        .ok()
+    }
+    pub fn rule_source(&self, rule: usize, step: usize) -> Option<SourceSiteId> {
+        self.step_source(self.rules.get(rule)?.step_id(step)?)
     }
     pub fn stream_source(&self, stream: StreamId) -> Option<SourceSiteId> {
         self.promises.streams.get(stream.index())?;
@@ -405,9 +408,9 @@ pub(crate) fn compile(book: &mut Book) -> Result<(), Code> {
         book.events.len(),
         book.parts.len(),
         book.promises.streams.len(),
+        book.steps.len(),
     ]
     .into_iter()
-    .chain(book.rules.iter().map(|rule| rule.steps.len()))
     .try_fold(0_usize, |sum, size| sum.checked_add(size))
     .ok_or(Code::Overflow)?;
     SourceSiteId::new(count)?;
@@ -442,15 +445,12 @@ pub(crate) fn compile(book: &mut Book) -> Result<(), Code> {
             }
         }
     }
-    let mut next = book.events.len() + book.promises.streams.len();
-    for (index, rule) in book.rules.iter_mut().enumerate() {
+    for (index, rule) in book.rules.iter().enumerate() {
         if !rule.steps.is_empty() {
             u32::try_from(index).map_err(|_| Code::Overflow)?;
         }
-        rule.source_start = next.try_into().map_err(|_| Code::Overflow)?;
-        next += rule.steps.len();
     }
-
+    let next = book.events.len() + book.promises.streams.len() + book.steps.len();
     book.source_parts = next.try_into().map_err(|_| Code::Overflow)?
         ..count.try_into().map_err(|_| Code::Overflow)?;
 

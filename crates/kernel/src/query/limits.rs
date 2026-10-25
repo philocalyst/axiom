@@ -63,11 +63,11 @@ pub(super) fn report<'a>(
     let last = Day::ymd(year, 12, 31).unwrap();
     let point = at.min(last);
     let mut latest = BTreeMap::new();
-    for (&(rule, step, subject, from), read) in &run.limits {
+    for (&(step, subject, from), read) in &run.limits {
         if read.until < first || from > last || !scope.owns(read.owner) {
             continue;
         }
-        let slot = latest.entry((rule, step, subject)).or_insert((from, *read));
+        let slot = latest.entry((step, subject)).or_insert((from, *read));
         if from >= slot.0 {
             *slot = (from, *read);
         }
@@ -88,7 +88,8 @@ pub(super) fn report<'a>(
                 if rule.steps.len() != 1 {
                     continue;
                 }
-                for (step, instruction) in rule.steps.iter().enumerate() {
+                for (offset, instruction) in rule.steps(book).iter().enumerate() {
+                    let step = rule.step_id(offset).unwrap();
                     let Instruction::Check {
                         test,
                         read_period: period,
@@ -125,7 +126,7 @@ pub(super) fn report<'a>(
                         },
                     );
                     latest
-                        .entry((binding.rule, step, binding.subject))
+                        .entry((step, binding.subject))
                         .and_modify(|known| {
                             if known.0 < from {
                                 *known = seed;
@@ -137,11 +138,11 @@ pub(super) fn report<'a>(
         }
     }
     let mut readings = Vec::new();
-    for ((rule, step, subject), (from, read)) in latest {
+    for ((step, subject), (from, read)) in latest {
         if read.comparison.floor && read.comparison.counted.value.is_zero() {
             continue;
         }
-        let rule = &book.rules[rule];
+        let (rule, instruction) = book.step(step).unwrap();
         readings.push(Reading {
             owner: read.owner,
             name: format!(
@@ -162,7 +163,7 @@ pub(super) fn report<'a>(
             until: read.until,
             comparison: read.comparison,
             anchor: Some(rule.anchor),
-            location: rule.steps[step].location,
+            location: instruction.location,
         });
     }
     readings.sort_by(|a, b| {

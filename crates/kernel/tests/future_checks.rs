@@ -601,3 +601,37 @@ fn repeated_cuts_keep_distinct_closures_and_actual_source_checks() {
         "one failure per captured future closure, plus the later actual source check"
     );
 }
+
+#[test]
+fn canonical_capture_ids_resume_nonzero_rule_ranges_with_ordered_guards_and_relative_reparations() {
+    let steps = "    let gate = 1\n    when gate == 1\n    let gate = 2\n    let ceiling = 100 USD\n    require value(total(month), USD) <= ceiling else owe 5 USD to treasury as failed\n    count 7 USD as actual-only\n";
+    let original = snapshot(steps, FUTURE, "2026-02-02");
+    let source = original.book().sources()[0].text().replace("purpose future-premium", "law prefix\n  on in\n  let unused = 1 USD\n  count unused as prefix-line\npurpose future-premium");
+    let s = Snapshot::new(
+        vec![Source::new("offset-capture.ax", source)],
+        "2026-02-02".parse().unwrap(),
+    );
+    clean(&s);
+    let law = s
+        .book()
+        .rules()
+        .iter()
+        .find(|law| s.book().text(law.name) == "cap")
+        .unwrap();
+    assert_eq!(law.step_id(4).unwrap().index(), 6);
+    let repairs: Vec<_> = s
+        .run()
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == EffectKind::Penalty)
+        .collect();
+    assert_eq!(repairs.len(), 1);
+    assert_eq!(repairs[0].occurred, "2026-02-01".parse().unwrap());
+    assert_eq!(repairs[0].quantity.value, Money::from(5));
+    assert_eq!(repairs[0].step, 5);
+    assert_eq!(
+        s.run()
+            .counted(s.book().names().get("actual-only").unwrap(), 2026),
+        Some(Money::from(7))
+    );
+}
