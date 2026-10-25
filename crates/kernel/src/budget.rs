@@ -91,7 +91,13 @@ impl Plan {
             }
             let text = usage.text();
             closed &= match usage.kind {
-                NameUseKind::ParameterLookup => self.parameter(book, scope, text, control, active),
+                NameUseKind::ParameterLookup => book
+                    .find_parameter(scope, text)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|parameter| {
+                        self.parameter(book, scope, parameter, control, active)
+                    }),
                 NameUseKind::Endpoint => false,
                 NameUseKind::Lookup(_) => true,
                 NameUseKind::Value {
@@ -154,8 +160,10 @@ impl Plan {
         if text.contains('.') || property || counted {
             return false;
         }
-        if book.parameter_in(scope, text).is_ok() {
-            return self.parameter(book, scope, text, control, active);
+        match book.find_parameter(scope, text) {
+            Ok(Some(parameter)) => return self.parameter(book, scope, parameter, control, active),
+            Err(_) => return false,
+            Ok(None) => {}
         }
         matches!(text, "true" | "false" | "empty")
             || book.constant_name(text, None).ok().flatten().is_some()
@@ -164,20 +172,18 @@ impl Plan {
         &mut self,
         book: &Book,
         scope: Sym,
-        name: &str,
+        parameter: &Parameter,
         control: &impl Control,
         active: &mut std::collections::BTreeSet<ExprId>,
     ) -> bool {
-        book.parameter_in(scope, name).is_ok_and(|parameter| {
-            parameter.rows.iter().all(|row| {
-                !control.cancelled()
-                    && match row {
-                        ParameterValue::Scalar(Term::Expression(id)) => {
-                            self.expression(book, scope, *id, control, active)
-                        }
-                        _ => true,
+        parameter.rows.iter().all(|row| {
+            !control.cancelled()
+                && match row {
+                    ParameterValue::Scalar(Term::Expression(id)) => {
+                        self.expression(book, scope, *id, control, active)
                     }
-            })
+                    _ => true,
+                }
         })
     }
     pub fn reach(self, on: Day, end: Day) -> Option<Day> {

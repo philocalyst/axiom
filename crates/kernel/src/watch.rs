@@ -323,7 +323,7 @@ impl Dependencies<'_> {
             match use_.kind {
                 NameUseKind::ParameterLookup => {
                     if !self.dynamic
-                        && let Ok(parameter) = self.book.parameter_in(self.scope, text)
+                        && let Ok(Some(parameter)) = self.book.find_parameter(self.scope, text)
                     {
                         self.dates
                             .extend(parameter.variants.values().flatten().map(|entry| entry.0));

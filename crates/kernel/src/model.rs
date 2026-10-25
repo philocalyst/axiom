@@ -1432,13 +1432,16 @@ impl Book {
             .copied()
             .find(|&system| self.text(system).strip_prefix("@system/") == Some(text))
     }
-    /// Resolve the same scoped table used by a law's indexed/call lookup.
-    /// Imported ambiguity is explicit; a caller must supply its actual scope.
-    pub fn parameter_in(&self, scope: Sym, name: &str) -> Result<&Parameter, crate::expr::Error> {
-        let plain = self
-            .names
-            .get(name)
-            .ok_or_else(|| crate::expr::Error::Unknown(name.into()))?;
+    /// Find a table in the caller's scope. Absence is ordinary; imported
+    /// ambiguity remains an error even when a global spelling also exists.
+    pub fn find_parameter(
+        &self,
+        scope: Sym,
+        name: &str,
+    ) -> Result<Option<&Parameter>, crate::expr::Error> {
+        let Some(plain) = self.names.get(name) else {
+            return Ok(None);
+        };
         let sym = match self.parameter_scope.get(&(scope, plain)) {
             Some(Some(name)) => *name,
             Some(None) => {
@@ -1448,19 +1451,16 @@ impl Book {
             }
             None => plain,
         };
-        self.parameters
-            .get(&sym)
+        Ok(self.parameters.get(&sym))
+    }
+    /// Resolve a requested table, preserving the authored spelling on a miss.
+    pub fn parameter_in(&self, scope: Sym, name: &str) -> Result<&Parameter, crate::expr::Error> {
+        self.find_parameter(scope, name)?
             .ok_or_else(|| crate::expr::Error::Unknown(name.into()))
     }
     /// A literal key belongs to the table selected in the caller's source scope.
     pub(crate) fn parameter_word(&self, scope: Sym, callee: &str, word: &str) -> Option<Sym> {
-        let name = self.names.get(callee)?;
-        if !self.parameters.contains_key(&name)
-            && !self.parameter_scope.contains_key(&(scope, name))
-        {
-            return None;
-        }
-        let parameter = self.parameter_in(scope, callee).ok()?;
+        let parameter = self.find_parameter(scope, callee).ok()??;
         let word = self.names.get_in(Namespace::Value, word)?;
         parameter
             .variants
@@ -1495,7 +1495,7 @@ impl Book {
                 .iter()
                 .find(|rule| rule.location.file == at.file && rule.location.span.start == start)
             {
-                return self.parameter_in(rule.scope, name).ok();
+                return self.find_parameter(rule.scope, name).ok().flatten();
             }
             if self
                 .events
@@ -1503,8 +1503,9 @@ impl Book {
                 .any(|event| event.location.file == at.file && event.location.span.start == start)
             {
                 return self
-                    .parameter_in(*self.scopes.get(at.file as usize)?, name)
-                    .ok();
+                    .find_parameter(*self.scopes.get(at.file as usize)?, name)
+                    .ok()
+                    .flatten();
             }
             node = doc.nodes[node].parent_index()?;
         }

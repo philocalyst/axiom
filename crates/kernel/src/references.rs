@@ -136,9 +136,7 @@ pub(crate) fn resolve(
             SourceKind::ParameterUse => {
                 let text = docs[location.file as usize].text(location.span);
                 let target = parameter(
-                    book,
-                    book.scopes[location.file as usize],
-                    text,
+                    book.find_parameter(book.scopes[location.file as usize], text),
                     EvaluationSite::OrdinarySource,
                 );
                 refs.push(Reference { target, location });
@@ -326,11 +324,16 @@ fn endpoint(
         add(refs, Some(name), ReferenceKind::Unresolved, leaf);
     }
 }
-fn parameter(book: &Book, scope: Sym, name: &str, site: EvaluationSite) -> ReferenceTarget {
+fn parameter(
+    found: Result<Option<&Parameter>, crate::expr::Error>,
+    site: EvaluationSite,
+) -> ReferenceTarget {
     if matches!(site, EvaluationSite::CallerDependentTerm) {
         ReferenceTarget::ParameterLateBound
     } else {
-        book.parameter_in(scope, name)
+        found
+            .ok()
+            .flatten()
             .map_or(ReferenceTarget::ParameterUnresolved, |p| {
                 ReferenceTarget::ParameterUse(p.name)
             })
@@ -391,7 +394,9 @@ impl Resolver<'_, '_> {
             let raw = use_.text();
             let (text, whole, leaf) = selected(raw, at);
             let (mut target, selected) = match use_.kind {
-                NameUseKind::ParameterLookup => (parameter(book, scope, raw, context.site), at),
+                NameUseKind::ParameterLookup => {
+                    (parameter(book.find_parameter(scope, raw), context.site), at)
+                }
                 NameUseKind::Lookup(crate::expr::ArgumentLookup::Code) => (
                     book.names
                         .get_in(Namespace::Value, raw)
@@ -586,10 +591,9 @@ impl Resolver<'_, '_> {
             return late();
         }
         let scope = book.scopes[at.file as usize];
-        if known.is_some_and(|name| {
-            book.parameters.contains_key(&name) || book.parameter_scope.contains_key(&(scope, name))
-        }) {
-            return (parameter(book, scope, text, context.site), leaf);
+        match book.find_parameter(scope, text) {
+            Ok(None) => {}
+            found => return (parameter(found, context.site), leaf),
         }
         let constant = book.constant_name(text, context.day).ok().flatten();
         if let Some(name) = constant.filter(|name| book.definitions.contains_key(name)) {

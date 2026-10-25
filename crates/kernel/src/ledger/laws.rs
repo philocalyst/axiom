@@ -2935,14 +2935,10 @@ impl<'a> Context<'a> {
         if role == expr::NameRole::Parameter {
             return self
                 .book
-                .parameter_in(self.scope(), text)
-                .ok()?
-                .variants
-                .values()
+                .find_parameter(self.scope(), text)
+                .ok()
                 .flatten()
-                .map(|entry| entry.0)
-                .filter(|&day| day > after)
-                .min();
+                .and_then(|parameter| Self::parameter_change(parameter, after));
         }
         if role == expr::NameRole::Residence {
             let receiver = self.next_name_change(text, expr::NameRole::Expression, after);
@@ -3034,9 +3030,26 @@ impl<'a> Context<'a> {
             }
         }))
     }
+    fn parameter_change(parameter: &Parameter, after: Day) -> Option<Day> {
+        parameter
+            .variants
+            .values()
+            .flatten()
+            .map(|entry| entry.0)
+            .filter(|day| *day > after)
+            .min()
+    }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        self.observe_name(name, expr::NameRole::Parameter);
-        let p = self.book.parameter_in(self.scope(), name)?;
+        let parameter = self.book.parameter_in(self.scope(), name)?;
+        self.parameter_value(parameter, name, args)
+    }
+    fn parameter_value(
+        &self,
+        p: &Parameter,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Value, expr::Error> {
+        self.observe_cut(Self::parameter_change(p, self.day()));
         let sym = p.name;
         let day = match args.first() {
             Some(Value::Date(day)) => *day,
@@ -3537,14 +3550,8 @@ impl Environment for Context<'_> {
                 return Ok(Some(self.amount(value, self.book.base)));
             }
         }
-        if let Some(name) = known
-            && (self.book.parameters.contains_key(&name)
-                || self
-                    .book
-                    .parameter_scope
-                    .contains_key(&(self.scope(), name)))
-        {
-            return self.parameter(text, &[]).map(Some);
+        if let Some(parameter) = self.book.find_parameter(self.scope(), text)? {
+            return self.parameter_value(parameter, text, &[]).map(Some);
         }
         self.constant(text, role)
     }

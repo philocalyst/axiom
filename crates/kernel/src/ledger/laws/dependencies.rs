@@ -102,8 +102,8 @@ impl Graph<'_, '_> {
                 Some(
                     Abs | Floor | Ceil | Min | Max | Date | Value | Total | Tally | Progressive
                     | StraightLine,
-                ) => {}
-                None => self.parameter(call.name(), visible, receiver)?,
+                )
+                | None => {} // ParameterLookup below visits each scoped body once.
                 _ => return None,
             }
         }
@@ -140,8 +140,16 @@ impl Graph<'_, '_> {
         let parameter = self
             .context
             .book
-            .parameter_in(self.context.scope(), name)
-            .ok()?;
+            .find_parameter(self.context.scope(), name)
+            .ok()??;
+        self.parameter_rows(parameter, visible, receiver)
+    }
+    fn parameter_rows(
+        &mut self,
+        parameter: &Parameter,
+        visible: usize,
+        receiver: Sym,
+    ) -> Option<()> {
         for row in &parameter.rows {
             if let ParameterValue::Scalar(Term::Expression(id)) = row {
                 self.expression(*id, visible, receiver)?;
@@ -222,14 +230,9 @@ impl Graph<'_, '_> {
                 .property_segments(self.context.subject(), head, Day::MIN, Day::MAX)
                 .any(|(_, _, value)| value.is_some());
             let mut values = self.property(self.context.subject(), head, visible)?;
-            let parameter = book.names.get(head).is_some_and(|name| {
-                book.parameters.contains_key(&name)
-                    || book
-                        .parameter_scope
-                        .contains_key(&(self.context.scope(), name))
-            });
-            if parameter {
-                self.parameter(head, visible, receiver)?;
+            let parameter = book.find_parameter(self.context.scope(), head).ok()?;
+            if let Some(parameter) = parameter {
+                self.parameter_rows(parameter, visible, receiver)?;
             }
             if let Some(name) = book.constant_name(head, None).ok().flatten() {
                 values.push(Value::Name(name));
@@ -237,7 +240,7 @@ impl Graph<'_, '_> {
             if !property
                 && values.is_empty()
                 && !matches!(head, "true" | "false" | "empty")
-                && !parameter
+                && parameter.is_none()
             {
                 // A counted line is shared by the same owner/date. It is not
                 // an operand belonging to one source occasion.
