@@ -922,6 +922,15 @@ pub struct Effect {
     pub purpose: Sym,
     pub location: Location,
 }
+impl Effect {
+    pub(crate) fn owed(&self) -> Option<(Sym, Day)> {
+        if matches!(self.kind, EffectKind::Owe | EffectKind::Penalty) && self.to != Sym(0) {
+            self.due.map(|due| (self.to, due))
+        } else {
+            None
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectKind {
@@ -1750,6 +1759,7 @@ enum Undo {
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
+    blocked: Option<usize>,
     watches: Option<crate::watch::Mark>,
     undo: usize,
     purpose: usize,
@@ -1836,6 +1846,7 @@ impl OccurrenceReading<'_> {
 }
 #[derive(Clone)]
 struct Fold<'b> {
+    blocked: Option<usize>,
     payment_match: Option<PaymentMatch>,
     payment: Option<(PaymentId, SourceRef)>,
     book: &'b Book,
@@ -2015,6 +2026,7 @@ fn initialize<'b>(
         selected.partition_point(|event| event.day <= through)
     });
     let mut f = Fold {
+        blocked: None,
         payment_match: None,
         payment: None,
         occurrences: Default::default(),
@@ -2311,6 +2323,22 @@ pub(crate) struct Continuation<'b> {
     change_capacity: usize,
     through: Day,
 }
+#[derive(Debug)]
+pub(crate) enum TrialError {
+    Blocked(Diagnostic),
+    Unavailable(Diagnostic),
+}
+impl TrialError {
+    fn unavailable(diagnostics: &[Diagnostic]) -> Option<Self> {
+        diagnostics
+            .iter()
+            .find(|diagnostic| {
+                diagnostic.severity == Severity::Error && diagnostic.code == Code::Inference
+            })
+            .cloned()
+            .map(Self::Unavailable)
+    }
+}
 impl<'b> Continuation<'b> {
     pub fn new<'a>(book: &'b Book, start: Day, at: Day, additional: impl EventProgram<'a>) -> Self {
         Self::selected(Selection::all(book), start, at, additional)
@@ -2320,6 +2348,19 @@ impl<'b> Continuation<'b> {
         start: Day,
         at: Day,
         additional: impl EventProgram<'a>,
+    ) -> Self {
+        Self::capture(selected, start, at, additional, true)
+    }
+    /// Today's authored state before today's closing laws, over the same arena.
+    pub fn open(book: &'b Book, start: Day, at: Day) -> Self {
+        Self::capture(Selection::all(book), start, at, &[], false)
+    }
+    fn capture<'a>(
+        selected: Selection<'b>,
+        start: Day,
+        at: Day,
+        additional: impl EventProgram<'a>,
+        closed: bool,
     ) -> Self {
         let book = selected.book();
         let sources = additional.control_sources();
@@ -2332,9 +2373,13 @@ impl<'b> Continuation<'b> {
             .saturating_add(sources.len())
             .saturating_mul(2);
         if let Some(program) = &resolved {
-            fold.advance(program.iter_range(0..split), start, true, false);
+            fold.advance_open(program.iter_range(0..split), start, true, false, None);
         } else {
-            fold.advance(authored.iter_range(0..split), start, true, false);
+            fold.advance_open(authored.iter_range(0..split), start, true, false, None);
+        }
+        if closed {
+            fold.close_through(start, true);
+            fold.sample_watches_through(start);
         }
         fold.freeze();
         let parent = Arc::new(std::mem::take(&mut fold.run.histories));
@@ -2371,6 +2416,45 @@ impl<'b> Continuation<'b> {
             change_capacity,
             through: start,
         }
+    }
+    pub fn prefix(&self) -> &Run {
+        &self.fold.run
+    }
+    /// Apply one current-day trial before closings, judge the same suffix, and
+    /// roll back to the shared prefix. Only immediate blocking checks veto it.
+    pub fn with_movement<R>(
+        &mut self,
+        movement: Option<&Event>,
+        read: impl FnOnce(&Run) -> R,
+    ) -> Result<R, TrialError> {
+        debug_assert!(self.fold.controls.matches_additional(self.fold.book, &[]));
+        self.fold.blocked = None;
+        let diagnostic_start = self.fold.run.diagnostics.len();
+        if let Some(event) = movement {
+            debug_assert_eq!(event.day, self.through);
+            debug_assert!(matches!(event.action, Action::Transfer | Action::Exchange));
+            self.fold
+                .advance_open(std::iter::once(event), event.day, true, true, None);
+            if let Some(index) = self.fold.blocked {
+                let failure = self.fold.run.diagnostics[index].clone();
+                self.fold.freeze();
+                self.rewind();
+                return Err(TrialError::Blocked(failure));
+            }
+            if let Some(failure) =
+                TrialError::unavailable(&self.fold.run.diagnostics[diagnostic_start..])
+            {
+                self.fold.freeze();
+                self.rewind();
+                return Err(failure);
+            }
+        }
+        self.with_events(&[], |run| {
+            match TrialError::unavailable(&run.diagnostics[diagnostic_start..]) {
+                Some(failure) => Err(failure),
+                None => Ok(read(run)),
+            }
+        })
     }
     pub fn with_events<'a, R>(
         &mut self,
@@ -2442,13 +2526,16 @@ impl<'b> Continuation<'b> {
         self.fold.monitor();
         self.fold.freeze();
         let value = read(&self.fold.run);
+        self.rewind();
+        value
+    }
+    fn rewind(&mut self) {
         // Return the moved branch tape before undo truncates it, retaining its
         // capacity for the next path. The immutable parent is never moved.
         self.fold.changes = std::mem::take(&mut self.fold.run.histories.records);
         self.fold.rollback(self.mark);
         self.fold.run.histories.offsets.clear();
         self.fold.run.histories.daily.clear();
-        value
     }
 }
 impl Fold<'_> {
@@ -2580,6 +2667,7 @@ impl Fold<'_> {
 impl<'book> Fold<'book> {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
+            blocked: self.blocked,
             watches: self
                 .watches
                 .as_ref()
@@ -2609,6 +2697,7 @@ impl<'book> Fold<'book> {
         }
     }
     fn rollback(&mut self, mark: Checkpoint) {
+        self.blocked = mark.blocked;
         if let Some(history) = &self.watches {
             history
                 .state
@@ -5852,3 +5941,6 @@ mod temporal_budget_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod available_tests;

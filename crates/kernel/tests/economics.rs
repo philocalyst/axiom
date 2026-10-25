@@ -237,14 +237,8 @@ fn restricted_money_keeps_its_tie_through_transfers() {
         view: View::Available,
         ..Query::default()
     });
-    let available: Vec<_> = (0..table.rows.len())
-        .map(|i| table.row(i).unwrap().last().unwrap())
-        .collect();
-    assert!(
-        available
-            .iter()
-            .all(|cell| matches!(cell,Cell::Amount {value,..} if value.is_zero()))
-    );
+    let row = table.rows.iter().position(|row| matches!(&table.cells[row.cells.start as usize], Cell::Text(label) if label == "Available to spend")).unwrap();
+    assert!(matches!(&table.row(row).unwrap()[4], Cell::Amount {value,..} if value.is_zero()));
 }
 #[test]
 fn source_hash_and_anchors_have_different_jobs() {

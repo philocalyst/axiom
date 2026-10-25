@@ -15,9 +15,9 @@ use std::{
 mod coverage;
 mod projection;
 mod schedule;
-mod valuation;
 #[cfg(test)]
 use crate::ledger::evaluate_events;
+use crate::valuation;
 #[derive(Clone, Debug)]
 pub struct Stream {
     pub anchor: Anchor,
@@ -411,15 +411,8 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                 future
                     .effects
                     .iter()
-                    .filter(|effect| {
-                        scope.includes(effect.owner)
-                            && matches!(
-                                effect.kind,
-                                crate::ledger::EffectKind::Owe | crate::ledger::EffectKind::Penalty
-                            )
-                            && effect.to != Sym(0)
-                    })
-                    .filter_map(|effect| effect.due.map(|due| (due, effect.quantity)))
+                    .filter(|effect| scope.includes(effect.owner))
+                    .filter_map(|effect| effect.owed().map(|(_, due)| (due, effect.quantity)))
                     .collect::<Vec<_>>(),
             )
         },

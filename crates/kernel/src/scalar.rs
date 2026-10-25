@@ -213,3 +213,20 @@ impl Span {
         Some(span)
     }
 }
+
+impl fmt::Display for Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let parts = [
+            (self.months / 12, "y"),
+            (self.months % 12, "m"),
+            (self.days, "d"),
+        ];
+        if self.months == 0 && self.days == 0 {
+            return f.write_str("0d");
+        }
+        for (value, unit) in parts.into_iter().filter(|(value, _)| *value != 0) {
+            write!(f, "{value}{unit}")?;
+        }
+        Ok(())
+    }
+}

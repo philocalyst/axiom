@@ -1,6 +1,8 @@
 //! Typed, linkable results. Cells are flat, with a range per row, so a report
 //! does not allocate one vector for each row. All money crosses hosts as text.
+mod available;
 mod budgets;
+mod claim_rows;
 mod limits;
 
 use crate::{
@@ -382,88 +384,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             }
             table
         }
-        View::Available => {
-            let mut table = Table::new(
-                snapshot,
-                "Available to spend",
-                &["Account", "Balance", "Restricted", "Pending", "Available"],
-            );
-            for p in &run.positions {
-                if !matches(p.key.place.label())
-                    || !belongs(p.key.place.label())
-                    || p.key.unit != book.base
-                    || p.key.place.is_debt(book)
-                    || p.key.place.is_claim(book)
-                {
-                    continue;
-                }
-                let tied = run
-                    .parcels
-                    .live()
-                    .filter(|&i| {
-                        run.parcels.tie[i] != Sym(0)
-                            && run.positions[run.parcels.position[i] as usize].key == p.key
-                    })
-                    .try_fold(Money::ZERO, |sum, i| {
-                        sum.checked_add(run.parcels.quantity[i])
-                    });
-                let pending = run
-                    .payments
-                    .iter()
-                    .filter(|pending| {
-                        book.custody(pending.event().from).ok() == Some(p.key.place.label())
-                            && !pending.voided()
-                            && pending.remaining() > Money::ZERO
-                    })
-                    .try_fold(Money::ZERO, |sum, payment| {
-                        let amount = payment.pending_outgoing(|unit| book.precision(unit))?;
-                        if amount.unit() != p.key.unit {
-                            return Ok(sum);
-                        }
-                        let quantity = amount.known().ok_or(Code::Inference)?;
-                        sum.checked_add(quantity.value).ok_or(Code::Overflow)
-                    });
-                let reserve_unavailable = pending.is_err();
-                if let Err(code) = pending {
-                    table
-                        .diagnostics
-                        .push(report_error(code, Location::default()));
-                }
-                let project = |value| {
-                    scope
-                        .quantity(p.key.place.label(), Quantity::new(value, p.key.unit))
-                        .map(|quantity| quantity.value)
-                };
-                let balance = project(p.balance).ok();
-                let tied = tied.and_then(|value| project(value).ok());
-                let pending = pending.ok().and_then(|value| project(value).ok());
-                let available =
-                    balance
-                        .zip(tied)
-                        .zip(pending)
-                        .and_then(|((balance, tied), pending)| {
-                            balance.checked_sub(tied)?.checked_sub(pending)
-                        });
-                if available.is_none() && !reserve_unavailable {
-                    table
-                        .diagnostics
-                        .push(report_error(Code::Overflow, Location::default()));
-                }
-                let a = |value| amount(book, Quantity::new(value, p.key.unit));
-                table.push(
-                    [
-                        text(book, p.key.place.label()),
-                        balance.map_or(Cell::Empty, a),
-                        tied.map_or(Cell::Empty, a),
-                        pending.map_or(Cell::Empty, a),
-                        available.map_or(Cell::Empty, a),
-                    ],
-                    None,
-                    None,
-                );
-            }
-            table
-        }
+        View::Available => available::table(snapshot, run, scope, at, matches),
         View::Lots => inventory_rows(snapshot, run, InventoryView::Lots, range, owner, matches),
         View::Parts => {
             let mut table = Table::new(
@@ -563,29 +484,21 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     "Status",
                 ],
             );
-            for c in &run.claims {
-                let place = c.place(run);
-                let remaining = c.remaining(run);
-                if remaining.is_zero() || !scope.owns(place.title()) {
-                    continue;
-                }
-                let terms = c.terms(book, run);
-                let party = terms.and_then(|terms| terms.payee).unwrap_or(place.label());
-                if !(matches(party) || matches(place.label()) || matches(place.owner(book))) {
-                    continue;
-                }
-                let Some([original, remaining]) = table.project(
-                    scope,
-                    place.title(),
-                    [
-                        c.source.amount,
-                        Quantity::new(remaining, c.source.amount.unit),
-                    ],
-                    c.source.location,
-                ) else {
-                    continue;
+            for row in claim_rows::iter(scope, run) {
+                let row = match row {
+                    Ok(row) => row,
+                    Err((code, location)) => {
+                        table.diagnostics.push(report_error(code, location));
+                        continue;
+                    }
                 };
-                if remaining.value.is_zero() {
+                let c = row.claim;
+                let place = row.place;
+                let party = row.party;
+                let terms = row.terms;
+                let original = row.original;
+                let remaining = row.remaining;
+                if !(matches(party) || matches(place.label()) || matches(place.owner(book))) {
                     continue;
                 }
                 let (debtor, creditor) = if place.is_debt(book) {

@@ -1,0 +1,16 @@
+base USD
+entity treasury
+commodity FUND : security
+  precision 0
+account checking
+account broker : brokerage
+  law recognize
+    each year
+    count self.basis as taxable
+law levy
+  each year
+  owe tally(taxable) * 20% to treasury as levy
+opening 2026-01-01
+  checking 100 USD
+2026-01-01 FUND = 2 USD
+2026-01-05 checking ? USD -> broker 10 FUND

@@ -357,9 +357,9 @@ opening 2026-01-01
         view: View::Available,
         ..Query::default()
     });
-    assert_eq!(available.rows.len(), 1);
+    let spendable = available.rows.iter().position(|row| matches!(&available.cells[row.cells.start as usize], Cell::Text(label) if label == "Available to spend")).unwrap();
     assert!(
-        matches!(&available.row(0).unwrap()[4], Cell::Amount { value, .. } if *value == money("1100"))
+        matches!(&available.row(spendable).unwrap()[4], Cell::Amount {value,..} if *value == money("1100"))
     );
     let timeline = snapshot.query(&Query {
         view: View::Timeline,

@@ -1049,6 +1049,9 @@ impl Fold<'_> {
                         {
                             diagnostic = diagnostic.warning();
                         }
+                        if diagnostic.severity == Severity::Error {
+                            self.blocked.get_or_insert(self.run.diagnostics.len());
+                        }
                         self.run.diagnostics.push(diagnostic);
                     }
                     Err(error) => {

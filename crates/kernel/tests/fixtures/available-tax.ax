@@ -1,0 +1,18 @@
+base USD
+kind retirement : asset
+  liquidity 30d
+  law count-withdrawals
+    on out
+    count amount as income
+entity treasury
+entity employer
+purpose salary : income
+account checking : asset
+account ira : retirement
+opening 2026-01-01
+  checking 1000 USD
+  ira 10000 USD
+law return
+  each year
+  owe tally(income) * 20% to treasury as income-tax
+2026-01-05 checking <- employer 100 USD #salary

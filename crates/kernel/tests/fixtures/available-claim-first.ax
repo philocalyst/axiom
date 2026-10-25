@@ -1,0 +1,8 @@
+base USD
+entity vendor
+account checking
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 me owes vendor ^bill
+  0 USD due 2026-02-01
+  20 USD due 2026-03-01
