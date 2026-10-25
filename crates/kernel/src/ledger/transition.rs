@@ -70,7 +70,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .filter(|(_, source)| *source == event.source.reference())
             .map(|(id, _)| id);
         let restored = if event.reversal {
-            self.reverse_settlements(
+            self.state.reverse_settlements(
+                self.book,
                 payment.ok_or_else(|| {
                     Fault::new(Code::Assertion, "a return needs its payment identity")
                 })?,
@@ -307,12 +308,13 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             if loss && let Some(basis) = basis {
                 self.rebase(p, basis, event)?;
             }
-            self.save_position(p);
+            self.state.save_position(p);
             self.state.run.positions[p].balance = balance;
-            self.record(p, event.day, HistoryOrigin::Posting(posting));
+            self.state
+                .record(p, event.day, HistoryOrigin::Posting(posting));
         }
         if let Some((p, quantity, balance)) = arrival {
-            self.save_position(p);
+            self.state.save_position(p);
             self.state.run.positions[p].balance = balance;
             if destination_debt && quantity.value > Money::ZERO {
                 let paid = self.relief(p, quantity.value, event, Sym(0))?;
@@ -485,7 +487,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     )?;
                 }
             }
-            self.record(p, event.day, HistoryOrigin::Posting(posting));
+            self.state
+                .record(p, event.day, HistoryOrigin::Posting(posting));
         }
         if exchange
             && !event.reversal

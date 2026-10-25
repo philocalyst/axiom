@@ -174,9 +174,10 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             movement,
         )?;
         self.consume(position, &plan)?;
-        self.save_position(position);
+        self.state.save_position(position);
         self.state.run.positions[position].balance = Money::ZERO;
-        self.record(position, event.day, HistoryOrigin::Posting(posting));
+        self.state
+            .record(position, event.day, HistoryOrigin::Posting(posting));
         if let Some(proceeds) = proceeds {
             self.rate((asset, self.book.base), event.day, proceeds, event.anchor);
         }

@@ -87,7 +87,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 .ok_or_else(Fault::overflow)?;
             // A formerly plain cash parcel now carries a different cost.
             if self.state.run.positions[position].plain() == index {
-                self.save_position(position);
+                self.state.save_position(position);
                 self.state.run.positions[position].links_mut().plain = NONE;
                 self.state.run.parcels.acquired[at] = event.day;
                 self.state.run.parcels.held_since[at] = event.day;
@@ -104,9 +104,10 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "assertion needs an amount"))?;
         if self.book.is_a(event.from, "gauge") {
             let position = self.position(event.from, expected.unit);
-            self.save_position(position);
+            self.state.save_position(position);
             self.state.run.positions[position].balance = expected.value;
-            self.record(position, event.day, HistoryOrigin::Source(event.anchor));
+            self.state
+                .record(position, event.day, HistoryOrigin::Source(event.anchor));
             return Ok(());
         }
         let key = PositionKey {

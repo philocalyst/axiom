@@ -2870,12 +2870,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     fn rollback(&mut self, mark: Checkpoint) {
         self.state.rollback(mark)
     }
-    fn save_position(&mut self, i: usize) {
-        self.state
-            .memory
-            .undo
-            .push(Undo::Position(i, self.state.run.positions[i].clone()));
-    }
     fn rate(&mut self, key: (Sym, Sym), day: Day, value: Money, anchor: Anchor) {
         let rates = self.state.run.rates.entry(key).or_default();
         if rates.iter().any(|r| r.0 == day) {
@@ -2919,28 +2913,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         self.state.run.index.insert(key, i);
         i
     }
-    fn record(&mut self, p: usize, day: Day, origin: HistoryOrigin) {
-        self.state.memory.changes.push(HistoryRecord {
-            series: Series::position(p),
-            previous: NO_RECORD,
-            step: Step {
-                day,
-                value: self.state.run.positions[p].balance,
-                origin,
-            },
-        });
-    }
-    fn record_claim(&mut self, index: usize, day: Day, origin: HistoryOrigin) {
-        self.state.memory.changes.push(HistoryRecord {
-            series: Series::claim(index),
-            previous: NO_RECORD,
-            step: Step {
-                day,
-                value: self.state.run.claims[index].remaining(&self.state.run),
-                origin,
-            },
-        });
-    }
     fn attach_claim(
         &mut self,
         source: ClaimSource,
@@ -2956,7 +2928,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             &mut self.state.memory.undo,
         )?;
         self.state.run.claims.push(Claim { source, parcel });
-        self.record_claim(id.0, day, origin);
+        self.state.record_claim(id.0, day, origin);
         Ok(id)
     }
     fn land(
@@ -3025,12 +2997,12 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             },
             origin,
         )?;
-        self.save_position(p);
+        self.state.save_position(p);
         self.state.run.positions[p].balance = self.state.run.positions[p]
             .balance
             .checked_add(quantity)
             .ok_or_else(Fault::overflow)?;
-        self.record(p, day, origin);
+        self.state.record(p, day, origin);
         Ok(id)
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
@@ -3450,7 +3422,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 self.borrow_plain(position, shortfall)?;
             }
         }
-        self.save_position(position);
+        self.state.save_position(position);
         self.state.run.positions[position].balance = self.state.run.positions[position]
             .balance
             .checked_add(value)
@@ -3519,7 +3491,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 origin,
             )?;
         }
-        self.record(position, e.day, origin);
+        self.state.record(position, e.day, origin);
         if self.book.is_asset(e.to) {
             if quantity.unit != e.to || quantity.value != Money::ONE {
                 return Err(Fault::new(
@@ -3863,7 +3835,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 .basis()
                 .checked_sub(plan.basis * sign)
                 .ok_or_else(Fault::overflow)?;
-            self.save_position(position);
+            self.state.save_position(position);
             self.state.run.positions[position].contents =
                 Contents::Cash((!quantity.is_zero()).then_some(Cash::new(quantity, basis)));
         }
@@ -3899,7 +3871,8 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         self.consume(position, plan)?;
         for take in &plan.takes {
             if let Some(claim) = self.state.run.parcels.claim(take.index) {
-                self.record_claim(claim.0, day, HistoryOrigin::Posting(posting));
+                self.state
+                    .record_claim(claim.0, day, HistoryOrigin::Posting(posting));
                 self.state.run.settlements.push(Settlement {
                     claim,
                     posting: PostId(posting),
@@ -4204,65 +4177,14 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         } else {
             -amount
         };
-        self.save_position(p);
+        self.state.save_position(p);
         self.state.run.positions[p].balance = self.state.run.positions[p]
             .balance
             .checked_add(change)
             .ok_or_else(Fault::overflow)?;
-        self.record(p, day, origin);
-        self.record_claim(id.0, day, origin);
+        self.state.record(p, day, origin);
+        self.state.record_claim(id.0, day, origin);
         Ok(basis)
-    }
-    fn restore_claim(
-        &mut self,
-        id: ClaimId,
-        amount: Money,
-        basis: Option<Money>,
-        day: Day,
-        origin: HistoryOrigin,
-    ) -> Result<(), Fault> {
-        let i = self.state.run.claims[id.0].parcel.index();
-        let p = self.state.run.parcels.position[i] as usize;
-        if self.state.run.parcels.quantity[i].is_zero() {
-            self.state.run.parcels.revive(
-                &mut self.state.run.positions,
-                i,
-                &mut self.state.memory.undo,
-            );
-        } else {
-            self.state
-                .memory
-                .undo
-                .push(Undo::Parcel(i, self.state.run.parcels.state(i)));
-        }
-        let sign = if self.state.run.positions[p].key.place.is_debt(self.book) {
-            -Money::ONE
-        } else {
-            Money::ONE
-        };
-        self.state.run.parcels.quantity[i] = self.state.run.parcels.quantity[i]
-            .checked_add(amount * sign)
-            .ok_or_else(Fault::overflow)?;
-        if let Some(basis) = basis {
-            self.state.run.parcels.basis[i] = self.state.run.parcels.basis[i]
-                .checked_add(basis * sign)
-                .ok_or_else(Fault::overflow)?;
-        } else {
-            self.state.run.parcels.metadata[i].status =
-                if self.state.run.parcels.metadata[i].status.wash_matched() {
-                    ParcelStatus::UnknownMatched
-                } else {
-                    ParcelStatus::Unknown
-                };
-        }
-        self.save_position(p);
-        self.state.run.positions[p].balance = self.state.run.positions[p]
-            .balance
-            .checked_add(amount * sign)
-            .ok_or_else(Fault::overflow)?;
-        self.record(p, day, origin);
-        self.record_claim(id.0, day, origin);
-        Ok(())
     }
     fn write_off(&mut self, event: &Event) -> Result<(), Fault> {
         let mut found = false;
@@ -4379,12 +4301,12 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 _ => unreachable!("a settlement has a posting"),
             };
             self.consume_motion(position, &plan, e.day, posting)?;
-            self.save_position(position);
+            self.state.save_position(position);
             self.state.run.positions[position].balance = self.state.run.positions[position]
                 .balance
                 .checked_sub(plan.quantity * sign)
                 .ok_or_else(Fault::overflow)?;
-            self.record(position, e.day, origin);
+            self.state.record(position, e.day, origin);
         }
         if matching.is_some()
             && let Some(payment) = &mut self.state.memory.payment_match
@@ -4396,66 +4318,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 .ok_or_else(Fault::overflow)?;
         }
         Ok(())
-    }
-    fn reverse_settlements(
-        &mut self,
-        payment: PaymentId,
-        day: Day,
-        posting: PostId,
-        from: Place,
-        to: Place,
-    ) -> Result<(Money, Money), Fault> {
-        let mut restored = (Money::ZERO, Money::ZERO);
-        let mut net = BTreeMap::<ClaimId, (Money, Option<Money>)>::new();
-        for settlement in self.state.run.settlements.iter().filter(|s| {
-            let post = s.posting(&self.state.run);
-            s.posting.0 < posting.0
-                && post.payment() == Some(payment)
-                && !(post.from.is_claim(self.book) && !post.from.is_debt(self.book))
-        }) {
-            let value = net
-                .entry(settlement.claim)
-                .or_insert((Money::ZERO, Some(Money::ZERO)));
-            value.0 = value
-                .0
-                .checked_add(settlement.amount)
-                .ok_or_else(Fault::overflow)?;
-            value.1 = value
-                .1
-                .zip(settlement.basis)
-                .map(|(left, right)| left.checked_add(right).ok_or_else(Fault::overflow))
-                .transpose()?;
-        }
-        for (claim, (amount, basis)) in net {
-            if amount <= Money::ZERO {
-                continue;
-            }
-            let remaining = self.state.run.claims[claim.0]
-                .remaining(&self.state.run)
-                .checked_add(amount)
-                .ok_or_else(Fault::overflow)?;
-            if remaining > self.state.run.claims[claim.0].source.amount.value {
-                return Err(Fault::new(
-                    Code::Assertion,
-                    "return would reopen more than the original claim",
-                ));
-            }
-            let place = self.state.run.claims[claim.0].place(&self.state.run);
-            if place == from {
-                restored.0 = restored.0.checked_add(amount).ok_or_else(Fault::overflow)?;
-            }
-            if place == to {
-                restored.1 = restored.1.checked_add(amount).ok_or_else(Fault::overflow)?;
-            }
-            self.restore_claim(claim, amount, basis, day, HistoryOrigin::Posting(posting.0))?;
-            self.state.run.settlements.push(Settlement {
-                claim,
-                posting,
-                amount: -amount,
-                basis: basis.map(|basis| -basis),
-            });
-        }
-        Ok(restored)
     }
     fn post_payment(&mut self, id: PaymentId, posted: Option<Event>) -> Result<(), Fault> {
         if let Some(posted) = posted {
@@ -4818,7 +4680,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             }
         }
         for (i, q) in balances {
-            self.save_position(i);
+            self.state.save_position(i);
             self.state.run.positions[i].balance = q;
             if let Contents::Cash(Some(cash)) = self.state.run.positions[i].contents
                 && !cash.quantity.is_zero()
@@ -4835,7 +4697,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                     },
                 )));
             }
-            self.record(i, e.day, HistoryOrigin::Source(e.anchor));
+            self.state.record(i, e.day, HistoryOrigin::Source(e.anchor));
         }
         Ok(())
     }
@@ -6145,6 +6007,150 @@ mod future_check_tests {
 }
 
 impl ExecutionState {
+    fn save_position(&mut self, i: usize) {
+        self.memory
+            .undo
+            .push(Undo::Position(i, self.run.positions[i].clone()));
+    }
+    fn record(&mut self, p: usize, day: Day, origin: HistoryOrigin) {
+        self.memory.changes.push(HistoryRecord {
+            series: Series::position(p),
+            previous: NO_RECORD,
+            step: Step {
+                day,
+                value: self.run.positions[p].balance,
+                origin,
+            },
+        });
+    }
+    fn record_claim(&mut self, index: usize, day: Day, origin: HistoryOrigin) {
+        self.memory.changes.push(HistoryRecord {
+            series: Series::claim(index),
+            previous: NO_RECORD,
+            step: Step {
+                day,
+                value: self.run.claims[index].remaining(&self.run),
+                origin,
+            },
+        });
+    }
+    fn restore_claim(
+        &mut self,
+        book: &Book,
+        id: ClaimId,
+        amount: Money,
+        basis: Option<Money>,
+        day: Day,
+        origin: HistoryOrigin,
+    ) -> Result<(), Fault> {
+        let i = self.run.claims[id.0].parcel.index();
+        let p = self.run.parcels.position[i] as usize;
+        if self.run.parcels.quantity[i].is_zero() {
+            self.run
+                .parcels
+                .revive(&mut self.run.positions, i, &mut self.memory.undo);
+        } else {
+            self.memory
+                .undo
+                .push(Undo::Parcel(i, self.run.parcels.state(i)));
+        }
+        let sign = if self.run.positions[p].key.place.is_debt(book) {
+            -Money::ONE
+        } else {
+            Money::ONE
+        };
+        self.run.parcels.quantity[i] = self.run.parcels.quantity[i]
+            .checked_add(amount * sign)
+            .ok_or_else(Fault::overflow)?;
+        if let Some(basis) = basis {
+            self.run.parcels.basis[i] = self.run.parcels.basis[i]
+                .checked_add(basis * sign)
+                .ok_or_else(Fault::overflow)?;
+        } else {
+            self.run.parcels.metadata[i].status =
+                if self.run.parcels.metadata[i].status.wash_matched() {
+                    ParcelStatus::UnknownMatched
+                } else {
+                    ParcelStatus::Unknown
+                };
+        }
+        self.save_position(p);
+        self.run.positions[p].balance = self.run.positions[p]
+            .balance
+            .checked_add(amount * sign)
+            .ok_or_else(Fault::overflow)?;
+        self.record(p, day, origin);
+        self.record_claim(id.0, day, origin);
+        Ok(())
+    }
+    fn reverse_settlements(
+        &mut self,
+        book: &Book,
+        payment: PaymentId,
+        day: Day,
+        posting: PostId,
+        from: Place,
+        to: Place,
+    ) -> Result<(Money, Money), Fault> {
+        let mut restored = (Money::ZERO, Money::ZERO);
+        let mut net = BTreeMap::<ClaimId, (Money, Option<Money>)>::new();
+        for settlement in self.run.settlements.iter().filter(|s| {
+            let post = s.posting(&self.run);
+            s.posting.0 < posting.0
+                && post.payment() == Some(payment)
+                && !(post.from.is_claim(book) && !post.from.is_debt(book))
+        }) {
+            let value = net
+                .entry(settlement.claim)
+                .or_insert((Money::ZERO, Some(Money::ZERO)));
+            value.0 = value
+                .0
+                .checked_add(settlement.amount)
+                .ok_or_else(Fault::overflow)?;
+            value.1 = value
+                .1
+                .zip(settlement.basis)
+                .map(|(left, right)| left.checked_add(right).ok_or_else(Fault::overflow))
+                .transpose()?;
+        }
+        for (claim, (amount, basis)) in net {
+            if amount <= Money::ZERO {
+                continue;
+            }
+            let remaining = self.run.claims[claim.0]
+                .remaining(&self.run)
+                .checked_add(amount)
+                .ok_or_else(Fault::overflow)?;
+            if remaining > self.run.claims[claim.0].source.amount.value {
+                return Err(Fault::new(
+                    Code::Assertion,
+                    "return would reopen more than the original claim",
+                ));
+            }
+            let place = self.run.claims[claim.0].place(&self.run);
+            if place == from {
+                restored.0 = restored.0.checked_add(amount).ok_or_else(Fault::overflow)?;
+            }
+            if place == to {
+                restored.1 = restored.1.checked_add(amount).ok_or_else(Fault::overflow)?;
+            }
+            self.restore_claim(
+                book,
+                claim,
+                amount,
+                basis,
+                day,
+                HistoryOrigin::Posting(posting.0),
+            )?;
+            self.run.settlements.push(Settlement {
+                claim,
+                posting,
+                amount: -amount,
+                basis: basis.map(|basis| -basis),
+            });
+        }
+        Ok(restored)
+    }
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
             blocked: self.memory.blocked,
