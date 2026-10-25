@@ -11,6 +11,21 @@ enum Cursor<I> {
 
 type LandingOrder = (Day, u8, u32, u32, usize);
 
+fn installment_anchor(contract: Anchor, standing: bool, day: Day) -> Anchor {
+    let mut message = [0_u8; 28];
+    message[..16].copy_from_slice(&contract.0);
+    let mut len = 16;
+    if standing {
+        message[len..len + 8].copy_from_slice(b"standing");
+        len += 8;
+    }
+    message[len..len + 4].copy_from_slice(&day.0.to_le_bytes());
+    let digest = blake3::hash(&message[..len + 4]);
+    let mut anchor = Anchor::default();
+    anchor.0.copy_from_slice(&digest.as_bytes()[..16]);
+    anchor
+}
+
 struct Schedule<'a, I> {
     book: &'a Book,
     inferred: &'a [Stream],
@@ -156,14 +171,11 @@ impl<I: Iterator<Item = Day>> Iterator for Schedule<'_, I> {
             Cursor::Contract { stream, .. } => {
                 let terms = self.book.stream(*stream);
                 let contract = self.book.stream_contract(terms);
-                let mut hash = blake3::Hasher::new();
-                hash.update(&contract.anchor.0);
-                if matches!(terms.kind, StreamKind::Standing(_)) {
-                    hash.update(b"standing");
-                }
-                hash.update(&day.0.to_le_bytes());
-                let mut anchor = Anchor::default();
-                anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+                let anchor = installment_anchor(
+                    contract.anchor,
+                    matches!(terms.kind, StreamKind::Standing(_)),
+                    day,
+                );
                 (
                     Event::at(
                         day,
@@ -202,6 +214,34 @@ impl<I: Iterator<Item = Day>> Iterator for Schedule<'_, I> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_message_hash_matches_incremental_oracle() {
+        let days = [
+            Day(i32::MIN),
+            Day(-1),
+            "0001-01-01".parse().unwrap(),
+            "2026-02-28".parse().unwrap(),
+            "9999-12-31".parse().unwrap(),
+            Day(i32::MAX),
+        ];
+        let contracts = [Anchor::default(), Anchor([0xa5; 16]), Anchor([0xff; 16])];
+        for contract in contracts {
+            for standing in [false, true] {
+                for day in days {
+                    let mut old = blake3::Hasher::new();
+                    old.update(&contract.0);
+                    if standing {
+                        old.update(b"standing");
+                    }
+                    old.update(&day.0.to_le_bytes());
+                    let mut expected = Anchor::default();
+                    expected.0.copy_from_slice(&old.finalize().as_bytes()[..16]);
+                    assert_eq!(installment_anchor(contract, standing, day), expected);
+                }
+            }
+        }
+    }
 
     fn eager(book: &Book, streams: &[Stream], after: Day, until: Day) -> Vec<Planned> {
         let mut plans = contract_program(book, after, until);
