@@ -1590,12 +1590,15 @@ impl Book {
         self.names.text(name)
     }
     pub fn property(&self, name: Sym, key: &str) -> Option<&str> {
-        let key = self.names.get(key)?;
+        self.property_record(name, self.names.get(key)?)
+            .map(|property| self.expression_text(property.value))
+    }
+    pub(crate) fn property_record(&self, name: Sym, key: Sym) -> Option<&Property> {
         let mut current = name;
         for _ in 0..=self.definitions.len() {
             let def = self.definitions.get(&current)?;
             if let Some(value) = def.properties.get(&key) {
-                return Some(self.expression_text(value.value));
+                return Some(value);
             }
             if def.kind == current || def.kind == Sym(0) {
                 break;
@@ -1614,33 +1617,23 @@ impl Book {
         id: ExprId,
         day: Day,
     ) -> PropertyRef {
-        if crate::schema::slot(self, subject, key)
-            .is_some_and(|s| matches!(s.range, crate::schema::Range::Bool))
-            && let Ok(program) = self.expression(id).program()
-            && let Some(word) = program.single_name()
-            && matches!(word, "true" | "false")
-        {
-            return PropertyRef::Value(crate::expr::Value::Bool(word == "true"));
-        }
         let literal = crate::schema::slot(self, subject, key)
-            .filter(|slot| slot.max == Some(1))
+            .filter(|slot| slot.max == Some(1) || matches!(slot.range, crate::schema::Range::Bool))
             .and_then(|slot| {
                 let word = self.expression(id).program().ok()?.single_name()?;
-                match &slot.range {
-                    crate::schema::Range::Words(words) => {
-                        words.iter().copied().find(|&name| self.text(name) == word)
-                    }
+                crate::schema::literal(self, &slot.range, word).or_else(|| match &slot.range {
                     crate::schema::Range::Kinds(kinds)
                         if kinds.iter().all(|&kind| self.is_a(kind, "entity")) =>
                     {
-                        self.bound_name(word, Some(day)).ok().flatten()
+                        self.bound_name(word, Some(day))
+                            .ok()
+                            .flatten()
+                            .map(crate::expr::Value::Name)
                     }
                     _ => None,
-                }
+                })
             });
-        literal.map_or(PropertyRef::Expression(id), |name| {
-            PropertyRef::Value(crate::expr::Value::Name(name))
-        })
+        literal.map_or(PropertyRef::Expression(id), PropertyRef::Value)
     }
     fn property_run(&self, name: Sym, key: Option<Sym>, day: Day) -> (Day, Option<PropertyRef>) {
         let Some(key) = key else {

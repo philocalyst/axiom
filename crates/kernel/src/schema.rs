@@ -132,8 +132,8 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
             current = (d.kind != Sym(0)).then_some(d.kind);
         }
         for slot in slots.values() {
-            let value = book.property(definition.name, book.text(slot.name));
-            if value.is_none()
+            let property = book.property_record(definition.name, slot.name);
+            if property.is_none()
                 && slot.min > 0
                 && definition.sort != Sort::Kind
                 && !attempted.contains(&(definition.name, slot.name))
@@ -150,11 +150,13 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                 ));
                 continue;
             }
-            let Some(value) = value else {
+            let Some(property) = property else {
                 continue;
             };
-            let values: Vec<_> = value.split(',').map(str::trim).collect();
-            if values.len() < slot.min || slot.max.is_some_and(|max| values.len() > max) {
+            let value = book.expression_text(property.value);
+            let values = value.split(',').map(str::trim);
+            let value_count = values.clone().count();
+            if value_count < slot.min || slot.max.is_some_and(|max| value_count > max) {
                 diagnostics.push(Diagnostic::error(
                     Code::WrongKind,
                     definition.location,
@@ -166,8 +168,9 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                     ),
                 ));
             }
+            let atom = value_count == 1 && grouped_literal(book, &slot.range, property.value);
             for value in values {
-                if !accepts(book, &slot.range, value) {
+                if !atom && !accepts(book, &slot.range, value) {
                     diagnostics.push(Diagnostic::error(
                         Code::WrongKind,
                         definition
@@ -202,6 +205,40 @@ fn narrows(book: &Book, child: &Slot, parent: &Slot) -> bool {
         (a, b) => a == b,
     }
 }
+pub(crate) fn literal(book: &Book, range: &Range, word: &str) -> Option<crate::expr::Value> {
+    use crate::expr::Value;
+    match range {
+        Range::Bool if matches!(word, "true" | "false") => Some(Value::Bool(word == "true")),
+        Range::Words(words) => words
+            .iter()
+            .copied()
+            .find(|&name| book.text(name) == word)
+            .map(Value::Name),
+        _ => None,
+    }
+}
+fn grouped_literal(book: &Book, range: &Range, id: ExprId) -> bool {
+    if !matches!(range, Range::Bool | Range::Words(_)) {
+        return false;
+    }
+    let Ok(program) = book.expression(id).program() else {
+        return false;
+    };
+    let Some(word) = program.single_name() else {
+        return false;
+    };
+    // Pratt also erases unary plus and pairs of leading minuses. Only grouping
+    // may turn an authored slot value into an accepted atom.
+    let mut text = book.expression_text(id).trim();
+    while let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        text = inner.trim();
+    }
+    text == word && literal(book, range, word).is_some()
+}
+
 fn accepts(book: &Book, range: &Range, value: &str) -> bool {
     match range {
         Range::Dimension(_) => crate::expr::Value::parse_scalar(value).is_ok(),
@@ -210,7 +247,7 @@ fn accepts(book: &Book, range: &Range, value: &str) -> bool {
         Range::Date => value.parse::<Day>().is_ok(),
         Range::Span => CalendarSpan::parse(value).is_some(),
         Range::Text => serde_json::from_str::<String>(value).is_ok(),
-        Range::Bool => matches!(value, "true" | "false"),
+        Range::Bool | Range::Words(_) => literal(book, range, value).is_some(),
         Range::Amount(unit) => {
             if unit.is_some() && crate::expr::Value::parse_scalar(value).is_ok() {
                 return true;
@@ -229,7 +266,6 @@ fn accepts(book: &Book, range: &Range, value: &str) -> bool {
             .next()
             .and_then(|s| book.names.get_in(Namespace::Value, s))
             .is_some_and(|name| kinds.iter().any(|kind| book.is_a(name, book.text(*kind)))),
-        Range::Words(words) => words.iter().any(|&word| book.text(word) == value),
         Range::Thing => book
             .names
             .get_in(Namespace::Value, value)
@@ -264,7 +300,9 @@ pub(crate) fn slot(book: &Book, subject: Sym, property: Sym) -> Option<&Slot> {
 pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
     use crate::expr::Value;
     match term {
-        Term::Expression(id) => accepts(book, range, book.expression_text(*id)),
+        Term::Expression(id) => {
+            grouped_literal(book, range, *id) || accepts(book, range, book.expression_text(*id))
+        }
         Term::Value(Value::Scalar(_)) => matches!(
             range,
             Range::Number | Range::Percent | Range::Amount(Some(_)) | Range::Dimension(_)
