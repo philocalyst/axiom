@@ -29,7 +29,7 @@ opening 2026-01-01
 ",
     );
     clean(&book);
-    assert_eq!(book.run().postings[0].quantity.value, money("20"));
+    assert_eq!(book.run().postings[0].known_amount().value, money("20"));
     assert_eq!(book.run().payments[0].remaining(), Money::ZERO);
     assert_eq!(book.run().payments[0].settled(), money("30"));
 }
@@ -64,7 +64,7 @@ opening 2026-01-01
                 .place
                 .label()
                 == broker)
-            .map(|at| run.parcels.basis[at])
+            .map(|at| run.parcels.basis(at).unwrap())
             .sum::<Money>(),
         money("10")
     );

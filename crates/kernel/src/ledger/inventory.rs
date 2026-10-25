@@ -70,11 +70,15 @@ impl Before {
             Err(_) => &run.positions[index],
         }
     }
-    fn parcel(&self, run: &Run, undo: &[Undo], index: usize) -> (usize, Money, Money) {
+    fn parcel(&self, run: &Run, undo: &[Undo], index: usize) -> (usize, Money, Option<Money>) {
         if let Ok(found) = self.parcels.binary_search_by_key(&index, |entry| entry.0) {
             match &undo[self.parcels[found].1] {
                 Undo::Parcel(_, value) => {
-                    return (value.position as usize, value.quantity, value.basis);
+                    return (
+                        value.position as usize,
+                        value.quantity,
+                        value.status.basis_known().then_some(value.basis),
+                    );
                 }
                 _ => unreachable!("parcel Undo index"),
             }
@@ -82,7 +86,7 @@ impl Before {
         (
             run.parcels.position[index] as usize,
             run.parcels.quantity[index],
-            run.parcels.basis[index],
+            run.parcels.basis(index),
         )
     }
 }
@@ -148,9 +152,12 @@ impl Read<'_> {
         for index in 0..self.run.parcels.quantity.len() {
             let current_position = self.run.parcels.position[index] as usize;
             let current = &self.run.positions[current_position];
-            if current.key.place.is_claim(book) && within(current) {
+            if current.key.place.is_claim(book)
+                && within(current)
+                && !self.run.parcels.quantity[index].is_zero()
+            {
                 total = total
-                    .checked_add(self.run.parcels.basis[index])
+                    .checked_add(self.run.parcels.basis(index).ok_or(Code::Inference)?)
                     .ok_or(Code::Overflow)?;
             }
             let (position, quantity, basis) = if let Some(before) = self.before {
@@ -162,7 +169,7 @@ impl Read<'_> {
                 (
                     current_position,
                     self.run.parcels.quantity[index],
-                    self.run.parcels.basis[index],
+                    self.run.parcels.basis(index),
                 )
             };
             if quantity.is_zero() {
@@ -172,7 +179,9 @@ impl Read<'_> {
                 before.position(self.run, self.undo, position)
             });
             if !position.key.place.is_claim(book) && within(position) {
-                total = total.checked_add(basis).ok_or(Code::Overflow)?;
+                total = total
+                    .checked_add(basis.ok_or(Code::Inference)?)
+                    .ok_or(Code::Overflow)?;
             }
         }
         Ok(total)

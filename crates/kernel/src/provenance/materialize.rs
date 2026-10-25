@@ -3,13 +3,20 @@ use super::{SourceTemplate, TemplateHeader};
 use crate::{
     Action, Event, ExchangeKind, Mode, Quantity, Sym,
     flow::Bound,
-    ledger::{AuthoredMotion, MotionRef, Place},
+    ledger::{Amount, Amounts, AuthoredMotion, MotionRef, Place},
 };
 
 impl SourceTemplate<'_> {
     /// Materialize authored metadata without evaluating its original operands.
     /// Callers choose the new day and their policy for codes, waiver and basis.
     pub fn projected_event(self, out: Quantity, received: Quantity) -> Option<Event> {
+        self.projected_amounts(Amounts::known(out, received))
+    }
+    pub fn projected_amounts(self, amounts: Amounts) -> Option<Event> {
+        let primary = amounts
+            .outgoing
+            .known()
+            .or_else(|| amounts.incoming.known())?;
         let (mut event, claim) = match self {
             Self::Event(event) => (event.clone(), event.action == Action::Claim),
             Self::Part {
@@ -18,7 +25,7 @@ impl SourceTemplate<'_> {
             } => (
                 Bound {
                     part: Some(part),
-                    quantity: out,
+                    quantity: primary,
                     received: None,
                     from: if part.from == Sym(0) {
                         header.from
@@ -41,21 +48,32 @@ impl SourceTemplate<'_> {
         event.mode = Mode::Planned;
         event.unknown = Default::default();
         event.waived = false;
-        event.quantity = Some(out);
-        if claim {
-            event.action = Action::Claim;
-            event.received = None;
-        } else if event.action == Action::Exchange
-            || out.unit != received.unit
-            || out.value != received.value
-        {
-            event.action = Action::Exchange;
-            event.received = Some(received);
-            event.price = None;
-            event.exchange = ExchangeKind::Direct;
-        } else {
-            event.action = Action::Transfer;
-            event.received = (!out.same_representation(received)).then_some(received);
+        match amounts.complete() {
+            Some((out, received)) => {
+                event.quantity = Some(out);
+                if claim {
+                    event.action = Action::Claim;
+                    event.received = None;
+                } else if event.action == Action::Exchange
+                    || out.unit != received.unit
+                    || out.value != received.value
+                {
+                    event.action = Action::Exchange;
+                    event.received = Some(received);
+                    event.price = None;
+                    event.exchange = ExchangeKind::Direct;
+                } else {
+                    event.action = Action::Transfer;
+                    event.received = (!out.same_representation(received)).then_some(received);
+                }
+            }
+            None => {
+                if claim {
+                    return None;
+                }
+                event.action = Action::Exchange;
+                event.set_amounts(amounts);
+            }
         }
         Some(event)
     }
@@ -65,10 +83,10 @@ impl MotionRef<'_> {
     /// Bind one actual motion, including its solved exchange arrival. Native
     /// claim operands come from their direct claim source, never display labels.
     pub fn projected_event(self) -> Option<Event> {
-        self.projected_operands(self.posting.quantity, *self.received)
+        self.projected_operands(self.amounts())
     }
-    fn projected_operands(self, out: Quantity, received: Quantity) -> Option<Event> {
-        let mut event = self.template?.projected_event(out, received)?;
+    fn projected_operands(self, amounts: Amounts) -> Option<Event> {
+        let mut event = self.template?.projected_amounts(amounts)?;
         if event.action != Action::Claim
             && let (Place::Account(from), Place::Account(to)) = (self.posting.from, self.posting.to)
         {
@@ -84,7 +102,10 @@ impl MotionRef<'_> {
 
 impl AuthoredMotion<'_> {
     pub fn projected_event(self) -> Option<Event> {
-        self.source.projected_operands(self.quantity, self.received)
+        self.source.projected_operands(Amounts {
+            outgoing: Amount::Known(self.quantity),
+            incoming: self.received,
+        })
     }
 }
 
@@ -142,7 +163,12 @@ mod tests {
         let event = motion.projected_event().unwrap();
         assert_eq!(event.action, Action::Exchange);
         assert!(event.quantity.unwrap().same_representation(motion.quantity));
-        assert!(event.received.unwrap().same_representation(motion.received));
+        assert!(
+            event
+                .received
+                .unwrap()
+                .same_representation(motion.received.known().unwrap())
+        );
         assert_eq!(event.quantity.unwrap().unit, book.base);
         assert_eq!(event.received.unwrap().unit, book.names.get("EUR").unwrap());
         assert!(event.price.is_none());

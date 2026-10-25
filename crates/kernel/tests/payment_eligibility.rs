@@ -218,7 +218,7 @@ fn inference_skips_the_posted_member_and_keeps_its_affine_observation() {
         .iter()
         .find(|p| p.day.to_string() == "2026-01-05")
         .unwrap();
-    assert_eq!(posted.quantity.value, Money::from(12));
+    assert_eq!(posted.known_amount().value, Money::from(12));
 }
 
 #[test]

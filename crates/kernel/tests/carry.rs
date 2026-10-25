@@ -35,7 +35,11 @@ fn prior_and_future_replacements_match_only_the_first_parcels_loss_once() {
     assert_eq!(
         run.realizations
             .iter()
-            .map(|slice| (slice.proceeds, slice.basis, slice.gain))
+            .map(|slice| (
+                slice.proceeds.unwrap(),
+                slice.basis.unwrap(),
+                slice.gain.unwrap()
+            ))
             .collect::<Vec<_>>(),
         [
             (money("250"), money("270"), -money("20")),
@@ -58,8 +62,8 @@ fn prior_and_future_replacements_match_only_the_first_parcels_loss_once() {
     assert_eq!(lots.len(), 2);
     for at in lots {
         assert_eq!(run.parcels.quantity[at], money("2.5"));
-        assert_eq!(run.parcels.basis[at], money("135"));
-        assert!(run.parcels.metadata[at].wash_matched);
+        assert_eq!(run.parcels.basis(at).unwrap(), money("135"));
+        assert!(run.parcels.metadata[at].status.wash_matched());
         assert_eq!(run.parcels.held_since[at].to_string(), "2026-01-01");
     }
     assert_eq!(run.pending_carries.len(), 1);
@@ -98,14 +102,16 @@ fn partial_matching_splits_only_the_matched_quantity_and_conserves_total_basis()
         money("10")
     );
     assert_eq!(
-        lots.iter().map(|&at| run.parcels.basis[at]).sum::<Money>(),
+        lots.iter()
+            .map(|&at| run.parcels.basis(at).unwrap())
+            .sum::<Money>(),
         money("1050")
     );
     for at in lots {
         assert_eq!(run.parcels.quantity[at], money("5"));
         assert_eq!(
-            run.parcels.basis[at],
-            if run.parcels.metadata[at].wash_matched {
+            run.parcels.basis(at).unwrap(),
+            if run.parcels.metadata[at].status.wash_matched() {
                 money("550")
             } else {
                 money("500")

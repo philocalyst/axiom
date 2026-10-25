@@ -39,7 +39,7 @@ fn a_leading_date_range_is_one_cash_fact_with_a_recognition_support() {
         clean(&book);
         assert_eq!(balance(&book, "checking"), money("69"));
         assert_eq!(book.run().postings.len(), 1);
-        let measure = book.run().postings[0].measure();
+        let measure = book.run().postings[0].measure(book.run(), ledger::End::Outgoing);
         let middle = day("2026-01-16");
         assert_eq!(
             measure.recognize(
@@ -88,7 +88,7 @@ fn nested_term_expiry_restores_values_and_forecast_agrees_with_history() {
             .run()
             .postings
             .iter()
-            .map(|p| p.quantity.value)
+            .map(|p| p.known_amount().value)
             .collect::<Vec<_>>(),
         [
             money("100"),
@@ -609,7 +609,7 @@ fn loan_reconstruction_and_authored_installments_have_identical_economics() {
             .map(|p| {
                 (
                     snapshot.book().text(p.attribution.purpose).to_owned(),
-                    p.quantity.value,
+                    p.known_amount().value,
                 )
             })
             .collect::<Vec<_>>()

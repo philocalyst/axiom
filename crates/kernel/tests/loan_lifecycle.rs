@@ -136,7 +136,7 @@ fn reference_opening_fixture_keeps_its_twelfth_payment() {
             .postings
             .iter()
             .filter(|post| s.book().text(post.attribution.purpose) == name)
-            .map(|post| post.quantity.value)
+            .map(|post| post.known_amount().value)
             .sum::<Money>()
     };
     assert_eq!(purposed("interest"), money("427.96"));

@@ -30,9 +30,9 @@ struct Occasion {
     event: usize,
     // Components share a calendar event while retaining distinct audit causes.
     anchor: Anchor,
-    gain: Money,
+    gain: Option<Money>,
     realized: Option<usize>,
-    amount: Quantity,
+    amount: Amount,
     depth: u16,
 }
 impl Occasion {
@@ -252,9 +252,9 @@ impl Fold<'_> {
             at: OccasionAt::Other,
             event: 0,
             anchor: event.anchor,
-            gain: Money::ZERO,
+            gain: Some(Money::ZERO),
             realized: None,
-            amount: Quantity::new(Money::ZERO, self.book.base),
+            amount: Amount::Known(Quantity::new(Money::ZERO, self.book.base)),
             depth: 0,
         };
         let mut frame = RuleFrame::new(binding, input, None);
@@ -338,7 +338,7 @@ impl Fold<'_> {
         };
         self.fire(
             event,
-            Money::ZERO,
+            Some(Money::ZERO),
             Selection::Contract(promise.name, occurrence),
         )
     }
@@ -351,7 +351,11 @@ impl Fold<'_> {
         binding: Binding,
         terminal: bool,
     ) -> Result<(), Fault> {
-        self.fire(event, Money::ZERO, Selection::Timed { binding, terminal })
+        self.fire(
+            event,
+            Some(Money::ZERO),
+            Selection::Timed { binding, terminal },
+        )
     }
     pub(super) fn rules(&mut self, event: &Event, movement: Movement) -> Result<(), Fault> {
         if self.book.governance.places.is_empty() && self.book.governance.owners.is_empty() {
@@ -377,11 +381,11 @@ impl Fold<'_> {
                     at: OccasionAt::Other,
                     event: 0,
                     anchor: event.anchor,
-                    gain: Money::ZERO,
+                    gain: Some(Money::ZERO),
                     realized: None,
                     amount: event
                         .quantity
-                        .unwrap_or(Quantity::new(Money::ZERO, book.base)),
+                        .map_or(Amount::Unknown(book.base), Amount::Known),
                     depth: 0,
                 };
                 self.apply_rule(
@@ -415,7 +419,12 @@ impl Fold<'_> {
     /// A law finishes before its cause's derived flows post. A flush barrier
     /// collects offspring in source order, then visits descendants before
     /// siblings. Reused arenas keep both ordering and lineage off the call stack.
-    fn fire(&mut self, event: &Event, gain: Money, selection: Selection) -> Result<(), Fault> {
+    fn fire(
+        &mut self,
+        event: &Event,
+        gain: Option<Money>,
+        selection: Selection,
+    ) -> Result<(), Fault> {
         if self.book.rules.is_empty() {
             return Ok(());
         }
@@ -460,7 +469,7 @@ impl Fold<'_> {
                             realized: None,
                             amount: event
                                 .quantity
-                                .unwrap_or(Quantity::new(Money::ZERO, self.book.base)),
+                                .map_or(Amount::Unknown(self.book.base), Amount::Known),
                             depth: 0,
                         };
                         machine.tasks.push(RuleTask::Law(RuleFrame::new(
@@ -481,7 +490,7 @@ impl Fold<'_> {
                     anchor: event.anchor,
                     gain,
                     realized: None,
-                    amount: Quantity::new(Money::ZERO, self.book.base),
+                    amount: Amount::Known(Quantity::new(Money::ZERO, self.book.base)),
                     depth: 0,
                 };
                 if self.book.is_asset(binding.subject) {
@@ -621,7 +630,10 @@ impl Fold<'_> {
         movement: &Movement,
         depth: u16,
     ) -> Result<(), Fault> {
-        let (out, incoming) = movement.quantities;
+        let Amounts {
+            outgoing: out,
+            incoming,
+        } = movement.quantities;
         let ends = movement
             .fact
             .places(&self.run)
@@ -654,7 +666,7 @@ impl Fold<'_> {
                         ends,
                         Occasion {
                             gain: slice.gain,
-                            amount: slice.quantity,
+                            amount: Amount::Known(slice.quantity),
                             realized: Some(realized),
                             ..input
                         },
@@ -675,7 +687,10 @@ impl Fold<'_> {
                         self.queue_binding(
                             tasks,
                             binding,
-                            Occasion { amount, ..input },
+                            Occasion {
+                                amount: Amount::Known(amount),
+                                ..input
+                            },
                             event,
                             trigger,
                         );
@@ -709,7 +724,7 @@ impl Fold<'_> {
                         // Write-offs have no physical movement and enter through
                         // their separate fact, never this posting boundary.
                         let projected = Occasion {
-                            amount: piece.measure.quantity,
+                            amount: piece.occasion_amount(&self.run),
                             at: OccasionAt::Purpose(Focus {
                                 purpose: piece.purpose,
                                 object: piece.object,
@@ -1007,7 +1022,7 @@ impl Fold<'_> {
                                     return message;
                                 }
                                 format!(
-                                    "{}: {} is false (amount {quantity}, gain {gain})",
+                                    "{}: {} is false (amount {quantity}, gain {gain:?})",
                                     book.text(rule.name),
                                     test.expression()
                                         .map_or("budget allowance", |id| book.expression_text(id))
@@ -1032,7 +1047,7 @@ impl Fold<'_> {
                     }
                     Err(error) => {
                         next = otherwise.end;
-                        self.rule_error(rule, error.to_string());
+                        self.rule_error(rule, error);
                     }
                 }
                 continue;
@@ -1053,7 +1068,7 @@ impl Fold<'_> {
                         Ok(value) if value != *unless => {}
                         Ok(_) => break,
                         Err(error) => {
-                            self.rule_error(rule, error.to_string());
+                            self.rule_error(rule, error);
                             break;
                         }
                     }
@@ -1098,7 +1113,7 @@ impl Fold<'_> {
                             self.sample_watches_read(event.day, before.as_ref(), &self.undo);
                         }
                         Err(error) => {
-                            self.rule_error(rule, error.to_string());
+                            self.rule_error(rule, error);
                             break;
                         }
                     }
@@ -1133,7 +1148,7 @@ impl Fold<'_> {
                                 ));
                             }
                         }
-                        Err(error) => self.rule_error(rule, error.to_string()),
+                        Err(error) => self.rule_error(rule, error),
                     }
                 }
                 Instruction::Owe {
@@ -1180,12 +1195,14 @@ impl Fold<'_> {
                                     Ok(_) => {
                                         self.rule_error(
                                             rule,
-                                            "an obligation deadline must be a date".into(),
+                                            expr::Error::Type(
+                                                "an obligation deadline must be a date",
+                                            ),
                                         );
                                         continue;
                                     }
                                     Err(error) => {
-                                        self.rule_error(rule, error.to_string());
+                                        self.rule_error(rule, error);
                                         continue;
                                     }
                                 }
@@ -1255,7 +1272,7 @@ impl Fold<'_> {
                             location: rule.location,
                         });
                     }
-                    Err(error) => self.rule_error(rule, error.to_string()),
+                    Err(error) => self.rule_error(rule, error),
                 },
                 Instruction::Derive(flow) => {
                     let derived = {
@@ -1323,7 +1340,7 @@ impl Fold<'_> {
                     match derived {
                         Ok(Some(derived)) => made.push(derived),
                         Ok(None) => {}
-                        Err(error) => self.rule_error(rule, error.to_string()),
+                        Err(error) => self.rule_error(rule, error),
                     }
                 }
                 Instruction::Consume(expression) => {
@@ -1358,11 +1375,13 @@ impl Fold<'_> {
                             } else {
                                 self.rule_error(
                                     rule,
-                                    "consume requires an asset component occasion".into(),
+                                    expr::Error::Type(
+                                        "consume requires an asset component occasion",
+                                    ),
                                 );
                             }
                         }
-                        Err(error) => self.rule_error(rule, error.to_string()),
+                        Err(error) => self.rule_error(rule, error),
                     }
                 }
                 Instruction::Carry {
@@ -1424,18 +1443,22 @@ impl Fold<'_> {
                                 ));
                             }
                         }
-                        Err(error) => self.rule_error(rule, error.to_string()),
+                        Err(error) => self.rule_error(rule, error),
                     }
                 }
             }
         }
         Ok(())
     }
-    fn rule_error(&mut self, rule: &Rule, message: String) {
+    fn rule_error(&mut self, rule: &Rule, error: expr::Error) {
         self.run.diagnostics.push(Diagnostic::error(
-            Code::Law,
+            if matches!(error, expr::Error::UnknownAmount(_)) {
+                Code::Inference
+            } else {
+                Code::Law
+            },
             rule.location,
-            format!("{}: {message}", self.book.text(rule.name)),
+            format!("{}: {error}", self.book.text(rule.name)),
         ));
     }
     fn count(
@@ -1774,6 +1797,7 @@ impl<'a> Context<'a> {
                             expr::Error::Arithmetic | expr::Error::ScalarCapacity => Code::Overflow,
                             expr::Error::Unknown(_) => Code::UnknownName,
                             expr::Error::Unavailable(_) => Code::WrongKind,
+                            expr::Error::UnknownAmount(_) => Code::Inference,
                             _ => Code::InvalidAmount,
                         };
                         cause = Some(error);
@@ -1784,6 +1808,7 @@ impl<'a> Context<'a> {
         result.map_err(|code| BudgetError {
             code,
             cause: cause.unwrap_or(match code {
+                Code::Inference => expr::Error::UnknownAmount(self.book.base),
                 Code::MissingPrice => expr::Error::Type("missing exchange rate in budget"),
                 Code::InvalidDate => expr::Error::Type("invalid budget support"),
                 _ => expr::Error::Arithmetic,
@@ -1942,10 +1967,17 @@ impl<'a> Context<'a> {
                     None => self
                         .run
                         .parts(subject)
-                        .try_fold(Money::ZERO, |sum, part| sum.checked_add(measure(part)))
-                        .ok_or(expr::Error::Arithmetic)?,
+                        .try_fold(Some(Money::ZERO), |sum, part| {
+                            sum.zip(measure(part))
+                                .map(|(sum, value)| {
+                                    sum.checked_add(value).ok_or(expr::Error::Arithmetic)
+                                })
+                                .transpose()
+                        })?,
                 };
-                return Ok(self.amount(total, self.book.base));
+                return Ok(total.map_or(Value::UnknownAmount(self.book.base), |total| {
+                    self.amount(total, self.book.base)
+                }));
             }
             if name == "in-service" {
                 let Some(part) = part.or_else(|| self.run.parts(subject).next()) else {
@@ -2052,6 +2084,24 @@ impl<'a> Context<'a> {
             Value::Name(name)
         }
     }
+    fn inventory_value(
+        &self,
+        read: Result<Money, Code>,
+        debt: bool,
+        dynamic: bool,
+    ) -> Result<Value, expr::Error> {
+        let value = match read {
+            Ok(value) => value,
+            Err(Code::Inference) => return Ok(Value::UnknownAmount(self.book.base)),
+            Err(_) => return Err(expr::Error::Arithmetic),
+        };
+        let quantity = Quantity::new(if debt { -value } else { value }, self.book.base);
+        Ok(if dynamic {
+            Value::dynamic(quantity, self.book.precision(self.book.base) as u8)
+        } else {
+            Value::amount(quantity, self.book.precision(self.book.base) as u8)
+        })
+    }
     fn field(&self, value: Value, field: &str) -> Result<Value, expr::Error> {
         let dynamic = matches!(value, Value::Subject(_));
         match (value, field) {
@@ -2069,30 +2119,21 @@ impl<'a> Context<'a> {
                         .map(Value::Name)
                         .ok_or(expr::Error::Type("claim tab kind is unavailable"))
                 }
-                "balance" | "basis" => {
-                    let amount = self
-                        .inventory
-                        .value(
-                            self.book,
-                            self.event.day,
-                            |holding| holding.place == place,
-                            field == "basis",
-                        )
-                        .map_err(|_| expr::Error::Arithmetic)?;
-                    Ok(Value::dynamic(
-                        Quantity::new(
-                            if place.is_debt(self.book) {
-                                -amount
-                            } else {
-                                amount
-                            },
-                            self.book.base,
-                        ),
-                        self.book.precision(self.book.base) as u8,
-                    ))
-                }
+                "balance" | "basis" => self.inventory_value(
+                    self.inventory.value(
+                        self.book,
+                        self.event.day,
+                        |holding| holding.place == place,
+                        field == "basis",
+                    ),
+                    place.is_debt(self.book),
+                    true,
+                ),
                 _ => Err(expr::Error::Type("field is not available on a claim tab")),
             },
+            (Value::UnknownAmount(unit), "unit") => {
+                Ok(Value::unit_value(unit, self.book.precision(unit) as u8))
+            }
             (Value::Flow, _) => Err(expr::Error::Type("a flow has no fields")),
             (Value::Number(_, unit, precision) | Value::Any(_, unit, precision), "unit") => {
                 Ok(Value::unit_value(unit, precision))
@@ -2108,25 +2149,17 @@ impl<'a> Context<'a> {
                 let place =
                     matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
                 match field {
-                    "balance" | "basis" if place || sort == Some(Sort::Entity) => {
-                        let value = self
-                            .inventory
-                            .value(
+                    "balance" | "basis" if place || sort == Some(Sort::Entity) => self
+                        .inventory_value(
+                            self.inventory.value(
                                 self.book,
                                 self.day(),
                                 |holding| holding.within(self.book, target, self.day()),
                                 field == "basis",
-                            )
-                            .map_err(|_| expr::Error::Arithmetic)?;
-                        let debt = place && (self.book.is_debt(target));
-                        let quantity =
-                            Quantity::new(if debt { -value } else { value }, self.book.base);
-                        Ok(if dynamic {
-                            Value::dynamic(quantity, self.book.precision(self.book.base) as u8)
-                        } else {
-                            Value::amount(quantity, self.book.precision(self.book.base) as u8)
-                        })
-                    }
+                            ),
+                            place && self.book.is_debt(target),
+                            dynamic,
+                        ),
                     "owner" if place || sort == Some(Sort::Entity) => {
                         let owner = if sort == Some(Sort::Entity) {
                             target
@@ -2178,12 +2211,12 @@ impl<'a> Context<'a> {
             _ => Err(expr::Error::Type("field is not available on this value")),
         }
     }
-    fn quantity(&self) -> Quantity {
+    fn quantity(&self) -> Amount {
         self.frame.map_or_else(
             || {
                 self.event
-                    .quantity
-                    .unwrap_or(Quantity::new(Money::ZERO, self.book.base))
+                    .amounts(|unit| self.book.precision(unit))
+                    .map_or(Amount::Unknown(self.book.base), |amounts| amounts.outgoing)
             },
             |frame| frame.input.amount,
         )
@@ -2216,9 +2249,13 @@ impl<'a> Context<'a> {
                         "an amount operand cannot read its own unresolved value",
                     ));
                 }
-                let q = self.quantity();
+                let amount = self.quantity();
                 if self.occurrence().is_some() {
-                    return Ok(self.amount(q.value, q.unit));
+                    return Ok(amount
+                        .known()
+                        .map_or(Value::UnknownAmount(amount.unit()), |q| {
+                            self.amount(q.value, q.unit)
+                        }));
                 }
                 let subject = self.declared_subject();
                 let unit = self
@@ -2236,19 +2273,27 @@ impl<'a> Context<'a> {
                             .filter(|unit| self.book.commodities.contains_key(unit))
                     });
                 if let Some(unit) = unit {
-                    if q.unit != unit {
+                    if amount.unit() != unit {
                         return Err(expr::Error::Type(
                             "flow amount differs from its declared commodity",
                         ));
                     }
-                    return Ok(self.amount(q.value, unit));
+                    return Ok(amount
+                        .known()
+                        .map_or(Value::UnknownAmount(unit), |q| self.amount(q.value, unit)));
                 }
-                Ok(Value::dynamic(q, self.book.precision(q.unit) as u8))
+                Ok(amount
+                    .known()
+                    .map_or(Value::UnknownAmount(amount.unit()), |q| {
+                        Value::dynamic(q, self.book.precision(q.unit) as u8)
+                    }))
             }
-            Gain => Ok(self.amount(
-                self.frame.map_or(Money::ZERO, |frame| frame.input.gain),
-                self.book.base,
-            )),
+            Gain => Ok(self
+                .frame
+                .and_then(|frame| frame.input.gain)
+                .map_or(Value::UnknownAmount(self.book.base), |gain| {
+                    self.amount(gain, self.book.base)
+                })),
             Basis | Proceeds => {
                 if text == "basis"
                     && self.realized().is_none()
@@ -2257,14 +2302,14 @@ impl<'a> Context<'a> {
                     return self.property(self.subject(), text);
                 }
                 Ok(self.realized().map_or(Value::Empty, |slice| {
-                    self.amount(
-                        if text == "basis" {
-                            slice.basis
-                        } else {
-                            slice.proceeds
-                        },
-                        self.book.base,
-                    )
+                    (if text == "basis" {
+                        slice.basis
+                    } else {
+                        slice.proceeds
+                    })
+                    .map_or(Value::UnknownAmount(self.book.base), |value| {
+                        self.amount(value, self.book.base)
+                    })
                 }))
             }
             Held => self.realized().map_or(Ok(Value::Empty), |slice| {
@@ -2554,6 +2599,7 @@ impl<'a> Context<'a> {
                 |totals| totals.read_through(self.book, self.run, window, day),
             )
             .map_err(|code| match code {
+                Code::Inference => expr::Error::UnknownAmount(self.book.base),
                 Code::MissingPrice => expr::Error::Type("missing exchange rate in total"),
                 Code::InvalidDate => expr::Error::Type("covered period ends before it starts"),
                 _ => expr::Error::Arithmetic,
@@ -2620,13 +2666,19 @@ impl Environment for Context<'_> {
         {
             let value = self
                 .run
-                .convert(post.quantity, self.quantity().unit, self.day())
+                .convert(
+                    post.incoming(self.run)
+                        .known()
+                        .ok_or_else(|| expr::Error::Unavailable("supplied amount".into()))?,
+                    self.quantity().unit(),
+                    self.day(),
+                )
                 .ok_or(expr::Error::Type(
                     "supplied amounts need compatible commodities",
                 ))?;
             sum = sum.checked_add(value).ok_or(expr::Error::Arithmetic)?;
         }
-        Ok(self.amount(sum, self.quantity().unit))
+        Ok(self.amount(sum, self.quantity().unit()))
     }
     fn literal_argument(
         &self,
@@ -3062,9 +3114,9 @@ impl Fold<'_> {
                 at: OccasionAt::Other,
                 event: 0,
                 anchor: event.anchor,
-                gain: Money::ZERO,
+                gain: Some(Money::ZERO),
                 realized: None,
-                amount: Quantity::new(Money::ZERO, self.book.base),
+                amount: Amount::Known(Quantity::new(Money::ZERO, self.book.base)),
                 depth: 0,
             };
             let mut frame = RuleFrame::new(binding, input, None);

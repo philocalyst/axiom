@@ -42,7 +42,9 @@ fn purpose(snapshot: &Snapshot, name: &str) -> Money {
         .purpose_pieces(snapshot.book())
         .map(Result::unwrap)
         .filter(|piece| snapshot.book().text(piece.purpose) == name)
-        .map(|piece| piece.measure.quantity.value * Money::from(piece.sign(snapshot.book())))
+        .map(|piece| {
+            piece.measure.quantity.known().unwrap().value * Money::from(piece.sign(snapshot.book()))
+        })
         .sum()
 }
 const INVOICE: &str = "2026-01-02 ann owes me 300 USD #design ^i1 due 2026-02-01\n";

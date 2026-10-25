@@ -77,9 +77,12 @@ fn unselected_relief_consumes_the_existing_claim_parcel() {
     let run = snapshot.run();
     let claim = &run.claims[0];
     assert_eq!(claim.remaining(run), money("60"));
-    assert_eq!(run.parcels.basis[claim.parcel.index()], money("60"));
+    assert_eq!(
+        run.parcels.basis(claim.parcel.index()).unwrap(),
+        money("60")
+    );
     assert_eq!(run.settlements.len(), 1);
-    assert_eq!(run.settlements[0].basis, money("40"));
+    assert_eq!(run.settlements[0].basis.unwrap(), money("40"));
     assert_eq!(total(&snapshot, None), money("1000"));
 }
 #[test]
@@ -125,7 +128,7 @@ fn same_owner_foreign_funding_carries_actual_basis_and_acquisition() {
     let claim = &run.claims[0];
     let i = claim.parcel.index();
     assert_eq!(claim.remaining(run), money("40"));
-    assert_eq!(run.parcels.basis[i], money("20"));
+    assert_eq!(run.parcels.basis(i).unwrap(), money("20"));
     assert_eq!(run.parcels.acquired[i].to_string(), "2026-01-01");
     assert!(run.realizations.is_empty());
 }
@@ -170,9 +173,12 @@ fn a_debt_to_receivable_motion_keeps_both_canonical_original_sides() {
     assert!(run.claims[1].is_receivable(snapshot.book(), run));
     assert_eq!(run.claims[0].remaining(run), money("100"));
     assert_eq!(run.claims[1].remaining(run), money("100"));
-    assert_eq!(run.parcels.basis[run.claims[0].parcel.index()], Money::ZERO);
     assert_eq!(
-        run.parcels.basis[run.claims[1].parcel.index()],
+        run.parcels.basis(run.claims[0].parcel.index()).unwrap(),
+        Money::ZERO
+    );
+    assert_eq!(
+        run.parcels.basis(run.claims[1].parcel.index()).unwrap(),
         money("100")
     );
     assert_eq!(
@@ -195,7 +201,7 @@ fn debt_repayment_uses_shared_relief_and_retains_plain_overpayment() {
         assert_eq!(run.plain_cash(p), money(credit));
         assert_eq!(run.positions[p].balance, money(credit) - money(remaining));
         assert_eq!(run.settlements.len(), 1);
-        assert_eq!(run.settlements[0].basis, Money::ZERO);
+        assert_eq!(run.settlements[0].basis.unwrap(), Money::ZERO);
         assert_eq!(total(&snapshot, None), money("1000"));
     }
 }
@@ -326,7 +332,7 @@ fn unpriced_claim_keeps_native_quantity_and_an_explicit_missing_price_diagnostic
     assert_eq!(run.claims.len(), 1);
     let claim = &run.claims[0];
     assert_eq!(claim.remaining(run), money("100"));
-    assert_eq!(run.parcels.basis[claim.parcel.index()], Money::ZERO);
+    assert_eq!(run.parcels.basis(claim.parcel.index()), None);
     assert!(
         run.diagnostics
             .iter()
@@ -357,11 +363,14 @@ fn foreign_selector_shortfall_keeps_the_restricted_lot_and_zero_basis_plain_debt
     assert_eq!(claim.remaining(run), money("40"));
     assert_eq!(run.positions[p].balance, money("30"));
     assert_eq!(run.plain_cash(p), money("-10"));
-    assert_eq!(run.parcels.basis[claim.parcel.index()], money("20"));
+    assert_eq!(
+        run.parcels.basis(claim.parcel.index()).unwrap(),
+        money("20")
+    );
     assert_eq!(
         run.parcels
             .live()
-            .map(|i| run.parcels.basis[i])
+            .map(|i| run.parcels.basis(i).unwrap())
             .sum::<Money>(),
         money("50")
     );
@@ -381,7 +390,10 @@ fn claim_account_openings_use_the_common_basis_and_acquisition_path() {
         let incoming = &run.claims[0];
         let outgoing = &run.claims[1];
         assert_eq!(incoming.remaining(run), money("100"));
-        assert_eq!(run.parcels.basis[incoming.parcel.index()], money(basis));
+        assert_eq!(
+            run.parcels.basis(incoming.parcel.index()).unwrap(),
+            money(basis)
+        );
         assert_eq!(
             run.parcels.acquired[incoming.parcel.index()].to_string(),
             "2025-01-01"
@@ -389,7 +401,10 @@ fn claim_account_openings_use_the_common_basis_and_acquisition_path() {
         assert!(incoming.is_receivable(snapshot.book(), run));
         assert!(!outgoing.is_receivable(snapshot.book(), run));
         assert_eq!(outgoing.remaining(run), money("40"));
-        assert_eq!(run.parcels.basis[outgoing.parcel.index()], Money::ZERO);
+        assert_eq!(
+            run.parcels.basis(outgoing.parcel.index()).unwrap(),
+            Money::ZERO
+        );
         assert!(run.postings.is_empty());
     }
 }
@@ -457,9 +472,9 @@ fn returned_motion_swaps_actual_operands_and_fires_a_second_physical_law_occasio
         let book = snapshot.book();
         assert_eq!(run.postings.len(), 2);
         let reverse = &run.postings[1];
-        assert_eq!(reverse.quantity.value, money(expected_reverse));
-        assert_eq!(reverse.received(run).value, money("10"));
-        assert_eq!(reverse.received(run).unit, book.base());
+        assert_eq!(reverse.known_amount().value, money(expected_reverse));
+        assert_eq!(reverse.incoming(run).known().unwrap().value, money("10"));
+        assert_eq!(reverse.incoming(run).known().unwrap().unit, book.base());
         assert_eq!(reverse.from, run.postings[0].to);
         assert_eq!(reverse.to, run.postings[0].from);
         assert_eq!(

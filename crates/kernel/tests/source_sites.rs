@@ -130,18 +130,20 @@ fn actual_motion_borrows_both_commodity_operands_and_keeps_deferred_source_day()
     );
     let book = snapshot.book();
     let run = snapshot.run();
-    assert_eq!(run.arrivals.len(), 1);
     let motions: Vec<_> = run.motions(book).collect();
     assert_eq!(motions.len(), 2);
-    assert_eq!(book.text(motions[0].posting.quantity.unit), "USD");
-    assert_eq!(book.text(motions[0].received.unit), "EUR");
-    assert_eq!(motions[0].received.value, Money::from(8));
+    assert_eq!(book.text(motions[0].posting.known_amount().unit), "USD");
+    assert_eq!(book.text(motions[0].incoming().unit()), "EUR");
+    assert_eq!(motions[0].incoming().known().unwrap().value, Money::from(8));
     assert_eq!(motions[1].posting.day, "2026-01-09".parse().unwrap());
     assert_eq!(motions[1].authored_day, "2026-01-06".parse().unwrap());
-    assert!(std::ptr::eq(
-        motions[1].received,
-        &motions[1].posting.quantity
-    ));
+    assert!(
+        motions[1]
+            .outgoing()
+            .known()
+            .unwrap()
+            .same_representation(motions[1].incoming().known().unwrap())
+    );
 }
 #[test]
 fn actual_motion_distinguishes_a_claim_tab_from_physical_cash_with_the_same_name() {
@@ -172,7 +174,10 @@ fn authored_history_excludes_returned_originals_and_coalesces_partial_pending_pa
         .unwrap();
     assert_eq!(observations.len(), 1);
     assert_eq!(observations[0].quantity.value, Money::from(12));
-    assert_eq!(observations[0].received.value, Money::from(12));
+    assert_eq!(
+        observations[0].received.known().unwrap().value,
+        Money::from(12)
+    );
     assert_eq!(
         observations[0].source.authored_day.to_string(),
         "2026-01-03"
@@ -246,6 +251,6 @@ fn owned_books_keep_warmed_source_indexes_and_templates_across_clone_and_recompi
             panic!("each posting must retain its exact canonical authored event")
         };
         assert_eq!(event.day, posting.day);
-        assert_eq!(event.quantity, Some(posting.quantity));
+        assert_eq!(event.quantity, posting.outgoing(&run).known());
     }
 }

@@ -38,6 +38,9 @@ fn cost_order(
     }
     (exact(a_basis) * exact(b_quantity)).cmp(&(exact(b_basis) * exact(a_quantity)))
 }
+mod amount;
+pub use amount::{Amount, Amounts, BasisKnowledge, End};
+use amount::{Counterpart, MotionDetail};
 mod assets;
 mod calendar;
 pub use assets::{AssetPart, Consumption, PartKind};
@@ -68,6 +71,7 @@ mod reconciliation;
 mod selection_tests;
 #[cfg(test)]
 mod source_proof;
+mod transition;
 pub use reconciliation::{Disposition, Statement};
 
 const NONE: u32 = u32::MAX;
@@ -159,16 +163,42 @@ pub enum Carriage {
     /// An acquired resource retains its actual source part and code carriage.
     Part,
 }
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub enum ParcelStatus {
+    #[default]
+    Known,
+    KnownMatched,
+    Unknown,
+    UnknownMatched,
+}
+impl ParcelStatus {
+    pub fn basis_known(self) -> bool {
+        matches!(self, Self::Known | Self::KnownMatched)
+    }
+    pub fn wash_matched(self) -> bool {
+        matches!(self, Self::KnownMatched | Self::UnknownMatched)
+    }
+    fn from_known(known: bool) -> Self {
+        if known { Self::Known } else { Self::Unknown }
+    }
+    fn with_match(self) -> Self {
+        if self.basis_known() {
+            Self::KnownMatched
+        } else {
+            Self::UnknownMatched
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct ParcelMetadata {
-    pub wash_matched: bool,
+    pub status: ParcelStatus,
     pub carriage: Carriage,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Parcels {
     pub position: Vec<u32>,
     pub quantity: Vec<Money>,
-    pub basis: Vec<Money>,
+    pub(crate) basis: Vec<Money>,
     pub acquired: Vec<Day>,
     pub held_since: Vec<Day>,
     pub metadata: Vec<ParcelMetadata>,
@@ -188,16 +218,20 @@ pub struct Parcels {
 pub struct Lot {
     pub position: u32,
     pub quantity: Money,
-    pub basis: Money,
+    #[serde(skip)]
+    pub(crate) basis: Money,
     pub acquired: Day,
     pub held_since: Day,
-    pub wash_matched: bool,
+    pub status: ParcelStatus,
     pub carriage: Carriage,
     pub origin: Anchor,
     pub provenance: SourceRef,
     pub tie: Sym,
 }
 impl Lot {
+    pub fn basis(&self) -> Option<Money> {
+        self.status.basis_known().then_some(self.basis)
+    }
     fn cash(position: u32, quantity: Money) -> Self {
         Self {
             position,
@@ -205,7 +239,7 @@ impl Lot {
             basis: quantity,
             acquired: Day::EPOCH,
             held_since: Day::EPOCH,
-            wash_matched: false,
+            status: ParcelStatus::Known,
             carriage: Carriage::Plain,
             origin: Anchor::default(),
             provenance: SourceRef::Plain,
@@ -217,7 +251,7 @@ impl Lot {
             && self.acquired == Day::EPOCH
             && self.tie == Sym(0)
             && (self.basis == self.quantity || self.basis.is_zero())
-            && !self.wash_matched
+            && self.status == ParcelStatus::Known
             && self.carriage == Carriage::Plain
             && self.provenance == SourceRef::Plain
     }
@@ -226,6 +260,12 @@ type ParcelSeed = Lot;
 pub type Quote = (Day, Money, Anchor);
 pub type Rates = BTreeMap<(Sym, Sym), Vec<Quote>>;
 impl Parcels {
+    pub fn basis(&self, index: usize) -> Option<Money> {
+        self.metadata[index]
+            .status
+            .basis_known()
+            .then_some(self.basis[index])
+    }
     fn with_capacity(capacity: usize) -> Self {
         Self {
             capacity,
@@ -328,7 +368,7 @@ impl Parcels {
             basis,
             acquired: day,
             held_since,
-            wash_matched,
+            status,
             carriage,
             origin,
             provenance,
@@ -345,10 +385,7 @@ impl Parcels {
             self.basis[at] = basis;
             self.acquired[at] = day;
             self.held_since[at] = held_since;
-            self.metadata[at] = ParcelMetadata {
-                wash_matched,
-                carriage,
-            };
+            self.metadata[at] = ParcelMetadata { status, carriage };
             self.origin[at] = origin;
             self.provenance[at] = provenance;
             self.tie[at] = tie;
@@ -365,10 +402,7 @@ impl Parcels {
             self.basis.push(basis);
             self.acquired.push(day);
             self.held_since.push(held_since);
-            self.metadata.push(ParcelMetadata {
-                wash_matched,
-                carriage,
-            });
+            self.metadata.push(ParcelMetadata { status, carriage });
             self.origin.push(origin);
             self.provenance.push(provenance);
             self.tie.push(tie);
@@ -476,7 +510,7 @@ impl Parcels {
             basis: self.basis[i],
             acquired: self.acquired[i],
             held_since: self.held_since[i],
-            wash_matched: self.metadata[i].wash_matched,
+            status: self.metadata[i].status,
             carriage: self.metadata[i].carriage,
             origin: self.origin[i],
             provenance: self.provenance[i],
@@ -490,7 +524,7 @@ impl Parcels {
             basis: self.basis[i],
             acquired: self.acquired[i],
             held_since: self.held_since[i],
-            wash_matched: self.metadata[i].wash_matched,
+            status: self.metadata[i].status,
             carriage: self.metadata[i].carriage,
             origin: self.origin[i],
             provenance: self.provenance[i],
@@ -507,7 +541,7 @@ impl Parcels {
         self.acquired[i] = s.acquired;
         self.held_since[i] = s.held_since;
         self.metadata[i] = ParcelMetadata {
-            wash_matched: s.wash_matched,
+            status: s.status,
             carriage: s.carriage,
         };
         self.origin[i] = s.origin;
@@ -541,8 +575,8 @@ impl Parcels {
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ArrivalId(NonZeroU32);
-impl ArrivalId {
+struct DetailId(NonZeroU32);
+impl DetailId {
     fn new(index: usize) -> Result<Self, Fault> {
         let id = u32::try_from(index)
             .ok()
@@ -555,21 +589,23 @@ impl ArrivalId {
         self.0.get() as usize - 1
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Posting {
     pub day: Day,
     pub from: Place,
     pub to: Place,
-    pub quantity: Quantity,
+    primary: Quantity,
     pub anchor: Anchor,
     pub cause: PostingCause,
     pub location: Location,
-    pub gain: Money,
-    pub basis: Money,
+    #[serde(skip)]
+    pub(crate) gain: Money,
+    #[serde(skip)]
+    pub(crate) basis: Money,
     pub covers: Option<(Day, Day)>,
     pub attribution: Attribution,
     pub provenance: SourceRef,
-    pub arrival: Option<ArrivalId>,
+    detail: Option<DetailId>,
 }
 /// A borrowed actual motion and its immutable source template. Actual posting
 /// time and authored occurrence time are distinct for deferred payments.
@@ -577,7 +613,7 @@ pub struct Posting {
 pub struct MotionRef<'a> {
     pub id: PostId,
     pub posting: &'a Posting,
-    pub received: &'a Quantity,
+    detail: Option<&'a MotionDetail>,
     pub template: Option<SourceTemplate<'a>>,
     pub authored_day: Day,
 }
@@ -587,13 +623,9 @@ pub struct MotionRef<'a> {
 pub struct AuthoredMotion<'a> {
     pub source: MotionRef<'a>,
     pub quantity: Quantity,
-    pub received: Quantity,
+    pub received: Amount,
 }
 impl Posting {
-    pub fn received(&self, run: &Run) -> Quantity {
-        self.arrival
-            .map_or(self.quantity, |id| run.arrivals[id.index()])
-    }
     /// Ordinary authored source, including a motion issuing claim parcels.
     pub fn authored_source(&self) -> bool {
         matches!(
@@ -643,8 +675,8 @@ impl Posting {
         self.payment()
             .map_or(self.anchor, |id| run.payments[id.index()].event.anchor)
     }
-    pub fn measure(&self) -> crate::recognition::Measure {
-        crate::recognition::Measure::covered(self.day, self.quantity, self.covers)
+    pub fn measure(&self, run: &Run, end: End) -> crate::recognition::Measure<Amount> {
+        crate::recognition::Measure::covered(self.day, self.amounts(run).at(end), self.covers)
     }
 }
 /// One disposed parcel slice. Acquisition and holding-period dates differ when
@@ -655,9 +687,9 @@ pub struct Realization {
     pub from: Sym,
     pub to: Sym,
     pub quantity: Quantity,
-    pub basis: Money,
-    pub proceeds: Money,
-    pub gain: Money,
+    pub basis: Option<Money>,
+    pub proceeds: Option<Money>,
+    pub gain: Option<Money>,
     pub acquired: Day,
     pub held_since: Day,
     pub origin: Anchor,
@@ -851,7 +883,7 @@ pub struct Settlement {
     pub claim: ClaimId,
     pub posting: PostId,
     pub amount: Money,
-    pub basis: Money,
+    pub basis: Option<Money>,
 }
 impl Settlement {
     pub fn claim<'a>(&self, run: &'a Run) -> &'a Claim {
@@ -1102,7 +1134,9 @@ impl Payment {
     pub fn settled(&self) -> Money {
         match self.state {
             PaymentState::Deferred { settled, .. } => settled,
-            PaymentState::Posted => self.event.quantity.map_or(Money::ZERO, |q| q.value),
+            PaymentState::Posted => {
+                Self::budget(&self.event).map_or(Money::ZERO, |quantity| quantity.value)
+            }
             _ => Money::ZERO,
         }
     }
@@ -1218,7 +1252,7 @@ pub struct Run {
     pub omitted_inputs: Journal<InputOmission>,
     pub loans: BTreeMap<Sym, LoanState>,
     pub source_instances: Journal<SourceInstance>,
-    pub arrivals: Journal<Quantity>,
+    amount_details: Journal<MotionDetail>,
 }
 impl Run {
     pub fn motion<'a>(&'a self, book: &'a Book, id: PostId) -> MotionRef<'a> {
@@ -1226,9 +1260,7 @@ impl Run {
         MotionRef {
             id,
             posting,
-            received: posting
-                .arrival
-                .map_or(&posting.quantity, |id| &self.arrivals[id.index()]),
+            detail: posting.detail.map(|id| &self.amount_details[id.index()]),
             template: self.source_template(book, posting.provenance),
             authored_day: self
                 .source_day(book, posting.provenance)
@@ -1608,7 +1640,7 @@ struct Take {
     basis: Money,
     acquired: Day,
     held_since: Day,
-    wash_matched: bool,
+    status: ParcelStatus,
     carriage: Carriage,
     origin: Anchor,
     provenance: SourceRef,
@@ -1623,7 +1655,7 @@ impl Take {
             basis: self.basis,
             acquired: self.acquired,
             held_since: self.held_since,
-            wash_matched: self.wash_matched,
+            status: self.status,
             carriage: self.carriage,
             origin: self.origin,
             provenance: self.provenance,
@@ -1639,6 +1671,9 @@ struct ReliefPlan {
     basis: Money,
 }
 impl ReliefPlan {
+    fn basis_known(&self) -> bool {
+        self.takes.iter().all(|take| take.status.basis_known())
+    }
     fn slices(&self, position: u32) -> impl Iterator<Item = (Lot, bool)> + '_ {
         let cash = (!self.cash.is_zero()).then_some((
             Lot {
@@ -1656,8 +1691,8 @@ impl ReliefPlan {
 struct Movement {
     before: Option<inventory::Mark>,
     fact: crate::recognition::Fact,
-    quantities: (Quantity, Quantity),
-    gain: Money,
+    quantities: Amounts,
+    gain: Option<Money>,
     spent: SmallVec<[(Sym, Quantity); 2]>,
     realizations: std::ops::Range<usize>,
 }
@@ -1668,11 +1703,14 @@ impl Movement {
         realized: usize,
         fact: crate::recognition::Fact,
     ) -> Self {
+        Self::with_amounts(Amounts::known(out, incoming), realized, fact)
+    }
+    fn with_amounts(quantities: Amounts, realized: usize, fact: crate::recognition::Fact) -> Self {
         Self {
             before: None,
             fact,
-            quantities: (out, incoming),
-            gain: Money::ZERO,
+            quantities,
+            gain: Some(Money::ZERO),
             spent: SmallVec::new(),
             realizations: realized..realized,
         }
@@ -1685,7 +1723,7 @@ struct ParcelState {
     basis: Money,
     acquired: Day,
     held_since: Day,
-    wash_matched: bool,
+    status: ParcelStatus,
     carriage: Carriage,
     origin: Anchor,
     provenance: SourceRef,
@@ -1734,7 +1772,7 @@ struct Checkpoint {
     asset_parts: usize,
     consumptions: usize,
     source_instances: usize,
-    arrivals: usize,
+    amount_details: usize,
 }
 /// Adjudicated occurrences are immutable: a later accepted keep cannot select
 /// a due at or behind the frontier. Diagnostics retain only the missed prefix.
@@ -1998,7 +2036,7 @@ fn initialize<'b>(
             postings: Journal::with_capacity(capacity),
             statements: Journal::default(),
             source_instances: Journal::default(),
-            arrivals: Journal::default(),
+            amount_details: Journal::default(),
             realizations: Journal::default(),
             adjustments: Journal::default(),
             pending_carries: BTreeMap::new(),
@@ -2208,23 +2246,14 @@ impl Fold<'_> {
             if self.controls.voids(event) || event.mode == Mode::Planned {
                 continue;
             }
-            if matches!(event.action, Action::Transfer | Action::Exchange) {
-                for (slot, quantity) in [
-                    (crate::QuantitySlot::Main, event.quantity),
-                    (crate::QuantitySlot::Received, event.received),
-                ] {
-                    if event.unknown.contains(slot)
-                        && let Some(quantity) = quantity
-                    {
-                        let ends = if event.action == Action::Transfer {
-                            [event.from, event.to]
-                        } else if slot == crate::QuantitySlot::Main {
-                            [event.from, Sym(0)]
-                        } else {
-                            [Sym(0), event.to]
-                        };
-                        self.remember_hole(event, quantity.unit, ends);
-                    }
+            if matches!(event.action, Action::Transfer | Action::Exchange)
+                && !event.unknown.is_empty()
+            {
+                for quantity in [event.quantity, event.received, event.price]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.remember_hole(event, quantity.unit, [event.from, event.to]);
                 }
             }
             if let Action::Compound(id) = event.action {
@@ -2314,8 +2343,8 @@ impl<'b> Continuation<'b> {
         if !fold.run.source_instances.is_empty() {
             fold.run.source_instances.seal();
         }
-        if !fold.run.arrivals.is_empty() {
-            fold.run.arrivals.seal();
+        if !fold.run.amount_details.is_empty() {
+            fold.run.amount_details.seal();
         }
         fold.run.statements.seal();
         fold.run.realizations.seal();
@@ -2561,7 +2590,7 @@ impl<'book> Fold<'book> {
             positions: self.run.positions.len(),
             parcels: self.run.parcels.quantity.len(),
             source_instances: self.run.source_instances.len(),
-            arrivals: self.run.arrivals.len(),
+            amount_details: self.run.amount_details.len(),
             postings: self.run.postings.len(),
             statements: self.run.statements.len(),
             realizations: self.run.realizations.len(),
@@ -2654,7 +2683,7 @@ impl<'book> Fold<'book> {
         self.run.source_instances.truncate(mark.source_instances);
         self.occurrences
             .retain(|_, id| id.index() < mark.source_instances);
-        self.run.arrivals.truncate(mark.arrivals);
+        self.run.amount_details.truncate(mark.amount_details);
         self.run.statements.truncate(mark.statements);
         self.run.realizations.truncate(mark.realizations);
         self.run.adjustments.truncate(mark.adjustments);
@@ -2795,19 +2824,20 @@ impl<'book> Fold<'book> {
         } else {
             -source.amount.value
         };
-        let basis = self
-            .run
-            .convert(source.amount, self.book.base, day)
-            .unwrap_or(Money::ZERO);
+        let basis = self.run.convert(source.amount, self.book.base, day);
         let id = self.attach_claim(
             source,
             ParcelSeed {
                 position: u32::try_from(p).map_err(|_| Fault::overflow())?,
                 quantity,
-                basis: if incoming { basis } else { Money::ZERO },
+                basis: if incoming {
+                    basis.unwrap_or(Money::ZERO)
+                } else {
+                    Money::ZERO
+                },
                 acquired: day,
                 held_since: day,
-                wash_matched: false,
+                status: ParcelStatus::from_known(!incoming || basis.is_some()),
                 carriage: Carriage::Part,
                 origin: match origin {
                     HistoryOrigin::Source(anchor) => anchor,
@@ -2827,9 +2857,6 @@ impl<'book> Fold<'book> {
         Ok(id)
     }
     fn event(&mut self, e: &Event) -> Result<(), Fault> {
-        if !e.unknown.is_empty() && matches!(e.action, Action::Transfer | Action::Exchange) {
-            return Ok(());
-        }
         // Suppression is a committed transition, never a prediction from a code.
         if self.run.payments.iter().any(|payment| {
             payment.event.anchor == e.anchor
@@ -2887,8 +2914,8 @@ impl<'book> Fold<'book> {
                     provenance: e.source.reference(),
                     from: Place::Account(e.from),
                     to: Place::Account(e.to),
-                    quantity: q,
-                    arrival: None,
+                    primary: q,
+                    detail: None,
                     attribution: e.attribution,
                     anchor: e.anchor,
                     cause: e.cause.map_or(PostingCause::Source, PostingCause::Derived),
@@ -3170,6 +3197,31 @@ impl<'book> Fold<'book> {
         let quantity = e
             .quantity
             .ok_or_else(|| Fault::new(Code::InvalidAmount, "opening needs a quantity"))?;
+        let debt = self.book.is_debt(e.to);
+        let basis = if let Some(basis) = e.basis {
+            if basis.unit != self.book.base || basis.value < Money::ZERO {
+                return Err(Fault::new(
+                    Code::UnitMismatch,
+                    "opening basis must be nonnegative and in the reporting currency",
+                ));
+            }
+            Some(basis.value)
+        } else if debt {
+            Some(Money::ZERO)
+        } else {
+            self.observed_value(quantity, e)
+        };
+        self.opening_with_basis(e, origin, basis)
+    }
+    fn opening_with_basis(
+        &mut self,
+        e: &Event,
+        origin: HistoryOrigin,
+        basis: Option<Money>,
+    ) -> Result<(), Fault> {
+        let quantity = e
+            .quantity
+            .ok_or_else(|| Fault::new(Code::InvalidAmount, "opening needs a quantity"))?;
         if self.book.is_claim(e.to) && quantity.value < Money::ZERO {
             return Err(Fault::new(
                 Code::InvalidAmount,
@@ -3201,19 +3253,8 @@ impl<'book> Fold<'book> {
         } else {
             quantity.value
         };
-        let basis = if let Some(basis) = e.basis {
-            if basis.unit != self.book.base || basis.value < Money::ZERO {
-                return Err(Fault::new(
-                    Code::UnitMismatch,
-                    "opening basis must be nonnegative and in the reporting currency",
-                ));
-            }
-            basis.value
-        } else if debt {
-            Money::ZERO
-        } else {
-            self.observed_value(quantity, e).unwrap_or(Money::ZERO)
-        };
+        let basis_known = basis.is_some();
+        let basis = basis.unwrap_or(Money::ZERO);
         let position = self.position(e.to, quantity.unit);
         let before = self.run.positions[position].balance;
         if value < Money::ZERO && !debt {
@@ -3251,7 +3292,8 @@ impl<'book> Fold<'book> {
                     .and_then(|v| v.checked_div(value))
                     .ok_or_else(Fault::overflow)?
             };
-            let plain = quantity.unit == self.book.base
+            let plain = basis_known
+                && quantity.unit == self.book.base
                 && basis == delivered
                 && e.tie == Sym(0)
                 && !self.book.is_claim(e.to);
@@ -3261,7 +3303,7 @@ impl<'book> Fold<'book> {
                 basis,
                 acquired: if plain { Day::EPOCH } else { acquired },
                 held_since: if plain { Day::EPOCH } else { acquired },
-                wash_matched: false,
+                status: ParcelStatus::from_known(basis_known),
                 carriage: if plain {
                     Carriage::Plain
                 } else {
@@ -3288,7 +3330,7 @@ impl<'book> Fold<'book> {
                     basis: Money::ZERO,
                     acquired,
                     held_since: acquired,
-                    wash_matched: false,
+                    status: ParcelStatus::Known,
                     carriage: Carriage::Part,
                     origin: e.anchor,
                     provenance: e.source.reference(),
@@ -3306,7 +3348,13 @@ impl<'book> Fold<'book> {
                     "an asset opening holds one unit in its own commodity",
                 ));
             }
-            self.add_asset_part(e.to, e, basis, acquired, PartKind::Acquisition)?;
+            self.add_asset_part(
+                e.to,
+                e,
+                basis_known.then_some(basis),
+                acquired,
+                PartKind::Acquisition,
+            )?;
         }
         Ok(())
     }
@@ -3417,6 +3465,17 @@ impl<'book> Fold<'book> {
                 self.book.relief(place.label())
             }
         });
+        if policy == Relief::Hifo
+            && self
+                .candidates
+                .iter()
+                .any(|&index| !lots.metadata[index as usize].status.basis_known())
+        {
+            return Err(Fault::new(
+                Code::Inference,
+                "highest-cost selection needs known parcel basis",
+            ));
+        }
         let colour = |index: usize| {
             let tie = lots.tie[index];
             if tie == spender && spender != Sym(0) {
@@ -3522,12 +3581,16 @@ impl<'book> Fold<'book> {
                 if quantity.is_zero() {
                     continue;
                 }
-                let basis = Shares::new(
-                    signed(lots.basis[i]),
-                    signed(lots.quantity[i]),
-                    self.book.precision(self.book.base),
-                )?
-                .take(quantity)?;
+                let basis = if !lots.metadata[i].status.basis_known() {
+                    Money::ZERO
+                } else {
+                    Shares::new(
+                        signed(lots.basis[i]),
+                        signed(lots.quantity[i]),
+                        self.book.precision(self.book.base),
+                    )?
+                    .take(quantity)?
+                };
                 relieved_basis = relieved_basis
                     .checked_add(basis)
                     .ok_or_else(Fault::overflow)?;
@@ -3537,7 +3600,7 @@ impl<'book> Fold<'book> {
                     basis,
                     acquired: lots.acquired[i],
                     held_since: lots.held_since[i],
-                    wash_matched: lots.metadata[i].wash_matched,
+                    status: lots.metadata[i].status,
                     carriage: lots.metadata[i].carriage,
                     origin: lots.origin[i],
                     provenance: lots.provenance[i],
@@ -3580,7 +3643,7 @@ impl<'book> Fold<'book> {
                 basis,
                 acquired: Day::EPOCH,
                 held_since: Day::EPOCH,
-                wash_matched: false,
+                status: ParcelStatus::Known,
                 carriage: Carriage::Plain,
                 origin: Anchor::default(),
                 provenance: SourceRef::Plain,
@@ -3643,7 +3706,7 @@ impl<'book> Fold<'book> {
                     claim,
                     posting: PostId(posting),
                     amount: take.quantity,
-                    basis: take.basis,
+                    basis: take.status.basis_known().then_some(take.basis),
                 });
             }
         }
@@ -3663,9 +3726,6 @@ impl<'book> Fold<'book> {
         }
         let sourced = self.source_event(e)?;
         let source = oriented(sourced.as_ref())?;
-        if !source.unknown.is_empty() {
-            return self.post(&source, cost);
-        }
         let id = PaymentId::new(self.run.payments.len())?;
         let (physical, _) = self.motion(&source)?;
         self.run.payments.push(
@@ -3677,7 +3737,13 @@ impl<'book> Fold<'book> {
         let result = self.post(&source, cost);
         self.payment = previous;
         result?;
-        if self.run.postings.len() == before && !source.quantity.is_some_and(|q| q.value.is_zero())
+        if self.run.postings.len() == before
+            && let Some((out, incoming)) = source
+                .amounts(|unit| self.book.precision(unit))
+                .map_err(|code| Fault::new(code, "invalid controlled source amounts"))?
+                .complete()
+            && !out.value.is_zero()
+            && !incoming.value.is_zero()
         {
             self.run.payments.pop();
         }
@@ -3701,13 +3767,24 @@ impl<'book> Fold<'book> {
         spender: Sym,
     ) -> Result<Option<Movement>, Fault> {
         self.sample_watches(e.day);
+        let amounts = e
+            .amounts(|unit| self.book.precision(unit))
+            .map_err(|code| {
+                Fault::new(
+                    code,
+                    "flow operands must conserve value and fit their commodity precision",
+                )
+            })?;
+        if amounts.outgoing.known().is_none() && amounts.incoming.known().is_none() {
+            return Ok(None);
+        }
         let capital = self.capital_asset(e);
         if let Some((asset, true)) = capital {
             self.pre_disposal(asset, e.day)?;
         }
         let before = inventory::Mark::at(self);
         let posting = self.run.postings.len();
-        let Some(mut movement) = self.move_inventory(e, cost, posting, spender)? else {
+        let Some(mut movement) = self.move_inventory(e, amounts, cost, posting, spender)? else {
             return Ok(None);
         };
         if let Some((asset, incoming)) = capital {
@@ -3720,17 +3797,55 @@ impl<'book> Fold<'book> {
         movement.before = Some(before.finish(self));
         Ok(Some(movement))
     }
-    fn arrival(&mut self, out: Quantity, received: Quantity) -> Result<Option<ArrivalId>, Fault> {
-        if out.unit == received.unit
-            && out.value.mantissa() == received.value.mantissa()
-            && out.value.scale() == received.value.scale()
-            && out.value.is_sign_negative() == received.value.is_sign_negative()
+    fn amount_detail(
+        &mut self,
+        amounts: Amounts,
+        basis: [BasisKnowledge; 2],
+        gain_known: bool,
+    ) -> Result<(Quantity, Option<DetailId>), Fault> {
+        let (primary, counterpart) = match (amounts.outgoing, amounts.incoming) {
+            (Amount::Known(out), Amount::Known(received)) => (
+                out,
+                if out.same_representation(received) {
+                    Counterpart::Same
+                } else {
+                    Counterpart::Known(received)
+                },
+            ),
+            (Amount::Known(primary), Amount::Unknown(unit)) => (
+                primary,
+                Counterpart::Unknown {
+                    end: End::Incoming,
+                    unit,
+                },
+            ),
+            (Amount::Unknown(unit), Amount::Known(primary)) => (
+                primary,
+                Counterpart::Unknown {
+                    end: End::Outgoing,
+                    unit,
+                },
+            ),
+            (Amount::Unknown(_), Amount::Unknown(_)) => {
+                return Err(Fault::new(
+                    Code::Inference,
+                    "this motion has no known amount",
+                ));
+            }
+        };
+        if matches!(counterpart, Counterpart::Same)
+            && basis == [BasisKnowledge::Known; 2]
+            && gain_known
         {
-            return Ok(None);
+            return Ok((primary, None));
         }
-        let id = ArrivalId::new(self.run.arrivals.len())?;
-        self.run.arrivals.push(received);
-        Ok(Some(id))
+        let id = DetailId::new(self.run.amount_details.len())?;
+        self.run.amount_details.push(MotionDetail {
+            counterpart,
+            basis,
+            gain_known,
+        });
+        Ok((primary, Some(id)))
     }
     fn financial_places(&self, event: &Event) -> (Place, Place) {
         if event.reversal
@@ -3756,533 +3871,14 @@ impl<'book> Fold<'book> {
             (Place::Account(event.from), Place::Account(event.to))
         }
     }
-    fn move_inventory(
-        &mut self,
-        e: &Event,
-        cost: Money,
-        posting: usize,
-        spender: Sym,
-    ) -> Result<Option<Movement>, Fault> {
-        if self.book.is_asset(e.from) || self.book.is_asset(e.to) {
-            return Err(Fault::new(
-                Code::WrongKind,
-                "physical assets use a capital purpose `of ASSET`; their names are not cash accounts",
-            ));
-        }
-        let authored = e
-            .quantity
-            .ok_or_else(|| Fault::new(Code::InvalidAmount, "flow has no amount"))?;
-        let q = authored;
-        if self
-            .book
-            .commodities
-            .get(&q.unit)
-            .is_some_and(|u| u.measure)
-        {
-            return Err(Fault::new(
-                Code::UnitMismatch,
-                "measures record work or use; they cannot be transferred",
-            ));
-        }
-        if self.book.is_a(e.from, "gauge") || self.book.is_a(e.to, "gauge") {
-            return Err(Fault::new(
-                Code::UnitMismatch,
-                "a gauge accepts observations, not flows",
-            ));
-        }
-        let exchange = e.action == Action::Exchange;
-        let (out, incoming) = e
-            .quantities(|unit| self.book.precision(unit))
-            .map_err(|code| {
-                Fault::new(
-                    code,
-                    match code {
-                        Code::MissingPrice => "an exchange needs a positive price",
-                        Code::Overflow => "exchange arithmetic exceeds decimal capacity",
-                        Code::Assertion => "the stated quantities and price do not conserve value",
-                        Code::UnitMismatch => {
-                            "the price's currency does not match either exchange quantity"
-                        }
-                        _ => "flow quantities must be positive and fit commodity precision",
-                    },
-                )
-            })?;
-        if out.value < Money::ZERO || incoming.value < Money::ZERO {
-            return Err(Fault::new(
-                Code::InvalidAmount,
-                "exchange quantities must be nonnegative",
-            ));
-        }
-        if out.value.is_zero() && incoming.value.is_zero() {
-            if ![crate::QuantitySlot::Main, crate::QuantitySlot::Received]
-                .into_iter()
-                .any(|slot| e.unknown.authored(slot))
-            {
-                return Ok(None);
-            }
-            let ends = self.financial_places(e);
-            let row = self.posting(e, ends, (out, incoming))?;
-            self.append_posting(row);
-            for account in [e.from, e.to] {
-                if self.book.owned(account) {
-                    let p = self.position(account, out.unit);
-                    self.record(p, e.day, HistoryOrigin::Posting(posting));
-                }
-            }
-            return Ok(None);
-        }
-        if e.from == e.to && out.unit == incoming.unit {
-            return Ok(None);
-        }
-        let (from_place, to_place) = self.financial_places(e);
-        let payment = self
-            .payment
-            .filter(|(_, source)| *source == e.source.reference())
-            .map(|(id, _)| id);
-        let (restored_from, restored_to) = if e.reversal {
-            self.reverse_settlements(
-                payment.ok_or_else(|| {
-                    Fault::new(Code::Assertion, "a return needs its payment identity")
-                })?,
-                e.day,
-                PostId(posting),
-                from_place,
-                to_place,
-            )?
-        } else {
-            (Money::ZERO, Money::ZERO)
-        };
-        let leaves = out
-            .value
-            .checked_sub(restored_from)
-            .ok_or_else(Fault::overflow)?;
-        let arrives = incoming
-            .value
-            .checked_sub(restored_to)
-            .ok_or_else(Fault::overflow)?;
-        let from_owned = from_place.owned(self.book);
-        let to_owned = to_place.owned(self.book);
-        let resource = SourceRef::posting(posting)
-            .map_err(|code| Fault::new(code, "posting source exceeds compact domain"))?;
-        let issued_first = self.run.claims.len();
-        let growth = !from_owned && self.book.text(e.from) == "market" && to_owned;
-        let loss = from_owned && !to_owned && self.book.text(e.to) == "market";
-        if from_owned && !self.book.active_at(e.from, e.day)
-            || to_owned && !self.book.active_at(e.to, e.day)
-        {
-            return Err(Fault::new(
-                Code::Assertion,
-                "flow uses an account or owner after it ended",
-            ));
-        }
-        let from = from_owned.then(|| self.place_position(from_place, out.unit));
-        let to = to_owned.then(|| self.place_position(to_place, incoming.unit));
-        let new_from = from
-            .map(|p| {
-                self.run.positions[p]
-                    .balance
-                    .checked_sub(leaves)
-                    .ok_or_else(Fault::overflow)
-            })
-            .transpose()?;
-        let new_to = to
-            .map(|p| {
-                self.run.positions[p]
-                    .balance
-                    .checked_add(arrives)
-                    .ok_or_else(Fault::overflow)
-            })
-            .transpose()?;
-        let source_debt = from_place.is_debt(self.book);
-        let destination_debt = to_place.is_debt(self.book);
-        let mut plan = ReliefPlan::default();
-        let mut shortfall = Money::ZERO;
-        let basis = if !from_owned
-            && (growth || self.property(e.to, "basis", e.day) == Some("zero"))
-        {
-            Money::ZERO
-        } else if let Some(p) = from {
-            let available = if spender != Sym(0) || self.run.plain_cash(p) < Money::ZERO {
-                out.value
-            } else {
-                self.run.positions[p].balance.max(Money::ZERO)
-            };
-            plan = if source_debt {
-                ReliefPlan::default()
-            } else {
-                self.relief(p, available.min(out.value), e, spender)?
-            };
-            if source_debt {
-                self.observed_value(out, e).unwrap_or(Money::ZERO)
-            } else {
-                shortfall = out
-                    .value
-                    .checked_sub(plan.quantity)
-                    .ok_or_else(Fault::overflow)?;
-                if shortfall.is_zero() {
-                    plan.basis
-                } else {
-                    if out.unit != self.book.base {
-                        self.run.diagnostics.push(Diagnostic::error(Code::Insufficient, e.location,
-                                format!("{} does not hold {} {}; the missing {shortfall} remains as a negative plain balance",
-                                    self.book.text(from_place.label()), out.value, self.book.text(out.unit))));
-                    }
-                    plan.basis
-                        .checked_add(if out.unit == self.book.base {
-                            shortfall
-                        } else {
-                            Money::ZERO
-                        })
-                        .ok_or_else(Fault::overflow)?
-                }
-            }
-        } else {
-            self.observed_value(incoming, e).unwrap_or(Money::ZERO)
-        };
-        let deferred = self.property(e.from, "deferred", e.day).is_some();
-        let target_deferred = self.property(e.to, "deferred", e.day).is_some();
-        let stays = loss
-            || from_owned
-                && to_owned
-                && !destination_debt
-                && from_place.owner(self.book) == to_place.owner(self.book);
-        let realizes = from_owned
-            && !source_debt
-            && !loss
-            && !(deferred && target_deferred)
-            && (exchange || deferred || !stays);
-        let purchase = exchange && out.unit == self.book.base;
-        let gross_proceeds = if realizes {
-            (if purchase || exchange && e.exchange == ExchangeKind::Buy {
-                self.run.convert(out, self.book.base, e.day)
-            } else {
-                self.run.convert(incoming, self.book.base, e.day)
-            })
-            .or_else(|| self.run.convert(out, self.book.base, e.day))
-            .ok_or_else(|| {
-                Fault::new(
-                    Code::MissingPrice,
-                    "realization needs a price in the reporting currency",
-                )
-            })?
-        } else {
-            basis
-        };
-        let proceeds = if exchange && !purchase {
-            gross_proceeds
-                .checked_sub(cost)
-                .ok_or_else(Fault::overflow)?
-        } else {
-            gross_proceeds
-        };
-        let unbased = growth || self.property(e.to, "basis", e.day) == Some("zero");
-        let stated_basis = e
-            .basis
-            .map(|quantity| self.value(quantity, e.day))
-            .transpose()?;
-        let incoming_basis = if let Some(basis) = stated_basis {
-            basis
-        } else if unbased {
-            Money::ZERO
-        } else if realizes {
-            if purchase {
-                gross_proceeds
-                    .checked_add(cost)
-                    .ok_or_else(Fault::overflow)?
-            } else {
-                gross_proceeds.round_dp(self.book.precision(self.book.base))
-            }
-        } else {
-            basis
-        };
-        let mut movement = Movement::new(
-            out,
-            incoming,
-            self.run.realizations.len(),
-            crate::recognition::Fact::Posted(PostId(posting)),
-        );
-        if realizes {
-            self.realize(e, out, proceeds, &plan.takes, &mut movement)?;
-        }
-        if !stays {
-            for take in &plan.takes {
-                if take.tie == Sym(0) {
-                    continue;
-                }
-                if let Some((_, quantity)) =
-                    movement.spent.iter_mut().find(|(tie, _)| *tie == take.tie)
-                {
-                    quantity.value = quantity
-                        .value
-                        .checked_add(take.quantity)
-                        .ok_or_else(Fault::overflow)?;
-                } else {
-                    movement
-                        .spent
-                        .push((take.tie, Quantity::new(take.quantity, out.unit)));
-                }
-            }
-        }
-        if source_debt && let Some(p) = from {
-            if e.reversal || !from_place.is_claim(self.book) {
-                if !leaves.is_zero() {
-                    self.borrow_plain(p, leaves)?;
-                }
-            } else {
-                self.land(
-                    ParcelSeed {
-                        position: u32::try_from(p).map_err(|_| Fault::overflow())?,
-                        quantity: -out.value,
-                        basis: Money::ZERO,
-                        acquired: e.day,
-                        held_since: e.day,
-                        wash_matched: false,
-                        carriage: Carriage::Part,
-                        origin: e.anchor,
-                        provenance: resource,
-                        tie: e.tie,
-                    },
-                    e,
-                    HistoryOrigin::Posting(posting),
-                )?;
-            }
-        }
-        if let Some(p) = from {
-            self.consume_motion(p, &plan, e.day, posting)?;
-        }
-        if let Some(position) = from
-            && !source_debt
-            && shortfall > Money::ZERO
-        {
-            self.borrow_plain(position, shortfall)?;
-        }
-        if loss && let Some(position) = from {
-            self.rebase(position, basis, e)?;
-        }
-        if let Some(p) = from {
-            self.save_position(p);
-            self.run.positions[p].balance = new_from.unwrap();
-            self.record(p, e.day, HistoryOrigin::Posting(posting));
-        }
-        if let Some(p) = to {
-            self.save_position(p);
-            self.run.positions[p].balance = new_to.unwrap();
-            if destination_debt && incoming.value > Money::ZERO {
-                let paid = self.relief(p, incoming.value, e, Sym(0))?;
-                self.consume_motion(p, &paid, e.day, posting)?;
-                let excess = incoming
-                    .value
-                    .checked_sub(paid.quantity)
-                    .ok_or_else(Fault::overflow)?;
-                if !excess.is_zero() {
-                    self.run.parcels.push(
-                        &mut self.run.positions,
-                        ParcelSeed {
-                            position: u32::try_from(p).map_err(|_| Fault::overflow())?,
-                            quantity: excess,
-                            basis: Money::ZERO,
-                            acquired: Day::EPOCH,
-                            held_since: Day::EPOCH,
-                            wash_matched: false,
-                            carriage: Carriage::Plain,
-                            origin: Anchor::default(),
-                            provenance: SourceRef::Plain,
-                            tie: Sym(0),
-                        },
-                        &mut self.undo,
-                    )?;
-                }
-            }
-            if !destination_debt && incoming.value > Money::ZERO {
-                let mut deliver = if self.run.plain_cash(p) < Money::ZERO {
-                    incoming.value
-                } else {
-                    incoming.value.min(new_to.unwrap().max(Money::ZERO))
-                };
-                let mut costs = Shares::new(
-                    incoming_basis,
-                    incoming.value,
-                    self.book.precision(self.book.base),
-                )?;
-                if !realizes
-                    && out.unit == incoming.unit
-                    && (!plan.takes.is_empty() || !plan.cash.is_zero())
-                {
-                    for (take, plain_cash) in plan.slices(p as u32) {
-                        if deliver.is_zero() {
-                            break;
-                        }
-                        let quantity = take.quantity.min(deliver);
-                        let allocated = costs.take(quantity)?;
-                        let basis = if stated_basis.is_some() || unbased && !deferred {
-                            allocated
-                        } else {
-                            Shares::new(
-                                take.basis,
-                                take.quantity,
-                                self.book.precision(self.book.base),
-                            )?
-                            .take(quantity)?
-                        };
-                        let tie = self.arrival_tie(e, take.tie);
-                        let plain = incoming.unit == self.book.base
-                            && basis == quantity
-                            && tie == Sym(0)
-                            && !to_place.is_claim(self.book);
-                        let seed = ParcelSeed {
-                            position: p as u32,
-                            quantity,
-                            basis,
-                            acquired: if plain {
-                                Day::EPOCH
-                            } else {
-                                e.acquired
-                                    .unwrap_or(if plain_cash { e.day } else { take.acquired })
-                            },
-                            held_since: if plain {
-                                Day::EPOCH
-                            } else {
-                                e.acquired.unwrap_or(if plain_cash {
-                                    e.day
-                                } else {
-                                    take.held_since
-                                })
-                            },
-                            wash_matched: take.wash_matched,
-                            origin: if plain {
-                                Anchor::default()
-                            } else if plain_cash {
-                                e.anchor
-                            } else {
-                                take.origin
-                            },
-                            provenance: if plain {
-                                SourceRef::Plain
-                            } else if plain_cash {
-                                resource
-                            } else if !realizes && !exchange {
-                                take.provenance
-                            } else {
-                                resource
-                            },
-                            carriage: if plain {
-                                Carriage::Plain
-                            } else if !realizes && !exchange {
-                                take.carriage
-                            } else {
-                                Carriage::Part
-                            },
-                            tie,
-                        };
-                        self.land(seed, e, HistoryOrigin::Posting(posting))?;
-                        deliver = deliver.checked_sub(quantity).ok_or_else(Fault::overflow)?;
-                    }
-                }
-                if deliver > Money::ZERO {
-                    let basis = costs.take(deliver)?;
-                    let source = if from_owned {
-                        self.book.owner(e.from)
-                    } else {
-                        e.from
-                    };
-                    let carried = if self.book.is_a(source, "restricted")
-                        || self.book.property_at(source, "restricted", e.day).is_some()
-                    {
-                        source
-                    } else {
-                        Sym(0)
-                    };
-                    let tie = self.arrival_tie(e, carried);
-                    let plain = incoming.unit == self.book.base
-                        && basis == deliver
-                        && tie == Sym(0)
-                        && !to_place.is_claim(self.book);
-                    let seed = ParcelSeed {
-                        position: p as u32,
-                        quantity: deliver,
-                        basis,
-                        acquired: if plain {
-                            Day::EPOCH
-                        } else {
-                            e.acquired.unwrap_or(e.day)
-                        },
-                        held_since: if plain {
-                            Day::EPOCH
-                        } else {
-                            e.acquired.unwrap_or(e.day)
-                        },
-                        wash_matched: false,
-                        carriage: if plain {
-                            Carriage::Plain
-                        } else if from_owned && !realizes && !exchange {
-                            Carriage::Fresh
-                        } else {
-                            Carriage::Part
-                        },
-                        origin: if plain { Anchor::default() } else { e.anchor },
-                        provenance: if plain { SourceRef::Plain } else { resource },
-                        tie,
-                    };
-                    self.land(seed, e, HistoryOrigin::Posting(posting))?;
-                }
-            }
-            self.record(p, e.day, HistoryOrigin::Posting(posting));
-        }
-        if exchange && !e.reversal {
-            if let Some(price) = e.price {
-                let base = if price.unit == out.unit {
-                    incoming.unit
-                } else {
-                    out.unit
-                };
-                if base != price.unit {
-                    self.rate((base, price.unit), e.day, price.value, e.anchor);
-                }
-            } else if out.value > Money::ZERO {
-                let price = incoming
-                    .value
-                    .checked_div(out.value)
-                    .ok_or_else(Fault::overflow)?;
-                self.rate((out.unit, incoming.unit), e.day, price, e.anchor);
-            }
-        }
-        if to_owned && !destination_debt && (realizes || exchange || !from_owned || source_debt) {
-            self.match_pending_carries(e.to, incoming.unit, e.day)?;
-        }
-        debug_assert_eq!(posting, self.run.postings.len());
-        debug_assert!(!matches!(e.source.reference(), SourceRef::Posting(_)));
-        debug_assert!(
-            self.run.claims[issued_first..]
-                .iter()
-                .all(|claim| claim.source.due == e.due
-                    && claim.source.provenance == e.source.reference())
-        );
-        let mut row = self.posting(e, (from_place, to_place), (out, incoming))?;
-        row.basis = basis;
-        row.gain = movement.gain;
-        if self.run.claims.len() > issued_first {
-            row.cause = PostingCause::Issued(ClaimIssue {
-                claims: ClaimRange::new(issued_first, self.run.claims.len())?,
-                payment,
-                course: if e.reversal {
-                    Course::Back
-                } else {
-                    Course::Forward
-                },
-            });
-        }
-        self.append_posting(row);
-        if !e.reversal && !from_place.is_claim(self.book) && !to_place.is_claim(self.book) {
-            self.pay_claims(e, incoming, HistoryOrigin::Posting(posting))?;
-        }
-        Ok(Some(movement))
-    }
     /// Resolve source and payment identity once when a physical result is emitted.
     fn posting(
         &mut self,
         event: &Event,
         ends: (Place, Place),
-        quantities: (Quantity, Quantity),
+        quantities: Amounts,
+        basis: [BasisKnowledge; 2],
+        gain_known: bool,
     ) -> Result<Posting, Fault> {
         let payment = self
             .payment
@@ -4307,13 +3903,14 @@ impl<'book> Fold<'book> {
                 .cause
                 .map_or(PostingCause::Source, PostingCause::Derived)
         };
+        let (primary, detail) = self.amount_detail(quantities, basis, gain_known)?;
         Ok(Posting {
-            arrival: self.arrival(quantities.0, quantities.1)?,
+            primary,
+            detail,
             day: event.day,
             provenance: event.source.reference(),
             from: ends.0,
             to: ends.1,
-            quantity: quantities.0,
             attribution: event.attribution,
             anchor: event.anchor,
             cause,
@@ -4383,7 +3980,7 @@ impl<'book> Fold<'book> {
                 basis,
                 acquired: lot.acquired,
                 held_since: lot.held_since,
-                wash_matched: lot.wash_matched,
+                status: lot.status,
                 carriage: lot.carriage,
                 origin: lot.origin,
                 provenance: lot.provenance,
@@ -4414,7 +4011,7 @@ impl<'book> Fold<'book> {
         &mut self,
         id: ClaimId,
         amount: Money,
-        basis: Money,
+        basis: Option<Money>,
         day: Day,
         origin: HistoryOrigin,
     ) -> Result<(), Fault> {
@@ -4435,9 +4032,18 @@ impl<'book> Fold<'book> {
         self.run.parcels.quantity[i] = self.run.parcels.quantity[i]
             .checked_add(amount * sign)
             .ok_or_else(Fault::overflow)?;
-        self.run.parcels.basis[i] = self.run.parcels.basis[i]
-            .checked_add(basis * sign)
-            .ok_or_else(Fault::overflow)?;
+        if let Some(basis) = basis {
+            self.run.parcels.basis[i] = self.run.parcels.basis[i]
+                .checked_add(basis * sign)
+                .ok_or_else(Fault::overflow)?;
+        } else {
+            self.run.parcels.metadata[i].status =
+                if self.run.parcels.metadata[i].status.wash_matched() {
+                    ParcelStatus::UnknownMatched
+                } else {
+                    ParcelStatus::Unknown
+                };
+        }
         self.save_position(p);
         self.run.positions[p].balance = self.run.positions[p]
             .balance
@@ -4589,22 +4195,25 @@ impl<'book> Fold<'book> {
         to: Place,
     ) -> Result<(Money, Money), Fault> {
         let mut restored = (Money::ZERO, Money::ZERO);
-        let mut net = BTreeMap::<ClaimId, (Money, Money)>::new();
+        let mut net = BTreeMap::<ClaimId, (Money, Option<Money>)>::new();
         for settlement in self.run.settlements.iter().filter(|s| {
             let post = s.posting(&self.run);
             s.posting.0 < posting.0
                 && post.payment() == Some(payment)
                 && !(post.from.is_claim(self.book) && !post.from.is_debt(self.book))
         }) {
-            let value = net.entry(settlement.claim).or_default();
+            let value = net
+                .entry(settlement.claim)
+                .or_insert((Money::ZERO, Some(Money::ZERO)));
             value.0 = value
                 .0
                 .checked_add(settlement.amount)
                 .ok_or_else(Fault::overflow)?;
             value.1 = value
                 .1
-                .checked_add(settlement.basis)
-                .ok_or_else(Fault::overflow)?;
+                .zip(settlement.basis)
+                .map(|(left, right)| left.checked_add(right).ok_or_else(Fault::overflow))
+                .transpose()?;
         }
         for (claim, (amount, basis)) in net {
             if amount <= Money::ZERO {
@@ -4632,7 +4241,7 @@ impl<'book> Fold<'book> {
                 claim,
                 posting,
                 amount: -amount,
-                basis: -basis,
+                basis: basis.map(|basis| -basis),
             });
         }
         Ok(restored)
@@ -4906,8 +4515,13 @@ impl<'book> Fold<'book> {
                 .names
                 .get_in(Namespace::Purpose, "principal")
                 .unwrap_or(Sym(0));
-            self.post(&charge, Money::ZERO)?;
-            self.post(&event, Money::ZERO)?;
+            // A zero-rate installment has no interest component to post.
+            if !interest.is_zero() {
+                self.post(&charge, Money::ZERO)?;
+            }
+            if !principal.is_zero() {
+                self.post(&event, Money::ZERO)?;
+            }
             self.run.loans.insert(p.name, state);
             event.to = p.party;
             event.attribution.purpose = stream.header.attribution.purpose;
@@ -5296,7 +4910,7 @@ pub(crate) mod continuation_tests {
                     run.parcels.basis[at],
                     run.parcels.acquired[at],
                     run.parcels.held_since[at],
-                    run.parcels.metadata[at].wash_matched,
+                    run.parcels.metadata[at].status,
                     run.parcels.origin[at],
                     run.parcels.tie[at],
                 )
@@ -5340,12 +4954,13 @@ pub(crate) mod continuation_tests {
                 )
             })
             .collect();
-        serde_json::json!({"limits":format!("{:?}", run.limits),"history":history,"balances":balances,"parcels":parcels,"postings":run.postings,
+        let postings: Vec<_> = run.postings.iter().map(|post| serde_json::json!({"row":post,"amounts":post.amounts(run),"basis":post.basis(run),"gain":post.gain(run)})).collect();
+        serde_json::json!({"limits":format!("{:?}", run.limits),"history":history,"balances":balances,"parcels":parcels,"postings":postings,
             "claims":run.claims,"settlements":run.settlements,"written_off":run.written_off,"effects":run.effects,"statements":run.statements,"realizations":run.realizations,"adjustments":run.adjustments,"carries":run.pending_carries.iter().collect::<Vec<_>>(),
             "diagnostics":run.diagnostics,"pending":pending,"rates":run.rates.iter().collect::<Vec<_>>(),
             "tallies":run.tallies.iter().collect::<Vec<_>>(),"kept":run.kept,"loans":loans,
             "parts":run.asset_parts,"consumptions":run.consumptions,
-            "source_instances":run.source_instances,"arrivals":run.arrivals,
+            "source_instances":run.source_instances,"amount_details":run.amount_details,
             "omitted_inputs":run.omitted_inputs})
     }
     #[test]

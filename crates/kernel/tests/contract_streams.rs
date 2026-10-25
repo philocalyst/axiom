@@ -133,7 +133,7 @@ fn bought_quantity_and_spend_overrides_use_due_day_quotes_including_future_quote
         clean(&s);
         assert_eq!(cash(&s), money("99940"));
         assert_eq!(s.run().postings.len(), 1);
-        assert_eq!(s.run().postings[0].quantity.value, money("60"));
+        assert_eq!(s.run().postings[0].known_amount().value, money("60"));
         assert_eq!(
             s.run().postings[0].covers,
             Some(("2026-01-15".parse().unwrap(), "2026-01-15".parse().unwrap()))
@@ -174,7 +174,7 @@ fn recognition_period_and_proration_factor_are_independent() {
     ] {
         let s = snapshot(text, today);
         clean(&s);
-        assert_eq!(s.run().postings[0].quantity.value, money(amount));
+        assert_eq!(s.run().postings[0].known_amount().value, money(amount));
         assert_eq!(
             s.run().postings[0].covers,
             Some((first.parse().unwrap(), last.parse().unwrap()))
@@ -200,7 +200,7 @@ fn literal_and_computed_items_scale_at_the_contract_anniversary() {
             s.run()
                 .postings
                 .iter()
-                .map(|p| p.quantity.value)
+                .map(|p| p.known_amount().value)
                 .collect::<Vec<_>>(),
             [money("110"), money("11")]
         );
@@ -215,7 +215,7 @@ fn written_items_append_once_and_remain_unscaled_with_a_written_header_override(
         s.run()
             .postings
             .iter()
-            .map(|p| p.quantity.value)
+            .map(|p| p.known_amount().value)
             .collect::<Vec<_>>(),
         [money("100"), money("10"), money("5")]
     );
@@ -226,7 +226,7 @@ fn written_items_append_once_and_remain_unscaled_with_a_written_header_override(
         s.run()
             .postings
             .iter()
-            .map(|p| p.quantity.value)
+            .map(|p| p.known_amount().value)
             .collect::<Vec<_>>(),
         [money("200"), money("11"), money("5")]
     );
@@ -245,7 +245,7 @@ fn measured_fraction_and_percent_shares_preserve_the_bearing_owner() {
             .run()
             .postings
             .iter()
-            .map(|p| (s.book().text(p.attribution.owner), p.quantity.value))
+            .map(|p| (s.book().text(p.attribution.owner), p.known_amount().value))
             .collect();
         assert_eq!(rows, [("me", money(ordinary)), ("studio", money(bearing))]);
     }
@@ -336,7 +336,7 @@ fn a_contract_header_precedes_its_explicit_legs_after_one_pre_post_binding() {
         .run()
         .postings
         .iter()
-        .map(|p| (s.book().text(p.to.label()), p.quantity.value))
+        .map(|p| (s.book().text(p.to.label()), p.known_amount().value))
         .collect();
     assert_eq!(
         rows,

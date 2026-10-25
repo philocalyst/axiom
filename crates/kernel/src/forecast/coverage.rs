@@ -93,7 +93,7 @@ fn motion_kind(book: &Book, motion: MotionRef<'_>) -> Kind {
         units(
             book,
             motion.template,
-            (motion.posting.quantity.unit, motion.received.unit),
+            (motion.outgoing().unit(), motion.incoming().unit()),
         ),
         motion.posting.attribution,
     )

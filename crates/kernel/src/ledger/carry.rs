@@ -64,9 +64,12 @@ impl Fold<'_> {
         } = loss;
         let slice = &self.run.realizations[realized];
         let amount = self.value(amount, event.day)?;
-        if slice.gain >= Money::ZERO
+        let gain = slice.gain.ok_or_else(|| {
+            Fault::new(Code::Inference, "loss carry needs known basis and proceeds")
+        })?;
+        if gain >= Money::ZERO
             || amount <= Money::ZERO
-            || amount > -slice.gain
+            || amount > -gain
             || unit != slice.quantity.unit
             || span.months < 0
             || span.days < 0
@@ -122,7 +125,7 @@ impl Fold<'_> {
                 || position.key.place.owner(self.book) != request.owner
                 || lots.origin[index] == request.from
                 || lots.origin[index] == Anchor::default()
-                || lots.metadata[index].wash_matched
+                || lots.metadata[index].status.wash_matched()
                 || acquired > day
                 || future && acquired < request.sold
                 || !within(acquired, request.sold, request.within)
@@ -198,7 +201,7 @@ impl Fold<'_> {
                 let position = &self.run.positions[lots.position[index] as usize];
                 lots.origin[index] == origin
                     && lots.acquired[index] == acquired
-                    && !lots.metadata[index].wash_matched
+                    && !lots.metadata[index].status.wash_matched()
                     && position.key.unit == request.unit
                     && position.key.place.owner(self.book) == request.owner
             })
@@ -221,7 +224,7 @@ impl Fold<'_> {
                     .ok_or_else(Fault::overflow)?,
                 acquired,
                 held_since: old.held_since.min(request.held_since),
-                wash_matched: true,
+                status: old.status.with_match(),
                 carriage: old.carriage,
                 origin,
                 provenance: old.provenance,
@@ -231,7 +234,7 @@ impl Fold<'_> {
             if matched == old.quantity {
                 self.run.parcels.basis[index] = seed.basis;
                 self.run.parcels.held_since[index] = seed.held_since;
-                self.run.parcels.metadata[index].wash_matched = true;
+                self.run.parcels.metadata[index].status = old.status.with_match();
             } else {
                 self.run.parcels.quantity[index] = old
                     .quantity

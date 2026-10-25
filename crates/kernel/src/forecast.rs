@@ -57,7 +57,10 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
     // Retain compact identities; one borrowed view coalesces deferred payments.
     let history = run.motion_history(book)?;
     let mut groups = BTreeMap::<(Place, Place, Sym, Sym, Sym), Vec<_>>::new();
-    for motion in history.iter() {
+    for motion in history
+        .iter()
+        .filter(|motion| motion.received.known().is_some())
+    {
         let post = motion.source.posting;
         groups
             .entry((
@@ -65,7 +68,7 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
                 post.to,
                 post.attribution.payee,
                 motion.quantity.unit,
-                motion.received.unit,
+                motion.received.unit(),
             ))
             .or_default()
             .push(motion.source.id);
@@ -112,7 +115,7 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
             .unwrap_or(Day::MIN);
         if [
             (post.from, last.quantity.unit),
-            (post.to, last.received.unit),
+            (post.to, last.received.unit()),
         ]
         .into_iter()
         .filter(|(place, _)| place.owned(book))
@@ -139,14 +142,22 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
             .collect();
         let mut arriving: Vec<_> = ids
             .iter()
-            .map(|id| history.get(*id).unwrap().received.value)
+            .map(|id| history.get(*id).unwrap().received.known().unwrap().value)
             .collect();
         let steady_out = spread(&mut outgoing, book.precision(last.quantity.unit))?
-            <= spread(&mut arriving, book.precision(last.received.unit))?;
+            <= spread(&mut arriving, book.precision(last.received.unit()))?;
         let (steady, other, amount) = if steady_out {
-            (last.quantity, last.received, middle(&mut outgoing))
+            (
+                last.quantity,
+                last.received.known().unwrap(),
+                middle(&mut outgoing),
+            )
         } else {
-            (last.received, last.quantity, middle(&mut arriving))
+            (
+                last.received.known().unwrap(),
+                last.quantity,
+                middle(&mut arriving),
+            )
         };
         let follows = if steady.value > Money::ZERO {
             crate::allocation::cut(

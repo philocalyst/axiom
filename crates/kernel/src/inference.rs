@@ -196,7 +196,26 @@ fn incidence(
     unit: Sym,
     column: Option<usize>,
 ) {
-    if quantity.unit != unit {
+    contribution(
+        book,
+        positions,
+        ends,
+        crate::ledger::Amount::Known(quantity),
+        unit,
+        column,
+    );
+}
+/// An affine column is a symbolic term, never an observed zero quantity.
+/// Unsupported partial allocations make only their actual endpoint opaque.
+fn contribution(
+    book: &Book,
+    positions: &mut BTreeMap<Sym, Position>,
+    ends: (Sym, Sym),
+    amount: crate::ledger::Amount,
+    unit: Sym,
+    column: Option<usize>,
+) {
+    if amount.unit() != unit {
         return;
     }
     for (account, sign) in [(ends.0, -1), (ends.1, 1)] {
@@ -204,24 +223,26 @@ fn incidence(
         if !book.owned(account) {
             continue;
         }
-        let position = &mut positions.entry(account).or_default().equation;
+        let position = positions.entry(account).or_default();
         let sign = rational(Money::from(sign));
         if let Some(column) = column {
-            add_term(&mut position.terms, column, sign)
+            add_term(&mut position.equation.terms, column, sign);
+        } else if let Some(quantity) = amount.known() {
+            position.equation.value += rational(quantity.value) * sign;
         } else {
-            position.value += rational(quantity.value) * sign
+            position.opaque = true;
         }
     }
 }
 struct Payments<'a> {
     controls: &'a Controls,
-    states: Vec<(Payment, Option<usize>)>,
+    states: Vec<(Payment, [Option<usize>; 2])>,
 }
 impl Payments<'_> {
     fn record(
         &mut self,
         event: &Event,
-        column: Option<usize>,
+        columns: [Option<usize>; 2],
         book: &Book,
     ) -> Result<(), &'static str> {
         if event.mode == Mode::Pending || self.controls.tracks(event) {
@@ -234,7 +255,7 @@ impl Payments<'_> {
             };
             let payment = Payment::new(event.into_owned(), |unit| book.precision(unit))
                 .map_err(|_| "an unresolved pending amount needs a causal settlement constraint")?;
-            self.states.push((payment, column));
+            self.states.push((payment, columns));
         }
         Ok(())
     }
@@ -250,7 +271,7 @@ fn project(
 ) -> Result<(), &'static str> {
     if event.mode != Mode::Posted {
         if let Some(payments) = payments {
-            payments.record(event, None, book)?;
+            payments.record(event, [None; 2], book)?;
         }
         return Ok(());
     }
@@ -398,7 +419,7 @@ fn project(
                 Some(column),
             );
             if let Some(payments) = payments.as_deref_mut() {
-                payments.record(&source, Some(column), book)?;
+                payments.record(&source, [Some(column); 2], book)?;
             }
         }
         // The shared binder owns the residual's constant and endpoints. Its
@@ -442,15 +463,27 @@ fn project(
         }
         return Ok(());
     }
-    let (out, received) = header
-        .quantities(|commodity| book.precision(commodity))
+    let amounts = header
+        .amounts(|commodity| book.precision(commodity))
         .map_err(|_| "exchange quantities are inconsistent in the balance constraints")?;
-    // Each commodity has its own incidence column; an exchange never pretends
-    // that dollars and securities are the same scalar.
-    incidence(book, positions, (header.from, Sym(0)), out, unit, None);
-    incidence(book, positions, (Sym(0), header.to), received, unit, None);
+    contribution(
+        book,
+        positions,
+        (header.from, Sym(0)),
+        amounts.outgoing,
+        unit,
+        None,
+    );
+    contribution(
+        book,
+        positions,
+        (Sym(0), header.to),
+        amounts.incoming,
+        unit,
+        None,
+    );
     if let Some(payments) = payments {
-        payments.record(&header, None, book)?;
+        payments.record(&header, [None; 2], book)?;
     }
     Ok(())
 }
@@ -487,7 +520,18 @@ fn solve_unit(
         if matches!(event.action, Action::Transfer | Action::Exchange)
             && event.mode == Mode::Pending
         {
-            if let Err(error) = payments.record(event, None, book) {
+            let main = columns
+                .get(&Operand::Header(id, QuantitySlot::Main))
+                .copied();
+            let arrival = columns
+                .get(&Operand::Header(id, QuantitySlot::Received))
+                .copied();
+            let ends = if event.action == Action::Transfer {
+                [main; 2]
+            } else {
+                [main, arrival]
+            };
+            if let Err(error) = payments.record(event, ends, book) {
                 return variables.iter().map(|&index| (index, Err(error))).collect();
             }
             continue;
@@ -528,7 +572,15 @@ fn solve_unit(
                             }
                         }
                     }
-                    if let Err(error) = payments.record(event, main, book) {
+                    if let Err(error) = payments.record(
+                        event,
+                        if event.action == Action::Transfer {
+                            [main; 2]
+                        } else {
+                            [main, arrival]
+                        },
+                        book,
+                    ) {
                         return variables
                             .iter()
                             .map(|&operand| (operand, Err(error)))
@@ -593,37 +645,58 @@ fn solve_unit(
                 }
             }
             Action::Settle | Action::Returned | Action::Void => {
-                for (payment, column) in &mut payments.states {
+                for (payment, columns) in &mut payments.states {
                     if !payment.targeted_by(event) {
                         continue;
                     }
+                    let exact = payment.event().mode == Mode::Posted
+                        || match event.action {
+                            Action::Settle => {
+                                payment.settled().is_zero()
+                                    && event
+                                        .quantity
+                                        .map_or(payment.remaining(), |quantity| quantity.value)
+                                        == payment.remaining()
+                            }
+                            Action::Returned => payment.remaining().is_zero(),
+                            _ => false,
+                        };
                     // Invalid controls remain fold diagnostics; they cannot poison unrelated holes.
                     let Ok(Some(movement)) = payment.apply(event, |unit| book.precision(unit))
                     else {
                         continue;
                     };
-                    if column.is_some() {
-                        // This is the original variable with reversed incidence, never a zero guess.
-                        if let Some(quantity) = movement.quantity {
-                            incidence(
+                    let columns = if movement.reversal {
+                        [columns[1], columns[0]]
+                    } else {
+                        *columns
+                    };
+                    let amounts = movement
+                        .amounts(|commodity| book.precision(commodity))
+                        .map_err(
+                            |_| "exchange quantities are inconsistent in the balance constraints",
+                        );
+                    let Ok(amounts) = amounts else {
+                        return variables.iter().map(|&operand| (operand, Err("exchange quantities are inconsistent in the balance constraints"))).collect();
+                    };
+                    for (ends, amount, column) in [
+                        ((movement.from, Sym(0)), amounts.outgoing, columns[0]),
+                        ((Sym(0), movement.to), amounts.incoming, columns[1]),
+                    ] {
+                        if column.is_some() && !exact {
+                            // Rounded fractional allocation does not identify an
+                            // original missing total; preserve that ignorance.
+                            contribution(
                                 book,
                                 &mut positions,
-                                (movement.from, movement.to),
-                                quantity,
+                                ends,
+                                crate::ledger::Amount::Unknown(amount.unit()),
                                 unit,
-                                *column,
+                                None,
                             );
+                        } else {
+                            contribution(book, &mut positions, ends, amount, unit, column);
                         }
-                    } else if let Err(error) = project(
-                        book,
-                        &movement,
-                        &mut positions,
-                        unit,
-                        None,
-                        event.anchor,
-                        &columns,
-                    ) {
-                        return variables.iter().map(|&index| (index, Err(error))).collect();
                     }
                 }
             }

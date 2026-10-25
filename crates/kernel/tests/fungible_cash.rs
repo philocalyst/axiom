@@ -27,7 +27,14 @@ fn cash_full_spends_preserve_the_existing_basis_decimal_representation() {
             snapshot.run().diagnostics
         );
         assert_eq!(
-            snapshot.run().postings.last().unwrap().basis.to_string(),
+            snapshot
+                .run()
+                .postings
+                .last()
+                .unwrap()
+                .basis(snapshot.run())
+                .unwrap()
+                .to_string(),
             expected
         );
         assert!(snapshot.run().parcels.quantity.is_empty());

@@ -121,7 +121,23 @@ impl Fold<'_> {
         let previous = last.map(|last| &self.run.statements[last.index]);
         let carried = previous.map_or(Money::ZERO, Statement::carried);
         let mut unsolved_said = last.is_some_and(|last| last.unsolved_said);
-        let disposition = if difference.is_zero() {
+        let unresolved = self.unsolved.get(&key).filter(|(day, _)| *day <= event.day);
+        let disposition = if event.gap == Gap::Refused
+            && let Some(&(_, location)) = unresolved
+        {
+            if !unsolved_said {
+                let mut note = Diagnostic::error(
+                    Code::Inference,
+                    event.location,
+                    "statement not checked: an earlier flow has an unresolved amount",
+                );
+                note.severity = Severity::Information;
+                note.related.push(location);
+                self.run.diagnostics.push(note);
+                unsolved_said = true;
+            }
+            Disposition::Unchecked
+        } else if difference.is_zero() {
             Disposition::Matched
         } else if event.gap != Gap::Refused {
             let counter = match event.gap {
@@ -167,21 +183,6 @@ impl Fold<'_> {
                 self.run.diagnostics.push(note);
             }
             Disposition::Adjusted { counter }
-        } else if let Some(&(_, location)) =
-            self.unsolved.get(&key).filter(|(day, _)| *day <= event.day)
-        {
-            if !unsolved_said {
-                let mut note = Diagnostic::error(
-                    Code::Inference,
-                    event.location,
-                    "statement not checked: an earlier flow has an unresolved amount",
-                );
-                note.severity = Severity::Information;
-                note.related.push(location);
-                self.run.diagnostics.push(note);
-                unsolved_said = true;
-            }
-            Disposition::Unchecked
         } else {
             if difference != carried {
                 let new = difference

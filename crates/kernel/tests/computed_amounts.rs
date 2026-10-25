@@ -148,7 +148,7 @@ fn a_computed_amount_does_not_consume_its_object_clause() {
         posted.attribution.object,
         snapshot.book().names().get("machine").unwrap()
     );
-    assert_eq!(posted.quantity.value, Money::from(10));
+    assert_eq!(posted.known_amount().value, Money::from(10));
 }
 
 #[test]

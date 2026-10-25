@@ -23,6 +23,8 @@ pub enum Value {
     Per(Scalar, Sym, Sym, u8, u8),
     Rate(Scalar, Sym, Period, u8),
     Any(Money, Sym, u8),
+    /// Its commodity is observed, but no numeric amount is available.
+    UnknownAmount(Sym),
     Unit(Sym, u8),
     Bool(bool),
     Name(Sym),
@@ -32,12 +34,25 @@ pub enum Value {
     Text(Sym),
     Date(Day),
     Duration(CalendarSpan),
-    Age { born: Day, at: Day },
-    Schedule { parameter: Sym, row: u32 },
+    Age {
+        born: Day,
+        at: Day,
+    },
+    Schedule {
+        parameter: Sym,
+        row: u32,
+    },
     Empty,
     Zero,
 }
 impl Value {
+    fn require_known(self) -> Result<(), Error> {
+        if let Self::UnknownAmount(unit) = self {
+            Err(Error::UnknownAmount(unit))
+        } else {
+            Ok(())
+        }
+    }
     pub const fn amount(quantity: Quantity, precision: u8) -> Self {
         Self::Number(quantity.value, quantity.unit, precision)
     }
@@ -53,7 +68,7 @@ impl Value {
     pub fn dimension(self) -> Option<Dim<Sym>> {
         Some(match self {
             Self::Scalar(_) => Dim::Number,
-            Self::Number(_, unit, _) => Dim::Of(unit),
+            Self::Number(_, unit, _) | Self::UnknownAmount(unit) => Dim::Of(unit),
             Self::Per(_, unit, per, _, _) => Dim::Per(unit, per),
             Self::Rate(_, unit, period, _) => Dim::Rate(unit, period),
             Self::Any(..) => Dim::Any,
@@ -102,6 +117,9 @@ impl Value {
         Self::Unit(unit, precision)
     }
     pub fn in_dimension(self, dim: Dim<(Sym, u8)>) -> Result<Self, Error> {
+        if matches!((self, dim), (Self::UnknownAmount(_), Dim::Any)) {
+            return Ok(self);
+        }
         if matches!(self, Self::Zero) {
             return if matches!(dim, Dim::Any) {
                 Ok(self)
@@ -139,18 +157,21 @@ impl Value {
         }
     }
     pub fn integer(self) -> Result<i64, Error> {
+        self.require_known()?;
         match self {
             Self::Scalar(value) if value.is_integer() => Ok(*value.numer()),
             _ => Err(Error::Type("expected an exact integer")),
         }
     }
     pub fn money(self) -> Result<Money, Error> {
+        self.require_known()?;
         match self {
             Self::Number(value, _, _) | Self::Any(value, _, _) => Ok(value),
             _ => Err(Error::Type("expected an amount")),
         }
     }
     pub fn quantized(self) -> Result<Self, Error> {
+        self.require_known()?;
         let (Self::Number(value, unit, precision) | Self::Any(value, unit, precision)) = self
         else {
             return Err(Error::Type("expected an amount"));
@@ -167,6 +188,7 @@ impl Value {
         })
     }
     pub fn quantity(self, unit: Sym, precision: u8) -> Result<Quantity, Error> {
+        self.require_known()?;
         match self {
             Self::Zero => Ok(Quantity::new(Money::ZERO, unit)),
             Self::Number(value, unit, _) | Self::Any(value, unit, _) => {
@@ -193,6 +215,7 @@ impl Value {
         }
     }
     pub fn negate(self) -> Result<Self, Error> {
+        self.require_known()?;
         if let Some(value) = self.factor() {
             return number::sub(Scalar::from_integer(0), value)
                 .map(|value| self.with_factor(value))
@@ -206,6 +229,7 @@ impl Value {
         }
     }
     pub fn abs(self) -> Result<Self, Error> {
+        self.require_known()?;
         if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
@@ -229,6 +253,7 @@ impl Value {
         self.integral(true)
     }
     fn integral(self, ceil: bool) -> Result<Self, Error> {
+        self.require_known()?;
         if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
@@ -249,6 +274,7 @@ impl Value {
         }
     }
     pub fn truth(self) -> Result<bool, Error> {
+        self.require_known()?;
         if self == Self::Empty {
             return Ok(false);
         }
@@ -274,7 +300,7 @@ impl Value {
             .money()
     }
     pub fn unit(self) -> Sym {
-        if let Self::Number(_, u, _) | Self::Any(_, u, _) = self {
+        if let Self::Number(_, u, _) | Self::Any(_, u, _) | Self::UnknownAmount(u) = self {
             u
         } else {
             Sym(0)
@@ -291,6 +317,8 @@ pub enum Error {
     Unknown(String),
     #[error("`{0}` is not available in this context")]
     Unavailable(String),
+    #[error("numeric amount is not available")]
+    UnknownAmount(Sym),
     #[error("exact scalar exceeds signed 64-bit numerator or denominator capacity")]
     ScalarCapacity,
     #[error("arithmetic overflow or division by zero")]
@@ -1331,6 +1359,8 @@ impl<'s> Pratt<'_, 's> {
 }
 fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Value, Error> {
     use Operator::*;
+    a.require_known()?;
+    b.require_known()?;
     let signed = |span: CalendarSpan| -> Result<CalendarSpan, Error> {
         if matches!(op, Sub) {
             Ok(CalendarSpan {

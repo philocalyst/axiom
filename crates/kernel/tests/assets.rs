@@ -41,7 +41,7 @@ opening 2025-01-01
     assert_eq!(
         parts
             .iter()
-            .map(|part| (part.cost, part.basis))
+            .map(|part| (part.cost.unwrap(), part.basis.unwrap()))
             .collect::<Vec<_>>(),
         [(money("1000"), money("1000")), (money("100"), money("100"))]
     );
@@ -68,7 +68,7 @@ opening 2025-01-01
                 == ledger::Place::Account(asset)
         })
         .unwrap();
-    assert_eq!(snapshot.run().parcels.basis[parcel], money("1100"));
+    assert_eq!(snapshot.run().parcels.basis(parcel).unwrap(), money("1100"));
     assert_eq!(snapshot.run().parcels.acquired[parcel], day("2024-01-01"));
     assert_eq!(snapshot.run().postings.len(), 1);
 }
@@ -102,7 +102,11 @@ opening 2025-01-01
     assert_eq!(snapshot.run().realizations.len(), 1);
     let gain = &snapshot.run().realizations[0];
     assert_eq!(
-        (gain.basis, gain.proceeds, gain.gain),
+        (
+            gain.basis.unwrap(),
+            gain.proceeds.unwrap(),
+            gain.gain.unwrap()
+        ),
         (money("1000"), money("1500"), money("500"))
     );
     assert_eq!(gain.from, asset);
@@ -119,7 +123,16 @@ opening 2025-01-01
             .counted(snapshot.book().names().get("earned").unwrap(), 2025),
         Some(money("500"))
     );
-    assert_eq!(snapshot.run().postings.last().unwrap().gain, money("500"));
+    assert_eq!(
+        snapshot
+            .run()
+            .postings
+            .last()
+            .unwrap()
+            .gain(snapshot.run())
+            .unwrap(),
+        money("500")
+    );
 }
 
 const DEPRECIATING: &str = "base USD
@@ -158,7 +171,7 @@ fn a_timed_law_consumes_each_components_basis_without_changing_original_cost() {
         snapshot
             .run()
             .parts(asset)
-            .map(|part| (part.cost, part.basis))
+            .map(|part| (part.cost.unwrap(), part.basis.unwrap()))
             .collect::<Vec<_>>(),
         [(money("1000"), money("980")), (money("120"), money("110"))]
     );
@@ -175,7 +188,7 @@ fn a_timed_law_consumes_each_components_basis_without_changing_original_cost() {
         })
         .unwrap();
     assert_eq!(snapshot.run().parcels.quantity[parcel], Money::ONE);
-    assert_eq!(snapshot.run().parcels.basis[parcel], money("1090"));
+    assert_eq!(snapshot.run().parcels.basis(parcel).unwrap(), money("1090"));
 }
 
 #[test]
@@ -189,7 +202,11 @@ fn sale_closes_the_terminal_partial_period_before_its_one_aggregate_gain() {
     assert_eq!(snapshot.run().realizations.len(), 1);
     let gain = &snapshot.run().realizations[0];
     assert_eq!(
-        (gain.basis, gain.proceeds, gain.gain),
+        (
+            gain.basis.unwrap(),
+            gain.proceeds.unwrap(),
+            gain.gain.unwrap()
+        ),
         (money("980"), money("1500"), money("520"))
     );
 }
@@ -205,7 +222,10 @@ fn a_mid_month_sale_consumes_the_half_months_at_both_ends_before_gain() {
     );
     assert_eq!(snapshot.run().consumptions.len(), 2);
     let gain = &snapshot.run().realizations[0];
-    assert_eq!((gain.basis, gain.gain), (money("1100"), money("400")));
+    assert_eq!(
+        (gain.basis.unwrap(), gain.gain.unwrap()),
+        (money("1100"), money("400"))
+    );
     assert_eq!(
         snapshot
             .run()
@@ -242,7 +262,7 @@ fn an_asset_opening_starts_its_service_clock_and_a_program_reads_one_component_s
             .run()
             .asset_parts
             .iter()
-            .map(|part| part.basis)
+            .map(|part| part.basis.unwrap())
             .sum::<Money>(),
         money("1090")
     );
@@ -257,11 +277,11 @@ fn component_reports_keep_improvement_service_separate_and_disposal_aggregates_o
             .run()
             .asset_parts
             .iter()
-            .map(|part| part.basis)
+            .map(|part| part.basis.unwrap())
             .collect::<Vec<_>>(),
         [money("1000"), money("110")]
     );
-    assert_eq!(snapshot.run().realizations[0].gain, money("390"));
+    assert_eq!(snapshot.run().realizations[0].gain.unwrap(), money("390"));
     let table = snapshot.query(&query::Query {
         view: query::View::Parts,
         ..query::Query::default()

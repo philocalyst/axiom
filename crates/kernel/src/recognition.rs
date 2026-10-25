@@ -35,20 +35,20 @@ pub enum Support {
     Over { from: Day, until: Day },
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Measure {
+pub struct Measure<Q = Quantity> {
     pub occurred: Day,
-    pub quantity: Quantity,
+    pub quantity: Q,
     pub support: Support,
 }
-impl Measure {
-    pub const fn impulse(day: Day, quantity: Quantity) -> Self {
+impl<Q> Measure<Q> {
+    pub const fn impulse(day: Day, quantity: Q) -> Self {
         Self {
             occurred: day,
             quantity,
             support: Support::On(day),
         }
     }
-    pub fn covered(day: Day, quantity: Quantity, covers: Option<(Day, Day)>) -> Self {
+    pub fn covered(day: Day, quantity: Q, covers: Option<(Day, Day)>) -> Self {
         Self {
             occurred: day,
             quantity,
@@ -58,15 +58,32 @@ impl Measure {
             }),
         }
     }
+    pub fn map_quantity<T>(self, map: impl FnOnce(Q) -> T) -> Measure<T> {
+        Measure {
+            occurred: self.occurred,
+            quantity: map(self.quantity),
+            support: self.support,
+        }
+    }
+    pub fn try_map_quantity<T, E>(
+        self,
+        map: impl FnOnce(Q) -> Result<T, E>,
+    ) -> Result<Measure<T>, E> {
+        Ok(Measure {
+            occurred: self.occurred,
+            quantity: map(self.quantity)?,
+            support: self.support,
+        })
+    }
     /// Clip before valuation. Unrelated out-of-window facts need no FX quote.
     /// Conversion is always dated by occurrence, never by a report boundary.
-    pub fn recognize(
+    pub fn recognize_with(
         self,
         from: Day,
         until: Day,
         policy: Recognition,
         precision: u32,
-        value: impl FnOnce(Quantity, Day) -> Option<Money>,
+        value: impl FnOnce(Q, Day) -> Result<Money, Code>,
     ) -> Result<Money, Code> {
         if from > until {
             return Ok(Money::ZERO);
@@ -86,7 +103,7 @@ impl Measure {
         if hi < lo {
             return Ok(Money::ZERO);
         }
-        let total = value(self.quantity, self.occurred).ok_or(Code::MissingPrice)?;
+        let total = value(self.quantity, self.occurred)?;
         let count = last.epoch_days() as i64 - first.epoch_days() as i64 + 1;
         let before = lo.epoch_days() as i64 - first.epoch_days() as i64;
         let through = hi.epoch_days() as i64 - first.epoch_days() as i64 + 1;
@@ -100,6 +117,34 @@ impl Measure {
                 .and_then(|value| value.checked_div(Money::from(count)))
                 .ok_or(Code::Overflow)
         }
+    }
+}
+impl Measure<Quantity> {
+    pub fn recognize(
+        self,
+        from: Day,
+        until: Day,
+        policy: Recognition,
+        precision: u32,
+        value: impl FnOnce(Quantity, Day) -> Option<Money>,
+    ) -> Result<Money, Code> {
+        self.recognize_with(from, until, policy, precision, |quantity, day| {
+            value(quantity, day).ok_or(Code::MissingPrice)
+        })
+    }
+}
+impl Measure<crate::ledger::Amount> {
+    pub fn recognize(
+        self,
+        from: Day,
+        until: Day,
+        policy: Recognition,
+        precision: u32,
+        value: impl FnOnce(Quantity, Day) -> Option<Money>,
+    ) -> Result<Money, Code> {
+        self.recognize_with(from, until, policy, precision, |amount, day| {
+            value(amount.known().ok_or(Code::Inference)?, day).ok_or(Code::MissingPrice)
+        })
     }
 }
 /// Split once, then evaluate both cuts. q*k + r*k/n avoids multiplying a large
@@ -263,7 +308,7 @@ pub struct Piece {
     pub purpose: crate::Sym,
     pub object: crate::Sym,
     pub owner: crate::Sym,
-    pub measure: Measure,
+    pub measure: Measure<crate::ledger::Amount>,
     pub direction: Option<Direction>,
     pub change: Change,
     pub anchor: crate::Anchor,
@@ -291,6 +336,21 @@ pub(crate) fn coalesce_occasions(pieces: &mut Pieces) -> Result<(), Code> {
     Ok(())
 }
 impl Piece {
+    /// The physical operand required by this legal occasion. A known opposite
+    /// end cannot fill an unavailable amount merely because it shares a source.
+    pub fn occasion_amount(self, run: &crate::Run) -> crate::ledger::Amount {
+        if let Origin::Posting(id) = self.origin {
+            let post = &run.postings[id.0];
+            match self.direction {
+                Some(Direction::Out) => post.outgoing(run),
+                Some(Direction::In) => post.incoming(run),
+                None => crate::ledger::Amount::Known(post.known_amount()),
+            }
+        } else {
+            self.measure.quantity
+        }
+    }
+
     pub(crate) fn same_occasion(self, other: Self) -> bool {
         self.has_claim() == other.has_claim()
             && self.purpose == other.purpose
@@ -298,7 +358,7 @@ impl Piece {
             && self.owner == other.owner
             && self.direction == other.direction
             && self.change == other.change
-            && self.measure.quantity.unit == other.measure.quantity.unit
+            && self.measure.quantity.unit() == other.measure.quantity.unit()
             && self.covers() == other.covers()
     }
     pub fn covers(self) -> Option<(Day, Day)> {
@@ -379,7 +439,9 @@ pub fn project(
             purpose: part.attribution.purpose,
             object: part.attribution.object,
             owner: part.attribution.owner,
-            measure: claim.retained_measure(book, run),
+            measure: claim
+                .retained_measure(book, run)
+                .map_quantity(crate::ledger::Amount::Known),
             direction: Some(claim_direction(book, run, claim)),
             change: Change::Recognize,
             anchor: claim.source.anchor,
@@ -399,7 +461,8 @@ pub fn project(
             if let Some(mut piece) =
                 made(off.claim(run), off.claim).filter(|piece| accrual(book, piece.owner))
             {
-                piece.measure = Measure::impulse(off.day, off.quantity);
+                piece.measure =
+                    Measure::impulse(off.day, crate::ledger::Amount::Known(off.quantity));
                 piece.direction = piece.direction.map(Direction::reversed);
                 piece.change = Change::TakeBack;
                 piece.origin = Origin::Off(index);
@@ -469,7 +532,10 @@ pub fn project(
                 if !accrual(book, piece.owner) {
                     piece.measure = Measure::covered(
                         post.day,
-                        Quantity::new(amount, claim.source.amount.unit),
+                        crate::ledger::Amount::Known(Quantity::new(
+                            amount,
+                            claim.source.amount.unit,
+                        )),
                         post.covers,
                     );
                     if settlement.amount < Money::ZERO {
@@ -485,12 +551,19 @@ pub fn project(
                     push(out, piece)?;
                 }
             }
-            let residual = post
-                .quantity
-                .value
-                .checked_sub(replaced)
-                .ok_or(Code::Overflow)?;
-            if residual > Money::ZERO || !settled {
+            let original = run.original_motion(book, id).posting;
+            let end = if original.from.owned(book) == post.is_return() {
+                crate::ledger::End::Incoming
+            } else {
+                crate::ledger::End::Outgoing
+            };
+            let amount = post.amounts(run).at(end);
+            let residual = amount.checked_sub(replaced).ok_or(Code::Overflow)?;
+            if residual
+                .known()
+                .is_none_or(|quantity| quantity.value > Money::ZERO)
+                || !settled
+            {
                 out.insert(
                     0,
                     Piece {
@@ -498,11 +571,7 @@ pub fn project(
                         purpose: post.attribution.purpose,
                         object: post.attribution.object,
                         owner,
-                        measure: Measure::covered(
-                            post.day,
-                            Quantity::new(residual, post.quantity.unit),
-                            post.covers,
-                        ),
+                        measure: Measure::covered(post.day, residual, post.covers),
                         direction,
                         change,
                         anchor: post.anchor,
@@ -779,34 +848,6 @@ impl Piece {
             _ => self.ends(run),
         }
     }
-    /// Financial readers count the operand at the original financial place.
-    /// Returns undo that operand; legal occasions keep the physical movement.
-    pub fn counted_measure(self, book: &crate::Book, run: &crate::Run) -> Result<Measure, Code> {
-        let mut measure = self.measure;
-        if let Origin::Posting(id) = self.origin {
-            let post = &run.postings[id.0];
-            let outgoing = self.source_ends(book, run).0.owned(book);
-            let quantity = if outgoing == post.is_return() {
-                post.received(run)
-            } else {
-                post.quantity
-            };
-            measure.quantity = if measure.quantity == post.quantity {
-                quantity
-            } else {
-                Quantity::new(
-                    crate::allocation::cut(
-                        quantity.value,
-                        measure.quantity.value,
-                        post.quantity.value,
-                        book.precision(quantity.unit),
-                    )?,
-                    quantity.unit,
-                )
-            };
-        }
-        Ok(measure)
-    }
     pub fn counted_direction(self, book: &crate::Book, run: &crate::Run) -> Option<Direction> {
         if self.has_claim() {
             return self.direction;
@@ -901,7 +942,10 @@ impl crate::Run {
                         purpose: piece.purpose,
                         object: piece.object,
                         owner: piece.owner,
-                        measure: match piece.counted_measure(book, self) {
+                        measure: match piece
+                            .measure
+                            .try_map_quantity(|amount| amount.known().ok_or(Code::Inference))
+                        {
                             Ok(measure) => measure,
                             Err(code) => {
                                 out.clear();
@@ -936,5 +980,89 @@ impl crate::Run {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod knowledge_tests {
+    use super::*;
+    use crate::ledger::Amount;
+
+    #[test]
+    fn clipping_keeps_support_independent_of_numeric_knowledge() {
+        let occurred: Day = "2026-01-05".parse().unwrap();
+        let first: Day = "2026-02-01".parse().unwrap();
+        let last: Day = "2026-02-28".parse().unwrap();
+        let measure = Measure::covered(
+            occurred,
+            Amount::Unknown(crate::Sym(1)),
+            Some((first, last)),
+        );
+        let january = measure.recognize_with(
+            "2026-01-01".parse().unwrap(),
+            "2026-01-31".parse().unwrap(),
+            Recognition::AccrualRounded,
+            2,
+            |_, _| panic!("out-of-window knowledge must not be requested"),
+        );
+        assert_eq!(january, Ok(Money::ZERO));
+        assert_eq!(
+            measure.recognize(first, first, Recognition::AccrualRounded, 2, |_, _| {
+                panic!("unknown quantities must not reach FX")
+            }),
+            Err(Code::Inference),
+        );
+        assert_eq!(
+            measure.support,
+            Support::Over {
+                from: first,
+                until: last
+            }
+        );
+        assert_eq!(
+            measure.recognize_with(occurred, occurred, Recognition::Cash, 2, |_, day| {
+                assert_eq!(day, occurred);
+                Err(Code::Inference)
+            },),
+            Err(Code::Inference),
+        );
+    }
+
+    #[test]
+    fn coalescing_a_known_replacement_preserves_unknown_residual_and_support() {
+        let day: Day = "2026-01-05".parse().unwrap();
+        let first: Day = "2026-02-01".parse().unwrap();
+        let last: Day = "2026-02-28".parse().unwrap();
+        let unit = crate::Sym(1);
+        let piece = Piece {
+            origin: Origin::Posting(crate::ledger::PostId(0)),
+            purpose: crate::Sym(2),
+            object: crate::Sym(0),
+            owner: crate::Sym(3),
+            measure: Measure::covered(day, Amount::Unknown(unit), Some((first, last))),
+            direction: Some(Direction::Out),
+            change: Change::Recognize,
+            anchor: crate::Anchor::default(),
+            location: crate::Location::default(),
+        };
+        let mut pieces = Pieces::from_slice(&[
+            piece,
+            Piece {
+                measure: piece
+                    .measure
+                    .map_quantity(|_| Amount::Known(Quantity::new(Money::from(3), unit))),
+                ..piece
+            },
+        ]);
+        coalesce_occasions(&mut pieces).unwrap();
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].measure.quantity, Amount::Unknown(unit));
+        assert_eq!(
+            pieces[0].measure.support,
+            Support::Over {
+                from: first,
+                until: last
+            }
+        );
     }
 }

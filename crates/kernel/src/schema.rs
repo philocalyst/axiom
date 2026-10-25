@@ -292,6 +292,6 @@ pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
             accepts(book, range, book.text(*name))
         }
         Term::Value(Value::Zero) => matches!(range, Range::Amount(_) | Range::Dimension(_)),
-        Term::Value(Value::Empty | Value::Place(_)) => false,
+        Term::Value(Value::Empty | Value::Place(_) | Value::UnknownAmount(_)) => false,
     }
 }

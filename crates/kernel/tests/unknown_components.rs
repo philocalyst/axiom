@@ -162,7 +162,7 @@ fn an_observed_zero_retains_its_motion_identity_without_becoming_unknown() {
     let s = snap("one-hole-zero-solution");
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     assert_eq!(s.run().postings.len(), 2);
-    assert_eq!(s.run().postings[0].quantity.value, Money::ZERO);
+    assert_eq!(s.run().postings[0].known_amount().value, Money::ZERO);
     assert_eq!(s.book().text(s.run().postings[0].to.label()), "vendor");
     let (program, diagnostics) = resolve_program(s.book(), s.at()).unwrap();
     assert!(diagnostics.is_empty());
@@ -203,7 +203,7 @@ fn the_same_conserved_program_projects_a_residual_and_materializes_it() {
         s.run()
             .postings
             .iter()
-            .map(|p| p.quantity.value)
+            .map(|p| p.known_amount().value)
             .collect::<Vec<_>>(),
         [Money::from(7), Money::from(5)]
     );
@@ -263,8 +263,8 @@ fn solutions_belong_to_one_compilation_and_recompiled_parts_are_not_reused() {
     let b = Snapshot::new(vec![Source::new("book.ax", changed)], a.at());
     assert!(!b.run().has_errors(), "{:?}", b.run().diagnostics);
     balance(&b, "checking", 9988, "USD");
-    assert_eq!(a.run().postings[0].quantity.value, Money::from(7));
-    assert_eq!(b.run().postings[1].quantity.value, Money::from(6));
+    assert_eq!(a.run().postings[0].known_amount().value, Money::from(7));
+    assert_eq!(b.run().postings[1].known_amount().value, Money::from(6));
 }
 #[test]
 fn idle_templates_are_not_authored_payment_declarations() {

@@ -33,7 +33,7 @@ fn an_unknown_party_is_distinct_from_an_unknown_amount() {
         "account checking : bank\nopening 2026-03-01\n  checking 100 USD\n2026-03-02 checking -> shop ? USD\n2026-03-31 checking = 75 USD\n",
     );
     clean(&inferred);
-    assert_eq!(inferred.run().postings[0].quantity.value, money("25"));
+    assert_eq!(inferred.run().postings[0].known_amount().value, money("25"));
 }
 
 fn flow_case(lines: &str) -> Snapshot {
@@ -45,7 +45,7 @@ fn amounts(book: &Snapshot) -> Vec<Money> {
     book.run()
         .postings
         .iter()
-        .map(|p| p.quantity.value)
+        .map(|p| p.known_amount().value)
         .collect()
 }
 
@@ -152,7 +152,7 @@ fn a_contract_binds_literal_withholding_and_percentages_to_each_occurrence() {
         .postings
         .iter()
         .filter(|p| book.book().text(p.to.label()) == "checking")
-        .map(|p| p.quantity.value)
+        .map(|p| p.known_amount().value)
         .collect();
     assert_eq!(receipts, [money("800"), money("1700")]);
     let taxes: Vec<_> = book
@@ -160,7 +160,7 @@ fn a_contract_binds_literal_withholding_and_percentages_to_each_occurrence() {
         .postings
         .iter()
         .filter(|p| book.book().text(p.to.label()) == "tax")
-        .map(|p| p.quantity.value)
+        .map(|p| p.known_amount().value)
         .collect();
     assert_eq!(taxes, [money("100"), money("100")]);
 }
@@ -178,7 +178,7 @@ fn inference_projects_contracts_compounds_and_exchanges_through_shared_primitive
         .iter()
         .find(|p| p.day == day("2026-03-02"))
         .unwrap();
-    assert_eq!(inferred.quantity.value, money("300"));
+    assert_eq!(inferred.known_amount().value, money("300"));
     let shares = book.book().names().get("ABC").unwrap();
     assert_eq!(
         book.run().balance(
@@ -378,7 +378,15 @@ fn paired_exchange_quotes_price_the_asset_and_validate_both_sides() {
     };
     assert_eq!(value("2026-01-02"), money("80"));
     assert_eq!(value("2026-01-03"), money("160"));
-    assert_eq!(book.run().postings.last().unwrap().gain, money("20"));
+    assert_eq!(
+        book.run()
+            .postings
+            .last()
+            .unwrap()
+            .gain(book.run())
+            .unwrap(),
+        money("20")
+    );
     let invalid = snapshot(&format!(
         "{source}2026-01-03 broker 2 ABC -> cash 15 USD @ 10 USD\n"
     ));
@@ -452,7 +460,7 @@ fn employer_match_uses_only_supplied_legs_and_caps_against_each_occurrence() {
         .postings
         .iter()
         .filter(|post| book.book().text(post.attribution.purpose) == "match")
-        .map(|post| post.quantity.value)
+        .map(|post| post.known_amount().value)
         .collect();
     assert_eq!(matches, [money("30"), money("60")]);
 }
@@ -603,7 +611,7 @@ fn unchanged_reference_employer_book_matches_its_reference_balance() {
             book.book().text(post.attribution.purpose) == "payroll-tax"
                 && book.book().text(post.to.label()) == "irs"
         })
-        .map(|post| post.quantity.value)
+        .map(|post| post.known_amount().value)
         .sum();
     assert_eq!(payroll_tax, money("3557.28"));
 }

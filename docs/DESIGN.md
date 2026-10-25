@@ -32,7 +32,7 @@ A `Claim` retains its creation descriptor and a stable `ParcelId`. Its remaining
 
 Observed quantities survive missing prices and insufficient holdings. An unpriced receipt retains its native commodity and reports `MissingPrice`; a shortfall retains signed plain inventory and reports `Insufficient`. Invalid endpoints and arithmetic faults roll back their transaction. Distinguishing these outcomes preserves evidence without turning a malformed operation into an observation.
 
-Basis knowledge is not yet complete. Some unavailable acquisition costs still use numeric zero internally. One-sided unresolved exchanges, basis-dependent selection and realization need the explicit knowledge model described in [PARITY.md](PARITY.md); a retained native quantity alone does not prove valuation parity.
+Outgoing and incoming amount knowledge are independent. Known ends use ordinary relief and delivery; unknown ends retain their commodity without a numeric posting. Parcel metadata carries basis knowledge through the same inventory, including wash status, transfers and rollback. Basis, gain, proceeds, asset costs and settlement basis are optional facts. Numeric consumers receive a typed inference failure; physical quantities and quoted market values can remain available. Complete exchange reconciliation and some fractional inference remain unfinished.
 
 ## Authored clauses and actual motions
 
@@ -51,6 +51,8 @@ Claim acquisition metadata and the first clause governing a claim at its current
 ## Recognition and legal execution
 
 A `Measure` separates occurrence from recognition support. Cash policy uses the occurrence day; accrual uses the covered interval. Rounded accrual values and quantizes once, then subtracts cumulative nearest-even boundaries. Adjacent windows telescope to the original quantized total, including refunds and one-quantum amounts. Clipping precedes valuation.
+
+The generic measure retains support even when its Amount is unknown. Window clipping precedes numeric knowledge and FX conversion, so an unrelated or earlier window does not invent a zero operand or discard a later dependency. Known and unknown legal projections use the same coalescing path.
 
 The canonical fact cursor visits standalone claims, actual postings and write-offs. A claim issued by a posting is represented once. Full reports and incremental purpose windows use this same enumeration. `Origin` preserves the actual relationship among claim creation, settlement, reversal and write-off. Financial counting can undo an original operand while a legal law observes the actual reverse movement.
 

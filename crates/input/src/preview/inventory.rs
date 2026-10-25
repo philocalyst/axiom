@@ -263,14 +263,51 @@ impl Inventory {
             let (Place::Account(from), Place::Account(to)) = (posted.from, posted.to) else {
                 continue;
             };
+            if motion.amounts().complete().is_none() {
+                // The known side is already posted. Reserve only that actual
+                // observed side, and require explicit reconciliation rather than
+                // proposing another payment or inventing its counterpart.
+                for (account, amount, side) in
+                    [(from, motion.outgoing(), 1), (to, motion.incoming(), 2)]
+                {
+                    let Some(quantity) = amount.known() else {
+                        continue;
+                    };
+                    let signed = if side == 1 {
+                        -quantity.value
+                    } else {
+                        quantity.value
+                    };
+                    if is_account(book, account)
+                        && wanted.wants(account, quantity.unit, signed, posted.day)
+                    {
+                        let motion = identities.authored(event.anchor, Identity::Manual);
+                        inventory.slots.push(Slot {
+                            key: Key {
+                                account,
+                                unit: quantity.unit,
+                                amount: signed,
+                                day: posted.day,
+                                motion,
+                            },
+                            side,
+                            written: (event.location.file, event.location.span.start),
+                        });
+                    }
+                }
+                continue;
+            }
             if event.action != Action::Transfer || event.received.is_some() {
                 continue;
             }
+            let Some(quantity) = motion.outgoing().known() else {
+                continue;
+            };
             let money = MoneyBasics {
                 from,
                 to,
-                amount: posted.quantity.value,
-                unit: posted.quantity.unit,
+                amount: quantity.value,
+                unit: quantity.unit,
             };
             if !inventory.wanted(book, &wanted, money, event.day) {
                 continue;

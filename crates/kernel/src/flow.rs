@@ -171,6 +171,69 @@ impl Bound<'_> {
     }
 }
 impl Event {
+    /// Resolve only authored knowledge. Unknown placeholders are never numeric operands.
+    pub fn amounts(&self, precision: impl Fn(Sym) -> u32) -> Result<crate::ledger::Amounts, Code> {
+        use crate::{
+            QuantitySlot,
+            ledger::{Amount, Amounts},
+        };
+        if self.unknown.is_empty() {
+            let (out, incoming) = self.quantities(precision)?;
+            return Ok(Amounts::known(out, incoming));
+        }
+        let operand = |quantity: Option<Quantity>, slot| -> Result<Amount, Code> {
+            let quantity = quantity.ok_or(Code::InvalidAmount)?;
+            if self.unknown.contains(slot) {
+                return Ok(Amount::Unknown(quantity.unit));
+            }
+            if quantity.value < Money::ZERO
+                || quantity.rounded(precision(quantity.unit)) != quantity
+            {
+                return Err(Code::InvalidAmount);
+            }
+            Ok(Amount::Known(quantity))
+        };
+        let main = operand(self.quantity, QuantitySlot::Main)?;
+        if let Some(price) = self.price {
+            if price.value <= Money::ZERO {
+                return Err(Code::InvalidAmount);
+            }
+            if let Some(received) = self.received
+                && price.unit != main.unit()
+                && price.unit != received.unit
+            {
+                return Err(Code::UnitMismatch);
+            }
+        }
+        let incoming = if self.received.is_some() {
+            operand(self.received, QuantitySlot::Received)?
+        } else if self.action != Action::Exchange {
+            main
+        } else {
+            let price = self.price.ok_or(Code::MissingPrice)?;
+            if price.value <= Money::ZERO {
+                return Err(Code::InvalidAmount);
+            }
+            // With no independent observed end, price alone cannot determine a hole.
+            Amount::Unknown(price.unit)
+        };
+        Ok(
+            if self.action == Action::Exchange
+                && self.received.is_none()
+                && self.exchange == ExchangeKind::Buy
+            {
+                Amounts {
+                    outgoing: incoming,
+                    incoming: main,
+                }
+            } else {
+                Amounts {
+                    outgoing: main,
+                    incoming,
+                }
+            },
+        )
+    }
     /// The two conserved commodity quantities, independent of inventory relief
     /// or reporting. Inference and actual posting use the same exchange math.
     pub fn quantities(&self, precision: impl Fn(Sym) -> u32) -> Result<(Quantity, Quantity), Code> {
@@ -179,7 +242,7 @@ impl Event {
             return Err(Code::InvalidAmount);
         }
         if let Some(received) = self.received {
-            if received.value <= Money::ZERO
+            if received.value < Money::ZERO
                 || received.rounded(precision(received.unit)) != received
             {
                 return Err(Code::InvalidAmount);

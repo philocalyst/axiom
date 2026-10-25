@@ -23,14 +23,20 @@ fn base_cash_splits_keep_face_basis_and_foreign_splits_keep_historical_cost() {
             "{:?}",
             snapshot.run().diagnostics
         );
-        assert_eq!(snapshot.run().postings[0].basis, transferred);
-        assert_eq!(snapshot.run().postings[1].basis, disposed);
+        assert_eq!(
+            snapshot.run().postings[0].basis(snapshot.run()).unwrap(),
+            transferred
+        );
+        assert_eq!(
+            snapshot.run().postings[1].basis(snapshot.run()).unwrap(),
+            disposed
+        );
         assert_eq!(
             snapshot
                 .run()
                 .realizations
                 .iter()
-                .map(|row| row.gain)
+                .map(|row| row.gain.unwrap())
                 .sum::<Money>(),
             gain
         );

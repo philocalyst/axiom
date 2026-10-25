@@ -29,7 +29,12 @@ fn lots(s: &Snapshot, a: &str, u: &str) -> Vec<(Money, Money)> {
             let p = &s.run().positions[s.run().parcels.position[i] as usize];
             p.key.place.label() == a && p.key.unit == u
         })
-        .map(|i| (s.run().parcels.quantity[i], s.run().parcels.basis[i]))
+        .map(|i| {
+            (
+                s.run().parcels.quantity[i],
+                s.run().parcels.basis(i).unwrap(),
+            )
+        })
         .collect()
 }
 const WISE: &str = "base USD\ncommodity USD\n  precision 2\ncommodity EUR\n  precision 2\npurpose fees : spending\nentity wise\naccount assets/us-checking\naccount assets/girokonto\nopening 2025-06-01\n  us-checking 20000 USD\n2025-06-27 EUR = 1.1660 USD\n2025-07-08 EUR = 1.1673 USD\n";
@@ -58,7 +63,10 @@ fn wise_sale_cost_reduces_proceeds_but_never_reduces_cash_received() {
         .iter()
         .find(|r| r.quantity.value == m("895.23"))
         .unwrap();
-    assert_eq!((sale.proceeds, sale.basis), (m("1022.06"), m("1049.93")));
+    assert_eq!(
+        (sale.proceeds.unwrap(), sale.basis.unwrap()),
+        (m("1022.06"), m("1049.93"))
+    );
     assert_eq!(balance(&s, "assets/us-checking", "USD"), m("11527.63"));
     assert_eq!(
         lots(&s, "assets/girokonto", "EUR"),
@@ -77,7 +85,10 @@ fn incoming_sibling_leg_is_not_cost_of_exchange() {
         .iter()
         .find(|r| r.quantity.value == m("800"))
         .unwrap();
-    assert_eq!((sale.proceeds, sale.basis), (m("895"), m("938.24")));
+    assert_eq!(
+        (sale.proceeds.unwrap(), sale.basis.unwrap()),
+        (m("895"), m("938.24"))
+    );
     assert_eq!(balance(&s, "assets/us-checking", "USD"), m("11400"));
     assert_eq!(
         lots(&s, "assets/girokonto", "EUR"),
@@ -108,7 +119,7 @@ fn direct_sale_fee_is_ordinary_cash_and_reduces_realized_proceeds() {
         .find(|r| r.quantity.value == m("10"))
         .unwrap();
     assert_eq!(
-        (r.proceeds, r.basis, r.gain),
+        (r.proceeds.unwrap(), r.basis.unwrap(), r.gain.unwrap()),
         (m("1490"), m("1000"), m("490"))
     );
     assert_eq!(balance(&s, "assets/checking", "USD"), m("6490"));
@@ -174,5 +185,5 @@ fn header_basis_does_not_give_fee_cash_the_assets_basis() {
         .unwrap();
     assert_eq!(s.book().text(fee.from.label()), "assets/checking");
     assert_eq!(s.book().text(fee.to.label()), "assets/broker");
-    assert_eq!(fee.quantity, Quantity::new(m("5"), s.book().base()));
+    assert_eq!(fee.known_amount(), Quantity::new(m("5"), s.book().base()));
 }

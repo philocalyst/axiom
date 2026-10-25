@@ -80,10 +80,10 @@ fn a_party_named_basis_preserves_the_written_lot_cost_and_register() {
     assert!(!s.run().has_errors(), "{:?}", s.run().diagnostics);
     let lots: Vec<_> = s.run().lots().collect();
     assert_eq!(lots.len(), 1);
-    assert_eq!(lots[0].basis, Money::from(2));
+    assert_eq!(lots[0].basis().unwrap(), Money::from(2));
     assert_eq!(lots[0].quantity, Money::ONE);
     assert_eq!(s.run().postings.len(), 1);
-    assert_eq!(s.run().postings[0].quantity.value, Money::ONE);
+    assert_eq!(s.run().postings[0].known_amount().value, Money::ONE);
     let register = s.query(&query::Query {
         view: query::View::Register,
         target: Some("wallet".into()),

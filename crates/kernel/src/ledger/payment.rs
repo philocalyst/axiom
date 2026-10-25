@@ -52,13 +52,63 @@ fn eligible(mode: Mode, action: Action) -> bool {
     mode == Mode::Pending || action == Action::Returned
 }
 impl Payment {
+    pub(super) fn budget(event: &Event) -> Result<Quantity, Error> {
+        // Resolving a source hole cannot change which authored scalar was
+        // deferred, or the unit accepted by its later settlement controls.
+        if event.unknown.authored(QuantitySlot::Main)
+            && !event.unknown.authored(QuantitySlot::Received)
+            && !event.unknown.contains(QuantitySlot::Received)
+            && let Some(quantity) = event.received
+        {
+            return Ok(quantity);
+        }
+        if !event.unknown.contains(QuantitySlot::Main)
+            && let Some(quantity) = event.quantity
+        {
+            return Ok(quantity);
+        }
+        if !event.unknown.contains(QuantitySlot::Received)
+            && let Some(quantity) = event.received
+        {
+            return Ok(quantity);
+        }
+        Err(Error::Amount)
+    }
+    pub fn remaining_quantity(&self) -> Option<Quantity> {
+        Some(Quantity::new(
+            self.remaining(),
+            Self::budget(&self.event).ok()?.unit,
+        ))
+    }
+    /// Remaining reserve at the physical source. An incoming budget cannot be
+    /// relabelled as outgoing currency when that consideration is unresolved.
+    pub fn pending_outgoing(&self, precision: impl Fn(Sym) -> u32) -> Result<Amount, Code> {
+        let amounts = self.event.amounts(&precision)?;
+        let budget = Self::budget(&self.event).map_err(|_| Code::Inference)?;
+        Ok(match amounts.outgoing {
+            Amount::Known(quantity) if self.remaining().is_zero() => {
+                Amount::Known(Quantity::new(Money::ZERO, quantity.unit))
+            }
+            Amount::Known(quantity) => Amount::Known(Quantity::new(
+                {
+                    let mut shares =
+                        Shares::new(quantity.value, budget.value, precision(quantity.unit))?;
+                    shares.take(self.settled())?;
+                    shares.take(self.remaining())?
+                },
+                quantity.unit,
+            )),
+            unknown => unknown,
+        })
+    }
+
     pub(crate) fn targeted_by(&self, control: &Event) -> bool {
         eligible(self.event.mode, control.action) && self.event.codes.contains(&control.from)
     }
     pub(crate) fn new(event: Event, precision: impl Fn(Sym) -> u32) -> Result<Self, Error> {
         let state = match event.mode {
             Mode::Pending => {
-                let amount = event.quantity.ok_or(Error::Amount)?;
+                let amount = Self::budget(&event)?;
                 if amount.value <= Money::ZERO || amount.rounded(precision(amount.unit)) != amount {
                     return Err(Error::Amount);
                 }
@@ -82,10 +132,9 @@ impl Payment {
         control: &Event,
         precision: impl Fn(Sym) -> u32,
     ) -> Result<Option<Event>, Error> {
-        if control
-            .quantity
-            .zip(self.event.quantity)
-            .is_some_and(|(a, b)| a.unit != b.unit)
+        if let Some(quantity) = control.quantity
+            && let Ok(budget) = Self::budget(&self.event)
+            && quantity.unit != budget.unit
         {
             return Err(Error::Unit);
         }
@@ -111,7 +160,9 @@ impl Payment {
         {
             return Err(Error::SettledAgain);
         }
-        let quantity = self.event.quantity.ok_or(Error::Amount)?;
+
+        let budget = Self::budget(&self.event).ok();
+
         let mut posted = self.event.clone();
         posted.day = control.day;
         posted.mode = Mode::Posted;
@@ -126,6 +177,7 @@ impl Payment {
                 return Ok(None);
             }
             Action::Settle => {
+                let budget = budget.ok_or(Error::Amount)?;
                 if self.voided() {
                     return Err(Error::Voided);
                 }
@@ -135,17 +187,35 @@ impl Payment {
                 if amount <= Money::ZERO || amount > self.remaining() {
                     return Err(Error::Remainder);
                 }
-                posted.quantity = Some(Quantity::new(amount, quantity.unit));
-                if let Some(received) = self.event.received {
+                let original = self.event.amounts(&precision).map_err(|code| match code {
+                    Code::Overflow => Error::Overflow,
+                    Code::UnitMismatch => Error::Unit,
+                    _ => Error::Amount,
+                })?;
+                let allocate = |quantity: Quantity| -> Result<Quantity, Error> {
+                    if quantity.value < Money::ZERO {
+                        return Err(Error::Amount);
+                    }
                     let mut shares =
-                        Shares::new(received.value, quantity.value, precision(received.unit))
+                        Shares::new(quantity.value, budget.value, precision(quantity.unit))
                             .map_err(|_| Error::Overflow)?;
                     shares.take(self.settled()).map_err(|_| Error::Overflow)?;
-                    posted.received = Some(Quantity::new(
+                    Ok(Quantity::new(
                         shares.take(amount).map_err(|_| Error::Overflow)?,
-                        received.unit,
-                    ));
-                }
+                        quantity.unit,
+                    ))
+                };
+                let portion = |operand: Amount| -> Result<Amount, Error> {
+                    match operand {
+                        Amount::Known(quantity) => allocate(quantity).map(Amount::Known),
+                        unknown => Ok(unknown),
+                    }
+                };
+                posted.set_amounts(Amounts {
+                    outgoing: portion(original.outgoing)?,
+                    incoming: portion(original.incoming)?,
+                });
+                posted.basis = self.event.basis.map(allocate).transpose()?;
                 let remaining = self
                     .remaining()
                     .checked_sub(amount)
@@ -158,33 +228,34 @@ impl Payment {
                 if self.event.mode == Mode::Pending && settled <= Money::ZERO {
                     return Err(Error::Unsettled);
                 }
-                let (out, arrival) =
-                    self.event
-                        .quantities(&precision)
-                        .map_err(|code| match code {
-                            Code::Overflow => Error::Overflow,
-                            Code::UnitMismatch => Error::Unit,
-                            _ => Error::Amount,
-                        })?;
-                let (returned, received) = if self.event.mode == Mode::Posted {
-                    (arrival, out)
-                } else {
-                    let mut shares = Shares::new(arrival.value, out.value, precision(arrival.unit))
-                        .map_err(|_| Error::Overflow)?;
-                    (
-                        Quantity::new(
-                            shares.take(settled).map_err(|_| Error::Overflow)?,
-                            arrival.unit,
-                        ),
-                        Quantity::new(settled, out.unit),
-                    )
-                };
-                posted.quantity = Some(returned);
-                posted.received = (!returned.same_representation(received)).then_some(received);
-                if self.event.action == Action::Exchange {
-                    posted.price = None;
-                    posted.exchange = ExchangeKind::Direct;
+                let mut amounts = self.event.amounts(&precision).map_err(|code| match code {
+                    Code::Overflow => Error::Overflow,
+                    Code::UnitMismatch => Error::Unit,
+                    _ => Error::Amount,
+                })?;
+                if self.event.mode == Mode::Pending {
+                    let budget = budget.ok_or(Error::Amount)?;
+                    let scale = |amount: Amount| -> Result<Amount, Error> {
+                        Ok(match amount {
+                            Amount::Known(quantity) => Amount::Known(Quantity::new(
+                                Shares::new(quantity.value, budget.value, precision(quantity.unit))
+                                    .map_err(|_| Error::Overflow)?
+                                    .take(settled)
+                                    .map_err(|_| Error::Overflow)?,
+                                quantity.unit,
+                            )),
+                            unknown => unknown,
+                        })
+                    };
+                    amounts = Amounts {
+                        outgoing: scale(amounts.outgoing)?,
+                        incoming: scale(amounts.incoming)?,
+                    };
                 }
+                posted.set_amounts(amounts.reversed());
+                // Forward acquisition overrides cannot revalue a physical return.
+                posted.basis = None;
+                posted.acquired = None;
                 std::mem::swap(&mut posted.from, &mut posted.to);
                 posted.reversal = true;
                 posted.selector = Sym(0);

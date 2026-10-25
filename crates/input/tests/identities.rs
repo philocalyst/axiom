@@ -219,8 +219,10 @@ fn one_invalid_member_prevents_any_multicast_identity_from_appearing_settled() {
     let a = bank_id("a");
     let b = bank_id("b");
     for second in [
-        format!("2026-01-05 checking -> client (? USD) {b} ^batch\n"),
-        "2026-01-05 checking -> client (? USD) ^batch\n".to_owned(),
+        // Parenthesized holes are rejected by the reference grammar. A known
+        // incoming deferred budget with unknown outgoing consideration is valid.
+        format!("2026-01-05 checking ? USD -> client (10 EUR) {b} ^batch\n"),
+        "2026-01-05 checking ? USD -> client (10 EUR) ^batch\n".to_owned(),
     ] {
         let snapshot = book(&format!(
             "2026-01-05 checking -> client (12 USD) {a} ^batch\n{second}2026-01-06 ^batch settled\n"

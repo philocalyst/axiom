@@ -17,8 +17,8 @@ pub struct AssetPart {
     pub kind: PartKind,
     pub recorded: Day,
     pub acquired: Day,
-    pub cost: Money,
-    pub basis: Money,
+    pub cost: Option<Money>,
+    pub basis: Option<Money>,
     pub location: Location,
 }
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -71,7 +71,7 @@ impl Fold<'_> {
         &mut self,
         asset: Sym,
         event: &Event,
-        cost: Money,
+        cost: Option<Money>,
         acquired: Day,
         kind: PartKind,
     ) -> Result<(), Fault> {
@@ -88,7 +88,7 @@ impl Fold<'_> {
                 "an improvement needs an acquired asset",
             ));
         }
-        if cost < Money::ZERO {
+        if cost.is_some_and(|cost| cost < Money::ZERO) {
             return Err(Fault::new(
                 Code::InvalidAmount,
                 "asset cost cannot be negative",
@@ -112,27 +112,34 @@ impl Fold<'_> {
         event: &Event,
         posting: usize,
     ) -> Result<(), Fault> {
-        let quantity = event
-            .quantity
-            .ok_or_else(|| Fault::new(Code::InvalidAmount, "capital payment needs an amount"))?;
-        let cost = self.value(quantity, event.day)?;
+        let quantity = self.run.postings[posting].outgoing(&self.run).known();
+        let cost = if let Some(basis) = event.basis {
+            self.observed_value(basis, event)
+        } else {
+            quantity.and_then(|quantity| self.observed_value(quantity, event))
+        };
         if self.run.parts(asset).next().is_some() {
             let (_, parcel) = self.asset_parcel(asset)?;
-            let basis = self.run.parcels.basis[parcel]
-                .checked_add(cost)
-                .ok_or_else(Fault::overflow)?;
+            let basis = self
+                .run
+                .parcels
+                .basis(parcel)
+                .zip(cost)
+                .map(|(basis, cost)| basis.checked_add(cost).ok_or_else(Fault::overflow))
+                .transpose()?;
             self.add_asset_part(asset, event, cost, event.day, PartKind::Improvement)?;
             self.undo
                 .push(Undo::Parcel(parcel, self.run.parcels.state(parcel)));
-            self.run.parcels.basis[parcel] = basis;
+            self.run.parcels.basis[parcel] = basis.unwrap_or(Money::ZERO);
+            self.run.parcels.metadata[parcel].status = ParcelStatus::from_known(basis.is_some());
         } else {
             let mut opening = event.clone();
             opening.action = Action::Opening;
             opening.to = asset;
             opening.quantity = Some(Quantity::new(Money::ONE, asset));
-            opening.basis = Some(Quantity::new(cost, self.book.base));
+            opening.basis = cost.map(|cost| Quantity::new(cost, self.book.base));
             opening.acquired = Some(event.day);
-            self.opening(&opening, HistoryOrigin::Posting(posting))?;
+            self.opening_with_basis(&opening, HistoryOrigin::Posting(posting), cost)?;
         }
         Ok(())
     }
@@ -147,12 +154,11 @@ impl Fold<'_> {
         let mut disposal = event.clone();
         disposal.from = asset;
         let plan = self.relief(position, Money::ONE, &disposal, Sym(0))?;
-        let proceeds = self.value(
-            event
-                .quantity
-                .ok_or_else(|| Fault::new(Code::InvalidAmount, "asset sale needs proceeds"))?,
-            event.day,
-        )?;
+        let proceeds = movement
+            .quantities
+            .incoming
+            .known()
+            .and_then(|quantity| self.observed_value(quantity, event));
         self.realize(
             &disposal,
             Quantity::new(Money::ONE, asset),
@@ -164,12 +170,31 @@ impl Fold<'_> {
         self.save_position(position);
         self.run.positions[position].balance = Money::ZERO;
         self.record(position, event.day, HistoryOrigin::Posting(posting));
-        self.rate((asset, self.book.base), event.day, proceeds, event.anchor);
+        if let Some(proceeds) = proceeds {
+            self.rate((asset, self.book.base), event.day, proceeds, event.anchor);
+        }
+        if movement.gain.is_none() {
+            if let Some(id) = self.run.postings[posting].detail {
+                self.run
+                    .amount_details
+                    .get_mut(id.index())
+                    .expect("new motion detail is mutable")
+                    .gain_known = false;
+            } else {
+                let amounts = self.run.postings[posting].amounts(&self.run);
+                let (_, detail) = self.amount_detail(amounts, [BasisKnowledge::Known; 2], false)?;
+                self.run
+                    .postings
+                    .get_mut(posting)
+                    .expect("new posting is mutable")
+                    .detail = detail;
+            }
+        }
         self.run
             .postings
             .get_mut(posting)
             .expect("the asset's new posting is mutable")
-            .gain = movement.gain;
+            .gain = movement.gain.unwrap_or(Money::ZERO);
         Ok(())
     }
     pub(super) fn consume_asset_part(
@@ -189,7 +214,13 @@ impl Fold<'_> {
         }
         let part = self.run.asset_parts[index];
         let (_, parcel) = self.asset_parcel(part.asset)?;
-        let applied = requested.min(part.basis);
+        let part_basis = part.basis.ok_or_else(|| {
+            Fault::new(
+                Code::Inference,
+                "basis consumption needs a known component cost",
+            )
+        })?;
+        let applied = requested.min(part_basis);
         let basis = self.run.parcels.basis[parcel]
             .checked_sub(applied)
             .ok_or_else(Fault::overflow)?;
@@ -198,10 +229,11 @@ impl Fold<'_> {
                 .push(Undo::Parcel(parcel, self.run.parcels.state(parcel)));
             self.undo.push(Undo::AssetPart(index, part));
             self.run.parcels.basis[parcel] = basis;
-            self.run.asset_parts[index].basis = part
-                .basis
-                .checked_sub(applied)
-                .ok_or_else(Fault::overflow)?;
+            self.run.asset_parts[index].basis = Some(
+                part_basis
+                    .checked_sub(applied)
+                    .ok_or_else(Fault::overflow)?,
+            );
             self.run.consumptions.push(Consumption {
                 day,
                 part: index,

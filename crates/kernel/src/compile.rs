@@ -1454,6 +1454,25 @@ impl Compiler<'_> {
             at += 1;
         }
         let mut total = None;
+        // A literal amount parenthesized before the arrow is deferred money.
+        // General grouped expressions keep their ordinary expression meaning.
+        if t.get(at).is_some_and(|token| token.text == "(")
+            && t.get(at + 1)
+                .is_some_and(|token| decimal(token.text).is_ok())
+            && t.get(at + 2).is_some_and(|token| {
+                is_unit(token.text)
+                    || self
+                        .book
+                        .names
+                        .get(token.text)
+                        .is_some_and(|unit| self.book.commodities.contains_key(&unit))
+            })
+            && t.get(at + 3).is_some_and(|token| token.text == ")")
+            && t.get(at + 4)
+                .is_some_and(|token| matches!(token.text, "->" | "<-"))
+        {
+            e.mode = Mode::Pending;
+        }
         let own_amount = self.flow_amount(t.slice(at..), location);
         let mut main_written = own_amount.is_some();
         let mut received_written = false;
@@ -1473,6 +1492,14 @@ impl Compiler<'_> {
                     at += 1;
                 }
                 if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
+                    if pending && matches!(amount, crate::flow::Amount::Hole(_)) {
+                        self.error(
+                            Code::Syntax,
+                            location,
+                            "a parenthesized deferred amount must be known",
+                        );
+                        return;
+                    }
                     let slot = if main_written {
                         QuantitySlot::Received
                     } else {
@@ -1485,11 +1512,20 @@ impl Compiler<'_> {
                 } else if let Some(token) = t.get(at) {
                     e.to = self.endpoint(token, file);
                     at += 1;
-                    if t.get(at).is_some_and(|t| t.text == "(") {
+                    let pending = t.get(at).is_some_and(|t| t.text == "(");
+                    if pending {
                         e.mode = Mode::Pending;
                         at += 1;
                     }
                     if let Some((amount, used)) = self.flow_amount(t.slice(at..), location) {
+                        if pending && matches!(amount, crate::flow::Amount::Hole(_)) {
+                            self.error(
+                                Code::Syntax,
+                                location,
+                                "a parenthesized deferred amount must be known",
+                            );
+                            return;
+                        }
                         let slot = if main_written {
                             QuantitySlot::Received
                         } else {

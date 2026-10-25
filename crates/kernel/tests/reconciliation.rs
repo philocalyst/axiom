@@ -68,7 +68,7 @@ opening 2026-01-01
     clean(&snapshot);
     assert_eq!(balance(&snapshot, "wallet"), money("367.90"));
     assert_eq!(snapshot.run().postings.len(), 1);
-    assert_eq!(snapshot.run().postings[0].quantity.value, money("23"));
+    assert_eq!(snapshot.run().postings[0].known_amount().value, money("23"));
     assert_eq!(
         snapshot
             .run()
@@ -121,18 +121,21 @@ opening 2026-01-01
     assert_eq!(
         run.parcels
             .live()
-            .map(|at| run.parcels.basis[at])
+            .map(|at| run.parcels.basis(at).unwrap())
             .sum::<Money>(),
         money("100")
     );
     assert_eq!(
-        run.postings.iter().map(|p| p.gain).sum::<Money>(),
+        run.postings
+            .iter()
+            .map(|p| p.gain(run).unwrap())
+            .sum::<Money>(),
         Money::ZERO
     );
     assert!(
         run.parcels
             .live()
-            .any(|at| run.parcels.basis[at] != run.parcels.quantity[at])
+            .any(|at| run.parcels.basis(at).unwrap() != run.parcels.quantity[at])
     );
 }
 
@@ -214,7 +217,7 @@ opening 2026-01-01
 2026-01-04 checking = 70 USD
 ",
     );
-    assert_eq!(snapshot.run().postings[0].quantity.value, money("20"));
+    assert_eq!(snapshot.run().postings[0].known_amount().value, money("20"));
     assert_eq!(balance(&snapshot, "checking"), money("80"));
     assert_eq!(
         snapshot

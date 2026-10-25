@@ -6,22 +6,28 @@ use std::collections::HashMap;
 pub struct MotionHistory<'a> {
     book: &'a Book,
     run: &'a Run,
-    deferred: HashMap<PaymentId, (Quantity, Quantity)>,
+    deferred: HashMap<PaymentId, Amounts>,
 }
 impl<'a> MotionHistory<'a> {
     fn new(book: &'a Book, run: &'a Run) -> Result<Self, Code> {
-        let mut deferred = HashMap::new();
+        let mut deferred = HashMap::<PaymentId, Amounts>::new();
         if run.payments.iter().any(|payment| matches!(payment.state, PaymentState::Deferred { settled, .. } if settled > Money::ZERO)) {
             for post in &run.postings {
                 let Some(id) = post.payment() else { continue };
                 if !matches!(run.payments[id.index()].state, PaymentState::Deferred { settled, .. } if settled > Money::ZERO) { continue; }
-                let arrive = post.received(run);
-                let (out, received) = deferred.entry(id).or_insert_with(|| (
-                    Quantity::new(Money::ZERO, post.quantity.unit), Quantity::new(Money::ZERO, arrive.unit)));
-                if out.unit != post.quantity.unit || received.unit != arrive.unit { return Err(Code::UnitMismatch); }
-                let sign = if post.is_return() { -Money::ONE } else { Money::ONE };
-                out.value = out.value.checked_add(post.quantity.value * sign).ok_or(Code::Overflow)?;
-                received.value = received.value.checked_add(arrive.value * sign).ok_or(Code::Overflow)?;
+                let amounts = post.amounts(run);
+                let (amounts, subtract) = if post.is_return() { (amounts.reversed(), true) } else { (amounts, false) };
+                if let Some(total) = deferred.get_mut(&id) {
+                    let add = |left: Amount, right: Amount| -> Result<Amount, Code> {
+                        if left.unit() != right.unit() { return Err(Code::UnitMismatch); }
+                        Ok(match (left, right) {
+                            (Amount::Known(left), Amount::Known(right)) => Amount::Known(Quantity::new(
+                                if subtract { left.value.checked_sub(right.value) } else { left.value.checked_add(right.value) }.ok_or(Code::Overflow)?, left.unit)),
+                            _ => Amount::Unknown(left.unit()),
+                        })
+                    };
+                    *total = Amounts { outgoing: add(total.outgoing, amounts.outgoing)?, incoming: add(total.incoming, amounts.incoming)? };
+                } else { deferred.insert(id, amounts); }
             }
         }
         Ok(Self {
@@ -52,8 +58,7 @@ impl<'a> MotionHistory<'a> {
         if !written || source.posting.is_return() {
             return None;
         }
-        let mut quantity = source.posting.quantity;
-        let mut received = *source.received;
+        let mut amounts = source.amounts();
         if let Some(id) = source.posting.payment() {
             let payment = &self.run.payments[id.index()];
             if payment.first_post != Some(source.id) {
@@ -63,16 +68,15 @@ impl<'a> MotionHistory<'a> {
                 PaymentState::Returned | PaymentState::Voided => return None,
                 PaymentState::Posted => {}
                 PaymentState::Deferred { settled, .. } if settled <= Money::ZERO => return None,
-                PaymentState::Deferred { settled, .. } => {
-                    (quantity, received) = *self.deferred.get(&id)?;
-                    debug_assert_eq!(quantity.value, settled);
+                PaymentState::Deferred { .. } => {
+                    amounts = *self.deferred.get(&id)?;
                 }
             }
         }
         Some(AuthoredMotion {
             source,
-            quantity,
-            received,
+            quantity: amounts.outgoing.known()?,
+            received: amounts.incoming,
         })
     }
     pub fn iter(&self) -> impl Iterator<Item = AuthoredMotion<'a>> + '_ {

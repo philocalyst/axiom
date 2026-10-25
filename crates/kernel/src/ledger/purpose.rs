@@ -31,21 +31,27 @@ impl Window {
         self,
         book: &Book,
         run: &Run,
-        measure: crate::recognition::Measure,
+        measure: crate::recognition::Measure<Amount>,
         sign: i32,
     ) -> Result<Money, Code> {
+        if sign == 0 {
+            return Ok(Money::ZERO);
+        }
         measure
-            .recognize(
+            .recognize_with(
                 self.from,
                 self.until,
                 self.policy,
                 book.precision(book.base),
-                |quantity, day| run.convert(quantity, book.base, day),
+                |amount, day| {
+                    run.convert(amount.known().ok_or(Code::Inference)?, book.base, day)
+                        .ok_or(Code::MissingPrice)
+                },
             )?
             .checked_mul(Money::from(sign))
             .ok_or(Code::Overflow)
     }
-    fn support(self, measure: crate::recognition::Measure) -> (Day, Day) {
+    fn support(self, measure: crate::recognition::Measure<Amount>) -> (Day, Day) {
         use crate::recognition::Support;
         match if self.policy == Recognition::Cash {
             Support::On(measure.occurred)
@@ -61,7 +67,7 @@ impl Window {
         book: &Book,
         run: &Run,
         fact: crate::recognition::Fact,
-        mut read: impl FnMut(crate::recognition::Measure, i32) -> Result<(), Code>,
+        mut read: impl FnMut(crate::recognition::Measure<Amount>, i32) -> Result<(), Code>,
     ) -> Result<(), Code> {
         use crate::recognition::{Fact, Measure};
         match self.target {
@@ -81,18 +87,30 @@ impl Window {
                 if let Fact::Posted(id) = fact {
                     let post = &run.postings[id.0];
                     read(
-                        Measure::impulse(post.day, Quantity::new(post.gain, book.base)),
+                        Measure::impulse(
+                            post.day,
+                            post.gain(run).map_or(Amount::Unknown(book.base), |gain| {
+                                Amount::Known(Quantity::new(gain, book.base))
+                            }),
+                        ),
                         1,
                     )?;
                 }
             }
             Target::In(subject) | Target::Out(subject) => {
                 let measure = match fact {
-                    Fact::Posted(id) => run.postings[id.0].measure(),
+                    Fact::Posted(id) => run.postings[id.0].measure(
+                        run,
+                        if matches!(self.target, Target::In(_)) {
+                            End::Incoming
+                        } else {
+                            End::Outgoing
+                        },
+                    ),
                     Fact::Claim(id)
                         if !matches!(run.claims[id.0].source.origin, ClaimOrigin::Opening) =>
                     {
-                        run.claims[id.0].measure()
+                        run.claims[id.0].measure().map_quantity(Amount::Known)
                     }
                     _ => return Ok(()),
                 };
@@ -292,7 +310,7 @@ impl Totals {
                 active |= last > until;
                 let overlaps = first <= until && last >= window.from;
                 reading.observed |= overlaps;
-                if overlaps && measure.quantity.unit != book.base {
+                if overlaps && measure.quantity.unit() != book.base {
                     reading.latest_fx = Some(
                         reading
                             .latest_fx
@@ -596,5 +614,65 @@ mod moving_tests {
             );
             totals.commit();
         }
+    }
+}
+
+#[cfg(test)]
+mod knowledge_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_future_support_survives_clipping_sealing_and_rollback() {
+        let book = crate::compile(vec![Source::new(
+            "unknown-support.ax",
+            "base USD\naccount checking\naccount euros\n2026-01-01 EUR = 2 USD\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking ? USD -> euros 10 EUR for 2026-02\n",
+        )]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        let run = evaluate(&book, "2026-01-31".parse().unwrap());
+        assert_eq!(run.postings.len(), 1);
+        let totals = Totals::default();
+        let january = Window {
+            target: Target::Out(book.names.get("checking").unwrap()),
+            from: "2026-01-01".parse().unwrap(),
+            until: "2026-01-31".parse().unwrap(),
+            policy: Recognition::AccrualRounded,
+        };
+        assert_eq!(totals.read(&book, &run, january), Ok(Money::ZERO));
+        assert!(!totals.observed(&book, &run, january));
+        assert_eq!(totals.0.lock().unwrap().current[&january].active.len(), 1);
+        totals.seal();
+        let worker = totals.clone();
+        let february = Window {
+            from: "2026-02-01".parse().unwrap(),
+            until: "2026-02-28".parse().unwrap(),
+            ..january
+        };
+        let mark = worker.mark();
+        assert_eq!(worker.read(&book, &run, february), Err(Code::Inference));
+        assert_eq!(total(&book, &run, february), Err(Code::Inference));
+        assert!(worker.observed(&book, &run, february));
+        worker.rollback(mark);
+        assert!(worker.0.lock().unwrap().current.is_empty());
+        assert_eq!(worker.read(&book, &run, january), Ok(Money::ZERO));
+        assert_eq!(worker.read(&book, &run, february), Err(Code::Inference));
+        let incoming = Window {
+            target: Target::In(book.names.get("euros").unwrap()),
+            ..february
+        };
+        assert_eq!(worker.read(&book, &run, incoming), Ok(Money::from(20)));
+        let unrelated = Window {
+            target: Target::In(book.names.get("checking").unwrap()),
+            ..february
+        };
+        assert_eq!(worker.read(&book, &run, unrelated), Ok(Money::ZERO));
+        assert_eq!(
+            february.value(
+                &book,
+                &run,
+                crate::recognition::Measure::impulse(february.from, Amount::Unknown(book.base),),
+                0,
+            ),
+            Ok(Money::ZERO),
+        );
     }
 }

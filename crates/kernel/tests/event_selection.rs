@@ -1,6 +1,43 @@
 use axiom_kernel::{ledger::EventSelection, provenance::SourceTemplate, *};
 
 #[test]
+fn a_sparse_pending_exchange_keeps_its_canonical_operand_and_budget_unit() {
+    let book = compile(vec![Source::new(
+        "book.ax",
+        "base USD\naccount checking\naccount euros\nentity client\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client -> checking ? USD ^omitted\n2026-01-05 checking ? USD -> euros (10 EUR) ^kept\n2026-01-10 ^kept settled 10 EUR\n2026-01-11 checking = 88 USD\n",
+    )]);
+    let omitted = book.names().get("^omitted").unwrap();
+    let kept = book.names().get("^kept").unwrap();
+    let ids: Vec<_> = EventSelection::all(&book)
+        .indexed()
+        .filter(|(_, event)| !event.codes.contains(&omitted))
+        .map(|(id, _)| id)
+        .collect();
+    let run = EventSelection::from_ids(&book, &ids).evaluate("2026-01-31".parse().unwrap());
+    assert!(!run.has_errors(), "{:?}", run.diagnostics);
+    assert_eq!(run.postings.len(), 1);
+    let posting = &run.postings[0];
+    assert_eq!(
+        posting.outgoing(&run).known().unwrap().value,
+        Money::from(12)
+    );
+    assert_eq!(
+        posting.incoming(&run).known().unwrap().value,
+        Money::from(10)
+    );
+    assert_eq!(
+        run.payments[0].remaining_quantity().unwrap().unit,
+        book.names().get("EUR").unwrap()
+    );
+    let Some(SourceTemplate::Event(event)) = run.source_template(&book, posting.provenance) else {
+        panic!("settlement must retain its canonical authored exchange")
+    };
+    assert!(event.codes.contains(&kept));
+    assert!(!event.unknown.is_empty());
+    assert_eq!(event.day.to_string(), "2026-01-05");
+}
+
+#[test]
 fn excluded_facts_and_quotes_do_not_establish_a_temporal_origin() {
     let book = compile(vec![Source::new(
         "book.ax",
@@ -38,7 +75,10 @@ fn selecting_an_inferred_motion_preserves_its_original_arena_identity() {
     assert!(!run.has_errors(), "{:?}", run.diagnostics);
     assert_eq!(run.postings.len(), 1);
     let posting = &run.postings[0];
-    assert_eq!(posting.quantity.value, Money::from(40));
+    assert_eq!(
+        posting.outgoing(&run).known().unwrap().value,
+        Money::from(40)
+    );
     let Some(SourceTemplate::Event(event)) = run.source_template(&book, posting.provenance) else {
         panic!("solved source must resolve to its original event")
     };

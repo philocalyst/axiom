@@ -32,9 +32,9 @@ fn each_realized_slice_retains_its_cost_holding_period_and_rounding_quantum() {
             (
                 slice.acquired.to_string(),
                 slice.quantity.value,
-                slice.proceeds,
-                slice.basis,
-                slice.gain,
+                slice.proceeds.unwrap(),
+                slice.basis.unwrap(),
+                slice.gain.unwrap(),
             )
         })
         .collect();
@@ -79,7 +79,16 @@ fn each_realized_slice_retains_its_cost_holding_period_and_rounding_quantum() {
             "{line}"
         );
     }
-    assert_eq!(snapshot.run().postings.last().unwrap().gain, money("7"));
+    assert_eq!(
+        snapshot
+            .run()
+            .postings
+            .last()
+            .unwrap()
+            .gain(snapshot.run())
+            .unwrap(),
+        money("7")
+    );
     assert_eq!(
         snapshot
             .query(&Query {
@@ -119,9 +128,9 @@ opening 2026-01-01
     clean(&snapshot);
     assert_eq!(snapshot.run().realizations.len(), 1);
     let slice = &snapshot.run().realizations[0];
-    assert_eq!(slice.proceeds, money("40"));
-    assert_eq!(slice.basis, Money::ZERO);
-    assert_eq!(slice.gain, money("40"));
+    assert_eq!(slice.proceeds.unwrap(), money("40"));
+    assert_eq!(slice.basis.unwrap(), Money::ZERO);
+    assert_eq!(slice.gain.unwrap(), money("40"));
     assert_eq!(slice.acquired.to_string(), "2020-01-01");
     assert_eq!(slice.held_since, slice.acquired);
 }
@@ -156,11 +165,16 @@ opening 2026-01-01
         .collect();
     assert_eq!(lots.len(), 2);
     assert_eq!(
-        lots.iter().map(|&at| run.parcels.basis[at]).sum::<Money>(),
+        lots.iter()
+            .map(|&at| run.parcels.basis(at).unwrap())
+            .sum::<Money>(),
         money("30")
     );
-    assert!(lots.iter().any(|&at| run.parcels.basis[at] == money("30")
-        && run.parcels.acquired[at].to_string() == "2025-01-01"));
+    assert!(
+        lots.iter()
+            .any(|&at| run.parcels.basis(at).unwrap() == money("30")
+                && run.parcels.acquired[at].to_string() == "2025-01-01")
+    );
     assert!(run.realizations.is_empty());
 }
 

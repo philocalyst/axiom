@@ -254,7 +254,10 @@ fn equal_amount_postings_with_one_anchor_have_distinct_typed_history_origins() {
     );
     let run = s.run();
     assert_eq!(run.postings[1].anchor, run.postings[2].anchor);
-    assert_eq!(run.postings[1].quantity, run.postings[2].quantity);
+    assert_eq!(
+        run.postings[1].known_amount(),
+        run.postings[2].known_amount()
+    );
     let checking = s.book().names().get("checking").unwrap();
     let origins: Vec<_> = run
         .histories

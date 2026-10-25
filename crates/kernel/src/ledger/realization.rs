@@ -6,27 +6,31 @@ impl Fold<'_> {
         &mut self,
         event: &Event,
         quantity: Quantity,
-        proceeds: Money,
+        proceeds: Option<Money>,
         takes: &[Take],
         movement: &mut Movement,
     ) -> Result<(), Fault> {
         let mut shares = Shares::new(
-            proceeds,
+            proceeds.unwrap_or(Money::ZERO),
             quantity.value,
             self.book.precision(self.book.base),
         )?;
         for take in takes {
-            let proceeds = shares.take(take.quantity)?;
+            let allocated = shares.take(take.quantity)?;
+            let proceeds = proceeds.map(|_| allocated);
             if take.plain {
                 continue;
             }
+            let basis = take.status.basis_known().then_some(take.basis);
             let gain = proceeds
-                .checked_sub(take.basis)
-                .ok_or_else(Fault::overflow)?;
+                .zip(basis)
+                .map(|(proceeds, basis)| proceeds.checked_sub(basis).ok_or_else(Fault::overflow))
+                .transpose()?;
             movement.gain = movement
                 .gain
-                .checked_add(gain)
-                .ok_or_else(Fault::overflow)?;
+                .zip(gain)
+                .map(|(total, gain)| total.checked_add(gain).ok_or_else(Fault::overflow))
+                .transpose()?;
             let mut hash = blake3::Hasher::new();
             hash.update(&event.anchor.0);
             hash.update(&take.origin.0);
@@ -40,7 +44,7 @@ impl Fold<'_> {
                 from: event.from,
                 to: event.to,
                 quantity: Quantity::new(take.quantity, quantity.unit),
-                basis: take.basis,
+                basis,
                 proceeds,
                 gain,
                 acquired: take.acquired,

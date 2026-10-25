@@ -111,7 +111,7 @@ fn via_chooses_one_custody_account_and_internal_transfers_keep_the_tie() {
         })
         .unwrap();
     assert_eq!(s.run().parcels.acquired[at], "2026-01-02".parse().unwrap());
-    assert_eq!(s.run().parcels.basis[at], Money::from(150));
+    assert_eq!(s.run().parcels.basis(at).unwrap(), Money::from(150));
 }
 #[test]
 fn returned_envelope_source_restores_physical_cash_as_untied_money() {
@@ -256,7 +256,7 @@ fn envelope_shortfalls_are_plain_custody_debt_and_receipts_retire_them() {
                         .label()
                         == savings
                 })
-                .map(|at| run.parcels.basis[at])
+                .map(|at| run.parcels.basis(at).unwrap())
                 .sum();
             assert_eq!(basis, Money::from(expected));
         }
@@ -382,7 +382,7 @@ fn known_prefix_all_uses_the_existing_inventory_fold_during_inference() {
             .find(|p| s.book().text(p.from.label()) == "savings"
                 && p.day == "2026-01-04".parse().unwrap())
             .unwrap()
-            .quantity
+            .known_amount()
             .value,
         Money::from(300)
     );
@@ -483,7 +483,7 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                             s.run().positions[lot.position as usize].key.place.label() == account
                         })
                         .fold((cash, cash), |(q, b), lot| {
-                            (q + lot.quantity, b + lot.basis)
+                            (q + lot.quantity, b + lot.basis().unwrap())
                         });
                     assert_eq!(quantity, s.run().balance(account, s.book().base(), s.at()));
                     assert_eq!(basis, quantity);
@@ -498,7 +498,7 @@ fn ordinary_overdraft_receipts_and_all_are_independent_of_unused_custody_names()
                             s.book().text(p.key.place.label()).to_owned(),
                             s.book().text(s.run().parcels.tie[i]).to_owned(),
                             s.run().parcels.quantity[i],
-                            s.run().parcels.basis[i],
+                            s.run().parcels.basis(i).unwrap(),
                             s.run().parcels.acquired[i],
                         )
                     })

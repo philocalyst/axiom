@@ -25,7 +25,13 @@ fn inventory(s: &Snapshot, position: usize, basis: bool) -> Money {
         + s.run()
             .lots()
             .filter(|lot| lot.position as usize == position)
-            .map(|lot| if basis { lot.basis } else { lot.quantity })
+            .map(|lot| {
+                if basis {
+                    lot.basis().unwrap()
+                } else {
+                    lot.quantity
+                }
+            })
             .sum::<Money>()
 }
 fn clean(s: &Snapshot) {
@@ -74,8 +80,8 @@ fn lot_transfer_keeps_cost_and_acquisition_and_fifo_sale_is_exact() {
     assert_eq!(balance(&s, "broker", "ABC"), money("5"));
     assert_eq!(balance(&s, "other", "ABC"), Money::ZERO);
     let sale = s.run().postings.last().unwrap();
-    assert_eq!(sale.basis, money("2000"));
-    assert_eq!(sale.gain, money("2500"));
+    assert_eq!(sale.basis(s.run()).unwrap(), money("2000"));
+    assert_eq!(sale.gain(s.run()).unwrap(), money("2500"));
     let live: Vec<_> = s
         .run()
         .parcels
@@ -139,7 +145,7 @@ fn a_price_applies_for_its_whole_valid_day_and_not_before() {
     );
     clean(&s);
     assert_eq!(balance(&s, "checking", "EUR"), money("100"));
-    assert_eq!(s.run().postings[0].basis, money("110"));
+    assert_eq!(s.run().postings[0].basis(s.run()).unwrap(), money("110"));
     let before = snapshot(
         "account checking : bank\n2026-01-01 checking <- client 100 EUR\n2026-01-02 EUR = 1.10 USD\n",
     );
@@ -506,7 +512,7 @@ fn explicitly_paired_exchange_preserves_both_quantities() {
         s.run()
             .parcels
             .live()
-            .map(|i| s.run().parcels.basis[i])
+            .map(|i| s.run().parcels.basis(i).unwrap())
             .sum::<Money>(),
         money("100")
     );
@@ -531,7 +537,7 @@ fn hifo_uses_exact_cost_ranking_and_prorata_conserves_small_quanta() {
                 .key
                 .unit
                 == s.book().names().get("ABC").unwrap())
-            .map(|i| s.run().parcels.basis[i])
+            .map(|i| s.run().parcels.basis(i).unwrap())
             .sum::<Money>(),
         money("300")
     );
@@ -539,7 +545,15 @@ fn hifo_uses_exact_cost_ranking_and_prorata_conserves_small_quanta() {
         "account broker : brokerage\n  select hifo\ncommodity ABC\nopening 2026-01-01\n  broker 300 USD\n2026-01-02 broker <- 1 ABC @ 100 USD\n2026-01-03 broker <- 1 ABC @ 200 USD\n2026-01-04 broker -> 1 ABC @ 300 USD\n",
     );
     clean(&hifo);
-    assert_eq!(hifo.run().postings.last().unwrap().gain, money("100"));
+    assert_eq!(
+        hifo.run()
+            .postings
+            .last()
+            .unwrap()
+            .gain(hifo.run())
+            .unwrap(),
+        money("100")
+    );
 }
 
 #[test]
@@ -549,8 +563,8 @@ fn openings_preserve_basis_and_do_not_trigger_income_laws() {
     );
     clean(&s);
     assert_eq!(s.run().postings.len(), 1);
-    assert_eq!(s.run().postings[0].basis, money("50"));
-    assert_eq!(s.run().postings[0].gain, money("30"));
+    assert_eq!(s.run().postings[0].basis(s.run()).unwrap(), money("50"));
+    assert_eq!(s.run().postings[0].gain(s.run()).unwrap(), money("30"));
     let opening = Snapshot::new(s.book().sources().to_vec(), day("2026-01-01"));
     assert!(opening.run().tallies.is_empty());
     assert!(

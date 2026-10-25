@@ -302,3 +302,37 @@ fn uncoded_occurrence_hashes_keep_original_input_order_after_native_matching() {
     let again = preview(&after, rows);
     assert_eq!((again.added, again.duplicates), (0, 2));
 }
+
+#[test]
+fn a_partial_motions_known_side_requires_reconciliation_instead_of_a_duplicate_payment() {
+    for (source, amount, unit, account) in [
+        (
+            "2026-01-05 checking 12 USD -> savings ? EUR\n",
+            "-12",
+            "USD",
+            "checking",
+        ),
+        (
+            "2026-01-05 checking ? USD -> savings 10 EUR\n",
+            "10",
+            "EUR",
+            "savings",
+        ),
+    ] {
+        let snapshot = book(source);
+        let error = import_statement(
+            &snapshot,
+            &input(&format!(
+                "2026-01-05,{amount},known,false,observed,{unit},{account},client\n"
+            )),
+            "observed",
+            None,
+        )
+        .err()
+        .expect("a known partial side is not another payment");
+        assert!(
+            format!("{error:#}").contains("reconcile it explicitly"),
+            "{error:#}"
+        );
+    }
+}

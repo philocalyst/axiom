@@ -413,12 +413,22 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     .filter(|pending| {
                         book.custody(pending.event().from).ok() == Some(p.key.place.label())
                             && !pending.voided()
-                            && pending
-                                .event()
-                                .quantity
-                                .is_some_and(|q| q.unit == p.key.unit)
+                            && pending.remaining() > Money::ZERO
                     })
-                    .try_fold(Money::ZERO, |sum, p| sum.checked_add(p.remaining()));
+                    .try_fold(Money::ZERO, |sum, payment| {
+                        let amount = payment.pending_outgoing(|unit| book.precision(unit))?;
+                        if amount.unit() != p.key.unit {
+                            return Ok(sum);
+                        }
+                        let quantity = amount.known().ok_or(Code::Inference)?;
+                        sum.checked_add(quantity.value).ok_or(Code::Overflow)
+                    });
+                let reserve_unavailable = pending.is_err();
+                if let Err(code) = pending {
+                    table
+                        .diagnostics
+                        .push(report_error(code, Location::default()));
+                }
                 let project = |value| {
                     scope
                         .quantity(p.key.place.label(), Quantity::new(value, p.key.unit))
@@ -426,7 +436,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 };
                 let balance = project(p.balance).ok();
                 let tied = tied.and_then(|value| project(value).ok());
-                let pending = pending.and_then(|value| project(value).ok());
+                let pending = pending.ok().and_then(|value| project(value).ok());
                 let available =
                     balance
                         .zip(tied)
@@ -434,7 +444,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         .and_then(|((balance, tied), pending)| {
                             balance.checked_sub(tied)?.checked_sub(pending)
                         });
-                if available.is_none() {
+                if available.is_none() && !reserve_unavailable {
                     table
                         .diagnostics
                         .push(report_error(Code::Overflow, Location::default()));
@@ -472,17 +482,20 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 if !matches(part.asset) || !belongs(part.asset) {
                     continue;
                 }
-                let Some([cost, basis]) = table.project(
-                    scope,
-                    part.asset,
-                    [
-                        Quantity::new(part.cost, book.base),
-                        Quantity::new(part.basis, book.base),
-                    ],
-                    part.location,
-                ) else {
-                    continue;
+                let mut project = |value: Option<Money>| {
+                    value.and_then(|value| {
+                        table
+                            .project(
+                                scope,
+                                part.asset,
+                                [Quantity::new(value, book.base)],
+                                part.location,
+                            )
+                            .map(|[quantity]| quantity)
+                    })
                 };
+                let cost = project(part.cost);
+                let basis = project(part.basis);
                 table.push(
                     [
                         text(book, part.asset),
@@ -493,8 +506,8 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         .into(),
                         date(part.recorded),
                         date(part.acquired),
-                        amount(book, cost),
-                        amount(book, basis),
+                        cost.map_or(Cell::Empty, |cost| amount(book, cost)),
+                        basis.map_or(Cell::Empty, |basis| amount(book, basis)),
                     ],
                     Some(part.source),
                     Some(part.location),
@@ -525,9 +538,9 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         text(book, slice.from),
                         amount(book, slice.quantity),
                         date(slice.acquired),
-                        base(slice.basis),
-                        base(slice.proceeds),
-                        base(slice.gain),
+                        slice.basis.map_or(Cell::Empty, base),
+                        slice.proceeds.map_or(Cell::Empty, base),
+                        slice.gain.map_or(Cell::Empty, base),
                     ],
                     Some(slice.anchor),
                     Some(slice.location),
@@ -972,7 +985,8 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         .as_deref()
                         .is_some_and(|t| p.anchor.to_string() == t)
                 {
-                    let Some([quantity]) = table.project(scope, title, [p.quantity], p.location)
+                    let Some([quantity]) =
+                        table.project(scope, title, [p.known_amount()], p.location)
                     else {
                         continue;
                     };
@@ -1278,8 +1292,9 @@ fn lots<'a, P: Projection>(
             .then_with(|| parcels.held_since[a].cmp(&parcels.held_since[b]))
             .then_with(|| {
                 parcels.metadata[a]
-                    .wash_matched
-                    .cmp(&parcels.metadata[b].wash_matched)
+                    .status
+                    .wash_matched()
+                    .cmp(&parcels.metadata[b].status.wash_matched())
             })
             .then_with(|| {
                 let (qa, ba) = (parcels.quantity[a], parcels.basis[a]);
@@ -1305,21 +1320,11 @@ fn lots<'a, P: Projection>(
         if !matches(p.key.place.label()) || !projection.owns(p.key.place.title()) {
             continue;
         }
-        let amounts = projection
-            .quantity(
-                p.key.place.title(),
-                Quantity::new(parcels.quantity[i], p.key.unit),
-            )
-            .and_then(|quantity| {
-                projection
-                    .quantity(
-                        p.key.place.label(),
-                        Quantity::new(parcels.basis[i], book.base),
-                    )
-                    .map(|basis| (quantity, basis))
-            });
-        let (quantity, basis) = match amounts {
-            Ok(values) => values,
+        let quantity = match projection.quantity(
+            p.key.place.title(),
+            Quantity::new(parcels.quantity[i], p.key.unit),
+        ) {
+            Ok(quantity) => quantity,
             Err(code) => {
                 table
                     .diagnostics
@@ -1327,14 +1332,27 @@ fn lots<'a, P: Projection>(
                 continue;
             }
         };
-        if quantity.value.is_zero() && basis.value.is_zero() {
+        let basis = parcels
+            .basis(i)
+            .map(|basis| projection.quantity(p.key.place.label(), Quantity::new(basis, book.base)))
+            .transpose();
+        let basis = match basis {
+            Ok(basis) => basis,
+            Err(code) => {
+                table
+                    .diagnostics
+                    .push(report_error(code, Location::default()));
+                None
+            }
+        };
+        if quantity.value.is_zero() && basis.is_none_or(|basis| basis.value.is_zero()) {
             continue;
         }
         table.push(
             [
                 text(book, p.key.place.label()),
                 amount(book, quantity),
-                amount(book, basis),
+                basis.map_or(Cell::Empty, |basis| amount(book, basis)),
                 date(parcels.acquired[i]),
                 text(book, parcels.tie[i]),
             ],
@@ -1373,7 +1391,7 @@ fn register<'a, P: Projection>(
         c.step.day >= range.0
             && c.step.day <= range.1
             && (c.step.value != c.before
-                || matches!(c.step.origin, HistoryOrigin::Posting(index) if run.postings[index].quantity.value.is_zero()))
+                || matches!(c.step.origin, HistoryOrigin::Posting(index) if run.postings[index].known_amount().value.is_zero()))
             && positions[i].selected
             && projection.owns(run.positions[i].key.place.title())
     };
@@ -1484,7 +1502,7 @@ fn register<'a, P: Projection>(
                 p.from == key.place
                     || p.attribution.object == key.place.label() && delta < Money::ZERO
             })
-            .map_or(Money::ZERO, |p| p.gain);
+            .map_or(Some(Money::ZERO), |p| p.gain(run));
         let (delta, balance) = if positions[index].debt {
             (-delta, -balance)
         } else {
@@ -1499,7 +1517,9 @@ fn register<'a, P: Projection>(
                 amount(book, Quantity::new(balance, key.unit)),
                 text(book, key.place.label()),
                 text(book, purpose),
-                amount(book, Quantity::new(gain, book.base)),
+                gain.map_or(Cell::Empty, |gain| {
+                    amount(book, Quantity::new(gain, book.base))
+                }),
                 text(book, note),
             ],
             Some(anchor),
