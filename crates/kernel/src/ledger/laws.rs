@@ -1592,19 +1592,29 @@ impl Fold<'_> {
 
 // A program borrows its source event and optional law invocation. Journal
 // operands read that same environment before any movement changes the ledger.
-pub(crate) fn read_budget(
-    book: &Book,
-    run: &Run,
-    index: u32,
-    owner: Sym,
-    day: Day,
-) -> Result<expr::Comparison, Code> {
-    let budget = &book.budgets[index as usize];
-    let event = Event::at(day, owner, Action::Keep, budget.location, budget.anchor);
-    Context::at(book, run, None, &event)
-        .origin(run.observation_start(book))
-        .budget_read(index, owner, run.observation_start(book), day)
-        .map_err(|error| error.code)
+pub(crate) struct BudgetReader<'a> {
+    pub book: &'a Book,
+    pub run: &'a Run,
+    totals: purpose::Totals,
+}
+impl<'a> BudgetReader<'a> {
+    pub fn new(book: &'a Book, run: &'a Run) -> Self {
+        Self {
+            book,
+            run,
+            totals: purpose::Totals::default(),
+        }
+    }
+    pub fn read(&self, index: u32, owner: Sym, day: Day) -> Result<expr::Comparison, Code> {
+        let budget = &self.book.budgets[index as usize];
+        let event = Event::at(day, owner, Action::Keep, budget.location, budget.anchor);
+        let result = Context::at(self.book, self.run, Some(&self.totals), &event)
+            .origin(self.run.observation_start(self.book))
+            .budget_read(index, owner, self.run.observation_start(self.book), day)
+            .map_err(|error| error.code);
+        self.totals.commit();
+        result
+    }
 }
 
 struct BudgetError {
@@ -1779,11 +1789,42 @@ impl<'a> Context<'a> {
     ) -> Result<expr::Comparison, BudgetError> {
         let budget = &self.book.budgets[index as usize];
         let mut cause = None;
+        let plan = budget
+            .recurrence
+            .filter(|_| budget.at(day).is_some_and(|terms| terms.carries));
+        let key = plan.map(|_| {
+            (
+                index,
+                owner,
+                budget
+                    .carry_start(begins, day)
+                    .unwrap_or_else(|| budget.segment(begins, day).unwrap().0),
+            )
+        });
+        let mut cursor = key.and_then(|key| {
+            self.totals
+                .map(|totals| totals.carry(self.book, self.run, key, day))
+        });
+        let prefix = cursor.as_ref().map(|cursor| (cursor.cursor, cursor.sum));
+        let mut complete = |end, sum| {
+            if let (Some(totals), Some(key), Some(plan), Some(cursor)) =
+                (self.totals, key, plan, cursor.as_mut())
+            {
+                totals.carry_complete(key, cursor, end, sum, plan);
+            }
+        };
         let result = budget.read(
             self.book,
             self.run,
-            begins,
-            day,
+            crate::budget::Reading {
+                begins,
+                day,
+                carry: prefix.map(|(cursor, sum)| crate::budget::Carry {
+                    cursor,
+                    sum,
+                    complete: &mut complete,
+                }),
+            },
             |purpose, from, until| {
                 self.purpose_total(
                     owner,
@@ -1794,6 +1835,10 @@ impl<'a> Context<'a> {
                 )
             },
             |id, on| {
+                #[cfg(test)]
+                if let Some(totals) = self.totals {
+                    totals.note_evaluation();
+                }
                 let context = Self {
                     read: Some(BudgetFrame {
                         day: on,
@@ -1805,6 +1850,7 @@ impl<'a> Context<'a> {
                     frame: None,
                     locals: &[],
                     captured: None,
+                    historical_owner: None,
                     asset_part: None,
                     depth: std::cell::Cell::new(0),
                     ..*self
@@ -1819,7 +1865,9 @@ impl<'a> Context<'a> {
                         let code = match &error {
                             expr::Error::Arithmetic | expr::Error::ScalarCapacity => Code::Overflow,
                             expr::Error::Unknown(_) => Code::UnknownName,
-                            expr::Error::Unavailable(_) => Code::WrongKind,
+                            expr::Error::Unavailable(_) | expr::Error::ExpectedKind => {
+                                Code::WrongKind
+                            }
                             expr::Error::UnknownAmount(_) => Code::Inference,
                             _ => Code::InvalidAmount,
                         };
@@ -3540,6 +3588,325 @@ mod kind_argument_tests {
         assert_eq!(
             context.total(&[prefix[0], prefix[1], Value::Zero]),
             context.total(&prefix)
+        );
+    }
+}
+
+#[cfg(test)]
+mod budget_carry_tests {
+    use super::*;
+
+    #[test]
+    fn closed_kind_allowances_keep_unknown_support_beyond_a_cached_month() {
+        for (direction, february) in [
+            ("out", Err(Code::Inference)),
+            ("in", Ok((Money::ZERO, Money::from(202)))),
+        ] {
+            let book = book(&format!(
+                "base USD\naccount checking : bank\naccount euros : bank\npurpose planned : spending\nbudget planned (100 USD + 10% of total({direction}, month, bank)) monthly carries\n2026-01-01 EUR = 2 USD\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking ? USD -> euros 10 EUR for 2026-02\n"
+            ));
+            assert!(book.budgets[0].recurrence.is_some());
+            let slow_book = ordered(&book);
+            let totals = purpose::Totals::default();
+            let owner = book.names.get("me").unwrap();
+            for (date, expected) in [
+                ("2026-01-31", Ok((Money::ZERO, Money::from(100)))),
+                ("2026-02-28", february),
+                ("2026-01-31", Ok((Money::ZERO, Money::from(100)))),
+            ] {
+                let on = day(date);
+                let run = crate::evaluate(&book, on);
+                let actual = read(&book, &run, &totals, owner, on);
+                assert_eq!(actual, expected, "{direction} on {date}");
+                assert_eq!(
+                    actual,
+                    read(&slow_book, &run, &purpose::Totals::default(), owner, on)
+                );
+                totals.commit();
+            }
+        }
+    }
+
+    fn day(text: &str) -> Day {
+        text.parse().unwrap()
+    }
+    fn book(source: &str) -> Book {
+        let book = crate::compile(vec![Source::new("carry.ax", source)]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        book
+    }
+    fn read(
+        book: &Book,
+        run: &Run,
+        totals: &purpose::Totals,
+        owner: Sym,
+        on: Day,
+    ) -> Result<(Money, Money), Code> {
+        let budget = &book.budgets[0];
+        let event = Event::at(on, owner, Action::Keep, budget.location, budget.anchor);
+        Context::at(book, run, Some(totals), &event)
+            .budget_read(0, owner, run.observation_start(book), on)
+            .map(|read| (read.counted.value, read.limit.value))
+            .map_err(|error| error.code)
+    }
+    fn ordered(book: &Book) -> Book {
+        let mut book = book.clone();
+        for budget in &mut book.budgets {
+            budget.recurrence = None;
+        }
+        book
+    }
+
+    #[test]
+    fn budget_carry_closure_keeps_unbounded_live_and_cyclic_dependencies_ordered() {
+        for (allowance, parameters, closed) in [
+            ("100 USD", "", true),
+            ("10% of #earnings", "", true),
+            ("(10% of total(in, month))", "", true),
+            ("(10% of total(in, year))", "", true),
+            (
+                "(quota[year])",
+                "param quota\n  2026 (10% of total(in, month))\n",
+                true,
+            ),
+            (
+                "(quota[year])",
+                "param quota\n  2026 (quota[year])\n",
+                false,
+            ),
+            ("(10% of total(in, ever))", "", false),
+            ("(tally(observed))", "", false),
+            ("(self.balance)", "", false),
+            ("(open(^invoice))", "", false),
+            ("(peak(1 USD, month))", "", false),
+        ] {
+            let source = format!(
+                "base USD\npurpose planned : spending\npurpose earnings : income\n{parameters}budget planned {allowance} monthly carries\naccount checking\n2026-01-01 checking <- employer 100 USD\n"
+            );
+            let book = book(&source);
+            assert_eq!(
+                book.budgets[0].recurrence.is_some(),
+                closed,
+                "{allowance}, {parameters}"
+            );
+        }
+    }
+
+    #[test]
+    fn budget_carry_recurrence_borrows_historical_prefixes_and_captures_each_owner() {
+        let mut source = "base USD\nentity me : person\nentity jordan : person\naccount checking\naccount joint\n  owner jordan\npurpose planned : spending\nparam quota\n  2024 50 USD\n  2025 100 USD\n  2026 150 USD\nbudget planned (quota[year] + 10% of total(in, month)) monthly carries\n".to_owned();
+        let first = day("2024-01-01");
+        for month in 0..36 {
+            let on = first.add_months(month).unwrap();
+            source.push_str(&format!(
+                "{on} checking <- employer 1000 USD\n{on} joint <- employer 500 USD\n{} checking -> merchant 50 USD #planned\n{} joint -> merchant 25 USD #planned\n",
+                on.add_days(2).unwrap(), on.add_days(2).unwrap(),
+            ));
+        }
+        let book = book(&source);
+        assert!(book.budgets[0].recurrence.is_some());
+        let ordered = ordered(&book);
+        let run = crate::evaluate(&book, day("2026-12-31"));
+        assert!(!run.has_errors(), "{:?}", run.diagnostics);
+        let fast = purpose::Totals::default();
+        let slow = purpose::Totals::default();
+        for month in 0..36 {
+            let first = first.add_months(month).unwrap();
+            let last = first.add_months(1).unwrap().add_days(-1).unwrap();
+            for on in [first.add_days(5).unwrap(), last] {
+                for name in ["me", "jordan"] {
+                    let owner = book.names.get(name).unwrap();
+                    assert_eq!(
+                        read(&book, &run, &fast, owner, on),
+                        read(&ordered, &run, &slow, owner, on)
+                    );
+                }
+                fast.commit();
+                slow.commit();
+            }
+        }
+        let me = book.names.get("me").unwrap();
+        let jordan = book.names.get("jordan").unwrap();
+        assert_eq!(
+            read(&book, &run, &fast, me, day("2026-12-31")),
+            Ok((Money::from(1800), Money::from(7200)))
+        );
+        assert_eq!(
+            read(&book, &run, &fast, jordan, day("2026-12-31")),
+            Ok((Money::from(900), Money::from(5400)))
+        );
+        for on in [
+            day("2024-02-15"),
+            day("2025-01-31"),
+            day("2024-01-05"),
+            day("2026-12-31"),
+        ] {
+            assert_eq!(
+                read(&book, &run, &fast, me, on),
+                read(&ordered, &run, &slow, me, on)
+            );
+        }
+        eprintln!(
+            "carry-work owners=2 months=36 fast_evaluations={} ordered_evaluations={}",
+            fast.evaluations(),
+            slow.evaluations()
+        );
+        assert!(fast.evaluations() * 8 < slow.evaluations());
+    }
+
+    #[test]
+    fn budget_carry_dependency_reach_revisits_years_and_late_covered_income() {
+        for (window, expected) in [("month", [10, 30, 70]), ("year", [10, 60, 210])] {
+            let source = format!(
+                "base USD\naccount checking\npurpose planned : spending\nbudget planned (10% of total(in, {window})) monthly carries\n2026-01-01 checking <- employer 100 USD\n2026-01-02 checking -> merchant 1 USD #planned\n2026-02-01 checking <- employer 200 USD\n2026-02-02 checking -> merchant 1 USD #planned\n2026-03-10 checking <- employer 400 USD for 2026-01\n"
+            );
+            let book = book(&source);
+            let ordered = ordered(&book);
+            let owner = book.names.get("me").unwrap();
+            let fast = purpose::Totals::default();
+            for (date, allowance) in ["2026-01-31", "2026-02-28", "2026-03-31"]
+                .into_iter()
+                .zip(expected)
+            {
+                let on = day(date);
+                let run = crate::evaluate(&book, on);
+                let actual = read(&book, &run, &fast, owner, on);
+                assert_eq!(
+                    actual,
+                    read(&ordered, &run, &purpose::Totals::default(), owner, on)
+                );
+                assert_eq!(
+                    actual.unwrap().1,
+                    Money::from(allowance),
+                    "{window} on {date}"
+                );
+                fast.commit();
+            }
+            let run = crate::evaluate(&book, day("2026-03-31"));
+            assert_eq!(
+                read(&book, &run, &fast, owner, day("2026-01-31")),
+                read(
+                    &ordered,
+                    &run,
+                    &purpose::Totals::default(),
+                    owner,
+                    day("2026-01-31")
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn budget_carry_foreign_allowance_rewinds_with_quotes_and_sealed_branches() {
+        let book = book(
+            "base USD\naccount checking\npurpose planned : spending\nbudget planned 100 EUR monthly carries\n2026-01-01 EUR = 1 USD\n2026-01-01 checking <- employer 1000 USD\n2026-01-02 checking -> merchant 1 USD #planned\n2026-02-02 checking -> merchant 1 USD #planned\n",
+        );
+        let mut run = crate::evaluate(&book, day("2026-02-28"));
+        let owner = book.names.get("me").unwrap();
+        let totals = purpose::Totals::default();
+        assert_eq!(
+            read(&book, &run, &totals, owner, day("2026-02-28")),
+            Ok((Money::from(2), Money::from(200)))
+        );
+        totals.seal();
+        let worker = totals.clone();
+        let rates = run.rates.clone();
+        let eur = book.names.get("EUR").unwrap();
+        for _ in 0..12 {
+            let mark = worker.mark();
+            run.rates.insert(
+                (eur, book.base),
+                vec![(day("2026-01-01"), Money::from(2), Anchor::default())],
+            );
+            worker.invalidate(day("2026-01-01"));
+            assert_eq!(
+                read(&book, &run, &worker, owner, day("2026-02-28")),
+                Ok((Money::from(2), Money::from(400)))
+            );
+            worker.rollback(mark);
+            run.rates = rates.clone();
+            assert_eq!(
+                read(&book, &run, &worker, owner, day("2026-02-28")),
+                Ok((Money::from(2), Money::from(200)))
+            );
+            assert_eq!(
+                read(&book, &run, &totals, owner, day("2026-02-28")),
+                Ok((Money::from(2), Money::from(200)))
+            );
+        }
+    }
+
+    #[test]
+    fn budget_carry_parameter_rows_keep_the_allowance_source_scope() {
+        let book = crate::compile(vec![
+            Source::new(
+                "book.ax",
+                "use a\nbase USD\nparam quota\n  2026 15 USD\naccount checking\n2026-01-01 checking <- employer 1000 USD\n2026-01-02 checking -> merchant 1 USD #planned\n",
+            ),
+            Source::new(
+                "systems/a.ax",
+                "system a\nparam quota\n  2026 100 USD\npurpose planned : spending\nbudget planned (quota[year]) monthly carries\n",
+            ),
+        ]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        assert!(book.budgets[0].recurrence.is_some());
+        let run = crate::evaluate(&book, day("2026-02-28"));
+        let owner = book.names.get("me").unwrap();
+        let totals = purpose::Totals::default();
+        assert_eq!(
+            read(&book, &run, &totals, owner, day("2026-01-31")),
+            Ok((Money::from(1), Money::from(100)))
+        );
+        assert_eq!(
+            read(&book, &run, &totals, owner, day("2026-02-28")),
+            Ok((Money::from(1), Money::from(200)))
+        );
+    }
+
+    #[test]
+    fn budget_carry_can_reuse_the_last_calendar_segment() {
+        let book = book(
+            "base USD\naccount checking\npurpose planned : spending\nbudget planned 100 USD yearly carries\n9999-01-01 checking <- employer 1000 USD\n9999-01-02 checking -> merchant 1 USD #planned\n",
+        );
+        let run = crate::evaluate(&book, day("9999-01-02"));
+        let owner = book.names.get("me").unwrap();
+        let totals = purpose::Totals::default();
+        for _ in 0..3 {
+            assert_eq!(
+                read(&book, &run, &totals, owner, Day::MAX),
+                Ok((Money::from(1), Money::from(100)))
+            );
+        }
+    }
+
+    #[test]
+    fn budget_carry_prefix_preserves_ordered_overflow() {
+        let book = book(&format!(
+            "base USD\naccount checking\npurpose planned : spending\nbudget planned {} USD monthly carries\n2026-01-01 checking <- employer 100 USD\n",
+            Money::MAX
+        ));
+        let run = crate::evaluate(&book, day("2026-02-28"));
+        let owner = book.names.get("me").unwrap();
+        let totals = purpose::Totals::default();
+        assert_eq!(
+            read(&book, &run, &totals, owner, day("2026-01-31"))
+                .unwrap()
+                .1,
+            Money::MAX
+        );
+        assert_eq!(
+            read(&book, &run, &totals, owner, day("2026-02-28")),
+            Err(Code::Overflow)
+        );
+        assert_eq!(
+            read(
+                &ordered(&book),
+                &run,
+                &purpose::Totals::default(),
+                owner,
+                day("2026-02-28")
+            ),
+            Err(Code::Overflow)
         );
     }
 }

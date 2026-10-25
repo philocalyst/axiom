@@ -159,6 +159,15 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
     c.finish_terms();
+    let plans: Vec<_> = c
+        .book
+        .budgets
+        .iter()
+        .map(|budget| crate::budget::Plan::compile(&c.book, budget))
+        .collect();
+    for (budget, plan) in c.book.budgets.iter_mut().zip(plans) {
+        budget.recurrence = plan;
+    }
     let mut linked: Vec<_> = c.linked_expressions.iter().copied().collect();
     linked.sort_unstable_by(|a, b| c.book.expression_text(*a).cmp(c.book.expression_text(*b)));
     crate::governance::order::sort(&mut c.book, &linked);
@@ -3612,6 +3621,7 @@ impl Compiler<'_> {
             }
             let index = self.book.budgets.len() as u32;
             self.book.budgets.push(Budget {
+                recurrence: None,
                 purpose,
                 starts,
                 terms: crate::temporal::Temporal::compile(layers).unwrap(),

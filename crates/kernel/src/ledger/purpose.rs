@@ -2,7 +2,7 @@
 //! a projection and cursors; the ledger remains the authority for every amount.
 use super::*;
 use crate::recognition::{Cursor as Through, Pieces, Recognition};
-use std::sync::Mutex;
+use std::{collections::BTreeSet, sync::Mutex};
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) enum Target {
@@ -212,7 +212,79 @@ impl Reading {
 struct Cache {
     prefix: Option<Arc<BTreeMap<Window, Reading>>>,
     current: BTreeMap<Window, Reading>,
-    undo: Vec<(Window, Option<Reading>)>,
+    carries: BTreeMap<CarryKey, CarryState>,
+    carry_prefix: Option<Arc<BTreeMap<CarryKey, CarryState>>>,
+    carry_rows: BTreeMap<(CarryKey, Day), CarryRow>,
+    carry_rows_prefix: Option<Arc<BTreeMap<(CarryKey, Day), CarryRow>>>,
+    #[cfg(test)]
+    evaluations: usize,
+    undo: Vec<Change>,
+    previous_readings: Vec<Reading>,
+}
+#[derive(Clone)]
+enum Change {
+    Window(Window, bool),
+    Carry(CarryKey, Option<CarryState>),
+    CarryRow((CarryKey, Day), Option<CarryRow>),
+}
+pub(super) type CarryKey = (u32, Sym, Day);
+#[derive(Clone, Copy, Default)]
+struct CarryState {
+    through: Through,
+    last: Option<Day>,
+}
+#[derive(Clone, Copy)]
+struct CarryRow {
+    sum: Money,
+    reach: Option<Day>,
+    fx: Option<Day>,
+}
+pub(super) struct CarryCursor {
+    pub cursor: Option<Day>,
+    pub sum: Money,
+    last: Option<Day>,
+}
+impl Cache {
+    fn carry_before(&self, key: CarryKey, day: Day) -> Option<(Day, CarryRow)> {
+        let range = (key, Day::MIN)..=(key, day);
+        let current = self.carry_rows.range(range.clone()).next_back();
+        let prefix = self
+            .carry_rows_prefix
+            .as_deref()
+            .and_then(|rows| rows.range(range).next_back());
+        prefix
+            .into_iter()
+            .chain(current)
+            .max_by_key(|((_, end), _)| *end)
+            .map(|((_, end), row)| (*end, *row))
+    }
+    fn save_window(&mut self, key: Window, previous: Option<Reading>) {
+        let present = previous.is_some();
+        self.previous_readings.extend(previous);
+        self.undo.push(Change::Window(key, present));
+    }
+    fn carry_row(&self, key: CarryKey, end: Day) -> CarryRow {
+        *self
+            .carry_rows
+            .get(&(key, end))
+            .or_else(|| {
+                self.carry_rows_prefix
+                    .as_deref()
+                    .and_then(|rows| rows.get(&(key, end)))
+            })
+            .expect("carry frontier has a cumulative cell")
+    }
+    fn carry(&self, key: CarryKey) -> CarryState {
+        self.carries
+            .get(&key)
+            .or_else(|| self.carry_prefix.as_deref().and_then(|rows| rows.get(&key)))
+            .copied()
+            .unwrap_or_default()
+    }
+    fn save_carry(&mut self, key: CarryKey, state: CarryState) {
+        let previous = self.carries.insert(key, state);
+        self.undo.push(Change::Carry(key, previous));
+    }
 }
 #[derive(Default)]
 pub(super) struct Totals(Mutex<Cache>);
@@ -222,20 +294,48 @@ impl Clone for Totals {
     }
 }
 impl Totals {
+    #[cfg(test)]
+    pub(super) fn note_evaluation(&self) {
+        self.0.lock().unwrap().evaluations += 1;
+    }
+    #[cfg(test)]
+    pub(super) fn evaluations(&self) -> usize {
+        self.0.lock().unwrap().evaluations
+    }
     pub fn mark(&self) -> usize {
         self.0.lock().unwrap().undo.len()
     }
     pub fn commit(&self) {
-        self.0.lock().unwrap().undo.clear();
+        let mut cache = self.0.lock().unwrap();
+        cache.undo.clear();
+        cache.previous_readings.clear();
     }
     pub fn rollback(&self, mark: usize) {
         let mut cache = self.0.lock().unwrap();
         while cache.undo.len() > mark {
-            let (key, previous) = cache.undo.pop().unwrap();
-            if let Some(previous) = previous {
-                cache.current.insert(key, previous);
-            } else {
-                cache.current.remove(&key);
+            match cache.undo.pop().unwrap() {
+                Change::Window(key, present) => {
+                    let previous = present.then(|| cache.previous_readings.pop().unwrap());
+                    if let Some(previous) = previous {
+                        cache.current.insert(key, previous);
+                    } else {
+                        cache.current.remove(&key);
+                    }
+                }
+                Change::Carry(key, previous) => {
+                    if let Some(previous) = previous {
+                        cache.carries.insert(key, previous);
+                    } else {
+                        cache.carries.remove(&key);
+                    }
+                }
+                Change::CarryRow(key, previous) => {
+                    if let Some(previous) = previous {
+                        cache.carry_rows.insert(key, previous);
+                    } else {
+                        cache.carry_rows.remove(&key);
+                    }
+                }
             }
         }
     }
@@ -259,23 +359,127 @@ impl Totals {
                 continue;
             }
             let previous = cache.current.insert(key, Reading::empty());
-            cache.undo.push((key, previous));
+            cache.save_window(key, previous);
+        }
+        let keys: BTreeSet<_> = cache
+            .carries
+            .keys()
+            .copied()
+            .chain(
+                cache
+                    .carry_prefix
+                    .iter()
+                    .flat_map(|rows| rows.keys().copied()),
+            )
+            .collect();
+        for key in keys {
+            let mut state = cache.carry(key);
+            let original = state.last;
+            while let Some(last) = state.last {
+                let row = cache.carry_row(key, last);
+                if !row.fx.is_some_and(|latest| day <= latest) {
+                    break;
+                }
+                state.last = last
+                    .add_days(-1)
+                    .and_then(|day| cache.carry_before(key, day).map(|(end, _)| end));
+            }
+            if state.last != original {
+                cache.save_carry(key, state);
+            }
         }
     }
     pub fn seal(&self) {
         let mut cache = self.0.lock().unwrap();
-        if cache.current.is_empty() {
+        fn seal<K: Clone + Ord, V: Clone>(
+            prefix: &mut Option<Arc<BTreeMap<K, V>>>,
+            current: &mut BTreeMap<K, V>,
+        ) {
+            if current.is_empty() {
+                return;
+            }
+            let mut rows = prefix.as_deref().cloned().unwrap_or_default();
+            rows.append(current);
+            *prefix = Some(Arc::new(rows));
+        }
+        let Cache {
+            prefix,
+            current,
+            carries,
+            carry_prefix,
+            carry_rows,
+            carry_rows_prefix,
+            ..
+        } = &mut *cache;
+        seal(prefix, current);
+        seal(carry_prefix, carries);
+        seal(carry_rows_prefix, carry_rows);
+        cache.undo.clear();
+        cache.previous_readings.clear();
+    }
+    pub fn carry(&self, book: &Book, run: &Run, key: CarryKey, day: Day) -> CarryCursor {
+        let mut cache = self.0.lock().unwrap();
+        let mut state = cache.carry(key);
+        let through = Through::now(run);
+        if state.through != through {
+            if state
+                .last
+                .is_some_and(|id| cache.carry_row(key, id).reach.is_some())
+                && let Some(first) = earliest(book, run, state.through)
+            {
+                while let Some(last) = state.last {
+                    let row = cache.carry_row(key, last);
+                    if !row.reach.is_some_and(|reach| reach >= first) {
+                        break;
+                    }
+                    state.last = last
+                        .add_days(-1)
+                        .and_then(|day| cache.carry_before(key, day).map(|(end, _)| end));
+                }
+            }
+            state.through = through;
+            cache.save_carry(key, state);
+        }
+        // Every cell through the valid frontier has been recomputed in order.
+        // The ordered index also serves old report dates without replaying or
+        // walking every later segment.
+        let row = state
+            .last
+            .and_then(|last| cache.carry_before(key, last.min(day)));
+        CarryCursor {
+            cursor: row.map_or(Some(key.2), |(end, _)| end.add_days(1)),
+            sum: row.map_or(Money::ZERO, |(_, row)| row.sum),
+            last: row.map(|(end, _)| end),
+        }
+    }
+    pub fn carry_complete(
+        &self,
+        key: CarryKey,
+        cursor: &mut CarryCursor,
+        end: Day,
+        sum: Money,
+        plan: crate::budget::Plan,
+    ) {
+        let mut cache = self.0.lock().unwrap();
+        let mut state = cache.carry(key);
+        // Historical report reads may borrow a predecessor without replacing
+        // a later, still-valid frontier.
+        if state.last != cursor.last {
             return;
         }
-        let rows = if cache.prefix.is_none() {
-            std::mem::take(&mut cache.current)
-        } else {
-            let mut rows = cache.prefix.as_deref().unwrap().clone();
-            rows.append(&mut cache.current);
-            rows
+        let old = cursor.last.map(|id| cache.carry_row(key, id));
+        let max = |a: Option<Day>, b: Option<Day>| a.into_iter().chain(b).max();
+        let row = CarryRow {
+            sum,
+            reach: max(old.and_then(|row| row.reach), plan.reach(end, end)),
+            fx: max(old.and_then(|row| row.fx), plan.fx(end)),
         };
-        cache.prefix = Some(Arc::new(rows));
-        cache.undo.clear();
+        cache.save_carry(key, state);
+        let previous = cache.carry_rows.insert((key, end), row);
+        cache.undo.push(Change::CarryRow((key, end), previous));
+        state.last = Some(end);
+        cache.carries.insert(key, state);
+        cursor.last = Some(end);
     }
     fn advance(&self, book: &Book, run: &Run, window: Window, until: Day) -> (Option<Exact>, bool) {
         let mut cache = self.0.lock().unwrap();
@@ -368,7 +572,7 @@ impl Totals {
         reading.until = Some(until);
         let result = (reading.exact, reading.observed);
         let previous = cache.current.insert(window, reading);
-        cache.undo.push((window, previous));
+        cache.save_window(window, previous);
         result
     }
     pub fn read(&self, book: &Book, run: &Run, window: Window) -> Result<Money, Code> {
@@ -389,6 +593,39 @@ impl Totals {
     pub fn observed(&self, book: &Book, run: &Run, window: Window) -> bool {
         self.advance(book, run, window, window.until).1
     }
+}
+/// Earliest valid-time support introduced since this recurrence's last read.
+/// Physical totals include unpurposed motions; legal totals additionally use
+/// the canonical projector's issue, settlement, reversal and write-off pieces.
+fn earliest(book: &Book, run: &Run, through: Through) -> Option<Day> {
+    let mut first = None;
+    let mut pieces = Pieces::new();
+    let mut measure = |measure: crate::recognition::Measure<Amount>| {
+        let start = match measure.support {
+            crate::recognition::Support::On(day) => day,
+            crate::recognition::Support::Over { from, .. } => from,
+        }
+        .min(measure.occurred);
+        first = Some(first.map_or(start, |day: Day| day.min(start)));
+    };
+    for fact in through.facts(run) {
+        match fact {
+            crate::recognition::Fact::Posted(id) => {
+                measure(run.postings[id.0].measure(run, End::Outgoing))
+            }
+            crate::recognition::Fact::Claim(id) => {
+                measure(run.claims[id.0].measure().map_quantity(Amount::Known))
+            }
+            _ => {}
+        }
+        if crate::recognition::project(book, run, fact, &mut pieces).is_err() {
+            return Some(Day::MIN);
+        }
+        for piece in pieces.iter() {
+            measure(piece.measure);
+        }
+    }
+    first
 }
 pub(super) fn total(book: &Book, run: &Run, window: Window) -> Result<Money, Code> {
     let mut sum = Money::ZERO;

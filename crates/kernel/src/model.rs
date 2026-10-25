@@ -778,6 +778,7 @@ pub struct Budget {
     pub terms: crate::temporal::Temporal<BudgetTerms>,
     pub anchor: Anchor,
     pub location: Location,
+    pub(crate) recurrence: Option<crate::budget::Plan>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Trigger {

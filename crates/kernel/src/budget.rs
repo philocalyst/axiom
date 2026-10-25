@@ -1,6 +1,199 @@
 //! One temporal allowance and one legal-purpose projection serve checks and reports.
 use crate::{expr::Comparison, *};
 
+/// The mutable inputs a completed allowance can read. The proof is deliberately
+/// conservative: an unbounded or caller-dependent expression keeps the ordered
+/// reader. Period bits describe dependency reach, not the budget's own cadence.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Plan {
+    periods: u8,
+    segment: bool,
+    fx: bool,
+}
+impl Plan {
+    pub fn compile(book: &Book, budget: &Budget) -> Option<Self> {
+        let mut plan = Self::default();
+        for layer in budget.terms.layers() {
+            match layer.value.allowance {
+                Allowance::Amount(quantity) => plan.fx |= quantity.unit != book.base(),
+                Allowance::Share { .. } => plan.segment = true,
+                Allowance::Expression(id) => {
+                    plan.fx = true;
+                    let scope = book.scopes[layer.location.file as usize];
+                    if !plan.expression(book, scope, id, &mut Default::default()) {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(plan)
+    }
+    fn expression(
+        &mut self,
+        book: &Book,
+        scope: Sym,
+        id: ExprId,
+        active: &mut std::collections::BTreeSet<ExprId>,
+    ) -> bool {
+        use crate::expr::{Builtin, NameRole, NameUseKind};
+        if active.len() >= 128 || !active.insert(id) {
+            return false;
+        }
+        let Ok(program) = book.expression(id).program() else {
+            active.remove(&id);
+            return false;
+        };
+        let mut closed = true;
+        for call in program.calls().filter(|call| !call.indexed) {
+            match Builtin::lookup(call.name()) {
+                Some(
+                    Builtin::Abs
+                    | Builtin::Floor
+                    | Builtin::Ceil
+                    | Builtin::Min
+                    | Builtin::Max
+                    | Builtin::Date
+                    | Builtin::Value
+                    | Builtin::Progressive,
+                )
+                | None => {}
+                Some(Builtin::Total) => {
+                    let first = call.word(0);
+                    let window = if matches!(first, Some("week" | "month" | "year")) {
+                        first
+                    } else {
+                        call.word(1)
+                    };
+                    match window {
+                        Some("week") => self.periods |= 1,
+                        Some("month") => self.periods |= 2,
+                        Some("year") => self.periods |= 4,
+                        _ => closed = false,
+                    }
+                }
+                _ => closed = false,
+            }
+        }
+        program.visit_name_uses(|usage| {
+            let text = usage.text();
+            closed &= match usage.kind {
+                NameUseKind::ParameterLookup => self.parameter(book, scope, text, active),
+                NameUseKind::Endpoint => false,
+                NameUseKind::Lookup(_) => true,
+                NameUseKind::Value {
+                    role: NameRole::Unit | NameRole::Pattern | NameRole::System,
+                    ..
+                } => true,
+                NameUseKind::Value {
+                    role: NameRole::Expression | NameRole::Kind,
+                    key,
+                } => !usage.reads_value(&book.names) || self.name(book, scope, text, key, active),
+                NameUseKind::Value {
+                    role: NameRole::Residence | NameRole::Parameter,
+                    ..
+                } => false,
+            };
+        });
+        active.remove(&id);
+        closed
+    }
+    fn name(
+        &mut self,
+        book: &Book,
+        scope: Sym,
+        text: &str,
+        key: Option<&str>,
+        active: &mut std::collections::BTreeSet<ExprId>,
+    ) -> bool {
+        use crate::expr::ContextName;
+        if text.starts_with('#')
+            || key.is_some_and(|callee| book.parameter_word(scope, callee, text).is_some())
+        {
+            return true;
+        }
+        if let Some(name) = ContextName::lookup(text) {
+            return matches!(
+                name,
+                ContextName::Subject
+                    | ContextName::Owner
+                    | ContextName::Date
+                    | ContextName::Year
+                    | ContextName::Month
+            );
+        }
+        let property = book.definitions.values().any(|definition| {
+            definition
+                .properties
+                .keys()
+                .any(|&field| book.text(field) == text)
+        }) || book
+            .terms
+            .keys()
+            .any(|&(_, field)| book.text(field) == text);
+        let counted = book.rules.iter().flat_map(|rule| &rule.steps).any(
+            |step| matches!(step.kind, Instruction::Count { name, .. } if book.text(name) == text),
+        );
+        if text.contains('.') || property || counted {
+            return false;
+        }
+        if book.parameter_in(scope, text).is_ok() {
+            return self.parameter(book, scope, text, active);
+        }
+        matches!(text, "true" | "false" | "empty")
+            || book.constant_name(text, None).ok().flatten().is_some()
+    }
+    fn parameter(
+        &mut self,
+        book: &Book,
+        scope: Sym,
+        name: &str,
+        active: &mut std::collections::BTreeSet<ExprId>,
+    ) -> bool {
+        book.parameter_in(scope, name).is_ok_and(|parameter| {
+            parameter.rows.iter().all(|row| match row {
+                ParameterValue::Scalar(Term::Expression(id)) => {
+                    self.expression(book, scope, *id, active)
+                }
+                _ => true,
+            })
+        })
+    }
+    pub fn reach(self, on: Day, end: Day) -> Option<Day> {
+        use crate::expr::ReadPeriod;
+        let mut reach = self.segment.then_some(end);
+        for (bit, period) in [
+            (1, ReadPeriod::Week),
+            (2, ReadPeriod::Month),
+            (4, ReadPeriod::Year),
+        ] {
+            if self.periods & bit != 0 {
+                reach = Some(reach.map_or(period.window(on).1, |day| day.max(period.window(on).1)));
+            }
+        }
+        reach
+    }
+    pub fn fx(self, on: Day) -> Option<Day> {
+        if self.segment || self.periods != 0 {
+            // A later occurrence may be recognized into an earlier dependency
+            // window. Its valuation date is not bounded by that window's end.
+            Some(Day::MAX)
+        } else {
+            self.fx.then_some(on)
+        }
+    }
+}
+
+pub(crate) struct Carry<'a> {
+    pub cursor: Option<Day>,
+    pub sum: Money,
+    pub complete: &'a mut dyn FnMut(Day, Money),
+}
+pub(crate) struct Reading<'a> {
+    pub begins: Option<Day>,
+    pub day: Day,
+    pub carry: Option<Carry<'a>>,
+}
+
 impl Budget {
     pub fn at(&self, day: Day) -> Option<BudgetTerms> {
         self.terms.at(day).map(|layer| layer.value)
@@ -92,11 +285,15 @@ impl Budget {
         &self,
         book: &Book,
         run: &Run,
-        begins: Option<Day>,
-        day: Day,
+        reading: Reading<'_>,
         mut total: impl FnMut(Sym, Day, Day) -> Result<Quantity, Code>,
         mut evaluate: impl FnMut(crate::expr::ExprId, Day) -> Result<Quantity, Code>,
     ) -> Result<Comparison, Code> {
+        let Reading {
+            begins,
+            day,
+            mut carry,
+        } = reading;
         let terms = self.at(day).ok_or(Code::InvalidDate)?;
         let (first, last) = self.segment(begins, day).ok_or(Code::InvalidDate)?;
         let from = if terms.carries {
@@ -117,21 +314,24 @@ impl Budget {
             }
         };
         let limit = if terms.carries {
-            let mut cursor = from;
-            let mut sum = Money::ZERO;
-            while cursor <= day {
-                let (_, end) = self.segment(begins, cursor).ok_or(Code::InvalidDate)?;
+            let (mut cursor, mut sum) = carry
+                .as_ref()
+                .map_or((Some(from), Money::ZERO), |carry| (carry.cursor, carry.sum));
+            while let Some(first) = cursor.filter(|&first| first <= day) {
+                let (_, end) = self.segment(begins, first).ok_or(Code::InvalidDate)?;
                 let on = end.min(day);
                 let effective = self.at(on).ok_or(Code::InvalidDate)?;
-                let amount = allowance(effective, cursor, end, on)?;
+                let amount = allowance(effective, first, end, on)?;
                 let value = run
                     .convert(amount, book.base, on)
                     .ok_or(Code::MissingPrice)?;
                 sum = sum.checked_add(value).ok_or(Code::Overflow)?;
-                let Some(next) = end.add_days(1) else {
-                    break;
-                };
-                cursor = next;
+                if end <= day
+                    && let Some(carry) = &mut carry
+                {
+                    (carry.complete)(end, sum);
+                }
+                cursor = end.add_days(1);
             }
             Quantity::new(sum, book.base)
         } else {

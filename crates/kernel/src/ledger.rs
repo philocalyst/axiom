@@ -52,7 +52,7 @@ mod inventory;
 mod motion_history;
 pub use motion_history::MotionHistory;
 mod laws;
-pub(crate) use laws::read_budget;
+pub(crate) use laws::BudgetReader;
 mod loans;
 pub use holdings::{Holding, HoldingKind};
 pub(crate) use loans::LoanSchedules;

@@ -1,0 +1,11 @@
+# Closed allowance prefixes
+
+Carry budgets reuse completed sequential allowance prefixes when a compiled proof establishes finite, closed dependencies. Literal amounts, purpose shares, supported finite totals and source-scoped parameter expressions use the same budget evaluator and purpose totals cache. Live properties, histories, tallies, cycles and other unproved expressions retain the ordered reader. There is no second monetary evaluator.
+
+The existing transactional cache holds dated cumulative cells keyed by budget, owner and continuous carry run. New canonical facts invalidate potentially affected support; FX changes conservatively invalidate affected cumulative prefixes. Year dependencies stay open through year end, and backdated recognition can invalidate an earlier month. Historical queries borrow predecessors without replacing a later valid frontier. Additions preserve canonical order and overflow behavior.
+
+Root composition passes 175 focused checks, strict workspace/all-target Clippy and formatting. A further cross-feature regression verifies January's cached Kind allowance, February's unknown outgoing support, the independently known incoming amount and a later January reread. The frozen isolated proof records 168 complete records / 2,856 identical reports from distinct source builds. Actual allowance evaluations on its two-owner, 36-month corpus fall from 2,716 to 146; this measures expression work rather than whole-program time.
+
+Shipping source grows by 496 physical / 493 nonblank lines on the frozen base. The mixed-policy annual summary difference and reference numeric overflow domain remain explicit. Dense backdated updates and FX-heavy books can still recompute substantial work. Arbitrary live and unbounded dependency acceleration remains outside the proved subset.
+
+The [source and result proof](budget-carry-proof.tar.gz) contains source patches, source pins, exact corpora, before/after outputs, checks and the report, including the invalidated shared-target experiment. Executables remain preserved in the original experiment directory; their hashes are in the bundle. Bundle SHA-256: `e669c48fcb6708549d6eee2a2348fc2df65fe513477b7d809149acdc004c454e`.

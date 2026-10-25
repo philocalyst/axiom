@@ -616,6 +616,22 @@ pub(crate) struct NameUse<'a> {
     pub kind: NameUseKind<'a>,
     program: &'a Program,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct CallUse<'a> {
+    program: &'a Program,
+    name: Span,
+    args: &'a [u32],
+    pub indexed: bool,
+}
+impl<'a> CallUse<'a> {
+    pub fn name(self) -> &'a str {
+        &self.program.source[self.name.range()]
+    }
+    pub fn word(self, index: usize) -> Option<&'a str> {
+        let span = self.program.word_span(*self.args.get(index)?)?;
+        Some(&self.program.source[span.range()])
+    }
+}
 impl<'a> NameUse<'a> {
     /// Whether this use can read a lexical/input/context value after its
     /// expected namespace has been checked. Fixed literals cannot capture one.
@@ -646,6 +662,19 @@ impl<'a> NameUse<'a> {
     }
 }
 impl Program {
+    pub(crate) fn calls(&self) -> impl Iterator<Item = CallUse<'_>> {
+        self.nodes.iter().filter_map(|node| {
+            let Node::Call { name, args, index } = node else {
+                return None;
+            };
+            Some(CallUse {
+                program: self,
+                name: *name,
+                args,
+                indexed: *index,
+            })
+        })
+    }
     /// Visit the parsed tree once. Inputs may capture Expression value uses;
     /// Pattern constants, unit literals and fixed argument roles stay distinct.
     pub(crate) fn visit_name_uses<'a>(&'a self, visit: impl FnMut(NameUse<'a>)) {
@@ -854,24 +883,13 @@ impl Program {
         });
     }
     pub(crate) fn reads_total(&self) -> bool {
-        self.nodes.iter().any(|node| matches!(node, Node::Call { name, index: false, .. } if &self.source[name.range()] == "total"))
+        self.calls()
+            .any(|call| !call.indexed && call.name() == "total")
     }
     pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
-        self.nodes.iter().filter_map(|node| {
-            let Node::Call {
-                name,
-                args,
-                index: false,
-            } = node
-            else {
-                return None;
-            };
-            if &self.source[name.range()] != "tally" {
-                return None;
-            }
-            let line = self.word_span(*args.first()?)?;
-            Some(&self.source[line.range()])
-        })
+        self.calls()
+            .filter(|call| !call.indexed && call.name() == "tally")
+            .filter_map(|call| call.word(0))
     }
     pub fn compile(text: &str) -> Result<Self, Error> {
         Self::parse(text.into(), ParseMode::Expression).map(|(program, _)| program)

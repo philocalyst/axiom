@@ -10,6 +10,7 @@ pub(super) fn report<'a>(
     selected: Option<Sym>,
 ) -> Table<'a> {
     let book = snapshot.book();
+    let reader = crate::ledger::BudgetReader::new(book, run);
     let scope = Scope {
         book,
         owner: selected,
@@ -69,7 +70,7 @@ pub(super) fn report<'a>(
         for owner in owners {
             if terms.period == BudgetPeriod::Year {
                 let window = BudgetPeriod::Year.window(point.max(budget.starts));
-                if let Some(read) = read(&mut table, book, run, index, owner, window.1.min(at)) {
+                if let Some(read) = read(&mut table, &reader, index, owner, window.1.min(at)) {
                     push(&mut table, book, budget, owner, window, read, false);
                 }
                 continue;
@@ -82,7 +83,7 @@ pub(super) fn report<'a>(
                 if budget
                     .at(cursor.max(budget.starts))
                     .is_some_and(|terms| terms.period == BudgetPeriod::Month)
-                    && let Some(value) = read(&mut table, book, run, index, owner, on)
+                    && let Some(value) = read(&mut table, &reader, index, owner, on)
                 {
                     rows.push((window, value, budget.at(on).unwrap().carries));
                 }
@@ -97,8 +98,7 @@ pub(super) fn report<'a>(
                 } else if let Some(owner) = owner {
                     sum_segments(
                         &mut table,
-                        book,
-                        run,
+                        &reader,
                         index,
                         owner,
                         query.0.max(budget.starts),
@@ -120,12 +120,12 @@ pub(super) fn report<'a>(
 }
 fn read(
     table: &mut Table<'_>,
-    book: &Book,
-    run: &Run,
+    reader: &crate::ledger::BudgetReader<'_>,
     index: usize,
     owner: Option<Sym>,
     day: Day,
 ) -> Option<Comparison> {
+    let (book, run) = (reader.book, reader.run);
     let budget = &book.budgets[index];
     let observed = owner.is_some_and(|owner| {
         let window = budget.segment(run.observation_start(book), day);
@@ -146,7 +146,7 @@ fn read(
         });
     }
     let owner = owner.unwrap();
-    match crate::ledger::read_budget(book, run, index as u32, owner, day) {
+    match reader.read(index as u32, owner, day) {
         Ok(value) => Some(value),
         Err(code) => {
             table.diagnostics.push(report_error(code, budget.location));
@@ -158,13 +158,13 @@ fn read(
 /// contribute only their increase within a continuous run, not their old prefix again.
 fn sum_segments(
     table: &mut Table<'_>,
-    book: &Book,
-    run: &Run,
+    reader: &crate::ledger::BudgetReader<'_>,
     index: usize,
     owner: Sym,
     from: Day,
     until: Day,
 ) -> Option<Comparison> {
+    let (book, run) = (reader.book, reader.run);
     let budget = &book.budgets[index];
     let mut cursor = from;
     let mut result = Comparison {
@@ -176,7 +176,7 @@ fn sum_segments(
     while cursor <= until {
         let (_, end) = budget.segment(run.observation_start(book), cursor)?;
         let on = end.min(until);
-        let mut current = read(table, book, run, index, Some(owner), on)?;
+        let mut current = read(table, reader, index, Some(owner), on)?;
         let carry = budget.carry_start(run.observation_start(book), on);
         let complete = current;
         if let Some((_, prior)) = previous.filter(|(start, _)| Some(*start) == carry) {
