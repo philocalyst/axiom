@@ -1,6 +1,6 @@
 {
-  "source_commit": "b258ea1a1490b6947157eac2e1a0314594f48b25",
-  "counter": "AST-based, cfg(test) ExprIf extension v2; unchanged count.py; source inventories captured without drift",
+  "source_commit": "45ef5054d166a0f547d24732b893221abbbaa1d6",
+  "counter": "Unchanged AST counter/parser v2 on clean git archive authored source; generated dependency/adapter output retained separately; exact replay inputs preserved",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -8,12 +8,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 51066,
-        "nonblank": 50498
+        "physical": 51390,
+        "nonblank": 50818
       },
       "ratios": {
-        "physical": 0.7115724935553542,
-        "nonblank": 0.7679603382200864
+        "physical": 0.7160872291507002,
+        "nonblank": 0.7728268142831073
       }
     },
     "implementation_plus_example_consumers": {
@@ -22,12 +22,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 51491,
-        "nonblank": 50923
+        "physical": 51815,
+        "nonblank": 51243
       },
       "ratios": {
-        "physical": 0.6940984578884934,
-        "nonblank": 0.7498490671614318
+        "physical": 0.6984659764908875,
+        "nonblank": 0.7545611167557539
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -36,8 +36,8 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 53753,
-        "nonblank": 53302
+        "physical": 54218,
+        "nonblank": 53758
       }
     }
   }
