@@ -1180,6 +1180,7 @@ pub struct Book {
     pub commodities: BTreeMap<Sym, Commodity>,
     pub events: Vec<Event>,
     pub source_sites: Vec<crate::provenance::SourceSite>,
+    pub(crate) source_index: std::sync::OnceLock<crate::provenance::SourceIndex>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
     pub flows: Vec<crate::flow::Flow>,
     pub parts: Vec<crate::flow::Part>,

@@ -4,7 +4,9 @@ use crate::flow::Part;
 use crate::{Anchor, Book, Code, Codes, Contract, Event, Rule, RuleStep, StreamId, Sym};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
+mod bindings;
 mod materialize;
+pub use bindings::{AuthoredId, SourceIndex, TouchKey};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct EventId(u32);
@@ -428,6 +430,37 @@ impl<'a> AuthoredSource<'a> {
             .and_then(|(_, p)| p.mode)
             .unwrap_or(self.header.mode)
     }
+    /// Static flow declarations differ from the runtime expansion of a keep.
+    /// Its inherited template clauses retain their codes and control identity,
+    /// but only written body clauses enter source-context indexes.
+    pub fn is_flow_declaration(self, book: &Book) -> bool {
+        match self.header.action {
+            crate::Action::Keep => {
+                if book.promises.get(self.header.from).is_some_and(|contract| {
+                    contract
+                        .loan
+                        .as_ref()
+                        .is_some_and(|loan| loan.originated == self.header.day)
+                }) {
+                    return self.part.is_none();
+                }
+                self.part.is_some_and(|(id, _)| {
+                    book.promises
+                        .written(self.header.anchor)
+                        .is_some_and(|written| {
+                            written.body.is_some() && id.index() >= written.template_end as usize
+                        })
+                })
+            }
+            crate::Action::Transfer
+            | crate::Action::Exchange
+            | crate::Action::Claim
+            | crate::Action::ClaimItems(_)
+            | crate::Action::Compound(_)
+            | crate::Action::Opening => true,
+            _ => false,
+        }
+    }
     pub fn is_payment(self) -> bool {
         matches!(
             self.header.action,
@@ -465,6 +498,24 @@ impl<'a> AuthoredSource<'a> {
     }
 }
 impl crate::Book {
+    pub(crate) fn authored_body(&self, header: &crate::Event) -> Option<usize> {
+        match header.action {
+            crate::Action::Compound(id) | crate::Action::ClaimItems(id) => Some(id as usize),
+            crate::Action::Keep => self.promises.get(header.from).and_then(|contract| {
+                let crate::Keeps::Occurrence { stream, .. } = self.keeps(contract, header.day)
+                else {
+                    return None;
+                };
+                self.promises
+                    .written(header.anchor)
+                    .and_then(|w| w.body)
+                    .or(self.stream(stream).body)
+                    .map(|id| id.index() as usize)
+            }),
+            _ => None,
+        }
+    }
+
     /// Canonical event indexes are assigned after sort. Both provenance and
     /// lifecycle classification consume these same borrowed source clauses.
     pub fn authored_sources(&self) -> impl Iterator<Item = AuthoredSource<'_>> {
@@ -474,24 +525,7 @@ impl crate::Book {
             .flat_map(move |(index, header)| {
                 let event =
                     EventId::new(index).expect("compiled event index fits its checked identity");
-                let body = match header.action {
-                    crate::Action::Compound(id) | crate::Action::ClaimItems(id) => {
-                        Some(id as usize)
-                    }
-                    crate::Action::Keep => self.promises.get(header.from).and_then(|contract| {
-                        let crate::Keeps::Occurrence { stream, .. } =
-                            self.keeps(contract, header.day)
-                        else {
-                            return None;
-                        };
-                        self.promises
-                            .written(header.anchor)
-                            .and_then(|w| w.body)
-                            .or(self.stream(stream).body)
-                            .map(|id| id.index() as usize)
-                    }),
-                    _ => None,
-                };
+                let body = self.authored_body(header);
                 let parts = body.map_or(0..0, |id| self.flows[id].parts.clone());
                 std::iter::once(AuthoredSource {
                     event,

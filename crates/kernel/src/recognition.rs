@@ -616,6 +616,52 @@ pub enum CountedAt {
     },
 }
 impl CountedAt {
+    pub(crate) fn claim_incoming(
+        book: &crate::Book,
+        debtor: crate::Sym,
+        creditor: crate::Sym,
+        owner: crate::Sym,
+    ) -> bool {
+        if book.is_claim(creditor) {
+            !book.is_debt(creditor)
+        } else if book.is_claim(debtor) {
+            !book.is_debt(debtor)
+        } else {
+            creditor == owner || book.owned(creditor) && book.owner(creditor) == owner
+        }
+    }
+    pub(crate) fn for_claim(
+        book: &crate::Book,
+        debtor: crate::Sym,
+        creditor: crate::Sym,
+        owner: crate::Sym,
+    ) -> Self {
+        let incoming = Self::claim_incoming(book, debtor, creditor, owner);
+        let (endpoint, party) = if incoming {
+            (creditor, debtor)
+        } else {
+            (debtor, creditor)
+        };
+        if book.is_claim(endpoint) {
+            Self::Account(endpoint)
+        } else {
+            Self::Claim {
+                owner,
+                party,
+                incoming,
+            }
+        }
+    }
+    pub(crate) fn source_ends(self, debtor: crate::Sym, creditor: crate::Sym) -> (Self, Self) {
+        match self {
+            Self::Claim { incoming: true, .. } => (Self::Account(debtor), self),
+            Self::Claim {
+                incoming: false, ..
+            } => (self, Self::Account(creditor)),
+            Self::Account(_) => (Self::Account(debtor), Self::Account(creditor)),
+        }
+    }
+
     pub fn label(self) -> crate::Sym {
         match self {
             Self::Account(account) => account,

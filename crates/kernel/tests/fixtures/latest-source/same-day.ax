@@ -1,0 +1,21 @@
+base USD
+kind retirement-z : asset
+  liquidity 30d
+entity treasury-z
+entity employer-z
+purpose salary-z : income
+account checking : asset
+account ira : retirement-z
+  law inspect-z
+    on out
+    when flow is ^future-z
+    owe 11 USD to treasury-z by date(2026, 12, 31) as source-fee-z
+  law earlier-z
+    on out
+    when flow is ^earlier-z
+    owe 7 USD to treasury-z by date(2026, 12, 31) as earlier-fee-z
+opening 2026-01-01
+  checking 1000 USD
+  ira 10000 USD
+2026-01-05 checking -> ira 1 USD ^earlier-z
+2026-01-05 checking -> ira 1 USD ^future-z

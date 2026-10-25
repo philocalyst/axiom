@@ -1,0 +1,15 @@
+base USD
+entity client
+account checking : bank
+account reserve : bank
+  law retained-code
+    on in
+    when flow is ^latest
+    count value(amount, USD) as kept
+contract fee with client
+  100 USD monthly on 1 into checking
+  -> reserve 100 USD ^shared
+  from 2026-01-01
+2026-01-01 fee ^first
+2026-02-01 fee ^latest
+code first latest shared on bank

@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('inherited template flows keep occurrence codes and parse shared code glob lists', async () => {
+  const ledger = new Ledger('2026-02-02');
+  try {
+    const text = await readFile(
+      new URL('../../crates/kernel/tests/fixtures/inherited-header-code.ax', import.meta.url),
+      'utf8',
+    );
+    ledger.load(JSON.stringify([{ path: 'inherited-header-code.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const tax = JSON.parse(ledger.query(JSON.stringify({ view: 'tax' })));
+    const amounts = tax.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value);
+    assert.deepEqual(amounts, [{ value: '100', unit: 'USD' }]);
+  } finally {
+    ledger.free();
+  }
+});
 test('real WASM parses, folds, queries and versions the same economic source', () => {
   const ledger = new Ledger('2026-01-31');
   const source =

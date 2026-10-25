@@ -1,0 +1,8 @@
+use std
+base USD
+entity client
+account owed : receivable
+account other : receivable
+2026-01-02 client owes me ^invoice
+  0 USD due 2026-02-01
+  20 USD due 2026-03-01

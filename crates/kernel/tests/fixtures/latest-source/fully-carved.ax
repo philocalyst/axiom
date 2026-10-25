@@ -1,0 +1,5 @@
+base USD
+entity client
+account owed : receivable
+2026-01-02 client -> owed 20 USD due 2026-02-01
+  20 USD due 2026-03-01

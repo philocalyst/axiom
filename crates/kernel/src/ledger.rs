@@ -794,40 +794,13 @@ impl ClaimSource {
         }
     }
     fn ends_at(&self, place: Place) -> (Place, Place) {
-        match place {
-            Place::Claim { incoming: true, .. } => (Place::Account(self.debtor), place),
-            Place::Claim {
-                incoming: false, ..
-            } => (place, Place::Account(self.creditor)),
-            Place::Account(_) => (Place::Account(self.debtor), Place::Account(self.creditor)),
-        }
+        place.source_ends(self.debtor, self.creditor)
     }
     fn initial_place(&self, book: &Book) -> Place {
-        let incoming = self.initial_receivable(book);
-        let (endpoint, party) = if incoming {
-            (self.creditor, self.debtor)
-        } else {
-            (self.debtor, self.creditor)
-        };
-        if book.is_claim(endpoint) {
-            Place::Account(endpoint)
-        } else {
-            Place::Claim {
-                owner: self.attribution.owner,
-                party,
-                incoming,
-            }
-        }
+        Place::for_claim(book, self.debtor, self.creditor, self.attribution.owner)
     }
     fn initial_receivable(&self, book: &Book) -> bool {
-        if book.is_claim(self.creditor) {
-            return !book.is_debt(self.creditor);
-        }
-        if book.is_claim(self.debtor) {
-            return !book.is_debt(self.debtor);
-        }
-        self.creditor == self.attribution.owner
-            || book.owned(self.creditor) && book.owner(self.creditor) == self.attribution.owner
+        Place::claim_incoming(book, self.debtor, self.creditor, self.attribution.owner)
     }
     pub fn measure(&self) -> crate::recognition::Measure {
         use crate::recognition::{Measure, Support};
@@ -3599,12 +3572,13 @@ impl<'book> Fold<'book> {
             && !self.book.is_claim(event.from)
             && !self.book.is_claim(event.to)
         {
-            let source = ClaimSource::event(
-                event,
+            Place::for_claim(
+                self.book,
+                event.from,
+                event.to,
                 self.book.claim_owner(event.from, event.to),
-                event.quantity.unwrap(),
-            );
-            source.ends_at(source.initial_place(self.book))
+            )
+            .source_ends(event.from, event.to)
         } else {
             (Place::Account(event.from), Place::Account(event.to))
         }

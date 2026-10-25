@@ -54,6 +54,7 @@ pub fn compile(mut sources: Vec<Source>) -> Book {
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
             source_sites: Vec::new(),
+            source_index: Default::default(),
             computed_amounts: Vec::new(),
             flows: Vec::new(),
             parts: Vec::new(),

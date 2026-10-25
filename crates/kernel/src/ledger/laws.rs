@@ -2498,7 +2498,11 @@ impl Environment for Context<'_> {
         if let (Value::Flow, Value::Name(code)) = (value, pattern)
             && self.book.text(code).starts_with('^')
         {
-            return Ok(self.event.codes.contains(&code));
+            return Ok(self.event.codes.contains(&code)
+                || self
+                    .run
+                    .source_codes(self.book, self.event.source.reference())
+                    .contains(&code));
         }
         expr::matches(value, pattern, self)
     }
