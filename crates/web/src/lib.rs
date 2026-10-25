@@ -4,7 +4,41 @@ use axiom_kernel::{
     forecast::{Spec, forecast},
     query::Query,
 };
+use serde::Serialize;
 use std::sync::atomic::AtomicBool;
+
+#[derive(Serialize)]
+struct Document<'a> {
+    file: usize,
+    path: &'a str,
+    text: &'a str,
+    #[serde(rename = "readOnly")]
+    read_only: bool,
+}
+struct Documents<'a>(&'a axiom_kernel::Book);
+impl Serialize for Documents<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let book = self.0;
+        serializer.collect_seq(
+            book.all_sources()
+                .enumerate()
+                .map(|(file, source)| Document {
+                    file,
+                    path: source.path(),
+                    text: source.text(),
+                    read_only: file >= book.sources().len(),
+                }),
+        )
+    }
+}
+#[derive(Serialize)]
+struct Preview<'a> {
+    base_revision: &'a str,
+    revision: &'a str,
+    diagnostics: &'a [axiom_kernel::Diagnostic],
+    before: axiom_kernel::query::Table<'a>,
+    balance: axiom_kernel::query::Table<'a>,
+}
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct Ledger {
@@ -58,11 +92,7 @@ impl Ledger {
     /// Includes immutable system modules for navigation. Export and persistence
     /// use `sources`, which contains only the user's authored documents.
     pub fn documents(&self) -> Result<String, JsValue> {
-        let snapshot = self.session.snapshot();
-        let documents: Vec<_> = snapshot.book().all_sources().enumerate().map(|(file, source)| {
-            serde_json::json!({"file":file,"path":source.path(),"text":source.text(),"readOnly":file >= snapshot.book().sources().len()})
-        }).collect();
-        serde_json::to_string(&documents).map_err(error)
+        serde_json::to_string(&Documents(self.session.snapshot().book())).map_err(error)
     }
     pub fn query(&self, query: &str) -> Result<String, JsValue> {
         let query: Query = serde_json::from_str(query).map_err(error)?;
@@ -78,13 +108,13 @@ impl Ledger {
     pub fn preview(&self, path: &str, text: &str) -> Result<String, JsValue> {
         let current = self.session.snapshot();
         let draft = current.preview(path, text);
-        serde_json::to_string(&serde_json::json!({
-            "base_revision":current.revision(),
-            "revision":draft.revision(),
-            "diagnostics":draft.run().diagnostics,
-            "before":current.query(&Query::default()),
-            "balance":draft.query(&Query::default()),
-        }))
+        serde_json::to_string(&Preview {
+            base_revision: current.revision(),
+            revision: draft.revision(),
+            diagnostics: &draft.run().diagnostics,
+            before: current.query(&Query::default()),
+            balance: draft.query(&Query::default()),
+        })
         .map_err(error)
     }
     /// Format a draft without changing the session or evaluating its finances.
