@@ -8,7 +8,7 @@ Axiom compiles named source files into a financial program. One causal fold exec
 
 `Book` owns symbols, definitions, expression programs, temporal terms, contract streams, compound parts and source bindings. The compiler produces a binding when its grammar resolves that name. Navigation and rename consume the binding tape; they do not run a competing name scanner. Expression parsing is shared by `ExprId`, while evaluation still observes the caller's scope, ordered locals and supplied contract inputs.
 
-The temporary expression interner stores IDs in a `hashbrown::HashTable`. Equality and resize hashing borrow the program's canonical source; no second string key is retained. Lookup borrows end before insertion can grow the program arena. Complete and parsed expressions share this index, preserving exact source spelling, cached errors and occurrence-specific bindings.
+Source expressions reuse clean cached token windows through one Pratt parser; uncertain windows retain the original syntax/error adapter. The temporary expression interner stores IDs in a `hashbrown::HashTable`. Equality and resize hashing borrow the program's canonical source; no second string key is retained. Lookup borrows end before insertion can grow the program arena. Complete and parsed expressions share this index, preserving exact source spelling, cached errors and occurrence-specific bindings.
 
 Inheritance intervals follow declaration order within each tree. The compiler borrows definitions as edges, and the resulting preorder also orders statistical purpose dimensions. Symbol interning does not determine seeded category sampling.
 
@@ -96,13 +96,13 @@ The forecast planner retains one calendar cursor per contractual stream and merg
 
 Live habit producers read the state after earlier authored and contractual events, before inclusive closings. Calendar coverage, termination, inventory caps and owner scope use that same financial continuation. Statistical category draws consume its observations without posting more movements or replaying laws. Growth, committed cash and worth remain separate projections. Mixed-unit histories retain commodity identity. The [policy proof](spikes/forecast-policy.md) and [aligned category audit](spikes/forecast-category-order.md) distinguish reference controls, input-policy differences and preservation checks.
 
-Available captures an open prefix before today's closings. Baseline and withdrawal trials advance and rewind that same continuation. Typed unavailable costs remain unavailable even when physical quantity and market value are known. Claims share one borrowed parcel/terms projection with the claims report. A cold Available query still evaluates the closed snapshot and captures an open history; eliminating that repeated historical fold requires a compatible cached execution checkpoint.
+Available captures an open prefix before today's closings. Baseline and withdrawal trials advance and rewind that same continuation. Typed unavailable costs remain unavailable even when physical quantity and market value are known. Claims share one borrowed parcel/terms projection with the claims report. A projection-first Available query retains a compatible open prefix and closed result through the execution cache. If an ordinary run already published its minimal cache, or preparation/date differs, the continuation uses its cold capture path.
 
 ## Numeric and host boundaries
 
 `Scalar` stores checked exact rationals; posted quantities use Decimal's bounded 96-bit coefficient. One quantizer and cumulative `Shares` allocator serve money, relief, basis, proceeds and wash-sale matching. Fitted cases use checked native arithmetic; extreme cases use exact BigInt fallbacks. The dimensional algebra preserves commodity identity through prices, rates and contextual units. [NUMBERS.md](NUMBERS.md) specifies rounding and constructor guarantees.
 
-Typed flat tables borrow names and revision metadata from a snapshot. `into_owned` explicitly detaches a report. Native money serializes as decimal strings; Rust report dates remain typed and serialize as ISO dates. JavaScript renders these results and does not implement financial arithmetic.
+Typed flat tables borrow names and revision metadata from a snapshot. Named cells carry their namespace alongside the displayed full name; exact typed Why queries power browser Lens traversal without guessing identity from text. `into_owned` explicitly detaches a report. Native money serializes as decimal strings; Rust report dates remain typed and serialize as ISO dates. JavaScript renders these results and does not implement financial arithmetic.
 
 The native host owns filesystem discovery, libgit2 transport, CLI and LSP. The pure input crate owns real CSV/OFX/CAMT adapters and revision-checked proposals. WASM exposes the same kernel and input APIs to a worker; browser Git uses isomorphic-git and IndexedDB. Persistence and synchronization remain explicit host actions.
 
