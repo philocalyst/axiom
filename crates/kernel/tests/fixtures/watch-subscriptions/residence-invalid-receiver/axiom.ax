@@ -1,0 +1,6 @@
+use loc
+base USD
+account checking
+  law inspect
+    by 2026-12-31
+    count days(self.lives is loc, year) * 1 USD as observed

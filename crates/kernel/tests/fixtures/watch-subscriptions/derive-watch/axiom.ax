@@ -1,0 +1,18 @@
+base USD
+kind watch-bank : bank
+  has ceiling USD
+  ceiling 100 USD
+entity vendor
+account savings : watch-bank
+account checking : watch-bank
+  law inspect
+    on in
+    count peak(self.ceiling, year) as observed
+  law make
+    on flow
+    derive vendor -> savings 1 * peak(self.ceiling, year)
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 vendor -> checking 20 USD
+2026-02-01 checking now ceiling 300 USD until 2026-02-28
+2026-04-01 vendor -> checking 1 USD

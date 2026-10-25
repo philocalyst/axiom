@@ -1,0 +1,12 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    on out
+    let receiver = self
+    count value(receiver.balance, USD) as actual
+    count value(low(receiver.balance, year), USD) as observed
+opening 2025-12-31
+  checking 100 USD
+2026-01-02 checking -> vendor 30 USD
+2026-01-03 checking -> vendor 10 USD

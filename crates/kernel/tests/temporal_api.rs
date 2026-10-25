@@ -140,3 +140,67 @@ fn temporal_shape_is_validated_without_executing_the_law() {
         "an indexed parameter keeps its own grammar"
     );
 }
+
+#[test]
+fn direct_residence_counts_borrow_the_actual_receiver_once_without_a_history() {
+    struct Facts {
+        receivers: Cell<usize>,
+        predicates: Cell<usize>,
+    }
+    impl Environment for Facts {
+        fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error> {
+            if text == "resident" {
+                self.receivers.set(self.receivers.get() + 1);
+                return Ok(Some(Value::Name(Sym(1))));
+            }
+            assert_eq!(role, NameRole::System);
+            assert_eq!(text, "loc");
+            Ok(Some(Value::Name(Sym(2))))
+        }
+        fn residence(
+            &self,
+            entity: Value,
+            systems: &[Sym],
+            window: Option<TemporalWindow>,
+        ) -> Result<Value, Error> {
+            assert_eq!(entity, Value::Name(Sym(1)));
+            assert_eq!(systems, &[Sym(2)]);
+            self.predicates.set(self.predicates.get() + 1);
+            Ok(if window.is_some() {
+                Value::scalar(10)
+            } else {
+                Value::Bool(true)
+            })
+        }
+        fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+            panic!("not an eager builtin call")
+        }
+        fn symbol(&self, _: &str) -> Option<Sym> {
+            None
+        }
+        fn is_a(&self, _: Sym, _: Sym) -> bool {
+            false
+        }
+    }
+    let facts = Facts {
+        receivers: Cell::new(0),
+        predicates: Cell::new(0),
+    };
+    assert_eq!(
+        Program::compile("days(resident.lives is loc, year)")
+            .unwrap()
+            .evaluate(&facts),
+        Ok(Value::scalar(10))
+    );
+    assert_eq!(facts.receivers.get(), 1);
+    assert_eq!(facts.predicates.get(), 1);
+    assert_eq!(
+        Program::compile("if 1 == 2 then days(resident.lives is loc, year) else 3")
+            .unwrap()
+            .evaluate(&facts),
+        Ok(Value::scalar(3))
+    );
+    assert_eq!(facts.receivers.get(), 1);
+    assert_eq!(facts.predicates.get(), 1);
+    assert!(Program::compile("days(resident.lives is \"loc\", year)").is_err());
+}

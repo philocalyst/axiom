@@ -334,16 +334,30 @@ pub enum NameRole {
     Expression,
     Pattern,
     Unit,
+    System,
+    Residence,
+    Parameter,
 }
 pub trait Environment {
     fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
+    fn residence(
+        &self,
+        _entity: Value,
+        _systems: &[Sym],
+        _window: Option<TemporalWindow>,
+    ) -> Result<Value, Error> {
+        Err(Error::Type("residence expressions need book facts"))
+    }
     fn temporal(
         &self,
         _read: TemporalRead<'_>,
         _current: Result<Value, Error>,
     ) -> Result<Value, Error> {
         Err(Error::Type("temporal expressions need a law history"))
+    }
+    fn next_change(&self, _text: &str, _role: NameRole, _after: Day) -> Option<Day> {
+        None
     }
     fn bound(&self, _node: u32) -> Option<Result<Value, Error>> {
         None
@@ -437,6 +451,10 @@ enum Node {
     IsAny {
         value: u32,
         choices: smallvec::SmallVec<[u32; 4]>,
+    },
+    Resides {
+        entity: u32,
+        systems: smallvec::SmallVec<[u32; 4]>,
     },
     Name(Span),
     Supplied(Span),
@@ -675,6 +693,24 @@ impl Program {
                     pending.extend(choices.iter().rev().map(|&child| (child, pattern)));
                     pending.push((*value, plain));
                 }
+                Node::Resides { entity, systems } => {
+                    pending.extend(systems.iter().rev().map(|&node| {
+                        (
+                            node,
+                            NameUseKind::Value {
+                                role: NameRole::System,
+                                key: None,
+                            },
+                        )
+                    }));
+                    pending.push((
+                        *entity,
+                        NameUseKind::Value {
+                            role: NameRole::Residence,
+                            key: None,
+                        },
+                    ));
+                }
                 Node::Call {
                     name,
                     args,
@@ -709,6 +745,31 @@ impl Program {
                 _ => {}
             }
         }
+    }
+    pub(crate) fn next_change(&self, env: &impl Environment, after: Day) -> Option<Day> {
+        self.next_change_from(self.root, env, after)
+    }
+    pub(crate) fn next_change_from(
+        &self,
+        root: u32,
+        env: &impl Environment,
+        after: Day,
+    ) -> Option<Day> {
+        let mut next = None;
+        self.visit_name_uses_from(root, |usage| {
+            let role = match usage.kind {
+                NameUseKind::Value { role, .. } => role,
+                NameUseKind::ParameterLookup => NameRole::Parameter,
+                _ => return,
+            };
+            if let Some(day) = env
+                .next_change(usage.text(), role, after)
+                .filter(|&day| day > after)
+            {
+                next = Some(next.map_or(day, |previous: Day| previous.min(day)));
+            }
+        });
+        next
     }
     fn word_span(&self, node: u32) -> Option<Span> {
         match self.nodes[node as usize] {
@@ -1004,6 +1065,9 @@ impl Program {
                 }
                 Ok(Value::Bool(false))
             }
+            Node::Resides { entity, systems } => {
+                self.residence(*entity, systems, None, env, depth + 1)
+            }
             Node::Name(s) => env.bound(index).unwrap_or_else(|| {
                 env.lookup(text(*s), NameRole::Expression)?
                     .ok_or_else(|| Error::Unknown(text(*s).into()))
@@ -1037,6 +1101,17 @@ impl Program {
                 index: indexed,
             } => {
                 if let Some(read) = self.temporal_read(index) {
+                    if read.function() == TemporalFunction::Days
+                        && let Node::Resides { entity, systems } = &self.nodes[read.root() as usize]
+                    {
+                        return self.residence(
+                            *entity,
+                            systems,
+                            Some(read.window()),
+                            env,
+                            depth + 1,
+                        );
+                    }
                     let current = read.evaluate(env);
                     return env.temporal(read, current);
                 }
@@ -1080,6 +1155,29 @@ impl Program {
                 }
             }
         }
+    }
+    fn residence(
+        &self,
+        entity: u32,
+        systems: &[u32],
+        window: Option<TemporalWindow>,
+        env: &impl Environment,
+        depth: u16,
+    ) -> Result<Value, Error> {
+        let entity = self.node(entity, env, depth)?;
+        let systems: smallvec::SmallVec<[Sym; 4]> = systems
+            .iter()
+            .map(|&node| {
+                let span = self
+                    .word_span(node)
+                    .ok_or(Error::Type("a residence needs a system name"))?;
+                match env.lookup(&self.source[span.range()], NameRole::System)? {
+                    Some(Value::Name(system)) => Ok(system),
+                    _ => Err(Error::Unknown(self.source[span.range()].into())),
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        env.residence(entity, &systems, window)
     }
 }
 pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
@@ -1173,10 +1271,29 @@ impl<'s> Pratt<'_, 's> {
                     self.next();
                     choices.push(self.expression(r)?);
                 }
-                self.push(Node::IsAny {
-                    value: left,
-                    choices,
-                })
+                if let Node::Name(span) = self.nodes[left as usize]
+                    && self.tokens_text(span).ends_with(".lives")
+                {
+                    if choices
+                        .iter()
+                        .any(|&node| !matches!(self.nodes[node as usize], Node::Name(_)))
+                    {
+                        return Err(Error::Type("a residence needs a system name"));
+                    }
+                    self.nodes[left as usize] = Node::Name(Span {
+                        end: span.end - 6,
+                        ..span
+                    });
+                    self.push(Node::Resides {
+                        entity: left,
+                        systems: choices,
+                    })
+                } else {
+                    self.push(Node::IsAny {
+                        value: left,
+                        choices,
+                    })
+                }
             } else {
                 self.push(Node::Binary(op, left, right))
             };

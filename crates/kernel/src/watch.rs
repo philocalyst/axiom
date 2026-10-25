@@ -85,9 +85,11 @@ impl Plan {
                 .iter()
                 .flat_map(|instruction| instruction.kind.expressions())
                 .any(|id| {
-                    book.expression(id)
-                        .program()
-                        .is_ok_and(|program| program.temporal_reads().next().is_some())
+                    book.expression(id).program().is_ok_and(|program| {
+                        program
+                            .temporal_reads()
+                            .any(expr::TemporalRead::requires_history)
+                    })
                 })
             {
                 continue;
@@ -98,7 +100,10 @@ impl Plan {
                     let Ok(program) = book.expression(expression).program() else {
                         continue;
                     };
-                    for read in program.temporal_reads() {
+                    for read in program
+                        .temporal_reads()
+                        .filter(|read| read.requires_history())
+                    {
                         let clocks = Clocks {
                             daily: program
                                 .temporal_reads()
@@ -197,6 +202,7 @@ impl Plan {
                         dates: &mut plan.dates,
                         clocks: &mut plan.clocks,
                         seen: BTreeSet::new(),
+                        dynamic: false,
                     }
                     .collect(program, Some(read.root()));
                 }
@@ -289,21 +295,42 @@ struct Dependencies<'a> {
     captured: &'a mut SmallVec<[(Sym, usize); 4]>,
     dates: &'a mut Vec<Day>,
     clocks: &'a mut Clocks,
-    seen: BTreeSet<ExprId>,
+    seen: BTreeSet<(ExprId, bool)>,
+    dynamic: bool,
 }
 impl Dependencies<'_> {
+    fn potential_fields(&mut self, fields: &str) {
+        let previous = self.dynamic;
+        self.dynamic = true;
+        let book = self.book;
+        for field in fields.split('.') {
+            for &subject in book.definitions.keys() {
+                for (_, _, value) in book.property_segments(subject, field, Day::MIN, Day::MAX) {
+                    if let Some(PropertyRef::Expression(id)) = value
+                        && self.seen.insert((id, true))
+                        && let Ok(program) = book.expression(id).program()
+                    {
+                        self.collect(program, None);
+                    }
+                }
+            }
+        }
+        self.dynamic = previous;
+    }
     fn collect(&mut self, program: &expr::Program, root: Option<u32>) {
         let mut visit = |use_: expr::NameUse<'_>| {
             let text = use_.text();
             match use_.kind {
                 NameUseKind::ParameterLookup => {
-                    if let Ok(parameter) = self.book.parameter_in(self.scope, text) {
+                    if !self.dynamic
+                        && let Ok(parameter) = self.book.parameter_in(self.scope, text)
+                    {
                         self.dates
                             .extend(parameter.variants.values().flatten().map(|entry| entry.0));
                     }
                 }
                 NameUseKind::Value {
-                    role: NameRole::Expression,
+                    role: role @ (NameRole::Expression | NameRole::Residence),
                     ..
                 } => {
                     let (name, field) = text
@@ -318,7 +345,31 @@ impl Dependencies<'_> {
                         if !self.captured.contains(&local) {
                             self.captured.push(local);
                         }
+                        if let Some(fields) = field {
+                            self.potential_fields(fields);
+                        }
                         return;
+                    }
+                    if role == NameRole::Residence && !self.dynamic {
+                        let entity = match text {
+                            "self" => Some(self.subject),
+                            "owner" => Some(self.owner),
+                            _ if field.is_none() => self.book.names.get(text),
+                            _ => None,
+                        };
+                        self.dates.extend(
+                            self.book
+                                .residences
+                                .iter()
+                                .filter(|residence| {
+                                    entity.is_none_or(|entity| residence.subject == entity)
+                                })
+                                .flat_map(|residence| {
+                                    [Some(residence.from), residence.until.add_days(1)]
+                                        .into_iter()
+                                        .flatten()
+                                }),
+                        );
                     }
                     self.clocks.daily |=
                         matches!(name, "date" | "day" | "today") || field == Some("age");
@@ -340,10 +391,12 @@ impl Dependencies<'_> {
                             .property_segments(subject, property, Day::MIN, Day::MAX)
                     {
                         let Some(value) = value else { continue };
-                        self.dates
-                            .extend([Some(from), until.add_days(1)].into_iter().flatten());
+                        if !self.dynamic {
+                            self.dates
+                                .extend([Some(from), until.add_days(1)].into_iter().flatten());
+                        }
                         if let PropertyRef::Expression(id) = value
-                            && self.seen.insert(id)
+                            && self.seen.insert((id, self.dynamic))
                             && let Ok(program) = self.book.expression(id).program()
                         {
                             self.collect(program, None);
@@ -505,21 +558,31 @@ impl History {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Captured<'a> {
-    pub history: &'a History,
-    pub locals: &'a [LocalUse],
-    pub part: Option<usize>,
+pub(crate) enum Captured<'a> {
+    Values(&'a [(Sym, Value)]),
+    History {
+        history: &'a History,
+        locals: &'a [LocalUse],
+        part: Option<usize>,
+    },
 }
 impl Captured<'_> {
     pub fn lookup(self, name: Sym) -> Option<Value> {
-        let local = self.locals.iter().rev().find(|local| local.name == name)?;
-        Some(
-            self.history
-                .state
-                .lock()
-                .unwrap()
-                .local(local.column, self.part),
-        )
+        match self {
+            Self::Values(values) => values
+                .iter()
+                .rev()
+                .find(|(local, _)| *local == name)
+                .map(|(_, value)| *value),
+            Self::History {
+                history,
+                locals,
+                part,
+            } => {
+                let local = locals.iter().rev().find(|local| local.name == name)?;
+                Some(history.state.lock().unwrap().local(local.column, part))
+            }
+        }
     }
 }
 

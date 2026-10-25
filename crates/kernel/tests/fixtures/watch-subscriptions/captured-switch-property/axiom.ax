@@ -1,0 +1,17 @@
+base USD
+kind watch-bank : bank
+  has ceiling USD
+  ceiling 100 USD
+entity vendor
+account savings : watch-bank
+  ceiling 200 USD
+account checking : watch-bank
+  law inspect
+    on in
+    let receiver = if value(amount, USD) > 10 USD then checking else savings
+    count peak(receiver.ceiling, year) as observed
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 vendor -> checking 20 USD
+2026-02-01 checking now ceiling 300 USD until 2026-02-28
+2026-04-01 vendor -> checking 1 USD

@@ -1,0 +1,21 @@
+base USD
+kind watch-bank : bank
+  has ceiling USD
+  has target bank
+  ceiling 100 USD
+  target checking
+entity vendor
+account checking : watch-bank
+account savings : watch-bank
+  ceiling 200 USD
+account dispatcher : watch-bank
+  law inspect
+    on in
+    let receiver = self
+    count peak(receiver.target.ceiling, year) as observed
+opening 2026-01-01
+  dispatcher 100 USD
+2026-01-02 vendor -> dispatcher 20 USD
+2026-02-01 dispatcher now target savings
+2026-03-01 savings now ceiling 400 USD until 2026-03-31
+2026-05-01 vendor -> dispatcher 1 USD

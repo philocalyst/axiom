@@ -279,7 +279,8 @@ impl Fold<'_> {
         expression: ExprId,
         event: &Event,
     ) -> Result<Quantity, Fault> {
-        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), event);
+        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), event)
+            .origin(self.temporal_origin());
 
         self.book
             .expression(expression)
@@ -304,7 +305,8 @@ impl Fold<'_> {
     ) -> Result<Quantity, crate::flow::Error> {
         let mut due = event.clone();
         due.day = reading.due;
-        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), &due);
+        let context = Context::at(self.book, &self.run, self.purpose.as_ref(), &due)
+            .origin(self.temporal_origin());
 
         let contract = self.book.stream_contract(reading.stream);
         let input = InputContext {
@@ -883,6 +885,7 @@ impl Fold<'_> {
         let rule = &book.rules[frame.binding.rule];
         let (gain, subject) = (frame.input.gain, frame.binding.subject);
         locals.clear();
+        let origin = self.temporal_origin();
         // Every expression in one program observes the same component input.
         // Earlier programs have already committed their consumption.
         let asset_part = frame.asset_part.map(|index| self.run.asset_parts[index]);
@@ -902,6 +905,7 @@ impl Fold<'_> {
                         before: before.as_ref(),
                     })
                     .motion(motion)
+                    .origin(origin)
                     .history(history, Some(*id), step);
             book.expression(*id).evaluate(&context)
         };
@@ -934,6 +938,7 @@ impl Fold<'_> {
                     before: before.as_ref(),
                 })
                 .motion(motion)
+                .origin(origin)
                 .history(self.watches.as_ref(), test.expression(), step)
                 .check(test, self.agenda.budget_start(frame.binding.rule))
                 {
@@ -960,7 +965,8 @@ impl Fold<'_> {
                                 undo: &self.undo,
                                 before: before.as_ref(),
                             })
-                            .motion(motion);
+                            .motion(motion)
+                            .origin(origin);
                             let (from, until) = if let Predicate::Budget(index) = test {
                                 book.budgets[index as usize]
                                     .segment(
@@ -1290,7 +1296,13 @@ impl Fold<'_> {
                             undo: &self.undo,
                             before: before.as_ref(),
                         })
-                        .motion(motion);
+                        .motion(motion)
+                        .origin(origin)
+                        .history(
+                            self.watches.as_ref(),
+                            Some(flow.amount),
+                            step,
+                        );
                         (|| {
                             let from = context.endpoint(flow.from)?;
                             let to = context.endpoint(flow.to)?;
@@ -1587,6 +1599,7 @@ pub(crate) fn read_budget(
     let budget = &book.budgets[index as usize];
     let event = Event::at(day, owner, Action::Keep, budget.location, budget.anchor);
     Context::at(book, run, None, &event)
+        .origin(run.observation_start(book))
         .budget_read(index, owner, run.observation_start(book), day)
         .map_err(|error| error.code)
 }
@@ -1618,6 +1631,7 @@ struct Context<'a> {
     expression: Option<(ExprId, usize)>,
     historical_owner: Option<Sym>,
     captured: Option<crate::watch::Captured<'a>>,
+    read_start: Option<Day>,
 }
 impl<'a> Context<'a> {
     const fn at(
@@ -1646,6 +1660,7 @@ impl<'a> Context<'a> {
             expression: None,
             historical_owner: None,
             captured: None,
+            read_start: None,
         }
     }
     const fn new(
@@ -1672,6 +1687,10 @@ impl<'a> Context<'a> {
     ) -> Self {
         self.history = history;
         self.expression = expression.map(|id| (id, step));
+        self
+    }
+    fn origin(mut self, start: Option<Day>) -> Self {
+        self.read_start = start;
         self
     }
     fn day(&self) -> Day {
@@ -1782,6 +1801,7 @@ impl<'a> Context<'a> {
                     }),
                     frame: None,
                     locals: &[],
+                    captured: None,
                     asset_part: None,
                     depth: std::cell::Cell::new(0),
                     ..*self
@@ -2142,6 +2162,7 @@ impl<'a> Context<'a> {
                 self.book.base,
                 self.book.precision(self.book.base) as u8,
             )),
+            (Value::Empty, _) => Ok(Value::Empty),
             (Value::Date(day), "year") => Ok(Value::scalar(i64::from(day.year()))),
             (Value::Date(day), "month") => Ok(Value::scalar(i64::from(day.month()))),
             (Value::Name(target) | Value::Subject(target) | Value::Unit(target, _), field) => {
@@ -2380,8 +2401,110 @@ impl<'a> Context<'a> {
             Date => Ok(Value::Date(self.day())),
         }
     }
+    fn lexical(&self, text: &str) -> Option<Value> {
+        let name = self.book.names.get(text)?;
+        crate::watch::Captured::Values(self.locals)
+            .lookup(name)
+            .or_else(|| self.captured.and_then(|captured| captured.lookup(name)))
+    }
+    fn next_name_change(&self, text: &str, role: expr::NameRole, after: Day) -> Option<Day> {
+        if role == expr::NameRole::Parameter {
+            return self
+                .book
+                .parameter_in(self.scope(), text)
+                .ok()?
+                .variants
+                .values()
+                .flatten()
+                .map(|entry| entry.0)
+                .filter(|&day| day > after)
+                .min();
+        }
+        if role == expr::NameRole::Residence {
+            let receiver = self.next_name_change(text, expr::NameRole::Expression, after);
+            let Some(Value::Name(entity) | Value::Subject(entity)) =
+                self.lookup(text, expr::NameRole::Expression).ok().flatten()
+            else {
+                return receiver;
+            };
+            let residence = self
+                .book
+                .residences
+                .iter()
+                .filter(|residence| residence.subject == entity)
+                .flat_map(|residence| {
+                    [Some(residence.from), residence.until.add_days(1)]
+                        .into_iter()
+                        .flatten()
+                })
+                .filter(|&day| day > after)
+                .min();
+            return receiver.into_iter().chain(residence).min();
+        }
+        if role != expr::NameRole::Expression {
+            return None;
+        }
+        let (head, fields) = text
+            .split_once('.')
+            .map_or((text, None), |(head, fields)| (head, Some(fields)));
+        if fields.is_none() {
+            if self.lexical(head).is_some() {
+                return None;
+            }
+            if matches!(head, "date" | "day" | "today") {
+                return after.add_days(1);
+            }
+            if head == "month" {
+                return after.month_start().add_months(1);
+            }
+            if head == "year" {
+                return Day::ymd(after.year().checked_add(1)?, 1, 1);
+            }
+            return self.next_property_change(self.subject(), head, after);
+        }
+        let mut next = if self.lexical(head).is_none() && expr::ContextName::lookup(head).is_none()
+        {
+            self.next_property_change(self.subject(), head, after)
+        } else {
+            None
+        };
+        let Some(mut value) = self.lookup(head, expr::NameRole::Expression).ok().flatten() else {
+            return next;
+        };
+        for field in fields.unwrap().split('.') {
+            if let Value::Name(subject) | Value::Subject(subject) = value {
+                if let Some(day) = self.next_property_change(subject, field, after) {
+                    next = Some(next.map_or(day, |previous: Day| previous.min(day)));
+                }
+                if field == "age" {
+                    next = after.add_days(1).into_iter().chain(next).min();
+                }
+            }
+            value = self.field(value, field).ok()?;
+        }
+        next
+    }
+    fn next_property_change(&self, subject: Sym, property: &str, after: Day) -> Option<Day> {
+        let (_, until, value) = self
+            .book
+            .property_segments(subject, property, after, Day::MAX)
+            .next()?;
+        let boundary = until.add_days(1);
+        let nested = match value {
+            Some(PropertyRef::Expression(id)) => self
+                .book
+                .expression(id)
+                .program()
+                .ok()?
+                .next_change(self, after),
+            _ => None,
+        };
+        boundary.into_iter().chain(nested).min()
+    }
     fn constant(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
-        let name = if role == expr::NameRole::Unit {
+        let name = if role == expr::NameRole::System {
+            self.book.system_named(text)
+        } else if role == expr::NameRole::Unit {
             self.book.names.get_in(Namespace::Value, text)
         } else {
             self.book
@@ -2608,6 +2731,82 @@ impl<'a> Context<'a> {
     }
 }
 impl Environment for Context<'_> {
+    fn next_change(&self, text: &str, role: expr::NameRole, after: Day) -> Option<Day> {
+        self.enter().ok()?;
+        let next = self.next_name_change(text, role, after);
+        self.leave();
+        next
+    }
+
+    fn residence(
+        &self,
+        entity: Value,
+        systems: &[Sym],
+        window: Option<expr::TemporalWindow>,
+    ) -> Result<Value, expr::Error> {
+        if entity == Value::Empty {
+            return Ok(Value::Empty);
+        }
+        let (Value::Name(entity) | Value::Subject(entity)) = entity else {
+            return Err(expr::Error::Type("a residence needs an entity"));
+        };
+        if !self
+            .book
+            .definitions
+            .get(&entity)
+            .is_some_and(|definition| definition.sort == Sort::Entity)
+        {
+            return Err(expr::Error::Type("a residence needs an entity"));
+        }
+        let Some(window) = window else {
+            return Ok(Value::Bool(self.book.residences.iter().any(|residence| {
+                residence.subject == entity
+                    && systems.contains(&residence.system)
+                    && residence.from <= self.day()
+                    && self.day() <= residence.until
+            })));
+        };
+        let anchor = if self.event.period_end {
+            self.covers().map_or(self.day(), |window| window.0)
+        } else {
+            self.day()
+        };
+        let within = match window {
+            expr::TemporalWindow::Month => expr::ReadPeriod::Month.window(anchor),
+            expr::TemporalWindow::Year => expr::ReadPeriod::Year.window(anchor),
+            expr::TemporalWindow::Ever => {
+                let residences = || {
+                    self.book.residences.iter().filter(|residence| {
+                        residence.subject == entity && systems.contains(&residence.system)
+                    })
+                };
+                let first = residences()
+                    .flat_map(|residence| [residence.from, residence.until])
+                    .filter(|&day| day != Day::MIN && day != Day::MAX)
+                    .chain(self.read_start.filter(|&day| day <= self.day()))
+                    .chain(
+                        self.run
+                            .rates
+                            .values()
+                            .filter_map(|rates| rates.first().map(|rate| rate.0))
+                            .filter(|&day| day <= self.day()),
+                    )
+                    .min()
+                    .unwrap_or(self.day());
+                let last = residences()
+                    .map(|residence| residence.until)
+                    .filter(|&day| day != Day::MAX)
+                    .chain([self.day()])
+                    .max()
+                    .unwrap();
+                (first, last)
+            }
+        };
+        Ok(Value::scalar(crate::governance::residence_days(
+            self.book, entity, systems, within,
+        )))
+    }
+
     fn temporal(
         &self,
         read: expr::TemporalRead<'_>,
@@ -2729,17 +2928,7 @@ impl Environment for Context<'_> {
         if role != expr::NameRole::Expression {
             return self.constant(text, role);
         }
-        if let Some(sym) = self.book.names.get(text)
-            && let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| *s == sym)
-        {
-            return Ok(Some(*value));
-        }
-        if let Some(value) = self
-            .book
-            .names
-            .get(text)
-            .and_then(|name| self.captured.and_then(|captured| captured.lookup(name)))
-        {
+        if let Some(value) = self.lexical(text) {
             return Ok(Some(value));
         }
         if let Some(name) = expr::ContextName::lookup(text) {
@@ -3092,12 +3281,51 @@ impl Environment for InputContext<'_, '_> {
 }
 
 impl Fold<'_> {
+    fn temporal_origin(&self) -> Option<Day> {
+        self.selected
+            .iter()
+            .next()
+            .map(|event| event.day)
+            .into_iter()
+            .chain(self.run.observation_start(self.book))
+            .chain(self.changes.first().map(|change| change.step.day))
+            .chain(self.agenda.observation_start)
+            .min()
+    }
     /// Borrow the same AST roots and financial state used by actual law calls.
     /// Only actual Let outcomes are retained; initializers are never replayed.
     pub(super) fn sample_watches(&self, day: Day) {
         self.sample_watches_read(day, None, &self.undo);
     }
     fn sample_watches_read(&self, day: Day, before: Option<&inventory::Before>, undo: &[Undo]) {
+        let Some(history) = &self.watches else { return };
+        self.watch_frames(day, before, undo, |column, part, read, context| {
+            let value = read.evaluate(context);
+            history
+                .state
+                .lock()
+                .unwrap()
+                .record(column, part, day, value);
+        });
+        let mut state = history.state.lock().unwrap();
+        state.through = Some(state.through.map_or(day, |previous| previous.max(day)));
+    }
+    fn next_watch_change(&self, after: Day) -> Option<Day> {
+        let mut next = None;
+        self.watch_frames(after, None, &self.undo, |_, _, read, context| {
+            if let Some(day) = read.next_change(context, after) {
+                next = Some(next.map_or(day, |previous: Day| previous.min(day)));
+            }
+        });
+        next
+    }
+    fn watch_frames(
+        &self,
+        day: Day,
+        before: Option<&inventory::Before>,
+        undo: &[Undo],
+        mut visit: impl FnMut(usize, Option<usize>, expr::TemporalRead<'_>, &Context<'_>),
+    ) {
         let Some(history) = &self.watches else { return };
         for (column, query) in history.plan.queries.iter().enumerate() {
             let site = query.site;
@@ -3131,6 +3359,7 @@ impl Fold<'_> {
                     &[],
                     part.map(|index| &self.run.asset_parts[index]),
                 )
+                .origin(self.temporal_origin())
                 .history(Some(history), Some(site.expression), site.step)
                 .inventory(inventory::Read {
                     run: &self.run,
@@ -3138,17 +3367,12 @@ impl Fold<'_> {
                     before,
                 });
                 context.historical_owner = Some(site.owner);
-                context.captured = Some(crate::watch::Captured {
+                context.captured = Some(crate::watch::Captured::History {
                     history,
                     locals: &history.plan.locals[query.locals.clone()],
                     part,
                 });
-                let value = read.evaluate(&context);
-                history
-                    .state
-                    .lock()
-                    .unwrap()
-                    .record(column, part, day, value);
+                visit(column, part, read, &context);
             };
             if self.book.is_asset(site.subject) {
                 for (index, _) in self
@@ -3164,8 +3388,6 @@ impl Fold<'_> {
                 sample(None);
             }
         }
-        let mut state = history.state.lock().unwrap();
-        state.through = Some(state.through.map_or(day, |previous| previous.max(day)));
     }
 
     pub(super) fn sample_watches_through(&self, through: Day) {
@@ -3187,7 +3409,11 @@ impl Fold<'_> {
         loop {
             let clock = history.plan.clocks.next(cursor);
             let date = history.plan.dates.iter().copied().find(|&day| day > cursor);
-            let next = clock.into_iter().chain(date).min();
+            let next = clock
+                .into_iter()
+                .chain(date)
+                .chain(self.next_watch_change(cursor))
+                .min();
             let Some(day) = next.filter(|&day| day <= through) else {
                 break;
             };
@@ -3195,5 +3421,70 @@ impl Fold<'_> {
             cursor = day;
         }
         self.sample_watches(through);
+    }
+}
+
+#[cfg(test)]
+mod subscription_phase_tests {
+    use super::*;
+    #[test]
+    fn no_fact_open_prefix_samples_dynamic_cuts_before_trial_and_pending_closing() {
+        let source = include_str!(
+            "../../tests/fixtures/watch-subscriptions/captured-switch-property/axiom.ax"
+        )
+        .replace("2026-02-01", "2026-01-10")
+        .replace("2026-02-28", "2026-01-20")
+        .replace("2026-04-01 vendor -> checking 1 USD\n", "")
+        .replace(
+            "opening 2026-01-01",
+            "  law close\n    each month\n    count tally(observed) as closed\nopening 2026-01-01",
+        );
+        let book = crate::compile(vec![Source::new("book.ax", source)]);
+        let at = Day::ymd(2026, 1, 31).unwrap();
+        let start = Day::ymd(2026, 1, 2).unwrap();
+        let (mut fold, _) = prepare(
+            &book,
+            crate::ledger::EventSelection::all(&book),
+            at,
+            &[],
+            Some(start),
+            true,
+        );
+        fold.advance_open(book.events.iter(), start, true, true, None);
+        fold.advance_open(std::iter::empty::<&Event>(), at, true, true, None);
+        let mark = fold.checkpoint();
+        assert_eq!(
+            fold.watches.as_ref().unwrap().state.lock().unwrap().through,
+            Some(start)
+        );
+        for quantity in [1, 20, 1] {
+            let mut trial = book.events[1].clone();
+            trial.day = at;
+            trial.quantity.as_mut().unwrap().value = Money::from(quantity);
+            trial.source = SourceUse::Unspecified;
+            trial.anchor.0[0] ^= 1;
+            let full = evaluate_events(&book, at, std::slice::from_ref(&trial), true);
+            fold.advance(std::iter::once(&trial), at, true, true);
+            assert!(!fold.run.has_errors(), "{:?}", fold.run.diagnostics);
+            for name in ["observed", "closed"] {
+                let name = book.names.get(name).unwrap();
+                assert_eq!(fold.run.counted(name, 2026), Some(Money::from(400)));
+                assert_eq!(fold.run.counted(name, 2026), full.counted(name, 2026));
+            }
+            let observed = book.names.get("observed").unwrap();
+            let amounts: Vec<_> = fold
+                .run
+                .effects
+                .iter()
+                .filter(|effect| effect.purpose == observed)
+                .map(|effect| effect.quantity.value)
+                .collect();
+            assert_eq!(amounts, vec![Money::from(100), Money::from(300)]);
+            fold.rollback(mark);
+            assert_eq!(
+                fold.watches.as_ref().unwrap().state.lock().unwrap().through,
+                Some(start)
+            );
+        }
     }
 }

@@ -62,7 +62,7 @@ Rules use one flat instruction machine for guards, local bindings, checks, effec
 
 An outgoing occasion borrows first old physical position and parcel values from the existing transaction undo range. Guards, checks and effects share this before-movement view, while obligation tabs remain at their current creation or settlement phase. Occasions retain the actual watched financial place and owner; purpose flows retain their exact moving owner.
 
-Historical watches borrow the existing expression machine and retain only changing evaluated values and successful actual local bindings. Their shared sparse tape rewinds with transactions and shares forecast prefixes; no local initializer or financial history is replayed. Residence predicates, dynamic receiver dependencies and generic future-window check reach remain incomplete. Dense changing nested queries can still be quadratic.
+Historical watches borrow the existing expression machine and retain only changing evaluated values and successful actual local bindings. Their shared sparse tape rewinds with transactions and shares forecast prefixes; no local initializer or financial history is replayed. Direct residence days use inclusive interval unions over the existing facts. Captured receivers select their actual property and residence successor cuts through the expression environment. Generic future-window check reach remains incomplete, and dense changing nested queries can still be quadratic.
 
 ## Contracts and forecasts
 

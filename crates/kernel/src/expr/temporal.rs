@@ -33,11 +33,18 @@ pub struct TemporalRead<'a> {
     pub(crate) window: TemporalWindow,
 }
 impl TemporalRead<'_> {
+    pub(crate) fn requires_history(self) -> bool {
+        self.function != TemporalFunction::Days
+            || !matches!(self.program.nodes[self.root as usize], Node::Resides { .. })
+    }
     pub fn evaluate(self, env: &impl Environment) -> Result<Value, Error> {
         env.enter()?;
         let value = self.program.node(self.root, env, 0);
         env.leave();
         value
+    }
+    pub(crate) fn next_change(self, env: &impl Environment, after: Day) -> Option<Day> {
+        self.program.next_change_from(self.root, env, after)
     }
     pub fn function(self) -> TemporalFunction {
         self.function

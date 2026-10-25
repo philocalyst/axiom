@@ -1413,6 +1413,13 @@ impl Book {
             .filter(|d| d.is_authored())
             .map(|d| d.location())
     }
+    /// Systems have their own declared module namespace, independent of values.
+    pub(crate) fn system_named(&self, text: &str) -> Option<Sym> {
+        self.scopes
+            .iter()
+            .copied()
+            .find(|&system| self.text(system).strip_prefix("@system/") == Some(text))
+    }
     /// Resolve the same scoped table used by a law's indexed/call lookup.
     /// Imported ambiguity is explicit; a caller must supply its actual scope.
     pub fn parameter_in(&self, scope: Sym, name: &str) -> Result<&Parameter, crate::expr::Error> {

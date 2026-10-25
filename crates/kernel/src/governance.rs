@@ -445,3 +445,29 @@ impl Book {
         }
     }
 }
+
+/// Inclusive interval union over the book's existing residence facts.
+pub(crate) fn residence_days(book: &Book, entity: Sym, systems: &[Sym], within: (Day, Day)) -> i64 {
+    let mut intervals: smallvec::SmallVec<[(Day, Day); 4]> = book
+        .residences
+        .iter()
+        .filter(|residence| residence.subject == entity && systems.contains(&residence.system))
+        .filter_map(|residence| {
+            let first = residence.from.max(within.0);
+            let last = residence.until.min(within.1);
+            (first <= last).then_some((first, last))
+        })
+        .collect();
+    intervals.sort_unstable();
+    let mut next = i64::from(within.0.epoch_days());
+    let mut total = 0;
+    for (first, last) in intervals {
+        let first = i64::from(first.epoch_days()).max(next);
+        let end = i64::from(last.epoch_days()) + 1;
+        if first < end {
+            total += end - first;
+            next = end;
+        }
+    }
+    total
+}

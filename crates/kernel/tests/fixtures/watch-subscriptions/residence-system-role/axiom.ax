@@ -1,0 +1,8 @@
+use loc
+base USD
+entity me
+  lives loc from 2026-01-01 until 2026-01-10
+  law inspect
+    each year
+    let loc = 5 USD
+    count days(self.lives is loc, year) * 1 USD as observed

@@ -404,8 +404,55 @@ impl Resolver<'_, '_> {
                         .map_or(ReferenceTarget::Unresolved(Sym(0)), ReferenceTarget::Use),
                     leaf,
                 ),
+                NameUseKind::Value {
+                    role: NameRole::System,
+                    ..
+                } => {
+                    if book.system_named(raw).is_none() {
+                        diagnostics.push(Diagnostic::error(
+                            Code::UnknownName,
+                            at,
+                            format!("unknown system `{raw}`"),
+                        ));
+                        valid = false;
+                    }
+                    (ReferenceTarget::Literal, at)
+                }
                 NameUseKind::Value { .. } => self.value(refs, use_, at, context),
             };
+            if matches!(
+                use_.kind,
+                NameUseKind::Value {
+                    role: NameRole::Residence,
+                    ..
+                }
+            ) {
+                let receiver = if raw == "self" {
+                    context.receiver
+                } else if !raw.contains('.') {
+                    match target {
+                        ReferenceTarget::Use(name) => Some(name),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if receiver
+                    .and_then(|name| book.definitions.get(&name))
+                    .is_some_and(|definition| {
+                        definition.sort != Sort::Entity
+                            && !(definition.sort == Sort::Kind
+                                && book.is_a(definition.name, "entity"))
+                    })
+                {
+                    diagnostics.push(Diagnostic::error(
+                        Code::WrongKind,
+                        at,
+                        "a residence needs an entity",
+                    ));
+                    valid = false;
+                }
+            }
             if matches!(
                 use_.kind,
                 NameUseKind::Value {

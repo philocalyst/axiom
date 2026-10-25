@@ -1,0 +1,9 @@
+use loc
+use far
+base USD
+entity me
+  lives loc from 2026-01-01 until 2026-01-10
+  lives far from 2026-01-05 until 2026-01-15
+  law inspect
+    each year
+    count days(self.lives is loc | far, year) * 1 USD as observed

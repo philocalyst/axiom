@@ -1,0 +1,11 @@
+base USD
+entity vendor
+account checking
+  law inspect
+    on out
+    let receiver = self
+    count peak(value(receiver.balance, USD) - open(^bill), year) as observed
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 me owes vendor 100 USD ^bill
+2026-01-03 checking -> vendor 40 USD

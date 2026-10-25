@@ -1,0 +1,20 @@
+base USD
+kind watch-bank : bank
+  has target bank
+  target chosen
+entity vendor
+account chosen : watch-bank
+account savings : watch-bank
+account checking : watch-bank
+  law inspect
+    on in
+    let receiver = self
+    let chosen = savings
+    count peak(value(receiver.target.balance, USD), year) as observed
+opening 2026-01-01
+  checking 100 USD
+  chosen 900 USD
+  savings 50 USD
+2026-01-02 vendor -> checking 20 USD
+2026-02-01 vendor -> savings 100 USD
+2026-03-01 vendor -> checking 1 USD
