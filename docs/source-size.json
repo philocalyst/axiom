@@ -1,45 +1,44 @@
 {
-  "rust_production": {
-    "host": {
-      "physical": 2516,
-      "nonblank_noncomment": 2455
+  "source_commit": "97239fe",
+  "counter": "AST-based, cfg(test) ExprIf extension v2; unchanged count.py; exact original-input summary replay",
+  "summary": {
+    "shipping_implementation": {
+      "reference": {
+        "physical": 71765,
+        "nonblank": 65756
+      },
+      "rewrite": {
+        "physical": 48038,
+        "nonblank": 47498
+      },
+      "ratios": {
+        "physical": 0.66937922385564,
+        "nonblank": 0.7223371251292657
+      }
     },
-    "input": {
-      "physical": 2448,
-      "nonblank_noncomment": 2401
+    "implementation_plus_example_consumers": {
+      "reference": {
+        "physical": 74184,
+        "nonblank": 67911
+      },
+      "rewrite": {
+        "physical": 48463,
+        "nonblank": 47923
+      },
+      "ratios": {
+        "physical": 0.6532810309500701,
+        "nonblank": 0.7056736022146634
+      }
     },
-    "kernel": {
-      "physical": 20892,
-      "nonblank_noncomment": 20430
-    },
-    "syntax": {
-      "physical": 1062,
-      "nonblank_noncomment": 975
-    },
-    "web": {
-      "physical": 138,
-      "nonblank_noncomment": 131
+    "raw_crate_src_rust_including_tests": {
+      "reference": {
+        "physical": 103176,
+        "nonblank": 94737
+      },
+      "rewrite": {
+        "physical": 49327,
+        "nonblank": 48924
+      }
     }
-  },
-  "rust_production_total": {
-    "physical": 27056,
-    "nonblank_noncomment": 26392
-  },
-  "rust_tests": {
-    "physical": 11336,
-    "nonblank_noncomment": 11061
-  },
-  "fixture_sources": {
-    "physical": 893,
-    "nonblank_noncomment": 854
-  },
-  "browser_sources": {
-    "physical": 1430,
-    "nonblank_noncomment": 1428
-  },
-  "bundled_system_sources": {
-    "physical": 1437,
-    "nonblank_noncomment": 657
-  },
-  "method": "Rust src/**/*.rs only, no generated code or dependencies. Integration tests are separate; inline unit-test modules are conservatively included in the production count. Bundled .ax system data and compatibility .ax fixtures are separate. Browser CSS block comments are included."
+  }
 }
