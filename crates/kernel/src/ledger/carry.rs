@@ -99,30 +99,34 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         hash.update(&(step as u64).to_le_bytes());
         let mut key = Anchor::default();
         key.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-        self.match_carry(&mut request, event.day, false)?;
+        self.state
+            .match_carry(self.book, &mut request, event.day, false)?;
         if request.quantity > Money::ZERO && request.amount > Money::ZERO {
             let old = self.state.run.pending_carries.insert(key, request);
             self.state.memory.undo.push(Undo::Carry(key, old));
         }
         Ok(())
     }
+}
 
+impl ExecutionState {
     /// Group by acquisition identity before allocating a matched portion over
     /// parcels. Moving part of an acquisition to another account cannot make
     /// it additional replacement capacity or change its proportion of cost.
     fn match_carry(
         &mut self,
+        book: &Book,
         request: &mut PendingCarry,
         day: Day,
         future: bool,
     ) -> Result<(), Fault> {
         let mut groups = SmallVec::<[(Day, Anchor, Money); 8]>::new();
-        for index in self.state.run.parcels.live() {
-            let lots = &self.state.run.parcels;
-            let position = &self.state.run.positions[lots.position[index] as usize];
+        for index in self.run.parcels.live() {
+            let lots = &self.run.parcels;
+            let position = &self.run.positions[lots.position[index] as usize];
             let acquired = lots.acquired[index];
             if position.key.unit != request.unit
-                || position.key.place.owner(self.book) != request.owner
+                || position.key.place.owner(book) != request.owner
                 || lots.origin[index] == request.from
                 || lots.origin[index] == Anchor::default()
                 || lots.metadata[index].status.wash_matched()
@@ -144,11 +148,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             }
         }
         groups.sort_by_key(|&(date, _, _)| std::cmp::Reverse(date));
-        let mut losses = Shares::new(
-            request.amount,
-            request.quantity,
-            self.book.precision(self.book.base),
-        )?;
+        let mut losses = Shares::new(request.amount, request.quantity, book.precision(book.base))?;
         let mut left = request.quantity;
         let mut carried = Money::ZERO;
         for (acquired, origin, whole) in groups {
@@ -158,6 +158,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             let quantity = left.min(whole);
             let amount = losses.take(quantity)?;
             self.match_acquisition(
+                book,
                 request,
                 day,
                 Replacement {
@@ -181,6 +182,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
 
     fn match_acquisition(
         &mut self,
+        book: &Book,
         request: &PendingCarry,
         day: Day,
         replacement: Replacement,
@@ -193,30 +195,29 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             amount,
         } = replacement;
         let candidates: SmallVec<[usize; 8]> = self
-            .state
             .run
             .parcels
             .live()
             .filter(|&index| {
-                let lots = &self.state.run.parcels;
-                let position = &self.state.run.positions[lots.position[index] as usize];
+                let lots = &self.run.parcels;
+                let position = &self.run.positions[lots.position[index] as usize];
                 lots.origin[index] == origin
                     && lots.acquired[index] == acquired
                     && !lots.metadata[index].status.wash_matched()
                     && position.key.unit == request.unit
-                    && position.key.place.owner(self.book) == request.owner
+                    && position.key.place.owner(book) == request.owner
             })
             .collect();
-        let mut quantities = Shares::new(quantity, whole, self.book.precision(request.unit))?;
-        let mut amounts = Shares::new(amount, quantity, self.book.precision(self.book.base))?;
+        let mut quantities = Shares::new(quantity, whole, book.precision(request.unit))?;
+        let mut amounts = Shares::new(amount, quantity, book.precision(book.base))?;
         for index in candidates {
-            let matched = quantities.take(self.state.run.parcels.quantity[index])?;
+            let matched = quantities.take(self.run.parcels.quantity[index])?;
             if matched.is_zero() {
                 continue;
             }
-            let old = self.state.run.parcels.state(index);
-            let basis = Shares::new(old.basis, old.quantity, self.book.precision(self.book.base))?
-                .take(matched)?;
+            let old = self.run.parcels.state(index);
+            let basis =
+                Shares::new(old.basis, old.quantity, book.precision(book.base))?.take(matched)?;
             let seed = ParcelSeed {
                 position: old.position,
                 quantity: matched,
@@ -231,32 +232,30 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 provenance: old.provenance,
                 tie: old.tie,
             };
-            self.state.memory.undo.push(Undo::Parcel(index, old));
+            self.memory.undo.push(Undo::Parcel(index, old));
             if matched == old.quantity {
-                self.state.run.parcels.basis[index] = seed.basis;
-                self.state.run.parcels.held_since[index] = seed.held_since;
-                self.state.run.parcels.metadata[index].status = old.status.with_match();
+                self.run.parcels.basis[index] = seed.basis;
+                self.run.parcels.held_since[index] = seed.held_since;
+                self.run.parcels.metadata[index].status = old.status.with_match();
             } else {
-                self.state.run.parcels.quantity[index] = old
+                self.run.parcels.quantity[index] = old
                     .quantity
                     .checked_sub(matched)
                     .ok_or_else(Fault::overflow)?;
-                self.state.run.parcels.basis[index] =
+                self.run.parcels.basis[index] =
                     old.basis.checked_sub(basis).ok_or_else(Fault::overflow)?;
-                self.state.run.parcels.push(
-                    &mut self.state.run.positions,
-                    seed,
-                    &mut self.state.memory.undo,
-                )?;
+                self.run
+                    .parcels
+                    .push(&mut self.run.positions, seed, &mut self.memory.undo)?;
             }
         }
-        self.state.run.adjustments.push(BasisAdjustment {
+        self.run.adjustments.push(BasisAdjustment {
             day,
             owner: request.owner,
             from: request.from,
             to: origin,
             quantity: Quantity::new(quantity, request.unit),
-            amount: Quantity::new(amount, self.book.base),
+            amount: Quantity::new(amount, book.base),
             law: request.law,
             cause: request.cause,
             location: request.location,
@@ -266,13 +265,13 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
 
     pub(super) fn match_pending_carries(
         &mut self,
+        book: &Book,
         account: Sym,
         unit: Sym,
         day: Day,
     ) -> Result<(), Fault> {
-        let owner = self.book.owner(account);
+        let owner = book.owner(account);
         let mut waiting: SmallVec<[(Day, usize, Anchor); 8]> = self
-            .state
             .run
             .pending_carries
             .iter()
@@ -286,14 +285,14 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .collect();
         waiting.sort_unstable();
         for (_, _, key) in waiting {
-            let old = self.state.run.pending_carries[&key];
+            let old = self.run.pending_carries[&key];
             let mut request = old;
-            self.match_carry(&mut request, day, true)?;
-            self.state.memory.undo.push(Undo::Carry(key, Some(old)));
+            self.match_carry(book, &mut request, day, true)?;
+            self.memory.undo.push(Undo::Carry(key, Some(old)));
             if request.quantity.is_zero() || request.amount.is_zero() {
-                self.state.run.pending_carries.remove(&key);
+                self.run.pending_carries.remove(&key);
             } else {
-                self.state.run.pending_carries.insert(key, request);
+                self.run.pending_carries.insert(key, request);
             }
         }
         Ok(())
@@ -301,7 +300,6 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
 
     pub(super) fn expire_carries(&mut self, day: Day) {
         let expired: SmallVec<[Anchor; 8]> = self
-            .state
             .run
             .pending_carries
             .iter()
@@ -314,10 +312,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .map(|(&key, _)| key)
             .collect();
         for key in expired {
-            self.state.memory.undo.push(Undo::Carry(
-                key,
-                self.state.run.pending_carries.remove(&key),
-            ));
+            self.memory
+                .undo
+                .push(Undo::Carry(key, self.run.pending_carries.remove(&key)));
         }
     }
 }

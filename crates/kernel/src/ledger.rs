@@ -4862,7 +4862,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     }
     fn monitor(&mut self) {
         let at = self.state.run.at;
-        self.expire_carries(at);
+        self.state.expire_carries(at);
         let start = self.state.memory.agenda.observation_start.unwrap_or(at);
         for (index, stream) in self.book.promises.streams.iter().enumerate() {
             if self.control.cancelled() {

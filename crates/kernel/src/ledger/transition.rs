@@ -513,7 +513,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             && (realizes || exchange || !from_owned || source_debt)
             && let Some(incoming) = incoming
         {
-            self.match_pending_carries(event.to, incoming.unit, event.day)?;
+            self.state
+                .match_pending_carries(self.book, event.to, incoming.unit, event.day)?;
         }
         let mut row = self.posting(
             event,
