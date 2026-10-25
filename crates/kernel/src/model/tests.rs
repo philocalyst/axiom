@@ -62,7 +62,9 @@ fn inherited_temporal_terms_and_local_precedence_share_schedule_boundaries() {
         [day("2026-01-01"), day("2026-02-01"), day("2026-03-01")]
     );
     assert!(!book.active_at(name, day("2026-02-02")));
-    let active = book.store_expression(crate::expr::Expression::compile("true"));
+    let mut ids: crate::compile::ExpressionIds = Default::default();
+    let active =
+        crate::compile::intern_expression(&mut book, &mut ids, "true", &axiom_syntax::Never);
     book.definitions.get_mut(&name).unwrap().properties.insert(
         key,
         Property {

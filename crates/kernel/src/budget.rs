@@ -50,7 +50,7 @@ impl Plan {
             return false;
         };
         let mut closed = true;
-        for call in program.calls().filter(|call| !call.indexed) {
+        for call in program.calls().filter(|call| !call.indexed()) {
             if control.cancelled() {
                 closed = false;
                 break;

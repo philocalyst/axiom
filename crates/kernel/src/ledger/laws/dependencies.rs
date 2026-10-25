@@ -84,7 +84,7 @@ impl Graph<'_, '_> {
         self.seen.push((id, visible, receiver));
         let program = self.context.book.expression(id).program().ok()?;
         if program.calls().any(|call| {
-            !call.indexed
+            !call.indexed()
                 && matches!(
                     expr::Builtin::lookup(call.name()),
                     Some(expr::Builtin::Total | expr::Builtin::Tally)
@@ -95,7 +95,7 @@ impl Graph<'_, '_> {
         }
         for call in program.calls() {
             use expr::Builtin::*;
-            match (!call.indexed)
+            match (!call.indexed())
                 .then(|| expr::Builtin::lookup(call.name()))
                 .flatten()
             {

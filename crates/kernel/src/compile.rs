@@ -39,8 +39,12 @@ pub(crate) fn intern_expression<S: BuildHasher>(
 ) -> ExprId {
     *ids.entry(book, text)
         .or_insert_with(|| {
-            let expression = crate::expr::Expression::compile_controlled(text, control);
-            book.store_expression(expression)
+            let code = book
+                .code
+                .parse(text, crate::expr::ParseMode::Expression, control)
+                .map(|(parsed, _, _)| parsed);
+            let source = book.code.generated(text);
+            book.store_expression(source, text, code)
         })
         .get()
 }
@@ -77,12 +81,11 @@ pub(crate) fn compile_controlled<C: Control>(
     let mut c = Compiler {
         control,
         sources: &sources,
-        libraries: &libraries,
         active: &closure.active,
         book: Book {
             address_names: Default::default(),
-            sources: Vec::new(),
-            libraries: Vec::new(),
+            sources: sources.clone(),
+            libraries,
             scopes: Vec::new(),
             imports: BTreeMap::new(),
             parameter_scope: BTreeMap::new(),
@@ -111,6 +114,7 @@ pub(crate) fn compile_controlled<C: Control>(
             diagnostics: closure.diagnostics.clone(),
             relaxed: false,
             expressions: Vec::new(),
+            code: Default::default(),
             taxonomy: BTreeMap::new(),
             owners: std::collections::BTreeSet::new(),
             ownership: Default::default(),
@@ -247,7 +251,6 @@ pub(crate) fn compile_controlled<C: Control>(
     drop(docs);
     drop(closure);
     book.sources = sources;
-    book.libraries = libraries;
     control.checkpoint()?;
     let (schedules, diagnostics) = crate::ledger::compile_loans(&book);
     control.checkpoint()?;
@@ -276,7 +279,6 @@ enum TailPolicy {
 struct Compiler<'a, C: Control = Never> {
     control: &'a C,
     sources: &'a [Source],
-    libraries: &'a [&'static Source],
     active: &'a [bool],
     book: Book,
     expression_ids: ExpressionIds,
@@ -323,23 +325,43 @@ impl<'a, C: Control> Compiler<'a, C> {
         intern_expression(&mut self.book, &mut self.expression_ids, text, self.control)
     }
 
+    fn expression_location(tokens: Tokens<'_, '_>, file: u32) -> Option<Location> {
+        Some(Location {
+            file,
+            span: axiom_syntax::Span {
+                start: tokens.get(0)?.span.start,
+                end: tokens.iter().next_back()?.span.end,
+            },
+        })
+    }
     fn written(&self, tokens: Tokens<'_, '_>, file: u32) -> &'a str {
-        tokens
-            .get(0)
-            .zip(tokens.iter().next_back())
-            .map_or("", |(first, last)| {
-                &self.source(file).text()[first.span.start as usize..last.span.end as usize]
-            })
+        Self::expression_location(tokens, file)
+            .map_or("", |at| &self.source(file).text()[at.span.range()])
     }
     fn expression_tokens(&mut self, tokens: Tokens<'_, '_>, file: u32) -> ExprId {
         let doc = self.source(file).document();
+        let text = self.written(tokens, file);
         *self
             .expression_ids
-            .entry(&self.book, self.written(tokens, file))
+            .entry(&self.book, text)
             .or_insert_with(|| {
-                let expression =
-                    crate::expr::Expression::compile_tokens(&doc, tokens, self.control);
-                self.book.store_expression(expression)
+                let code = self
+                    .book
+                    .code
+                    .parse_source(
+                        &doc,
+                        tokens,
+                        crate::expr::ParseMode::Expression,
+                        self.control,
+                    )
+                    .map(|(parsed, _, _)| parsed);
+                let source = crate::expr::ExpressionSource::File(
+                    Self::expression_location(tokens, file).unwrap_or(Location {
+                        file,
+                        span: axiom_syntax::Span::default(),
+                    }),
+                );
+                self.book.store_expression(source, text, code)
             })
             .get()
     }
@@ -350,43 +372,36 @@ impl<'a, C: Control> Compiler<'a, C> {
     }
     fn parsed_expression(
         &mut self,
-        program: crate::expr::Program,
+        parsed: crate::expr::Parsed,
         tokens: Tokens<'_, '_>,
         file: u32,
     ) -> ExprId {
-        let entry = self.expression_ids.entry(&self.book, program.source());
-        let id = *entry
-            .or_insert_with(|| {
-                self.book
-                    .store_expression(crate::expr::Expression::Program(program))
-            })
-            .get();
+        let text = self.written(tokens, file);
+        let id = match self.expression_ids.entry(&self.book, text) {
+            Entry::Occupied(entry) => {
+                self.book.code.rollback(parsed.nodes.start as usize);
+                *entry.get()
+            }
+            Entry::Vacant(entry) => {
+                let source = crate::expr::ExpressionSource::File(
+                    Self::expression_location(tokens, file).unwrap_or(Location {
+                        file,
+                        span: axiom_syntax::Span::default(),
+                    }),
+                );
+                let id = self.book.store_expression(source, text, Ok(parsed));
+                entry.insert(id);
+                id
+            }
+        };
         self.expression_use(id, tokens, file);
         self.linked_expressions.insert(id);
         id
     }
     fn expression_use(&mut self, id: ExprId, tokens: Tokens<'_, '_>, file: u32) {
-        if let (Some(first), Some(last)) = (tokens.get(0), tokens.iter().next_back()) {
-            self.input_expression(
-                id,
-                Location {
-                    file,
-                    span: axiom_syntax::Span {
-                        start: first.span.start,
-                        end: last.span.end,
-                    },
-                },
-            );
-            self.source_use(
-                SourceKind::Expression(id),
-                Location {
-                    file,
-                    span: axiom_syntax::Span {
-                        start: first.span.start,
-                        end: last.span.end,
-                    },
-                },
-            );
+        if let Some(at) = Self::expression_location(tokens, file) {
+            self.input_expression(id, at);
+            self.source_use(SourceKind::Expression(id), at);
         }
     }
 
@@ -565,7 +580,7 @@ impl<'a, C: Control> Compiler<'a, C> {
     fn source(&self, file: u32) -> &'a Source {
         self.sources
             .get(file as usize)
-            .unwrap_or_else(|| self.libraries[file as usize - self.sources.len()])
+            .unwrap_or_else(|| self.book.libraries[file as usize - self.sources.len()])
     }
     fn source_use(&mut self, kind: SourceKind, location: Location) {
         let mut context = self.reference_context.clone();
@@ -1432,9 +1447,10 @@ impl<'a, C: Control> Compiler<'a, C> {
         if !expression {
             return None;
         }
-        let (program, used) = match crate::expr::Program::prefix_source(
+        let (parsed, used, source_end) = match self.book.code.parse_source(
             &self.source(location.file).document(),
             tokens,
+            crate::expr::ParseMode::JournalAmount,
             self.control,
         ) {
             Ok(value) => value,
@@ -1443,6 +1459,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                 return None;
             }
         };
+        let text = &self.written(tokens, location.file)[..source_end];
+        let book = &mut self.book;
+        let program = book.code.program(&parsed, text);
         let mut invalid_unit = false;
         program.visit_name_uses(|use_| {
             if !matches!(
@@ -1456,30 +1475,29 @@ impl<'a, C: Control> Compiler<'a, C> {
                 return;
             }
             if use_.text().contains('/') {
-                self.error(
+                book.diagnostics.push(Diagnostic::error(
                     Code::UnitMismatch,
                     location,
                     "a computed posting must resolve to one commodity",
-                );
+                ));
                 invalid_unit = true;
                 return;
             }
-            let unit = self.sym(use_.text());
-            self.book.commodities.entry(unit).or_insert(Commodity {
+            let unit = book.names.intern(use_.text());
+            book.commodities.entry(unit).or_insert(Commodity {
                 name: unit,
                 precision: 8,
                 measure: false,
             });
         });
         if invalid_unit {
+            self.book.code.rollback(parsed.nodes.start as usize);
             return None;
         }
         let constant = program
-            .evaluate(&crate::expr::Constant(&self.book))
-            .and_then(|value| {
-                value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
-            });
-        let id = self.parsed_expression(program, tokens.slice(..used), location.file);
+            .evaluate(&crate::expr::Constant(book))
+            .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8));
+        let id = self.parsed_expression(parsed, tokens.slice(..used), location.file);
         let bound = self
             .input_scope
             .is_some_and(|schema| self.input_programs.contains_key(&(schema, id)));
@@ -4286,9 +4304,10 @@ impl<'a, C: Control> Compiler<'a, C> {
             span: doc.nodes[node].span,
         };
         if matches!(words.at(0).text, "require" | "warn") {
-            let (program, used) = match crate::expr::Program::expression_prefix_source(
+            let (parsed, used, _) = match self.book.code.parse_source(
                 doc,
                 words.slice(1..),
+                crate::expr::ParseMode::Prefix,
                 self.control,
             ) {
                 Ok(parsed) => parsed,
@@ -4310,13 +4329,15 @@ impl<'a, C: Control> Compiler<'a, C> {
                     location,
                     "unexpected text after a law condition",
                 );
+                self.book.code.rollback(parsed.nodes.start as usize);
                 return;
             }
             if after_message != 0 && tail.get(1).is_some() {
                 self.error(Code::Syntax, location, "a message ends a require");
+                self.book.code.rollback(parsed.nodes.start as usize);
                 return;
             }
-            let test = self.parsed_expression(program, words.slice(1..end), location.file);
+            let test = self.parsed_expression(parsed, words.slice(1..end), location.file);
             let message_at = tail
                 .iter()
                 .position(|word| word.kind == Kind::String)
@@ -4361,10 +4382,13 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
             let index = self.book.steps.len();
             let start = index + 1 - first;
-            let read_period = self.book.expression(test).program().map_or(
-                crate::expr::ReadPeriod::Day,
-                crate::expr::Program::read_period,
-            );
+            let read_period = self
+                .book
+                .expression(test)
+                .program()
+                .map_or(crate::expr::ReadPeriod::Day, |program| {
+                    program.read_period()
+                });
             self.book.steps.push(RuleStep {
                 location,
                 kind: Instruction::Check {
@@ -4931,7 +4955,8 @@ impl<'a, C: Control> Compiler<'a, C> {
                             .get_in(
                                 Namespace::Purpose,
                                 self.book.expressions[value.value.0 as usize]
-                                    .source()
+                                    .source
+                                    .text(&self.book.code, &self.book.sources, &self.book.libraries)
                                     .trim_start_matches('#'),
                             )
                             .unwrap_or(Sym(0));
@@ -5177,8 +5202,7 @@ fn address_mentions(book: &Book) -> impl Iterator<Item = &str> {
         .filter(|(name, _)| name.namespace() == Namespace::Value)
         .map(|(_, text)| text)
         .chain(
-            book.expressions
-                .iter()
+            book.expressions()
                 .filter_map(|expression| expression.program().ok())
                 .flat_map(|program| program.names())
                 .map(|name| name.split_once('.').map_or(name, |(head, _)| head)),

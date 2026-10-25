@@ -88,3 +88,66 @@ fn shared_property_and_parameter_programs_keep_the_callers_locals_and_scope() {
         );
     }
 }
+
+#[test]
+fn fresh_literal_headers_keep_the_original_binding_and_failure_phase() {
+    for amount in ["1", "-1"] {
+        let source = format!(
+            "base USD\naccount checking\nentity vendor\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> vendor (if \"novel\" == \"novel\" then {amount} USD else 0 USD)\n"
+        );
+        let book = compile(vec![Source::new("book.ax", source)]);
+        assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
+        let event = book.events().last().unwrap();
+        assert!(
+            event.quantity.is_none(),
+            "literal binding moved before the header fold"
+        );
+        let run = evaluate(&book, "2026-01-31".parse().unwrap());
+        if amount == "-1" {
+            assert_eq!(run.diagnostics.len(), 1);
+            let diagnostic = &run.diagnostics[0];
+            assert_eq!(diagnostic.code, Code::InvalidAmount);
+            assert_eq!(
+                diagnostic.message,
+                "deferred amount must be positive and fit its commodity precision"
+            );
+            assert_eq!(diagnostic.location, event.location);
+        } else {
+            assert!(run.diagnostics.is_empty(), "{:?}", run.diagnostics);
+        }
+    }
+}
+
+#[test]
+fn immutable_unknown_errors_keep_property_paths_and_parameter_dates() {
+    for (source, expected) in [
+        (
+            "base USD\naccount checking\n  law inspect\n    on in\n    warn self.not-there > 0 USD\n2026-01-05 checking <- client 1 USD\n",
+            "unknown value `checking.not-there`",
+        ),
+        (
+            "base USD\nparam cap\n  2027 1 USD\naccount checking\n  law inspect\n    on in\n    warn cap[year] > 0 USD\n2026-01-05 checking <- client 1 USD\n",
+            "unknown value `cap[2026-01-01]`",
+        ),
+    ] {
+        let snapshot = Snapshot::new(
+            vec![Source::new("errors.ax", source)],
+            "2026-01-31".parse().unwrap(),
+        );
+        assert!(
+            snapshot.book().diagnostics().is_empty(),
+            "{:?}",
+            snapshot.book().diagnostics()
+        );
+        assert_eq!(snapshot.run().diagnostics.len(), 1);
+        assert_eq!(snapshot.run().diagnostics[0].code, Code::Law);
+        assert_eq!(
+            snapshot.run().diagnostics[0].message,
+            format!("inspect: {expected}")
+        );
+        assert_eq!(
+            snapshot.run().diagnostics[0].location,
+            snapshot.book().rules()[0].location
+        );
+    }
+}

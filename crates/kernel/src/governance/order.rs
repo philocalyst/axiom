@@ -17,10 +17,12 @@ fn occasion(trigger: Trigger) -> u8 {
 pub(crate) fn sort(book: &mut Book, linked: &[crate::expr::ExprId]) {
     // Resolve literal line arguments even when no law has counted into that
     // line yet. Reading an empty tally is zero, not an unknown expression name.
-    for program in linked
-        .iter()
-        .filter_map(|id| book.expressions[id.0 as usize].program().ok())
-    {
+    for program in linked.iter().filter_map(|id| {
+        book.expressions[id.0 as usize]
+            .view(&book.code, &book.sources, &book.libraries)
+            .program()
+            .ok()
+    }) {
         for line in program.tally_reads() {
             book.names.intern(line);
         }

@@ -7,6 +7,9 @@ use crate::{
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Control, Document, Never, Span, Token, Tokens};
+mod arena;
+pub use arena::ExpressionView;
+pub(crate) use arena::{Arena, ExpressionSource, Parsed, Record};
 mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
@@ -316,9 +319,9 @@ pub enum Error {
     #[error("{0}")]
     Type(&'static str),
     #[error("unknown value `{0}`")]
-    Unknown(String),
+    Unknown(Box<str>),
     #[error("`{0}` is not available in this context")]
-    Unavailable(String),
+    Unavailable(Box<str>),
     #[error("numeric amount is not available")]
     UnknownAmount(Sym),
     #[error("a physical total needs a kind or written empty before recognition")]
@@ -368,7 +371,7 @@ pub trait Environment {
     }
     fn temporal(
         &self,
-        _read: TemporalRead<'_>,
+        _read: TemporalRead<'_, '_>,
         _current: Result<Value, Error>,
     ) -> Result<Value, Error> {
         Err(Error::Type("temporal expressions need a law history"))
@@ -484,7 +487,7 @@ enum Node {
     },
 }
 #[derive(Clone, Copy)]
-enum ParseMode {
+pub(crate) enum ParseMode {
     Expression,
     Prefix,
     JournalAmount,
@@ -493,6 +496,13 @@ enum ParseMode {
 pub struct Program {
     source: Box<str>,
     nodes: Vec<Node>,
+    root: u32,
+}
+/// A borrowed program uses the same evaluator for a Book arena or an owner.
+#[derive(Clone, Copy, Debug)]
+pub struct ProgramView<'source> {
+    source: &'source str,
+    nodes: &'source [Node],
     root: u32,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -589,19 +599,6 @@ impl Expression {
             },
         }
     }
-    pub(crate) fn compile_tokens(
-        doc: &Document<'_>,
-        tokens: Tokens<'_, '_>,
-        control: &impl Control,
-    ) -> Self {
-        match Program::parse_source(doc, tokens, ParseMode::Expression, control) {
-            Ok((program, _)) => Self::Program(program),
-            Err(error) => Self::Invalid {
-                source: Program::window_text(doc, tokens).into(),
-                error,
-            },
-        }
-    }
     pub fn source(&self) -> &str {
         match self {
             Self::Program(program) => &program.source,
@@ -617,8 +614,9 @@ impl Expression {
     pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
         self.program().map_err(Clone::clone)?.evaluate(env)
     }
+    #[cfg(test)]
     pub(crate) fn check(&self, env: &impl Environment) -> Result<CheckEvaluation, Error> {
-        self.program().map_err(Clone::clone)?.check(env)
+        self.program().map_err(Clone::clone)?.view().check(env)
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -632,28 +630,39 @@ pub(crate) enum NameUseKind<'a> {
     ParameterLookup,
 }
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct NameUse<'a> {
+pub(crate) struct NameUse<'view, 'source> {
     pub node: u32,
-    pub kind: NameUseKind<'a>,
-    program: &'a Program,
+    pub kind: NameUseKind<'source>,
+    program: &'view ProgramView<'source>,
 }
 #[derive(Clone, Copy)]
-pub(crate) struct CallUse<'a> {
-    program: &'a Program,
-    name: Span,
-    args: &'a [u32],
-    pub indexed: bool,
+pub(crate) struct CallUse<'source> {
+    source: &'source str,
+    nodes: &'source [Node],
+    call: &'source Node,
 }
-impl<'a> CallUse<'a> {
-    pub fn name(self) -> &'a str {
-        &self.program.source[self.name.range()]
+impl<'source> CallUse<'source> {
+    fn data(self) -> (&'source Span, &'source [u32], bool) {
+        let Node::Call { name, args, index } = self.call else {
+            unreachable!()
+        };
+        (name, args, *index)
     }
-    pub fn word(self, index: usize) -> Option<&'a str> {
-        let span = self.program.word_span(*self.args.get(index)?)?;
-        Some(&self.program.source[span.range()])
+    pub fn name(self) -> &'source str {
+        &self.source[self.data().0.range()]
+    }
+    pub fn indexed(self) -> bool {
+        self.data().2
+    }
+    pub fn word(self, index: usize) -> Option<&'source str> {
+        let node = &self.nodes[*self.data().1.get(index)? as usize];
+        let (Node::Name(span) | Node::Bool(_, span)) = node else {
+            return None;
+        };
+        Some(&self.source[span.range()])
     }
 }
-impl<'a> NameUse<'a> {
+impl<'view, 'source> NameUse<'view, 'source> {
     /// Whether this use can read a lexical/input/context value after its
     /// expected namespace has been checked. Fixed literals cannot capture one.
     pub(crate) fn reads_value(self, names: &crate::Names) -> bool {
@@ -678,33 +687,41 @@ impl<'a> NameUse<'a> {
             _ => unreachable!("only authored names have source uses"),
         }
     }
-    pub fn text(self) -> &'a str {
+    pub fn text(self) -> &'source str {
         &self.program.source[self.span().range()]
     }
 }
 impl Program {
-    pub(crate) fn calls(&self) -> impl Iterator<Item = CallUse<'_>> {
-        self.nodes.iter().filter_map(|node| {
-            let Node::Call { name, args, index } = node else {
-                return None;
-            };
-            Some(CallUse {
-                program: self,
-                name: *name,
-                args,
-                indexed: *index,
+    pub fn view(&self) -> ProgramView<'_> {
+        ProgramView {
+            source: &self.source,
+            nodes: &self.nodes,
+            root: self.root,
+        }
+    }
+    pub fn evaluate(&self, env: &impl Environment) -> Result<Value, Error> {
+        self.view().evaluate(env)
+    }
+}
+impl<'source> ProgramView<'source> {
+    pub(crate) fn calls(self) -> impl Iterator<Item = CallUse<'source>> + 'source {
+        self.nodes.iter().filter_map(move |call| {
+            matches!(call, Node::Call { .. }).then_some(CallUse {
+                source: self.source,
+                nodes: self.nodes,
+                call,
             })
         })
     }
     /// Visit the parsed tree once. Inputs may capture Expression value uses;
     /// Pattern constants, unit literals and fixed argument roles stay distinct.
-    pub(crate) fn visit_name_uses<'a>(&'a self, visit: impl FnMut(NameUse<'a>)) {
+    pub(crate) fn visit_name_uses<'a>(&'a self, visit: impl FnMut(NameUse<'a, 'source>)) {
         self.visit_name_uses_from(self.root, visit);
     }
     pub(crate) fn visit_name_uses_from<'a>(
         &'a self,
         root: u32,
-        mut visit: impl FnMut(NameUse<'a>),
+        mut visit: impl FnMut(NameUse<'a, 'source>),
     ) {
         let plain = NameUseKind::Value {
             role: NameRole::Expression,
@@ -714,7 +731,7 @@ impl Program {
             role: NameRole::Pattern,
             key: None,
         };
-        let mut pending: smallvec::SmallVec<[(u32, NameUseKind<'a>); 16]> =
+        let mut pending: smallvec::SmallVec<[(u32, NameUseKind<'source>); 16]> =
             smallvec::smallvec![(root, plain)];
         while let Some((index, kind)) = pending.pop() {
             let mut emit = |kind| {
@@ -870,63 +887,36 @@ impl Program {
             _ => None,
         }
     }
-    pub(crate) fn single_name(&self) -> Option<&str> {
+    pub(crate) fn single_name(&self) -> Option<&'source str> {
         self.word_span(self.root)
             .map(|span| &self.source[span.range()])
     }
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.nodes.iter().filter_map(|node| match node {
+    pub(crate) fn names(self) -> impl Iterator<Item = &'source str> + 'source {
+        self.nodes.iter().filter_map(move |node| match node {
             Node::Name(span) | Node::Supplied(span) | Node::Bool(_, span) => {
                 Some(&self.source[span.range()])
             }
             _ => None,
         })
     }
-    pub(crate) fn bind_literals(&mut self, names: &mut crate::Names) {
-        for node in &mut self.nodes {
-            match node {
-                Node::Text(text @ TextLiteral::Parsed(_)) => {
-                    let TextLiteral::Parsed(value) = text else {
-                        unreachable!()
-                    };
-                    *text = TextLiteral::Bound(names.intern(value));
-                }
-                Node::Name(span) if self.source[span.range()].starts_with('^') => {
-                    names.intern(&self.source[span.range()]);
-                }
-                _ => {}
-            }
-        }
-        self.visit_name_uses(|usage| {
-            if matches!(usage.kind, NameUseKind::Lookup(_)) {
-                names.intern(usage.text());
-            }
-        });
-    }
     pub(crate) fn reads_total(&self) -> bool {
         self.calls()
-            .any(|call| !call.indexed && call.name() == "total")
+            .any(|call| !call.indexed() && call.name() == "total")
     }
-    pub(crate) fn tally_reads(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn tally_reads(self) -> impl Iterator<Item = &'source str> + 'source {
         self.calls()
-            .filter(|call| !call.indexed && call.name() == "tally")
+            .filter(|call| !call.indexed() && call.name() == "tally")
             .filter_map(|call| call.word(0))
     }
+}
+impl Program {
     pub fn compile(text: &str) -> Result<Self, Error> {
         Self::compile_controlled(text, &Never)
     }
     pub(crate) fn compile_controlled(text: &str, control: &impl Control) -> Result<Self, Error> {
         Self::parse(text, ParseMode::Expression, control).map(|(program, _)| program)
     }
-    /// Compile a journal amount without consuming its following clauses.
-    /// The returned count refers to the caller's token window.
-    pub(crate) fn prefix_source(
-        doc: &Document<'_>,
-        tokens: Tokens<'_, '_>,
-        control: &impl Control,
-    ) -> Result<(Self, usize), Error> {
-        Self::parse_source(doc, tokens, ParseMode::JournalAmount, control)
-    }
+    #[cfg(test)]
     pub(crate) fn expression_prefix_source(
         doc: &Document<'_>,
         tokens: Tokens<'_, '_>,
@@ -934,6 +924,7 @@ impl Program {
     ) -> Result<(Self, usize), Error> {
         Self::parse_source(doc, tokens, ParseMode::Prefix, control)
     }
+    #[cfg(test)]
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
@@ -945,31 +936,46 @@ impl Program {
                 &doc.source[first.span.start as usize..last.span.end as usize]
             })
     }
+    #[cfg(test)]
     fn parse_source(
         doc: &Document<'_>,
         tokens: Tokens<'_, '_>,
         mode: ParseMode,
         control: &impl Control,
     ) -> Result<(Self, usize), Error> {
-        let text = Self::window_text(doc, tokens);
-        if doc.issues.is_empty() && clean_window(text, tokens, control)? {
-            Self::parse_tokens(text, tokens, tokens.at(0).span.start, mode, &[], control)
-        } else {
-            Self::parse(text, mode, control)
-        }
+        let mut arena = Arena::default();
+        let (parsed, used, end) = arena.parse_source(doc, tokens, mode, control)?;
+        Ok((
+            Self {
+                source: Self::window_text(doc, tokens)[..end].into(),
+                nodes: arena.nodes,
+                root: parsed.root,
+            },
+            used,
+        ))
     }
     fn parse(text: &str, mode: ParseMode, control: &impl Control) -> Result<(Self, usize), Error> {
-        let doc = Document::parse_controlled(text, control).map_err(|_| Error::Cancelled)?;
-        Self::parse_tokens(text, doc.tokens(), 0, mode, &doc.issues, control)
+        let mut arena = Arena::default();
+        let (parsed, used, end) = arena.parse(text, mode, control)?;
+        Ok((
+            Self {
+                source: text[..end].into(),
+                nodes: arena.nodes,
+                root: parsed.root,
+            },
+            used,
+        ))
     }
-    fn parse_tokens(
+    fn parse_tokens_into(
         text: &str,
         tokens: Tokens<'_, '_>,
         base: u32,
         mode: ParseMode,
         issues: &[axiom_syntax::Issue],
         control: &impl Control,
-    ) -> Result<(Self, usize), Error> {
+        nodes: &mut Vec<Node>,
+    ) -> Result<(Parsed, usize, usize), Error> {
+        let start = nodes.len();
         let complete = matches!(mode, ParseMode::Expression);
         if complete && !issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
@@ -980,7 +986,8 @@ impl Program {
             source: text,
             base,
             at: 0,
-            nodes: Vec::new(),
+            nodes,
+            start,
             depth: 0,
         };
         let root = if matches!(mode, ParseMode::JournalAmount) {
@@ -997,15 +1004,21 @@ impl Program {
         if issues.iter().any(|issue| (issue.span.start as usize) < end) {
             return Err(Error::Syntax("malformed expression"));
         }
+        let end = if complete { text.len() } else { end };
         Ok((
-            Self {
-                source: text[..if complete { text.len() } else { end }].into(),
-                nodes: parser.nodes,
+            Parsed {
+                nodes: u32::try_from(start)
+                    .map_err(|_| Error::Syntax("expression arena capacity"))?
+                    ..u32::try_from(parser.nodes.len())
+                        .map_err(|_| Error::Syntax("expression arena capacity"))?,
                 root,
             },
             used,
+            end,
         ))
     }
+}
+impl ProgramView<'_> {
     pub(crate) fn read_period(&self) -> ReadPeriod {
         let periods = self.nodes.iter().filter_map(|node| {
             let Node::Call {
@@ -1150,7 +1163,7 @@ impl Program {
             Node::Text(TextLiteral::Parsed(text)) => env
                 .symbol(text)
                 .map(Value::Text)
-                .ok_or_else(|| Error::Unknown(text.to_string())),
+                .ok_or_else(|| Error::Unknown(text.as_ref().into())),
             Node::Date(day) => Ok(Value::Date(*day)),
             Node::Duration(span) => Ok(Value::Duration(*span)),
             Node::If { condition, yes, no } => {
@@ -1305,6 +1318,33 @@ impl Program {
         env.residence(entity, &systems, window)
     }
 }
+fn bind_literals(source: &str, nodes: &mut [Node], root: u32, names: &mut crate::Names) {
+    for node in &mut *nodes {
+        match node {
+            Node::Text(text @ TextLiteral::Parsed(_)) => {
+                let TextLiteral::Parsed(value) = text else {
+                    unreachable!()
+                };
+                *text = TextLiteral::Bound(names.intern(value));
+            }
+            Node::Name(span) if source[span.range()].starts_with('^') => {
+                names.intern(&source[span.range()]);
+            }
+            _ => {}
+        }
+    }
+    ProgramView {
+        source,
+        nodes,
+        root,
+    }
+    .visit_name_uses(|usage| {
+        if matches!(usage.kind, NameUseKind::Lookup(_)) {
+            names.intern(usage.text());
+        }
+    });
+}
+
 pub fn evaluate(text: &str, env: &impl Environment) -> Result<Value, Error> {
     if let Some(program) = env.program(text) {
         program.evaluate(env)
@@ -1334,16 +1374,23 @@ fn clean_window(text: &str, tokens: Tokens<'_, '_>, control: &impl Control) -> R
     Ok(depth == 0)
 }
 
-struct Pratt<'a, 's, C> {
+struct Pratt<'a, 's, 'nodes, C> {
     control: &'a C,
     tokens: Tokens<'a, 's>,
     source: &'s str,
     base: u32,
     at: usize,
-    nodes: Vec<Node>,
+    nodes: &'nodes mut Vec<Node>,
+    start: usize,
     depth: u16,
 }
-impl<'s, C: Control> Pratt<'_, 's, C> {
+impl<'s, C: Control> Pratt<'_, 's, '_, C> {
+    fn node(&self, id: u32) -> &Node {
+        &self.nodes[self.start + id as usize]
+    }
+    fn node_mut(&mut self, id: u32) -> &mut Node {
+        &mut self.nodes[self.start + id as usize]
+    }
     fn tokens_text(&self, span: Span) -> &str {
         &self.source[span.range()]
     }
@@ -1361,7 +1408,7 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
     }
     fn amount_term(&mut self) -> Result<u32, Error> {
         let left = self.prefix()?;
-        if matches!(self.nodes[left as usize], Node::Scalar(_)) && self.peek() == "of" {
+        if matches!(*self.node(left), Node::Scalar(_)) && self.peek() == "of" {
             self.next();
             let right = self.prefix()?;
             Ok(self.push(Node::Binary(Operator::Mul, left, right)))
@@ -1387,7 +1434,7 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
         token
     }
     fn push(&mut self, node: Node) -> u32 {
-        let index = self.nodes.len() as u32;
+        let index = (self.nodes.len() - self.start) as u32;
         self.nodes.push(node);
         index
     }
@@ -1430,16 +1477,16 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
                     self.next();
                     choices.push(self.expression(r)?);
                 }
-                if let Node::Name(span) = self.nodes[left as usize]
+                if let Node::Name(span) = *self.node(left)
                     && self.tokens_text(span).ends_with(".lives")
                 {
                     if choices
                         .iter()
-                        .any(|&node| !matches!(self.nodes[node as usize], Node::Name(_)))
+                        .any(|&node| !matches!(*self.node(node), Node::Name(_)))
                     {
                         return Err(Error::Type("a residence needs a system name"));
                     }
-                    self.nodes[left as usize] = Node::Name(Span {
+                    *self.node_mut(left) = Node::Name(Span {
                         end: span.end - 6,
                         ..span
                     });
@@ -1598,7 +1645,7 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
                 if args.len() != 1 {
                     return Err(Error::Syntax("open needs exactly one source code"));
                 }
-                if !matches!(self.nodes[args[0] as usize], Node::Name(span)
+                if !matches!(*self.node(args[0]), Node::Name(span)
                     if self.tokens_text(span).starts_with('^') && !self.tokens_text(span).contains(['*', '?']))
                 {
                     return Err(Error::Type(
@@ -1617,7 +1664,7 @@ impl<'s, C: Control> Pratt<'_, 's, C> {
                         "a temporal function needs a value and a window",
                     ));
                 }
-                if !matches!(self.nodes[args[1] as usize], Node::Name(span) if TemporalWindow::parse(self.tokens_text(span)).is_some())
+                if !matches!(*self.node(args[1]), Node::Name(span) if TemporalWindow::parse(self.tokens_text(span)).is_some())
                 {
                     return Err(Error::Type(
                         "a temporal window must be written month, year or ever",
@@ -1980,7 +2027,7 @@ mod index_namespace_tests {
         for name in ["tally", "total"] {
             let program = Program::compile(&format!("{name}[year]")).unwrap();
             let mut contextual = false;
-            program.visit_name_uses(|use_| {
+            program.view().visit_name_uses(|use_| {
                 contextual |= use_.text() == "year"
                     && matches!(
                         use_.kind,
@@ -1991,15 +2038,15 @@ mod index_namespace_tests {
                     );
             });
             assert!(contextual);
-            assert_eq!(program.tally_reads().count(), 0);
+            assert_eq!(program.view().tally_reads().count(), 0);
         }
         let call = Program::compile("tally(year)").unwrap();
         let mut literal = false;
-        call.visit_name_uses(|use_| {
+        call.view().visit_name_uses(|use_| {
             literal |= use_.text() == "year" && matches!(use_.kind, NameUseKind::Lookup(_));
         });
         assert!(literal);
-        assert_eq!(call.tally_reads().collect::<Vec<_>>(), ["year"]);
+        assert_eq!(call.view().tally_reads().collect::<Vec<_>>(), ["year"]);
     }
 }
 
@@ -2062,7 +2109,7 @@ mod check_tests {
         assert!(result.comparison.is_none());
         assert!(env.0.borrow().is_empty());
         assert!(
-            matches!(Expression::compile("missing <= cap").check(&env), Err(Error::Unknown(name)) if name == "missing")
+            matches!(Expression::compile("missing <= cap").check(&env), Err(Error::Unknown(name)) if name.as_ref() == "missing")
         );
         assert_eq!(&*env.0.borrow(), &["missing"]);
     }
@@ -2131,7 +2178,7 @@ mod kind_plan_tests {
         let program =
             Program::compile("total(in, month, if condition then cash else selected)").unwrap();
         let mut roles = Vec::new();
-        program.visit_name_uses(|usage| {
+        program.view().visit_name_uses(|usage| {
             if let NameUseKind::Value { role, .. } = usage.kind {
                 roles.push((usage.text().to_owned(), role));
             }

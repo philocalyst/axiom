@@ -2512,10 +2512,11 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
         match self.book.property_at(subject, name, self.day()) {
             Some(PropertyRef::Value(value)) => self.typed_property(subject, name, value),
             Some(PropertyRef::Expression(id)) => self.expression_property(subject, name, id),
-            None => Err(expr::Error::Unknown(format!(
-                "{}.{name}",
-                self.book.text(subject)
-            ))),
+            None => Err(expr::Error::Unknown(
+                [self.book.text(subject), ".", name]
+                    .concat()
+                    .into_boxed_str(),
+            )),
         }
     }
     fn expression_property(
@@ -3066,9 +3067,13 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                 _ => Err(expr::Error::Type("parameter keys must be names")),
             })
             .collect::<Result<_, _>>()?;
-        let (row, value) = p
-            .row_at(day, &keys)
-            .ok_or_else(|| expr::Error::Unknown(format!("{name}[{day}]")))?;
+        let (row, value) = p.row_at(day, &keys).ok_or_else(|| {
+            use std::fmt::Write;
+            // Valid Days are 0001..9999, so YYYY-MM-DD occupies ten bytes.
+            let mut key = String::with_capacity(name.len() + 12);
+            write!(key, "{name}[{day}]").expect("writing a valid Day into String cannot fail");
+            expr::Error::Unknown(key.into_boxed_str())
+        })?;
         let value = match value {
             ParameterValue::Schedule(_) => Ok(Value::Schedule {
                 parameter: sym,
@@ -3392,7 +3397,7 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
 
     fn temporal(
         &self,
-        read: expr::TemporalRead<'_>,
+        read: expr::TemporalRead<'_, '_>,
         current: Result<Value, expr::Error>,
     ) -> Result<Value, expr::Error> {
         let history = self
@@ -3920,7 +3925,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         day: Day,
         before: Option<&inventory::Before>,
         undo: &[Undo],
-        mut visit: impl FnMut(usize, Option<usize>, expr::TemporalRead<'_>, &Context<'_, C>),
+        mut visit: impl FnMut(usize, Option<usize>, expr::TemporalRead<'_, '_>, &Context<'_, C>),
     ) {
         let Some(history) = &self.state.memory.watches else {
             return;

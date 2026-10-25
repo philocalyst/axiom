@@ -473,7 +473,8 @@ impl Book {
             Some(PropertyRef::Value(crate::expr::Value::Number(v, u, _))) => Quantity::new(v, u),
             _ => match stream.header.payment {
                 Payment::Literal(q) => q,
-                Payment::Computed(id) => self.expressions[id.0 as usize]
+                Payment::Computed(id) => self
+                    .expression(id)
                     .evaluate(&crate::expr::Constant(self))
                     .and_then(|v| v.quantity(self.base, self.precision(self.base) as u8))
                     .map_err(|_| Code::Unsupported)?,

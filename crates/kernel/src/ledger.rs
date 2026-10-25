@@ -2228,10 +2228,10 @@ fn initialize_controlled<'b, C: axiom_syntax::Control + Copy>(
                 cursors: Vec::new(),
                 machine: laws::RuleMachine::default(),
                 purpose: (!book.budgets.is_empty()
-                    || book.expressions.iter().any(|expression| {
+                    || book.expressions().any(|expression| {
                         expression
                             .program()
-                            .is_ok_and(crate::expr::Program::reads_total)
+                            .is_ok_and(|program| program.reads_total())
                     }))
                 .then(purpose::Totals::default),
                 watches: crate::watch::History::compile(selected),

@@ -14,7 +14,7 @@ impl Environment for Inner {
     }
     fn temporal(
         &self,
-        read: TemporalRead<'_>,
+        read: TemporalRead<'_, '_>,
         current: Result<Value, Error>,
     ) -> Result<Value, Error> {
         let value = current?.integer()?;
@@ -55,7 +55,7 @@ impl Environment for Bound<'_> {
     }
     fn temporal(
         &self,
-        read: TemporalRead<'_>,
+        read: TemporalRead<'_, '_>,
         current: Result<Value, Error>,
     ) -> Result<Value, Error> {
         self.inner.temporal(read, current)
@@ -70,7 +70,8 @@ impl Environment for Bound<'_> {
 #[test]
 fn current_root_uses_actual_wrapper_and_nested_call_identity() {
     let program = Program::compile("peak(low(water, month), year)").unwrap();
-    let reads: Vec<_> = program.temporal_reads().collect();
+    let view = program.view();
+    let reads: Vec<_> = view.temporal_reads().collect();
     assert_eq!(reads.len(), 2);
     assert_ne!(reads[0].call(), reads[1].call());
     assert_eq!(reads[0].window(), TemporalWindow::Month);
@@ -99,7 +100,8 @@ fn current_root_uses_actual_wrapper_and_nested_call_identity() {
 #[test]
 fn unselected_branch_never_reads_or_dispatches_a_temporal_root() {
     let program = Program::compile("if 1 == 2 then peak(water, year) else 4").unwrap();
-    let read = program.temporal_reads().next().unwrap();
+    let view = program.view();
+    let read = view.temporal_reads().next().unwrap();
     let inner = Inner::default();
     let bound = Bound {
         inner: &inner,
@@ -114,7 +116,8 @@ fn unselected_branch_never_reads_or_dispatches_a_temporal_root() {
 #[test]
 fn current_binding_error_is_preserved_by_history_delegation() {
     let program = Program::compile("peak(water, year)").unwrap();
-    let read = program.temporal_reads().next().unwrap();
+    let view = program.view();
+    let read = view.temporal_reads().next().unwrap();
     let inner = Inner::default();
     let bound = Bound {
         inner: &inner,

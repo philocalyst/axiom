@@ -6,7 +6,7 @@ fn trace(result: Result<(Program, usize), Error>) -> String {
     match result {
         Ok((program, used)) => {
             let mut uses = Vec::new();
-            program.visit_name_uses(|use_| {
+            program.view().visit_name_uses(|use_| {
                 uses.push((use_.text().to_owned(), use_.span()));
             });
             format!("{program:?} {used} {uses:?}")
@@ -68,7 +68,9 @@ fn prefix_spans_and_contiguous_pattern_tokens_use_the_window_origin() {
     assert_eq!(program.source(), "amount > 1 USD");
     assert_eq!(used, 4);
     let mut uses = Vec::new();
-    program.visit_name_uses(|use_| uses.push((use_.text().to_owned(), use_.span())));
+    program
+        .view()
+        .visit_name_uses(|use_| uses.push((use_.text().to_owned(), use_.span())));
     assert_eq!(
         uses,
         [
@@ -81,7 +83,9 @@ fn prefix_spans_and_contiguous_pattern_tokens_use_the_window_origin() {
         Program::expression_prefix_source(&doc, doc.words(1).slice(1..), &Never).unwrap();
     assert_eq!(program.source(), "^bank*");
     assert_eq!(used, 2);
-    program.visit_name_uses(|use_| assert_eq!(use_.span(), Span::new(0, 6)));
+    program
+        .view()
+        .visit_name_uses(|use_| assert_eq!(use_.span(), Span::new(0, 6)));
 }
 
 #[test]

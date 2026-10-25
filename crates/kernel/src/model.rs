@@ -1261,7 +1261,8 @@ pub struct Book {
     pub(crate) references: Vec<Reference>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) relaxed: bool,
-    pub(crate) expressions: Vec<crate::expr::Expression>,
+    pub(crate) expressions: Vec<crate::expr::Record>,
+    pub(crate) code: crate::expr::Arena,
     pub(crate) taxonomy: BTreeMap<Sym, std::ops::Range<u32>>,
     pub(crate) owners: BTreeSet<Sym>,
     pub(crate) ownership: crate::ownership::Ownership,
@@ -1359,8 +1360,12 @@ impl Book {
     pub fn relaxed(&self) -> bool {
         self.relaxed
     }
-    pub fn expressions(&self) -> &[crate::expr::Expression] {
-        &self.expressions
+    pub fn expressions(
+        &self,
+    ) -> impl ExactSizeIterator<Item = crate::expr::ExpressionView<'_>> + DoubleEndedIterator {
+        self.expressions
+            .iter()
+            .map(|record| record.view(&self.code, &self.sources, &self.libraries))
     }
     /// Preorder intervals for inheritance. Within a tree, children follow
     /// builtin, imported and project declaration order.
@@ -1560,19 +1565,26 @@ impl Book {
         self.promises[index].loan.as_ref()?;
         Some(self.loan_schedules.get(index))
     }
-    pub(crate) fn store_expression(&mut self, mut expression: crate::expr::Expression) -> ExprId {
+    pub(crate) fn store_expression(
+        &mut self,
+        source: crate::expr::ExpressionSource,
+        text: &str,
+        code: Result<crate::expr::Parsed, crate::expr::Error>,
+    ) -> ExprId {
         let id = ExprId(u32::try_from(self.expressions.len()).expect("expression arena exhausted"));
-        if let crate::expr::Expression::Program(program) = &mut expression {
-            program.bind_literals(&mut self.names);
+        if let Ok(parsed) = &code {
+            self.code.bind(parsed, text, &mut self.names);
         }
-        self.expressions.push(expression);
+        self.expressions.push(crate::expr::Record { source, code });
         id
     }
-    pub fn expression(&self, id: ExprId) -> &crate::expr::Expression {
-        &self.expressions[id.0 as usize]
+    pub fn expression(&self, id: ExprId) -> crate::expr::ExpressionView<'_> {
+        self.expressions[id.0 as usize].view(&self.code, &self.sources, &self.libraries)
     }
     pub fn expression_text(&self, id: ExprId) -> &str {
-        self.expression(id).source()
+        self.expressions[id.0 as usize]
+            .source
+            .text(&self.code, &self.sources, &self.libraries)
     }
 
     pub fn source(&self, file: u32) -> Option<&Source> {

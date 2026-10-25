@@ -120,7 +120,6 @@ fn cancelled_builds_are_discarded_and_the_next_build_is_independent() {
         assert_eq!(book.events().len(), 300);
         assert_eq!(
             book.expressions()
-                .iter()
                 .filter(|expression| expression.source() == "(1 USD + 2 USD)")
                 .count(),
             1
@@ -147,7 +146,6 @@ fn duplicate_sources_keep_one_program_and_each_authored_binding() {
     );
     assert_eq!(
         book.expressions()
-            .iter()
             .filter(|expression| expression.source() == "(1 USD + 2 USD)")
             .count(),
         1
@@ -163,4 +161,100 @@ fn duplicate_sources_keep_one_program_and_each_authored_binding() {
         .collect();
     assert!(units.iter().any(|reference| reference.location.file == 0));
     assert!(units.iter().any(|reference| reference.location.file == 1));
+}
+
+#[test]
+fn caller_arena_restores_failed_parses_and_preserves_expression_local_nodes() {
+    let book = empty();
+    let mut arena = crate::expr::Arena::default();
+    let first = arena
+        .parse("7 + 2", crate::expr::ParseMode::Expression, &Never)
+        .unwrap()
+        .0;
+    let mark = arena.mark();
+    assert!(
+        arena
+            .parse("1 + 2 +", crate::expr::ParseMode::Expression, &Never)
+            .is_err()
+    );
+    assert_eq!(arena.mark(), mark);
+    let second = arena
+        .parse("8 + 3", crate::expr::ParseMode::Expression, &Never)
+        .unwrap()
+        .0;
+    assert!(second.nodes.start > first.nodes.start);
+    assert_eq!(first.root, second.root);
+    for text in [
+        "peak(water, month)",
+        "open(^invoice)",
+        "resident.lives is US",
+    ] {
+        assert!(
+            arena
+                .parse(text, crate::expr::ParseMode::Expression, &Never)
+                .is_ok(),
+            "{text}"
+        );
+    }
+
+    assert_eq!(
+        arena
+            .program(&first, "7 + 2")
+            .evaluate(&crate::expr::Constant(&book))
+            .unwrap()
+            .integer()
+            .unwrap(),
+        9
+    );
+    assert_eq!(
+        arena
+            .program(&second, "8 + 3")
+            .evaluate(&crate::expr::Constant(&book))
+            .unwrap()
+            .integer()
+            .unwrap(),
+        11
+    );
+}
+
+#[test]
+fn duplicate_prefixes_keep_only_the_canonical_nodes() {
+    let source = |count| {
+        Source::new(
+            "book.ax",
+            format!(
+                "base USD\naccount checking\nentity client\n{}",
+                "2026-01-01 checking (1 USD + 2 USD) -> client\n".repeat(count)
+            ),
+        )
+    };
+    let first = compile(vec![source(1)]);
+    let repeated = compile(vec![source(100)]);
+    assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+    assert!(
+        repeated.diagnostics.is_empty(),
+        "{:?}",
+        repeated.diagnostics
+    );
+    assert_eq!(first.expressions.len(), repeated.expressions.len());
+    assert_eq!(first.code.mark(), repeated.code.mark());
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn primary_expression_layouts_keep_small_owners_and_borrowed_callbacks() {
+    use crate::expr::{Expression, Program, ProgramView, TemporalRead};
+    assert_eq!(size_of::<Program>(), 48);
+    assert_eq!(size_of::<Expression>(), 48);
+    assert_eq!(size_of::<ProgramView<'_>>(), 40);
+    assert_eq!(size_of::<TemporalRead<'_, '_>>(), 24);
+    assert_eq!(size_of::<InputBinding>(), 12);
+    assert_eq!(size_of::<crate::expr::Record>(), 40);
+    assert_eq!(size_of::<crate::expr::Error>(), 24);
+    assert_eq!(
+        size_of::<Result<crate::expr::Parsed, crate::expr::Error>>(),
+        24
+    );
+    assert_eq!(size_of::<crate::expr::NameUse<'_, '_>>(), 40);
+    assert_eq!(size_of::<crate::expr::CallUse<'_>>(), 40);
 }

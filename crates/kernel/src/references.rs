@@ -538,7 +538,7 @@ impl Resolver<'_, '_> {
     fn value(
         &self,
         refs: &[Reference],
-        usage: NameUse<'_>,
+        usage: NameUse<'_, '_>,
         at: Location,
         context: &Context,
     ) -> (ReferenceTarget, Location) {

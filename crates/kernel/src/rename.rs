@@ -149,7 +149,7 @@ fn word_collision(book: &Book, name: Sym) -> bool {
     if fields.is_empty() && parameters.is_empty() {
         return false;
     }
-    book.expressions.iter().any(|expression| {
+    book.expressions().any(|expression| {
         expression.program().is_ok_and(|program| {
             let mut collision = false;
             program.visit_name_uses(|use_| {
@@ -517,7 +517,8 @@ fn rename_local(
             .chars()
             .all(|c| c.is_alphanumeric() || "_-".contains(c))
         || crate::compile::is_unit(name)
-        || !crate::expr::Program::compile(name).is_ok_and(|program| program.names().eq([name]))
+        || !crate::expr::Program::compile(name)
+            .is_ok_and(|program| program.view().names().eq([name]))
     {
         return Err(RenameError("name must be a usable local identifier"));
     }

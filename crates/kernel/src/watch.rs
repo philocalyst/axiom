@@ -203,7 +203,7 @@ impl Plan {
                         seen: BTreeSet::new(),
                         dynamic: false,
                     }
-                    .collect(program, Some(read.root()));
+                    .collect(&program, Some(read.root()));
                 }
                 captured.sort_unstable_by_key(|entry| entry.1);
                 for (name, declaration) in captured {
@@ -307,15 +307,15 @@ impl Dependencies<'_> {
                         && self.seen.insert((id, true))
                         && let Ok(program) = book.expression(id).program()
                     {
-                        self.collect(program, None);
+                        self.collect(&program, None);
                     }
                 }
             }
         }
         self.dynamic = previous;
     }
-    fn collect(&mut self, program: &expr::Program, root: Option<u32>) {
-        let mut visit = |use_: expr::NameUse<'_>| {
+    fn collect(&mut self, program: &expr::ProgramView<'_>, root: Option<u32>) {
+        let mut visit = |use_: expr::NameUse<'_, '_>| {
             let text = use_.text();
             match use_.kind {
                 NameUseKind::ParameterLookup => {
@@ -393,7 +393,7 @@ impl Dependencies<'_> {
                             && self.seen.insert((id, self.dynamic))
                             && let Ok(program) = self.book.expression(id).program()
                         {
-                            self.collect(program, None);
+                            self.collect(&program, None);
                         }
                     }
                 }
@@ -590,7 +590,7 @@ pub(crate) fn aggregate(
     history: &History,
     column: usize,
     part: Option<usize>,
-    read: expr::TemporalRead<'_>,
+    read: expr::TemporalRead<'_, '_>,
     at: At,
     current: Result<Value, expr::Error>,
     env: &impl expr::Environment,

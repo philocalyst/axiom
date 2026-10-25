@@ -25,14 +25,14 @@ impl TemporalWindow {
     }
 }
 #[derive(Clone, Copy)]
-pub struct TemporalRead<'a> {
-    program: &'a Program,
+pub struct TemporalRead<'view, 'source> {
+    program: &'view ProgramView<'source>,
     pub(crate) call: u32,
     pub(crate) root: u32,
     pub(crate) function: TemporalFunction,
     pub(crate) window: TemporalWindow,
 }
-impl TemporalRead<'_> {
+impl TemporalRead<'_, '_> {
     pub(crate) fn requires_history(self) -> bool {
         self.function != TemporalFunction::Days
             || !matches!(self.program.nodes[self.root as usize], Node::Resides { .. })
@@ -60,8 +60,11 @@ impl TemporalRead<'_> {
     }
 }
 
-impl Program {
-    pub(crate) fn temporal_read(&self, call: u32) -> Option<TemporalRead<'_>> {
+impl<'source> ProgramView<'source> {
+    pub(crate) fn temporal_read<'view>(
+        &'view self,
+        call: u32,
+    ) -> Option<TemporalRead<'view, 'source>> {
         let Node::Call {
             name,
             args,
@@ -90,7 +93,9 @@ impl Program {
             window: TemporalWindow::parse(&self.source[span.range()])?,
         })
     }
-    pub fn temporal_reads(&self) -> impl Iterator<Item = TemporalRead<'_>> {
+    pub fn temporal_reads<'view>(
+        &'view self,
+    ) -> impl Iterator<Item = TemporalRead<'view, 'source>> + 'view {
         (0..self.nodes.len()).filter_map(|call| self.temporal_read(call as u32))
     }
 }
