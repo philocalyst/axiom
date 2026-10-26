@@ -276,6 +276,40 @@ pub enum Relief {
     ProRata,
     Exact,
 }
+/// Independent nominal memberships; arbitrary Kind trees may overlap roots.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PurposeRoots(u8);
+impl PurposeRoots {
+    pub(crate) fn classify(book: &Book, name: Sym) -> Self {
+        let mut bits = 0;
+        for (bit, root) in PURPOSE_ROOTS.iter().enumerate() {
+            if book.is_a(name, root) {
+                bits |= 1 << bit;
+            }
+        }
+        Self(bits)
+    }
+    fn from_spelling(text: &str) -> Self {
+        Self(
+            PURPOSE_ROOTS
+                .iter()
+                .position(|&root| root == text)
+                .map_or(0, |bit| 1 << bit),
+        )
+    }
+    pub(crate) fn any(self) -> bool {
+        self.0 != 0
+    }
+    pub(crate) fn spending(self) -> bool {
+        self.0 & (1 << 1) != 0
+    }
+    pub(crate) fn capital(self) -> bool {
+        self.0 & (1 << 2) != 0
+    }
+    pub(crate) fn transfer(self) -> bool {
+        self.0 & (1 << 3) != 0
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Definition {
     pub name: Sym,
@@ -284,6 +318,9 @@ pub struct Definition {
     pub location: Location,
     pub anchor: Anchor,
     pub(crate) properties: std::ops::Range<u32>,
+    pub(crate) is_claim: bool,
+    pub(crate) is_debt: bool,
+    pub(crate) purposes: PurposeRoots,
     pub slots: Vec<crate::schema::Slot>,
 }
 #[derive(Clone, Debug)]
@@ -1891,7 +1928,15 @@ impl Book {
         }
     }
     pub fn is_claim(&self, name: Sym) -> bool {
-        self.is_a(name, "claim") || self.property(name, "claim").is_some()
+        self.definitions
+            .get(&name)
+            .map_or_else(|| self.text(name) == "claim", |d| d.is_claim)
+    }
+    pub(crate) fn purpose_roots(&self, name: Sym) -> PurposeRoots {
+        self.definitions.get(&name).map_or_else(
+            || PurposeRoots::from_spelling(self.text(name)),
+            |d| d.purposes,
+        )
     }
     pub fn owner(&self, name: Sym) -> Sym {
         if self.owners.contains(&name) {
@@ -1997,7 +2042,10 @@ impl Book {
             .is_some_and(|promise| promise.loan.is_some())
     }
     pub fn is_debt(&self, name: Sym) -> bool {
-        self.is_loan(name) || self.is_a(name, "debt")
+        self.definitions.get(&name).map_or_else(
+            || self.is_loan(name) || self.text(name) == "debt",
+            |d| d.is_debt,
+        )
     }
     pub fn revision(&self) -> String {
         let mut hash = blake3::Hasher::new();

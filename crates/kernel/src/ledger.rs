@@ -3326,7 +3326,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 };
                 if Some(index) != exchange
                     && attributed
-                    && book.is_a(part.attribution.purpose, "spending")
+                    && book.purpose_roots(part.attribution.purpose).spending()
                 {
                     exchange_cost = exchange_cost
                         .checked_add(self.value(value.quantity, header.day)?)

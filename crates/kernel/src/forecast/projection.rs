@@ -15,12 +15,12 @@ impl Variable {
         scope: crate::ownership::Scope<'_>,
     ) -> Result<Self, Code> {
         let category = |purpose| {
-            if !book.is_a(purpose, "spending") {
+            if !book.purpose_roots(purpose).spending() {
                 return None;
             }
             let mut name = purpose;
             while let Some(parent) = book.definitions.get(&name).map(|d| d.kind) {
-                if !book.is_a(parent, "spending")
+                if !book.purpose_roots(parent).spending()
                     || book.text(parent) == "spending"
                     || parent == name
                 {

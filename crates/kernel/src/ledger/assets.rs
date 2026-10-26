@@ -40,7 +40,7 @@ impl Run {
 impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
     pub(super) fn capital_asset(&self, event: &Event) -> Option<(Sym, bool)> {
         if !self.book.is_asset(event.attribution.object)
-            || !self.book.is_a(event.attribution.purpose, "capital")
+            || !self.book.purpose_roots(event.attribution.purpose).capital()
         {
             return None;
         }

@@ -373,24 +373,20 @@ impl Piece {
     }
     /// Income enters, spending leaves, and transfer purposes count volume.
     pub fn sign(self, book: &crate::Book) -> i32 {
-        match self.direction {
-            None => 0,
-            Some(_) if book.is_a(self.purpose, "transfer") => {
-                if self.change == Change::TakeBack {
-                    -1
-                } else {
-                    1
-                }
+        let Some(direction) = self.direction else {
+            return 0;
+        };
+        let roots = book.purpose_roots(self.purpose);
+        if roots.transfer() {
+            if self.change == Change::TakeBack {
+                -1
+            } else {
+                1
             }
-            Some(direction) => {
-                if (direction == Direction::Out)
-                    == (book.is_a(self.purpose, "spending") || book.is_a(self.purpose, "capital"))
-                {
-                    1
-                } else {
-                    -1
-                }
-            }
+        } else if (direction == Direction::Out) == (roots.spending() || roots.capital()) {
+            1
+        } else {
+            -1
         }
     }
 }
@@ -524,7 +520,7 @@ pub fn project(
             let direction = match (from, to) {
                 (true, false) => Some(Direction::Out),
                 (false, true) => Some(Direction::In),
-                (true, true) if book.is_a(post.attribution.purpose, "capital") => {
+                (true, true) if book.purpose_roots(post.attribution.purpose).capital() => {
                     Some(if post.is_return() {
                         Direction::In
                     } else {
@@ -534,9 +530,7 @@ pub fn project(
                 (false, false)
                     if !post.from.owned(book)
                         && !post.to.owned(book)
-                        && crate::model::PURPOSE_ROOTS
-                            .iter()
-                            .any(|root| book.is_a(post.attribution.purpose, root)) =>
+                        && book.purpose_roots(post.attribution.purpose).any() =>
                 {
                     // Outside activity is attributed to its owner without moving their cash.
                     Some(if post.is_return() {

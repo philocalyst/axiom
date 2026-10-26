@@ -587,6 +587,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                             Anchor::default()
                         },
                         properties: 0..0,
+                        is_claim: false,
+                        is_debt: false,
+                        purposes: PurposeRoots::default(),
                         slots: Vec::new(),
                     });
                     added = true;
@@ -723,6 +726,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                 location: Location::default(),
                 anchor: Anchor::default(),
                 properties: 0..0,
+                is_claim: false,
+                is_debt: false,
+                purposes: PurposeRoots::default(),
                 slots: Vec::new(),
             },
         );
@@ -940,6 +946,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                     location,
                     anchor,
                     properties: 0..0,
+                    is_claim: false,
+                    is_debt: false,
+                    purposes: PurposeRoots::default(),
                     slots: Vec::new(),
                 });
             } else {
@@ -1139,6 +1148,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                     location,
                     anchor,
                     properties: 0..0,
+                    is_claim: false,
+                    is_debt: false,
+                    purposes: PurposeRoots::default(),
                     slots,
                 },
             );
@@ -5298,6 +5310,16 @@ impl<'a, C: Control> Compiler<'a, C> {
                     break;
                 }
             }
+            // Raw properties, inferred kinds and implied definitions are complete.
+            // Derive once before any financial schedule or runtime reads.
+            let is_claim =
+                self.book.is_a(name, "claim") || self.book.property(name, "claim").is_some();
+            let is_debt = self.book.is_loan(name) || self.book.is_a(name, "debt");
+            let purposes = PurposeRoots::classify(&self.book, name);
+            let definition = self.book.definitions.get_mut(&name).unwrap();
+            definition.is_claim = is_claim;
+            definition.is_debt = is_debt;
+            definition.purposes = purposes;
         }
         let owners: Vec<_> = self
             .book

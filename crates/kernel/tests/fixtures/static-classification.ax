@@ -1,0 +1,24 @@
+base USD
+purpose debt : spending
+purpose promised : debt
+purpose claim : income
+purpose claimant : claim
+kind inherited-claim : entity
+  claim false
+entity inherited : inherited-claim
+account late : later
+kind later : debt
+entity alice : person
+account alice/card
+entity marker
+  debt false
+  income 7
+  spending 8
+  capital 9
+  transfer 10
+account checking
+entity shop
+opening 2026-01-01
+  checking 10 USD
+2026-01-02 checking -> shop 1 USD #groceries
+2026-01-03 checking -> missing/merchant 1 USD #groceries

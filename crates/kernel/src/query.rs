@@ -425,7 +425,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                 let mut measure = p.measure;
                 let value = p.signed().and_then(|signed| {
                     measure.quantity = signed;
-                    if book.is_a(p.purpose, "transfer") {
+                    if book.purpose_roots(p.purpose).transfer() {
                         measure.quantity.value = signed.value.abs() * Money::from(p.sign);
                     }
                     measure.recognize(
