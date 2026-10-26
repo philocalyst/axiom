@@ -1,0 +1,9 @@
+# Infer roles from one capacitated matching
+
+Address words fill declared roles only when every capacity-respecting complete placement agrees. The compiler now finds one covering matching, then uses alternating reachability to retain every feasible edge. A compact sorted transpose indexes possible readers of each slot; it is constructed only when ambiguity remains. Original candidate order, unbounded capacities and both failure forms are preserved. The index is temporary and adds no Book state.
+
+An independent assignment oracle checks 16,609 exhaustive graphs and 5,000 randomized graphs. Root passes 158 kernel units and ten address integrations, strict all-target Clippy and formatting. Luna independently reviews completeness, stale-index validity during pruning and queue bounds. The unchanged source counter measures 29 additional shipping physical/nonblank lines. This removes repeated solving, rather than reducing source size.
+
+The dense 40-word/32-slot control uses one complete solve instead of 1,281. Separate full-operation optimized timings include the new index and reverse searches: median 14.37 ms → 0.157 ms in this isolated fixture. A 100-word sparse cycle improves 1.43 ms → 0.286 ms. The tiny forced pair regresses 94 ns → 114 ns. Common measured small cases still allocate nothing; larger cases allocate one temporary index (dense allocated bytes 1,920 → 22,400). These measurements establish neither a universal speedup nor a whole-book memory reduction.
+
+The first scan-only formulation passed semantic tests but regressed the long sparse cycle. Its source and timings remain labeled as rejected evidence. [The proof](alternating-role-placement-proof.tar.gz), 3,812,995 bytes, SHA-256 `82b32680bdfaae39a05681431e5ea27e444f0352fb740d0e80491fad68e16ca1`, verifies all 79 entries and preserves final source, raw measurements, executable pins and both reviews. The full composed cross-host matrix follows separately.

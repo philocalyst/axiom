@@ -16,6 +16,8 @@ The parser records each call target once. Typed signature descriptors supply arg
 
 Compiler-authored lexical rows expose borrowed `ScopeView` declarations and role-aware lookup. Local type facts use one lazily seeded sorted vector for compilation, not a retained per-use value table. Completion consumes the borrowed scope and uses one request-local set for visible names. A rejected law restores its source context before a sibling is compiled.
 
+Address words fill declared roles through capacitated matching. One covering assignment and alternating reachability identify all feasible placements, so a single arbitrary matching never decides an ambiguous role. A temporary transpose indexes relevant words during pruning; it adds no retained role authority.
+
 Inheritance intervals follow declaration order within each tree. The compiler borrows definitions as edges, and the resulting preorder also orders statistical purpose dimensions. Symbol interning does not determine seeded category sampling.
 
 `Book` exposes borrowed collections and scalar accessors, including when owned or cloned. The compiler alone builds its indexed arenas. Editing source and recompiling produces a new graph; standalone expression programs do not mutate the compiled graph. `Snapshot` shares a compiled `Book` and revision through a private `Arc`; each dated view owns its own lazy execution cache. `Snapshot::on` shares the program without allocating, and `Session::set_date` preserves source undo/redo. Restoring an older source revision keeps the current financial date. Hosts supply files and an evaluation date, so a kernel call needs neither filesystem access nor an ambient clock.

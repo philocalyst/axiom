@@ -1,6 +1,6 @@
 //! A word is forced only when every capacity-respecting placement agrees.
-//! Fix each candidate edge and find a covering matching for the other words.
-//! Augmenting paths use bounded-by-input scratch, without enumerating placements.
+//! One covering matching leaves alternating paths to every possible placement.
+//! Releasing each word exposes precisely the slots it can reach without loss.
 use smallvec::{SmallVec, smallvec};
 
 pub(crate) type Choices = SmallVec<[usize; 4]>;
@@ -23,19 +23,56 @@ pub(crate) fn place(candidates: &mut [Choices], capacities: &[usize]) -> Result<
         via: smallvec![None; capacities.len()],
         queue: SmallVec::new(),
     };
-    if !matching.covers(candidates, None) {
+    if !matching.covers(candidates) {
         return Err(Error::NoPlacement);
     }
-    for word in 0..candidates.len() {
-        let mut edge = 0;
-        while candidates[word].len() > 1 && edge < candidates[word].len() {
-            let slot = candidates[word][edge];
-            if matching.covers(candidates, Some((word, slot))) {
-                edge += 1;
-            } else {
-                candidates[word].remove(edge);
+    let Some(first_word) = candidates.iter().position(|choices| choices.len() > 1) else {
+        return Ok(());
+    };
+    // One compact transpose indexes the original graph, whose feasible
+    // placements remain unchanged as impossible edges are pruned below.
+    let mut readers =
+        SmallVec::<[(usize, usize); 16]>::with_capacity(candidates.iter().map(Choices::len).sum());
+    readers.extend(
+        candidates
+            .iter()
+            .enumerate()
+            .flat_map(|(word, choices)| choices.iter().map(move |&slot| (slot, word))),
+    );
+    readers.sort_unstable();
+    for (word, choices) in candidates.iter_mut().enumerate().skip(first_word) {
+        if choices.len() == 1 {
+            continue;
+        }
+        // Temporarily release this word. Reverse alternating paths from every
+        // free slot find all slots that can become free by moving other words.
+        matching.via.fill(None);
+        for (slot, &capacity) in capacities.iter().enumerate() {
+            let available = matching.assigned[word] == Some(slot) || matching.used[slot] < capacity;
+            if !available || matching.via[slot].is_some() {
+                continue;
+            }
+            matching.via[slot] = Some(word);
+            matching.queue.clear();
+            matching.queue.push(slot);
+            let mut head = 0;
+            while head < matching.queue.len() {
+                let slot = matching.queue[head];
+                head += 1;
+                let first = readers.partition_point(|&(at, _)| at < slot);
+                for &(_, other) in readers[first..].iter().take_while(|&&(at, _)| at == slot) {
+                    if other == word {
+                        continue;
+                    }
+                    let previous = matching.assigned[other].unwrap();
+                    if matching.via[previous].is_none() {
+                        matching.via[previous] = Some(other);
+                        matching.queue.push(previous);
+                    }
+                }
             }
         }
+        choices.retain(|slot| matching.via[*slot].is_some());
     }
     Ok(())
 }
@@ -47,16 +84,10 @@ struct Matching<'a> {
     queue: SmallVec<[usize; 8]>,
 }
 impl Matching<'_> {
-    fn covers(&mut self, candidates: &[Choices], fixed: Option<(usize, usize)>) -> bool {
-        if fixed.is_some_and(|(_, slot)| self.capacities[slot] == 0) {
-            return false;
-        }
+    fn covers(&mut self, candidates: &[Choices]) -> bool {
         self.assigned.fill(None);
         self.used.fill(0);
         for root in 0..candidates.len() {
-            if fixed.is_some_and(|(word, _)| word == root) {
-                continue;
-            }
             self.via.fill(None);
             self.queue.clear();
             self.queue.push(root);
@@ -70,9 +101,7 @@ impl Matching<'_> {
                         continue;
                     }
                     self.via[slot] = Some(word);
-                    let capacity = self.capacities[slot]
-                        - usize::from(fixed.is_some_and(|(_, occupied)| occupied == slot));
-                    if self.used[slot] < capacity {
+                    if self.used[slot] < self.capacities[slot] {
                         free = Some(slot);
                         break;
                     }
@@ -184,5 +213,39 @@ mod tests {
         place(&mut candidates, &[2, 1]).unwrap();
         let expected: [Choices; 3] = [smallvec![0], smallvec![0], smallvec![1]];
         assert_eq!(candidates, expected);
+    }
+    #[test]
+    fn every_small_capacity_graph_matches_all_complete_assignments() {
+        let mut checked = 0;
+        for words in 0..=3 {
+            for slots in 0..=3 {
+                for mut encoding in 0..3usize.pow(slots as u32) {
+                    let capacities: Vec<_> = (0..slots)
+                        .map(|_| {
+                            let capacity = encoding % 3;
+                            encoding /= 3;
+                            capacity
+                        })
+                        .collect();
+                    for mask in 0..(1usize << (words * slots)) {
+                        let mut candidates: Vec<Choices> = (0..words)
+                            .map(|word| {
+                                (0..slots)
+                                    .filter(|slot| mask >> (word * slots + slot) & 1 != 0)
+                                    .collect()
+                            })
+                            .collect();
+                        let expected = enumerated(&candidates, &capacities);
+                        let result = place(&mut candidates, &capacities).map(|()| candidates);
+                        assert_eq!(
+                            result.map(|c| c.into_iter().collect::<Vec<_>>()),
+                            expected.map(|c| c.into_iter().collect::<Vec<_>>())
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        println!("exhaustive capacity graphs: {checked}");
     }
 }
