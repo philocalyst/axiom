@@ -1,0 +1,9 @@
+# Prove explicit purpose roles without changing execution
+
+The full native matrix exposed an overly broad source uncertainty: `total(#kind-meals, month, cash)` marked its policy literal caller-dependent and prevented an unrelated ordinary local `cash` rename. The correction carries borrowed selector provenance in the existing transient name-use marker. With Book names, the shared source projection can prove an explicit known purpose ordinary. Dynamic selectors and keyword-named purposes remain conservative under the existing financial dispatch.
+
+The unchanged protocol test again returns exactly the declaration and ordinary-use edits. Runtime argument roles, provisional arity, callbacks and error priority are unchanged; a custom Environment may still map a hash-prefixed spelling to a physical selector. The isolated gate passes 276 kernel controls and 29 actual protocol tests. Root repeats 218 kernel controls and all 29 protocol tests after composition.
+
+This stronger source proof also reveals incompatible typed dormant branches that had been hidden by deferred facts. They now receive the existing `WrongKind` error. Dedicated negative controls preserve those shapes, while runtime missing-input probes retain their intended deferred shape. The checker was not weakened to preserve a fixture's success.
+
+The change adds 24 shipping physical/nonblank lines. Native transient NameUseKind remains 24 bytes and InputBinding remains 12; retained fields do not grow. [The proof](known-purpose-role-proof.tar.gz), 32,783,500 bytes, SHA-256 `27b54a62d5e4774c4142479a268b2d03f2387e2de7e638e0a2b7f401de78a6cf`, verifies 714 entries, including actual before/after CLI/core observations and failed attempts. The stopped `73ea1e5` matrix remains labeled partial; a fresh complete composition follows separately.

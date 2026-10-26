@@ -645,7 +645,7 @@ pub(crate) enum NameUseKind<'a> {
         key: Option<&'a str>,
     },
     /// A deferred selector may replace this ordinary role with Kind.
-    PossibleKind(Option<ArgumentLookup>),
+    PossibleKind(Option<ArgumentLookup>, Option<&'a str>),
     Endpoint,
     Lookup(ArgumentLookup),
     ParameterLookup,
@@ -694,9 +694,9 @@ impl<'view, 'source> NameUse<'view, 'source> {
         self,
         names: Option<&crate::Names>,
     ) -> Option<(NameRole, Option<&'source str>)> {
-        match self.kind {
+        match self.kind_in(names) {
             NameUseKind::Value { role, key } => Some((role, key)),
-            NameUseKind::PossibleKind(mode)
+            NameUseKind::PossibleKind(mode, _)
                 if mode.is_none()
                     || names.is_none_or(|names| {
                         NameRole::Kind.literal(names, self.text()).is_none()
@@ -708,13 +708,27 @@ impl<'view, 'source> NameUse<'view, 'source> {
         }
     }
     pub(crate) fn ambiguous(self, names: &crate::Names) -> bool {
-        matches!(self.kind, NameUseKind::PossibleKind(mode)
+        matches!(self.kind_in(Some(names)), NameUseKind::PossibleKind(mode, _)
             if mode.is_some() || NameRole::Kind.literal(names, self.text()).is_some())
+    }
+    fn kind_in(self, names: Option<&crate::Names>) -> NameUseKind<'source> {
+        // Only Book-backed source uses can prove this selector ordinary.
+        // Generic environments and keyword-named purposes stay conservative.
+        if let NameUseKind::PossibleKind(_, Some(selector)) = self.kind
+            && let Some(purpose) = selector.strip_prefix('#')
+            && names.is_some_and(|names| {
+                names.get_in(crate::Namespace::Purpose, purpose).is_some()
+                    && Builtin::Total.plan(Some(purpose)).ordinary()
+            })
+        {
+            return self.ordinary();
+        }
+        self.kind
     }
     pub(crate) fn ordinary(self) -> NameUseKind<'source> {
         match self.kind {
-            NameUseKind::PossibleKind(Some(lookup)) => NameUseKind::Lookup(lookup),
-            NameUseKind::PossibleKind(None) => NameUseKind::Value {
+            NameUseKind::PossibleKind(Some(lookup), _) => NameUseKind::Lookup(lookup),
+            NameUseKind::PossibleKind(None, _) => NameUseKind::Value {
                 role: NameRole::Expression,
                 key: None,
             },
@@ -827,7 +841,9 @@ impl<'source> ProgramView<'source> {
                             role: NameRole::Kind,
                             ..
                         } => kind,
-                        NameUseKind::PossibleKind(_) => NameUseKind::PossibleKind(None),
+                        NameUseKind::PossibleKind(_, selector) => {
+                            NameUseKind::PossibleKind(None, selector)
+                        }
                         _ => plain,
                     };
                     pending.push((*no, result));
@@ -880,10 +896,15 @@ impl<'source> ProgramView<'source> {
                             _ => plain,
                         };
                         let kind = if plan.is_some_and(|plan| plan.possible_kind(at)) {
-                            NameUseKind::PossibleKind(match kind {
-                                NameUseKind::Lookup(lookup) => Some(lookup),
-                                _ => None,
-                            })
+                            NameUseKind::PossibleKind(
+                                match kind {
+                                    NameUseKind::Lookup(lookup) => Some(lookup),
+                                    _ => None,
+                                },
+                                args.first()
+                                    .and_then(|&first| self.word_span(first))
+                                    .map(|span| &self.source[span.range()]),
+                            )
                         } else {
                             kind
                         };
@@ -2202,11 +2223,22 @@ mod kind_plan_tests {
         let mut names = crate::Names::default();
         names.intern_in(crate::Namespace::Kind, "cash");
         names.intern_in(crate::Namespace::Kind, "bank");
+        names.intern_in(crate::Namespace::Purpose, "meals");
+        names.intern_in(crate::Namespace::Purpose, "in");
         for (source, word, ambiguous, reads) in [
             ("total(selector,year,cash)", "cash", true, false),
             ("total(selector,year,accrual)", "accrual", true, true),
             ("total(selector,year,bank)", "bank", true, true),
             ("total(selector,year,policy)", "policy", false, true),
+            ("total(#meals,year,cash)", "cash", false, false),
+            ("total(#unknown,year,cash)", "cash", true, false),
+            ("total(#in,year,bank)", "bank", true, true),
+            (
+                "total(#meals,year,if condition then bank else bank)",
+                "bank",
+                false,
+                true,
+            ),
             (
                 "total(selector,year,if condition then cash else bank)",
                 "cash",
@@ -2221,6 +2253,10 @@ mod kind_plan_tests {
                     found = true;
                     assert_eq!(usage.ambiguous(&names), ambiguous);
                     assert_eq!(usage.reads_value(&names), reads);
+                    assert!(
+                        usage.value_kind(None).is_some(),
+                        "generic callbacks stay conservative"
+                    );
                 }
             });
             assert!(found);

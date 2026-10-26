@@ -289,6 +289,9 @@ impl CallPlan {
         }
         self
     }
+    pub(crate) fn ordinary(self) -> bool {
+        self.overload == Overload::Ordinary
+    }
     pub(crate) fn deferred_selector(self) -> Option<Builtin> {
         (self.builtin == Builtin::Total && self.overload == Overload::Deferred)
             .then_some(self.builtin)

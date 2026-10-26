@@ -13,7 +13,7 @@ impl Environment for Legacy {
     fn lookup(&self, name: &str, role: NameRole) -> Result<Option<Value>, Error> {
         self.0.borrow_mut().push(format!("lookup {name} {role:?}"));
         Ok(match (name, role) {
-            ("selector", _) => Some(Value::Name(Sym(1))),
+            ("selector" | "#purpose", _) => Some(Value::Name(Sym(1))),
             ("cash", NameRole::Kind) => Some(Value::Name(Sym(0x2000_0003))),
             ("bank", NameRole::Kind) => Some(Value::Name(Sym(0x2000_0004))),
             ("cash" | "bank", _) => Some(Value::Name(Sym(3))),
@@ -226,4 +226,36 @@ fn selected_kind_branches_stay_lazy_and_callbacks_keep_final_arity_authority() {
             .iter()
             .any(|entry| entry.starts_with("call total"))
     );
+}
+
+#[test]
+fn an_external_environment_can_give_a_hash_spelling_a_physical_selector() {
+    let legacy = Legacy::default();
+    assert_eq!(evaluate("total(#purpose,year,cash)", &legacy), 777);
+    assert!(
+        legacy
+            .0
+            .borrow()
+            .iter()
+            .any(|entry| entry == "literal total false 2 cash")
+    );
+    let wrapped = Canonical {
+        inner: &legacy,
+        first: "in",
+    };
+    legacy.0.borrow_mut().clear();
+    assert_eq!(evaluate("total(#purpose,year,cash)", &wrapped), 777);
+    assert!(
+        legacy
+            .0
+            .borrow()
+            .iter()
+            .any(|entry| entry == "lookup cash Kind")
+    );
+    assert!(matches!(
+        Program::compile("total(#purpose,year,cash,1 / 0)")
+            .unwrap()
+            .evaluate(&wrapped),
+        Err(Error::Arithmetic)
+    ));
 }

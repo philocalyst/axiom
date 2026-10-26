@@ -69,7 +69,12 @@ fn conditional_inputs_keep_runtime_candidates_without_claiming_a_definite_input_
         ("#receipts", "1 == 1", "", 1),
         ("#receipts", "1 == 1", ", (1 / 0)", 1),
     ] {
-        let source = input_source(first, condition, extra);
+        let mut source = input_source(first, condition, extra);
+        if first == "#receipts" {
+            // Keep this runtime missing-input witness shape-deferred. The typed
+            // unlike branches have a separate static rejection control below.
+            source = source.replace("input bank USD", "input bank");
+        }
         let s = snapshot(&source, "2026-01-31");
         clean(&s);
         assert_eq!(
@@ -77,19 +82,22 @@ fn conditional_inputs_keep_runtime_candidates_without_claiming_a_definite_input_
             omitted,
             "{first} {condition} {extra}"
         );
-        assert!(matches!(
-            reference(&s, &source, "then bank").target,
-            ReferenceTarget::LateBound(_)
-        ));
-        assert!(reference(&s, &source, "then bank").binding().is_none());
-        let decl = source.find("input bank").unwrap() + 6;
-        assert!(
-            s.prepare_rename(Location {
-                file: 0,
-                span: Span::new(decl, decl)
-            })
-            .is_err()
+        let usage = reference(&s, &source, "then bank");
+        let dynamic = first == "checking.direction";
+        assert_eq!(
+            matches!(usage.target, ReferenceTarget::LateBound(_)),
+            dynamic
         );
+        assert_eq!(matches!(usage.binding(), Some(Binding::Input(_))), !dynamic);
+        let decl = source.find("input bank").unwrap() + 6;
+        let renamed = s.rename(
+            Location {
+                file: 0,
+                span: Span::new(decl, decl),
+            },
+            "policy-amount",
+        );
+        assert_eq!(renamed.is_err(), dynamic, "{renamed:?}");
     }
 }
 
@@ -102,10 +110,15 @@ fn a_literal_policy_word_keeps_an_input_candidate_for_unknown_kind_fallback() {
         let s = snapshot(&source, "2026-01-31");
         clean(&s);
         assert_eq!(s.run().omitted_inputs.len(), omitted);
-        assert!(matches!(
-            reference(&s, &source, "month, accrual").target,
-            ReferenceTarget::LateBound(_)
-        ));
+        let target = reference(&s, &source, "month, accrual").target;
+        assert_eq!(
+            matches!(target, ReferenceTarget::LateBound(_)),
+            first == "checking.direction"
+        );
+        assert_eq!(
+            matches!(target, ReferenceTarget::Literal),
+            first == "#receipts"
+        );
     }
 }
 
@@ -120,6 +133,8 @@ fn a_policy_word_inside_a_conditional_keeps_expression_input_semantics() {
             input_source(first, "1 == 2", "").replace("input bank USD", "input cash USD");
         if bare {
             source = source.replace("if 1 == 2 then bank else cash", "cash");
+        } else if first == "#receipts" {
+            source = source.replace("input cash USD", "input cash");
         }
         let s = snapshot(&source, "2026-01-31");
         clean(&s);
@@ -131,7 +146,7 @@ fn a_policy_word_inside_a_conditional_keeps_expression_input_semantics() {
 fn an_unknown_kind_expression_input_keeps_its_provable_input_binding() {
     let source = input_source("#receipts", "1 == 2", "")
         .replace("input bank USD", "input water USD")
-        .replace("then bank", "then water");
+        .replace("then bank else cash", "then water else water");
     let s = snapshot(&source, "2026-01-31");
     clean(&s);
     assert!(matches!(
@@ -192,4 +207,56 @@ fn ambiguous_property_policy_dependencies_keep_computed_budget_reads_honest() {
 fn future_checks_keep_a_possible_local_policy_after_the_selector_changes() {
     let source = "use std\nbase USD\npurpose meals : spending\nkind receiver : bank\n  has direction one of in | out\naccount checking : receiver\n  direction out\n  law inspect\n    on out\n    let bank = cash\n    warn total(if date < date(2026,2,1) then self.direction else #meals, month, bank) <= 100 USD\nentity vendor\nopening 2026-01-01\n  checking 1000 USD\n2026-01-05 checking -> vendor 1 USD #meals for 2026-02\n";
     clean(&snapshot(source, "2026-03-31"));
+}
+
+#[test]
+fn a_known_purpose_policy_does_not_poison_an_unrelated_local_rename() {
+    let source = "use std\npurpose meals : spending\naccount checking : bank\n  law inspect\n    on in\n    let cash = 1 USD\n    count cash as ordinary\n    count total(#meals, month, cash) as observed\nentity client\n2026-01-01 checking <- client 10 USD\n";
+    let s = snapshot(source, "2026-01-31");
+    clean(&s);
+    assert!(matches!(
+        reference(&s, source, "month, cash").target,
+        ReferenceTarget::Literal
+    ));
+    let decl = source.find("let cash").unwrap() + 4;
+    let edits = s
+        .rename(
+            Location {
+                file: 0,
+                span: Span::new(decl, decl),
+            },
+            "ordinary-cash",
+        )
+        .unwrap();
+    assert_eq!(edits.len(), 2);
+    assert!(
+        edits
+            .iter()
+            .all(|edit| &source[edit.edit.span.range()] == "cash")
+    );
+    assert!(
+        edits
+            .iter()
+            .all(|edit| edit.edit.span.start < source.find("total(").unwrap() as u32)
+    );
+}
+
+#[test]
+fn a_known_purpose_exposes_definite_incompatible_input_branch_shapes() {
+    for source in [
+        input_source("#receipts", "1 == 1", ""),
+        input_source("#receipts", "1 == 2", "").replace("input bank USD", "input cash USD"),
+    ] {
+        let s = snapshot(&source, "2026-01-31");
+        assert!(
+            s.book()
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == Code::WrongKind
+                    && d.message
+                        .contains("if branches must have compatible types and units")),
+            "{:?}",
+            s.book().diagnostics()
+        );
+    }
 }

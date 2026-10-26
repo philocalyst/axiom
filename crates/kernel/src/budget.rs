@@ -100,7 +100,7 @@ impl Plan {
                     }),
                 NameUseKind::Endpoint => false,
                 NameUseKind::Lookup(_) => true,
-                NameUseKind::PossibleKind(_) => usage
+                NameUseKind::PossibleKind(..) => usage
                     .value_kind(Some(&book.names))
                     .is_none_or(|(_, key)| self.name(book, scope, text, key, control, active)),
                 NameUseKind::Value {

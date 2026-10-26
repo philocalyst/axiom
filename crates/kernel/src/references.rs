@@ -551,7 +551,7 @@ impl Resolver<'_> {
                     (ReferenceTarget::Literal, at)
                 }
                 NameUseKind::Value { .. } => self.value(refs, use_, at, context),
-                NameUseKind::PossibleKind(_) => unreachable!("uncertain uses were normalized"),
+                NameUseKind::PossibleKind(..) => unreachable!("uncertain uses were normalized"),
             };
             if matches!(
                 use_.kind,
