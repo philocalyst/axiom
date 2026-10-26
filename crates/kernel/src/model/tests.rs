@@ -65,13 +65,15 @@ fn inherited_temporal_terms_and_local_precedence_share_schedule_boundaries() {
     let mut ids: crate::compile::ExpressionIds = Default::default();
     let active =
         crate::compile::intern_expression(&mut book, &mut ids, "true", &axiom_syntax::Never);
-    book.definitions.get_mut(&name).unwrap().properties.insert(
+    book.push_property(
+        name,
         key,
         Property {
             value: active,
             location: Location::default(),
         },
     );
+    book.normalize_properties();
     assert!(book.active_at(name, day("2026-02-02")));
     // The child's static value hides the parent's February boundaries entirely.
     let segments: Vec<_> = book

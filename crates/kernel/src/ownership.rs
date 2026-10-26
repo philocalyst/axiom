@@ -209,7 +209,7 @@ fn declared(book: &Book, name: Sym, diagnostics: &mut Vec<Diagnostic>) -> Vec<Ed
     let Some(property) = book
         .names
         .get("owner")
-        .and_then(|key| book.definitions[&name].properties.get(&key))
+        .and_then(|key| book.own_property(name, key))
     else {
         return Vec::new();
     };

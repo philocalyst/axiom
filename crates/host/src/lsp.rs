@@ -1180,10 +1180,10 @@ impl Server {
                 }
                 if let Some(d) = definition {
                     text.push_str(&format!("\n\n{:?} : `{}`", d.sort, book.text(d.kind)));
-                    for (key, property) in &d.properties {
+                    for (key, property) in book.properties(d.name) {
                         text.push_str(&format!(
                             "\n\n{} {}",
-                            book.text(*key),
+                            book.text(key),
                             book.expression_text(property.value)
                         ));
                     }

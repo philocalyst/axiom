@@ -80,7 +80,7 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                 && let Some(property) = book
                     .names
                     .get_in(Namespace::Value, "owner")
-                    .and_then(|owner| definition.properties.get(&owner))
+                    .and_then(|owner| book.own_property(definition.name, owner))
             {
                 for word in book
                     .expression_text(property.value)
@@ -173,9 +173,7 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                 if !atom && !accepts(book, &slot.range, value) {
                     diagnostics.push(Diagnostic::error(
                         Code::WrongKind,
-                        definition
-                            .properties
-                            .get(&slot.name)
+                        book.own_property(definition.name, slot.name)
                             .map_or(definition.location, |p| p.location),
                         format!(
                             "`{value}` does not satisfy slot `{}` ({:?})",

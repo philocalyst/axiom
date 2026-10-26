@@ -98,6 +98,7 @@ pub(crate) fn compile_controlled<C: Control>(
             names: Names::default(),
             base: Sym(0),
             definitions: BTreeMap::new(),
+            properties: Vec::new(),
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
             split_ratios: Vec::new(),
@@ -184,6 +185,10 @@ pub(crate) fn compile_controlled<C: Control>(
             control.checkpoint()?;
         }
     }
+    control.checkpoint()?;
+    c.book.normalize_properties();
+    control.checkpoint()?;
+    c.finish_precisions()?;
     for file in order() {
         control.checkpoint()?;
         c.items(&docs[file], file as u32);
@@ -583,7 +588,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                         } else {
                             Anchor::default()
                         },
-                        properties: BTreeMap::new(),
+                        properties: 0..0,
                         slots: Vec::new(),
                     });
                     added = true;
@@ -719,7 +724,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 sort,
                 location: Location::default(),
                 anchor: Anchor::default(),
-                properties: BTreeMap::new(),
+                properties: 0..0,
                 slots: Vec::new(),
             },
         );
@@ -766,18 +771,14 @@ impl<'a, C: Control> Compiler<'a, C> {
             let name = self.book.names.get_in(Namespace::Kind, name).unwrap();
             let claim = self.sym("claim");
             let value = self.expression("");
-            self.book
-                .definitions
-                .get_mut(&name)
-                .unwrap()
-                .properties
-                .insert(
-                    claim,
-                    Property {
-                        value,
-                        location: Location::default(),
-                    },
-                );
+            self.book.push_property(
+                name,
+                claim,
+                Property {
+                    value,
+                    location: Location::default(),
+                },
+            );
         }
         self.builtin("owner", "person", Sort::Kind);
         self.builtin("me", "owner", Sort::Entity);
@@ -940,7 +941,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                     sort,
                     location,
                     anchor,
-                    properties: BTreeMap::new(),
+                    properties: 0..0,
                     slots: Vec::new(),
                 });
             } else {
@@ -1000,19 +1001,17 @@ impl<'a, C: Control> Compiler<'a, C> {
             );
             return;
         }
-        let mut properties = BTreeMap::new();
+        if !root && self.book.definitions.contains_key(&name) {
+            self.book.properties.retain(|row| row.subject != name);
+        }
         let mut slots = Vec::new();
         if let Some(token) = t.iter().find(|t| t.text.starts_with('#')) {
             let purpose = token.text.trim_start_matches('#');
             self.reference(Namespace::Purpose, token, file);
             let key = self.sym("purpose");
-            properties.insert(
-                key,
-                Property {
-                    value: self.expression(purpose),
-                    location,
-                },
-            );
+            let value = self.expression(purpose);
+            self.book
+                .push_property(name, key, Property { value, location });
         }
         if let Some(at) = t
             .iter()
@@ -1020,13 +1019,9 @@ impl<'a, C: Control> Compiler<'a, C> {
             .and_then(|i| t.get(i + 1))
         {
             let key = self.sym("at");
-            properties.insert(
-                key,
-                Property {
-                    value: self.expression(at.text),
-                    location,
-                },
-            );
+            let value = self.expression(at.text);
+            self.book
+                .push_property(name, key, Property { value, location });
         }
         for child in doc.children(node) {
             if self.control.cancelled() {
@@ -1119,7 +1114,8 @@ impl<'a, C: Control> Compiler<'a, C> {
                     },
                 });
             }
-            properties.insert(
+            self.book.push_property(
+                name,
                 key,
                 Property {
                     value,
@@ -1134,7 +1130,6 @@ impl<'a, C: Control> Compiler<'a, C> {
             let definition = self.book.definitions.get_mut(&name).unwrap();
             definition.location = location;
             definition.anchor = anchor;
-            definition.properties.extend(properties);
             definition.slots.extend(slots);
         } else {
             self.book.definitions.insert(
@@ -1145,7 +1140,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                     sort,
                     location,
                     anchor,
-                    properties,
+                    properties: 0..0,
                     slots,
                 },
             );
@@ -1155,32 +1150,42 @@ impl<'a, C: Control> Compiler<'a, C> {
                 0
             } else {
                 self.book
-                    .property(name, "precision")
-                    .and_then(|p| p.parse().ok())
-                    .unwrap_or_else(|| {
-                        self.book
-                            .commodities
-                            .get(&name)
-                            .map_or(0, |unit| unit.precision)
-                    })
+                    .commodities
+                    .get(&name)
+                    .map_or(0, |unit| unit.precision)
             };
-            if precision > 28 {
-                self.error(
-                    Code::InvalidAmount,
-                    location,
-                    "commodity precision must be at most 28",
-                );
-            }
             let measure = kind_text == "measure";
             self.book.commodities.insert(
                 name,
                 Commodity {
                     name,
-                    precision: precision.min(28),
+                    precision,
                     measure,
                 },
             );
         }
+    }
+    fn finish_precisions(&mut self) -> Result<(), Cancelled> {
+        for definition in self.book.definitions.values().filter(|definition| {
+            definition.sort == Sort::Commodity && definition.anchor != Anchor::default()
+        }) {
+            self.control.checkpoint()?;
+            let written = self
+                .book
+                .property(definition.name, "precision")
+                .and_then(|text| text.parse::<u32>().ok());
+            let unit = self.book.commodities.get_mut(&definition.name).unwrap();
+            let precision = written.unwrap_or(unit.precision);
+            unit.precision = precision.min(28);
+            if precision > 28 {
+                self.book.diagnostics.push(Diagnostic::error(
+                    Code::InvalidAmount,
+                    definition.location,
+                    "commodity precision must be at most 28",
+                ));
+            }
+        }
+        Ok(())
     }
     fn items(&mut self, doc: &Document<'_>, file: u32) {
         let path = self.source(file).path();
@@ -4740,17 +4745,10 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
             }
         }
-        for definition in self.book.definitions.values() {
-            if self.control.cancelled() {
-                return Err(Cancelled);
-            }
-            for property in definition.properties.values() {
-                if self.control.cancelled() {
-                    return Err(Cancelled);
-                }
-                if self.book.expression(property.value).program().is_ok() {
-                    self.linked_expressions.insert(property.value);
-                }
+        for row in &self.book.properties {
+            self.control.checkpoint()?;
+            if self.book.expression(row.record.value).program().is_ok() {
+                self.linked_expressions.insert(row.record.value);
             }
         }
 
@@ -4894,7 +4892,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             .definitions
             .values()
             .filter(|d| matches!(d.sort, Sort::Account | Sort::Entity | Sort::Asset))
-            .filter_map(|d| d.properties.get(&owner_key?))
+            .filter_map(|d| self.book.own_property(d.name, owner_key?))
             .flat_map(|p| {
                 self.book
                     .expression_text(p.value)
@@ -5027,7 +5025,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                     let Some(d) = self.book.definitions.get(&current) else {
                         break;
                     };
-                    if let Some(value) = property.and_then(|p| d.properties.get(&p)) {
+                    if let Some(value) =
+                        property.and_then(|p| d.own_property(&self.book.properties, p))
+                    {
                         *purpose = self
                             .book
                             .names

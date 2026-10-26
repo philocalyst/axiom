@@ -120,7 +120,7 @@ fn the_same_parsed_source_still_reads_a_law_local_in_expression_context() {
     let book = s.book();
     let state = book.names().get("state").unwrap();
     let vault = book.names().get("vault").unwrap();
-    let field = book.definitions()[&vault].properties[&state].value;
+    let field = book.own_property(vault, state).unwrap().value;
     let local = book
         .steps()
         .iter()

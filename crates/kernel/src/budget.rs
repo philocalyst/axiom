@@ -148,15 +148,11 @@ impl Plan {
                     | ContextName::Month
             );
         }
-        let property = book.definitions.values().any(|definition| {
-            definition
-                .properties
+        let property = book.properties.iter().any(|row| book.text(row.key) == text)
+            || book
+                .terms
                 .keys()
-                .any(|&field| book.text(field) == text)
-        }) || book
-            .terms
-            .keys()
-            .any(|&(_, field)| book.text(field) == text);
+                .any(|&(_, field)| book.text(field) == text);
         let counted = book.steps.iter().any(
             |step| matches!(step.kind, Instruction::Count { name, .. } if book.text(name) == text),
         );

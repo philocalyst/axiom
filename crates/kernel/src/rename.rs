@@ -1108,16 +1108,16 @@ fn validate(
                 return Err(RenameError("rename changes a slot constraint"));
             }
         }
-        if definition.properties.len() != new.properties.len() {
+        if book.properties(definition.name).len() != next.properties(new.name).len() {
             return Err(RenameError("rename changes address role placement"));
         }
-        for (&field, property) in &definition.properties {
+        for (field, property) in book.properties(definition.name) {
             control.checkpoint()?;
             let text = book.text(field);
             let Some(new_property) = next
                 .names
                 .get_in(Namespace::Value, text)
-                .and_then(|key| new.properties.get(&key))
+                .and_then(|key| next.own_property(new.name, key))
             else {
                 continue;
             };
@@ -1142,7 +1142,7 @@ fn validate(
                 return Err(RenameError("rename changes a caller-dependent property"));
             }
         }
-        for &field in definition.properties.keys() {
+        for (field, _) in book.properties(definition.name) {
             control.checkpoint()?;
             let text = book.text(field);
             let role = matches!(text, "owner" | "member" | "via" | "at")

@@ -77,6 +77,7 @@ pub(crate) fn place_roles(
     expression_ids: &mut crate::compile::ExpressionIds,
 ) -> SmallVec<[(Sym, Sym); 8]> {
     let mut attempted = SmallVec::new();
+    let mut generated = Vec::new();
     let accounts: Vec<_> = book
         .definitions
         .values()
@@ -113,7 +114,7 @@ pub(crate) fn place_roles(
         let definition = &book.definitions[&name];
         let location = definition.location;
         let mut roles: SmallVec<[Role; 4]> = SmallVec::new();
-        if !definition.properties.contains_key(&owner) {
+        if book.own_property(name, owner).is_none() {
             let kinds = book
                 .property(definition.kind, "owner")
                 .into_iter()
@@ -211,11 +212,11 @@ pub(crate) fn place_roles(
                         &value,
                         &axiom_syntax::Never,
                     );
-                    book.definitions
-                        .get_mut(&name)
-                        .unwrap()
-                        .properties
-                        .insert(role.name, Property { value, location });
+                    generated.push(PropertyRow {
+                        subject: name,
+                        key: role.name,
+                        record: Property { value, location },
+                    });
                 }
             }
             Err(problem) => {
@@ -237,6 +238,10 @@ pub(crate) fn place_roles(
                 ));
             }
         }
+    }
+    if !generated.is_empty() {
+        book.properties.extend(generated);
+        book.normalize_properties();
     }
     attempted
 }
@@ -355,8 +360,7 @@ impl Index {
                     .iter()
                     .any(|a| a.spelled && candidates.contains(&a.name))
             {
-                self.address(&book.names, &book.definitions, text)
-                    .unwrap_or(Binding::Several)
+                self.address(book, text).unwrap_or(Binding::Several)
             } else {
                 Binding::Several
             };
@@ -374,18 +378,15 @@ impl Index {
             {
                 continue;
             }
-            if let Some(binding) = self.address(&book.names, &book.definitions, text) {
+            if let Some(binding) = self.address(book, text) {
                 self.bindings.insert(text.into(), binding);
             }
         }
         self
     }
-    fn address(
-        &self,
-        names: &Names,
-        definitions: &BTreeMap<Sym, Definition>,
-        text: &str,
-    ) -> Option<Binding> {
+    fn address(&self, book: &Book, text: &str) -> Option<Binding> {
+        let names = &book.names;
+        let definitions = &book.definitions;
         if self.accounts.is_empty() || text.starts_with('^') {
             return None;
         }
@@ -403,7 +404,7 @@ impl Index {
                     filler == first
                         && (i > 0
                             || owner.is_some_and(|owner| {
-                                definitions[&account.name].properties.contains_key(&owner)
+                                book.own_property(account.name, owner).is_some()
                             }))
                 })
             })
@@ -478,11 +479,12 @@ impl Index {
     /// boundary once, then row selection uses only its canonical symbol.
     pub(crate) fn resolve(
         &self,
-        names: &Names,
-        definitions: &BTreeMap<Sym, Definition>,
+        book: &Book,
         text: &str,
         day: Option<Day>,
     ) -> Result<Option<Sym>, Code> {
+        let names = &book.names;
+        let definitions = &book.definitions;
         if let Some(binding) = self.bindings.get(text) {
             return self.read(binding, day).map(Some);
         }
@@ -493,7 +495,7 @@ impl Index {
         {
             return Ok(Some(name));
         }
-        if let Some(binding) = self.address(names, definitions, text) {
+        if let Some(binding) = self.address(book, text) {
             return self.read(&binding, day).map(Some);
         }
         Ok(names.get(text))

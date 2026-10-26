@@ -281,13 +281,34 @@ pub struct Definition {
     pub sort: Sort,
     pub location: Location,
     pub anchor: Anchor,
-    pub properties: BTreeMap<Sym, Property>,
+    pub(crate) properties: std::ops::Range<u32>,
     pub slots: Vec<crate::schema::Slot>,
 }
 #[derive(Clone, Debug)]
 pub struct Property {
     pub value: ExprId,
     pub location: Location,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct PropertyRow {
+    pub subject: Sym,
+    pub key: Sym,
+    pub record: Property,
+}
+impl Definition {
+    fn property_rows<'a>(&self, rows: &'a [PropertyRow]) -> &'a [PropertyRow] {
+        &rows[self.properties.start as usize..self.properties.end as usize]
+    }
+    pub(crate) fn own_property<'a>(
+        &self,
+        rows: &'a [PropertyRow],
+        key: Sym,
+    ) -> Option<&'a Property> {
+        let rows = self.property_rows(rows);
+        rows.binary_search_by_key(&key, |row| row.key)
+            .ok()
+            .map(|index| &rows[index].record)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Commodity {
@@ -1288,6 +1309,7 @@ pub struct Book {
     pub(crate) names: Names,
     pub(crate) base: Sym,
     pub(crate) definitions: BTreeMap<Sym, Definition>,
+    pub(crate) properties: Vec<PropertyRow>,
     pub(crate) commodities: BTreeMap<Sym, Commodity>,
     pub(crate) events: Vec<Event>,
     pub(crate) split_ratios: Vec<SplitRatio>,
@@ -1606,8 +1628,7 @@ impl Book {
 
     /// Bind a new input such as a query target once, before evaluating its rows.
     pub fn resolve_name(&self, text: &str, day: Option<Day>) -> Result<Option<Sym>, Code> {
-        self.address_names
-            .resolve(&self.names, &self.definitions, text, day)
+        self.address_names.resolve(self, text, day)
     }
     pub fn loan_schedule(&self, contract: Sym) -> Option<crate::ledger::LoanSchedule<'_>> {
         let index = self.promises.index_of(contract)?;
@@ -1654,11 +1675,63 @@ impl Book {
         self.property_record(name, self.names.get(key)?)
             .map(|property| self.expression_text(property.value))
     }
+    /// Written records belonging to this declaration, in property-key order.
+    pub fn properties(
+        &self,
+        name: Sym,
+    ) -> impl DoubleEndedIterator<Item = (Sym, &Property)> + ExactSizeIterator + Clone {
+        self.definitions
+            .get(&name)
+            .map_or(&[][..], |definition| {
+                definition.property_rows(&self.properties)
+            })
+            .iter()
+            .map(|row| (row.key, &row.record))
+    }
+    /// Borrow an own record without following inheritance or dated amendments.
+    pub fn own_property(&self, name: Sym, key: Sym) -> Option<&Property> {
+        self.definitions
+            .get(&name)?
+            .own_property(&self.properties, key)
+    }
+    pub(crate) fn push_property(&mut self, subject: Sym, key: Sym, record: Property) {
+        self.properties.push(PropertyRow {
+            subject,
+            key,
+            record,
+        });
+    }
+    /// Compiler writes batch before readers resume. Ranges index these same rows.
+    pub(crate) fn normalize_properties(&mut self) {
+        self.properties.sort_by_key(|row| (row.subject, row.key));
+        self.properties.dedup_by(|later, earlier| {
+            if later.subject == earlier.subject && later.key == earlier.key {
+                std::mem::swap(later, earlier);
+                true
+            } else {
+                false
+            }
+        });
+        let mut at = 0;
+        for (&name, definition) in &mut self.definitions {
+            let start = at;
+            while self
+                .properties
+                .get(at)
+                .is_some_and(|row| row.subject == name)
+            {
+                at += 1;
+            }
+            definition.properties = u32::try_from(start).expect("property row limit")
+                ..u32::try_from(at).expect("property row limit");
+        }
+        assert_eq!(at, self.properties.len(), "property without a definition");
+    }
     pub(crate) fn property_record(&self, name: Sym, key: Sym) -> Option<&Property> {
         let mut current = name;
         for _ in 0..=self.definitions.len() {
             let def = self.definitions.get(&current)?;
-            if let Some(value) = def.properties.get(&key) {
+            if let Some(value) = def.own_property(&self.properties, key) {
                 return Some(value);
             }
             if def.kind == current || def.kind == Sym(0) {
@@ -1721,7 +1794,7 @@ impl Book {
             let Some(definition) = self.definitions.get(&current) else {
                 break;
             };
-            if let Some(property) = definition.properties.get(&key) {
+            if let Some(property) = definition.own_property(&self.properties, key) {
                 return (
                     through,
                     Some(self.property_expression(current, key, property.value, day)),
