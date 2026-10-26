@@ -60,6 +60,8 @@ enum Command {
     Available,
     Lots {
         target: Option<String>,
+        #[arg(long)]
+        at: Option<Day>,
     },
     Parts {
         target: Option<String>,
@@ -311,8 +313,9 @@ fn run() -> Result<ExitCode> {
             View::Flow
         }
         Command::Available => View::Available,
-        Command::Lots { target } => {
+        Command::Lots { target, at } => {
             query.target = target;
+            query.at = at;
             View::Lots
         }
         Command::Claims => View::Claims,

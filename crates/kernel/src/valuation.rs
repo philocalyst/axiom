@@ -1,5 +1,5 @@
 //! Financial classification is shared by current-state valuation consumers.
-use crate::{Book, Day, Sym, ledger::Place, scalar::Span};
+use crate::{Book, Day, Money, Quantity, Run, Sym, ledger::Place, scalar::Span};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Liquidity {
@@ -38,4 +38,13 @@ pub(crate) fn liquidity(book: &Book, place: Place, unit: Sym, day: Day) -> Optio
             by_unit
         },
     ))
+}
+
+// Run::convert returns None for an unavailable quote or conversion overflow.
+pub(crate) fn value(book: &Book, run: &Run, quantity: Quantity, day: Day) -> Option<Money> {
+    run.convert(quantity, book.base, day).map(|value| {
+        Quantity::new(value, book.base)
+            .rounded(book.precision(book.base))
+            .value
+    })
 }

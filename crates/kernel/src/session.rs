@@ -409,6 +409,7 @@ mod lots_ordering_tests {
                     Cell::Amount { value: basis, .. },
                     Cell::Date(acquired),
                     _,
+                    ..,
                 ] = table.row(i).unwrap()
                 else {
                     panic!("expected a lot row")

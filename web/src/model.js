@@ -29,6 +29,19 @@ export function dayNumber(text) {
 }
 export function cellText(cell) {
   if (cell.type === 'amount') return `${cell.value.value} ${cell.value.unit}`;
+  if (cell.type === 'duration') {
+    const { months, days } = cell.value;
+    return (
+      [
+        [Math.trunc(months / 12), 'y'],
+        [months % 12, 'm'],
+        [days, 'd'],
+      ]
+        .filter(([value]) => value !== 0)
+        .map(([value, unit]) => `${value}${unit}`)
+        .join('') || '0d'
+    );
+  }
   if (cell.type === 'empty') return '—';
   return String(cell.value ?? '');
 }

@@ -210,6 +210,7 @@ impl DayRange {
     }
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Span {
     pub months: i32,
     pub days: i32,

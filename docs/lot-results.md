@@ -1,0 +1,15 @@
+# Lot results
+
+`lots` and the shared `Query { view: Lots }` return the current canonical parcels, with market value and unrealized gain. CLI and WASM serialize the same typed table.
+
+The existing columns remain first: Account, Quantity, Basis, Acquired, Held for. Held for identifies the entity to which the funds remain tied. New columns are appended: Value, Unrealized, Held, Term, Note. Each row remains one parcel; there is no synthetic total row.
+
+Value converts the owner-projected quantity into the book's base currency using the shared dated conversion rules and rounds it to that currency's precision. Unrealized subtracts the known, owner-projected base-currency basis. Quantity retains its original unit. A zero basis remains a known amount; unknown basis is an empty cell, independently of whether market value is available. An unavailable conversion leaves Value and Unrealized empty. The shared conversion API currently returns the same unavailable state for a missing quote and conversion overflow. Overflow subtracting a known basis from a known value is a report diagnostic, never zero.
+
+Held is the typed elapsed calendar period since Acquired: `{"type":"duration","value":{"months":13,"days":2}}`. CLI and browser display it as `1y1m2d` without changing the embedding API's exact month/day fields. The payload requires integer months and days and rejects unknown fields. Term is short through twelve calendar months and long after twelve months. Base-currency parcels have no term. Term uses the parcel's carried holding date, so a wash-sale replacement can have a recent purchase date and a long holding term. Note identifies a wash-matched parcel and preserves its original source codes in order, without repeating an inherited code. A single code borrows its existing text; a compound note owns only its displayed string. Held for already carries the tie, so Note does not repeat it.
+
+`lots [TARGET] --at DATE` selects the dated inventory and its quotes. `--for ENTITY` projects the owner's quantity and basis before valuation, using the existing exact ownership boundaries. Query.until is not a valuation date. Queries do not add a second basis book, retain valuation caches or modify the original snapshot.
+
+The native report continues to expose signed payable parcels and post-close state. The reference report filters parcels to assets and reads pre-close state. Its term helper uses `sold.since(acquired) > Span::months(12)`; native Term deliberately uses the existing wash-tacked holding date instead. These policy distinctions remain explicit; adding columns does not claim complete reference report parity.
+
+Owner-filtered synthetic claim tabs now project Basis through the same legal title as Quantity. Earlier versions incorrectly projected their Basis through the outside-party label, so `--for me` could show a 100 USD receivable with zero basis. Correcting that existing value prevents a fictitious 100 USD unrealized gain; the first five columns keep their names and positions.

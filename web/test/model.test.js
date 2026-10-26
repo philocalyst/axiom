@@ -60,3 +60,14 @@ test('statement additions preserve existing content and line endings', () => {
     `base USD\r\n${addition.replaceAll('\n', '\r\n')}`,
   );
 });
+
+test('calendar duration cells preserve zero and leap-month remainders', () => {
+  for (const [value, expected] of [
+    [{ months: 0, days: 0 }, '0d'],
+    [{ months: 11, days: 30 }, '11m30d'],
+    [{ months: 12, days: 1 }, '1y1d'],
+    [{ months: 25, days: 2 }, '2y1m2d'],
+    [{ months: -13, days: -1 }, '-1y-1m-1d'],
+  ])
+    assert.equal(cellText({ type: 'duration', value }), expected);
+});

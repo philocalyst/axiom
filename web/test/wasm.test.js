@@ -156,14 +156,47 @@ test('acquisition basis, incoming split and covered recognition share one dated 
     const revision = ledger.load(JSON.stringify([{ path: 'book.ax', text }]));
     assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
     assert.deepEqual(rows('lots'), [
-      ['house', { value: '1', unit: 'house' }, usd('100'), '2020-01-01', ''],
+      [
+        'house',
+        { value: '1', unit: 'house' },
+        usd('100'),
+        '2020-01-01',
+        '',
+        undefined,
+        undefined,
+        { months: 73, days: 1 },
+        'long',
+        undefined,
+      ],
     ]);
     assert.deepEqual(rows('flow'), []);
     ledger.set_date('2026-02-04');
     assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
     assert.deepEqual(rows('lots'), [
-      ['equipment', { value: '1', unit: 'equipment' }, usd('105.9'), '2025-01-01', ''],
-      ['house', { value: '1', unit: 'house' }, usd('100'), '2020-01-01', ''],
+      [
+        'equipment',
+        { value: '1', unit: 'equipment' },
+        usd('105.9'),
+        '2025-01-01',
+        '',
+        undefined,
+        undefined,
+        { months: 13, days: 3 },
+        'long',
+        undefined,
+      ],
+      [
+        'house',
+        { value: '1', unit: 'house' },
+        usd('100'),
+        '2020-01-01',
+        '',
+        undefined,
+        undefined,
+        { months: 73, days: 3 },
+        'long',
+        undefined,
+      ],
     ]);
     ledger.set_date('2026-02-20');
     assert.deepEqual(JSON.parse(ledger.diagnostics()), []);

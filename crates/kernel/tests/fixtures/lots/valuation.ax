@@ -1,0 +1,23 @@
+use std
+base USD
+entity me
+entity jordan
+commodity ABC : security
+  precision 3
+commodity UNP : security
+  precision 3
+account broker : brokerage
+  owner me 60%, jordan 40%
+account unpriced : brokerage
+account zero : brokerage
+account euro : brokerage
+opening 2026-01-01
+  broker 2 ABC basis 10 USD since 2025-01-01
+  unpriced 1 UNP basis 7 USD since 2025-12-01
+  zero 1 ABC basis 0 USD since 2026-01-01
+  euro 10 EUR basis 11 USD since 2025-12-01
+2026-01-01 ABC = 10 USD
+2026-01-02 EUR = 2 USD
+2026-02-01 ABC = 12 USD
+entity client
+2026-01-02 client owes me 100 USD ^invoice

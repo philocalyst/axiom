@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     ledger::{Continuation, Place, TrialError},
-    valuation::{self, Liquidity},
+    valuation::{self, Liquidity, value},
 };
 type Owing = BTreeMap<(Sym, Sym, Sym, Day), Money>;
 fn owing(
@@ -49,13 +49,7 @@ fn drivers(baseline: &Owing, candidate: &Owing, owner: Sym) -> Result<Vec<(Sym, 
     lines.sort_by_key(|line| std::cmp::Reverse(line.1));
     Ok(lines)
 }
-fn value(book: &Book, run: &Run, quantity: Quantity, day: Day) -> Option<Money> {
-    run.convert(quantity, book.base, day).map(|value| {
-        Quantity::new(value, book.base)
-            .rounded(book.precision(book.base))
-            .value
-    })
-}
+
 fn basket(
     book: &Book,
     run: &Run,

@@ -139,6 +139,7 @@ try {
     ['source-programs/acquisition-and-coverage', '2026-02-20'],
     ['calendar-coarse', '2026-01-01'],
     ['calendar-coarse', '2026-02-20'],
+    ['lots/valuation', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
@@ -171,6 +172,21 @@ try {
         `${fixture}: ${view}`,
       );
       tables += 1;
+    }
+    if (fixture === 'lots/valuation') {
+      for (const owner of ['me', 'jordan']) {
+        for (const target of ['broker', 'client']) {
+          for (const date of ['2025-12-31', '2026-01-31', '2026-02-28']) {
+            const query = { view: 'lots', owner, target, at: dayNumber(date) };
+            assert.deepEqual(
+              JSON.parse(ledger.query(JSON.stringify(query))),
+              nativeWithOwner(owner, 'lots', target, '--at', date),
+              `${fixture}: ${owner} ${target} at ${date}`,
+            );
+            tables += 1;
+          }
+        }
+      }
     }
     if (fixture === 'ownership-core/mixed') {
       for (const owner of ['me', 'jordan']) {

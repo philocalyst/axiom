@@ -4,9 +4,10 @@ mod available;
 mod budgets;
 mod claim_rows;
 mod limits;
+mod lots;
 
 use crate::{
-    ledger::{HoldingKind, Run},
+    ledger::{HoldingKind, Place, Run},
     model::*,
     scalar::{Day, Money, Quantity},
     session::Snapshot,
@@ -67,6 +68,7 @@ pub enum Cell<'a> {
     },
     Date(#[serde(with = "date_text")] Day),
     Number(i64),
+    Duration(crate::scalar::Span),
     Empty,
     #[serde(untagged)]
     Name(LinkedName<'a>),
@@ -105,6 +107,7 @@ impl<'a> Cell<'a> {
             },
             Self::Date(day) => Cell::Date(day),
             Self::Number(value) => Cell::Number(value),
+            Self::Duration(span) => Cell::Duration(span),
             Self::Empty => Cell::Empty,
         }
     }
@@ -116,6 +119,7 @@ impl std::fmt::Display for Cell<'_> {
             Self::Amount { value, unit } => write!(f, "{value} {unit}"),
             Self::Date(day) => write!(f, "{day}"),
             Self::Number(value) => write!(f, "{value}"),
+            Self::Duration(span) => write!(f, "{span}"),
             Self::Empty => Ok(()),
         }
     }
@@ -1250,17 +1254,17 @@ enum InventoryView {
 }
 
 trait Projection: Copy {
-    fn owns(self, name: Sym) -> bool;
-    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code>;
+    fn owns(self, place: Place) -> bool;
+    fn quantity(self, place: Place, quantity: Quantity) -> Result<Quantity, Code>;
     fn change(
         self,
-        name: Sym,
+        place: Place,
         unit: Sym,
         before: Money,
         after: Money,
     ) -> Result<(Money, Money), Code> {
-        let balance = self.quantity(name, Quantity::new(after, unit))?.value;
-        let before = self.quantity(name, Quantity::new(before, unit))?.value;
+        let balance = self.quantity(place, Quantity::new(after, unit))?.value;
+        let before = self.quantity(place, Quantity::new(before, unit))?.value;
         balance
             .checked_sub(before)
             .map(|delta| (delta, balance))
@@ -1270,13 +1274,13 @@ trait Projection: Copy {
 #[derive(Clone, Copy)]
 struct Identity;
 impl Projection for Identity {
-    fn owns(self, _: Sym) -> bool {
+    fn owns(self, _: Place) -> bool {
         true
     }
-    fn quantity(self, _: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+    fn quantity(self, _: Place, quantity: Quantity) -> Result<Quantity, Code> {
         Ok(quantity)
     }
-    fn change(self, _: Sym, _: Sym, before: Money, after: Money) -> Result<(Money, Money), Code> {
+    fn change(self, _: Place, _: Sym, before: Money, after: Money) -> Result<(Money, Money), Code> {
         after
             .checked_sub(before)
             .map(|delta| (delta, after))
@@ -1289,19 +1293,19 @@ struct Selected<'a> {
     owner: Sym,
 }
 impl Projection for Selected<'_> {
-    fn owns(self, name: Sym) -> bool {
+    fn owns(self, place: Place) -> bool {
         crate::ownership::Scope {
             book: self.book,
             owner: Some(self.owner),
         }
-        .owns(name)
+        .owns(place.title())
     }
-    fn quantity(self, name: Sym, quantity: Quantity) -> Result<Quantity, Code> {
+    fn quantity(self, place: Place, quantity: Quantity) -> Result<Quantity, Code> {
         crate::ownership::Scope {
             book: self.book,
             owner: Some(self.owner),
         }
-        .quantity(name, quantity)
+        .quantity(place.title(), quantity)
     }
 }
 fn inventory_rows<'a>(
@@ -1322,7 +1326,7 @@ fn inventory_rows<'a>(
     ) -> Table<'a> {
         match view {
             InventoryView::Register => register(snapshot, run, range, projection, matches),
-            InventoryView::Lots => lots(snapshot, run, projection, matches),
+            InventoryView::Lots => lots::table(snapshot, run, projection, matches),
         }
     }
     match owner {
@@ -1339,105 +1343,6 @@ fn inventory_rows<'a>(
             matches,
         ),
     }
-}
-
-fn lots<'a, P: Projection>(
-    snapshot: &'a Snapshot,
-    run: &Run,
-    projection: P,
-    matches: impl Fn(Sym) -> bool,
-) -> Table<'a> {
-    let book = snapshot.book();
-    let mut table = Table::new(
-        snapshot,
-        "Parcels",
-        &["Account", "Quantity", "Basis", "Acquired", "Held for"],
-    );
-    // Report order is semantic, independent of recycled storage slots.
-    let parcels = &run.parcels;
-    let mut lots: Vec<_> = run.lot_indices().collect();
-    let position_key = |i: usize| {
-        let p = &run.positions[parcels.position[i] as usize];
-        (book.text(p.key.place.label()), book.text(p.key.unit))
-    };
-    lots.sort_unstable_by(|&a, &b| {
-        position_key(a)
-            .cmp(&position_key(b))
-            .then_with(|| parcels.acquired[a].cmp(&parcels.acquired[b]))
-            .then_with(|| parcels.origin[a].cmp(&parcels.origin[b]))
-            .then_with(|| parcels.tie[a].cmp(&parcels.tie[b]))
-            .then_with(|| parcels.held_since[a].cmp(&parcels.held_since[b]))
-            .then_with(|| {
-                parcels.metadata[a]
-                    .status
-                    .wash_matched()
-                    .cmp(&parcels.metadata[b].status.wash_matched())
-            })
-            .then_with(|| {
-                let (qa, ba) = (parcels.quantity[a], parcels.basis[a]);
-                let (qb, bb) = (parcels.quantity[b], parcels.basis[b]);
-                (qa, ba).cmp(&(qb, bb)).then_with(|| {
-                    (
-                        qa.scale(),
-                        qa.is_sign_negative(),
-                        ba.scale(),
-                        ba.is_sign_negative(),
-                    )
-                        .cmp(&(
-                            qb.scale(),
-                            qb.is_sign_negative(),
-                            bb.scale(),
-                            bb.is_sign_negative(),
-                        ))
-                })
-            })
-    });
-    for i in lots {
-        let p = &run.positions[parcels.position[i] as usize];
-        if !matches(p.key.place.label()) || !projection.owns(p.key.place.title()) {
-            continue;
-        }
-        let quantity = match projection.quantity(
-            p.key.place.title(),
-            Quantity::new(parcels.quantity[i], p.key.unit),
-        ) {
-            Ok(quantity) => quantity,
-            Err(code) => {
-                table
-                    .diagnostics
-                    .push(report_error(code, Location::default()));
-                continue;
-            }
-        };
-        let basis = parcels
-            .basis(i)
-            .map(|basis| projection.quantity(p.key.place.label(), Quantity::new(basis, book.base)))
-            .transpose();
-        let basis = match basis {
-            Ok(basis) => basis,
-            Err(code) => {
-                table
-                    .diagnostics
-                    .push(report_error(code, Location::default()));
-                None
-            }
-        };
-        if quantity.value.is_zero() && basis.is_none_or(|basis| basis.value.is_zero()) {
-            continue;
-        }
-        table.push(
-            [
-                text(book, p.key.place.label()),
-                amount(book, quantity),
-                basis.map_or(Cell::Empty, |basis| amount(book, basis)),
-                date(parcels.acquired[i]),
-                text(book, parcels.tie[i]),
-            ],
-            Some(parcels.origin[i]),
-            None,
-        );
-    }
-    table
 }
 
 fn register<'a, P: Projection>(
@@ -1479,7 +1384,7 @@ fn register<'a, P: Projection>(
                 || self_amount(c.step.origin).is_some()
                 || matches!(c.step.origin, HistoryOrigin::Posting(index) if run.postings[index].known_amount().value.is_zero()))
             && positions[i].selected
-            && projection.owns(run.positions[i].key.place.title())
+            && projection.owns(run.positions[i].key.place)
     };
     let mut rows = 0;
     let mut anchors: smallvec::SmallVec<[Anchor; 8]> = smallvec::SmallVec::new();
@@ -1542,7 +1447,7 @@ fn register<'a, P: Projection>(
             [Some((change.before, change.step.value)), None]
         };
         for (before, after) in legs.into_iter().flatten() {
-            let shown = projection.change(key.place.title(), key.unit, before, after);
+            let shown = projection.change(key.place, key.unit, before, after);
             let Ok((delta, balance)) = shown else {
                 table.diagnostics.push(Diagnostic::error(
                     Code::Overflow,
