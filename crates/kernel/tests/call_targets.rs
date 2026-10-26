@@ -11,25 +11,27 @@ impl Environment for Calls {
         self.0.borrow_mut().push(format!("lookup {name} {role:?}"));
         Ok(None)
     }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
+    fn call(&self, callee: axiom_kernel::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
+        let name = callee.name;
+        if callee.target == axiom_kernel::expr::CallTarget::Indexed {
+            self.0
+                .borrow_mut()
+                .push(format!("index {name} {}", args.len()));
+            return Ok(Value::scalar(333));
+        }
         self.0
             .borrow_mut()
             .push(format!("call {name} {}", args.len()));
         Ok(Value::scalar(777))
     }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.0
-            .borrow_mut()
-            .push(format!("index {name} {}", args.len()));
-        Ok(Value::scalar(333))
-    }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: axiom_kernel::expr::Callee<'_>,
         index: usize,
         name: &str,
     ) -> Option<Value> {
+        let function = callee.name;
+        let indexed = callee.target == axiom_kernel::expr::CallTarget::Indexed;
         self.0
             .borrow_mut()
             .push(format!("literal {function} {indexed} {index} {name}"));

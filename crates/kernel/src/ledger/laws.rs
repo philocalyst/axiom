@@ -3480,24 +3480,21 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
     }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: expr::Callee<'_>,
         index: usize,
         name: &str,
     ) -> Option<Value> {
-        let builtin = (!indexed)
-            .then(|| expr::Builtin::lookup(function))
-            .flatten();
+        let builtin = callee.target.builtin();
         if let Some(value) = builtin
             .and_then(|function| function.literal_argument(index, name))
             .and_then(|lookup| lookup.get(&self.book.names, name))
         {
             return Some(Value::Name(value));
         }
-        if index > 0 && (indexed || builtin.is_none()) {
+        if index > 0 && builtin.is_none() {
             return self
                 .book
-                .parameter_word(self.scope(), function, name)
+                .parameter_word(self.scope(), callee.name, name)
                 .map(Value::Name);
         }
         None
@@ -3572,9 +3569,9 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
         self.constant(text, role)
     }
 
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        let Some(function) = expr::Builtin::lookup(name) else {
-            return self.parameter(name, args);
+    fn call(&self, callee: expr::Callee<'_>, args: &[Value]) -> Result<Value, expr::Error> {
+        let expr::CallTarget::Builtin(function) = callee.target else {
+            return self.parameter(callee.name, args);
         };
         use expr::Builtin;
         match function {
@@ -3668,7 +3665,7 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
                 expr::Fact::value(out).ordered()?;
                 for &arg in &args[1..] {
-                    out = expr::minimum(out, arg, name == "max", self)?;
+                    out = expr::minimum(out, arg, function == Builtin::Max, self)?;
                 }
                 Ok(out)
             }
@@ -3736,9 +3733,6 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
                 Ok(self.amount(tax.value, tax.unit))
             }
         }
-    }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        self.parameter(name, args)
     }
     fn symbol_name(&self, symbol: Sym) -> Option<&str> {
         Some(self.book.text(symbol))
@@ -3843,11 +3837,8 @@ impl<C: axiom_syntax::Control + Copy> Environment for InputContext<'_, '_, C> {
     fn lookup(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
         self.inner.lookup(text, role)
     }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        self.inner.call(name, args)
-    }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
-        self.inner.index(name, args)
+    fn call(&self, callee: expr::Callee<'_>, args: &[Value]) -> Result<Value, expr::Error> {
+        self.inner.call(callee, args)
     }
     fn symbol_name(&self, symbol: Sym) -> Option<&str> {
         self.inner.symbol_name(symbol)
@@ -3869,12 +3860,11 @@ impl<C: axiom_syntax::Control + Copy> Environment for InputContext<'_, '_, C> {
     }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: expr::Callee<'_>,
         index: usize,
         name: &str,
     ) -> Option<Value> {
-        self.inner.literal_argument(function, indexed, index, name)
+        self.inner.literal_argument(callee, index, name)
     }
     fn enter(&self) -> Result<(), expr::Error> {
         self.inner.enter()
@@ -4155,14 +4145,18 @@ mod kind_argument_tests {
         let run = evaluate(&book, "2026-01-31".parse().unwrap());
         let context = Context::at(&book, &run, None, book.events.last().unwrap());
         let unknown = Value::UnknownAmount(book.base);
+        let callee = expr::Callee {
+            name: "value",
+            target: expr::CallTarget::Builtin(expr::Builtin::Value),
+        };
         assert_eq!(
-            expr::Environment::call(&context, "value", &[unknown, Value::scalar(1)]),
+            expr::Environment::call(&context, callee, &[unknown, Value::scalar(1)]),
             Err(expr::Error::Type("value needs a target unit"))
         );
         assert_eq!(
             expr::Environment::call(
                 &context,
-                "value",
+                callee,
                 &[unknown, Value::unit_value(book.base, 2)]
             ),
             Err(expr::Error::UnknownAmount(book.base))

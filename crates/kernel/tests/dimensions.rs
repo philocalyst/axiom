@@ -18,7 +18,7 @@ impl Environment for Env {
             _ => return Ok(None),
         }))
     }
-    fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+    fn call(&self, _: axiom_kernel::expr::Callee<'_>, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("no calls"))
     }
     fn symbol(&self, _: &str) -> Option<Sym> {

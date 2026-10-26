@@ -22,11 +22,12 @@ impl Environment for Env {
     }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: axiom_kernel::expr::Callee<'_>,
         argument: usize,
         name: &str,
     ) -> Option<Value> {
+        let function = callee.name;
+        let indexed = callee.target == axiom_kernel::expr::CallTarget::Indexed;
         self.fallbacks.set(self.fallbacks.get() + 1);
         (function == "rates"
             && indexed
@@ -34,7 +35,7 @@ impl Environment for Env {
             && matches!(name, "label" | "failed" | "bound"))
         .then_some(Value::Name(Sym(1)))
     }
-    fn call(&self, _: &str, values: &[Value]) -> Result<Value, Error> {
+    fn call(&self, _: axiom_kernel::expr::Callee<'_>, values: &[Value]) -> Result<Value, Error> {
         match values {
             [_, Value::Name(Sym(1))] => Ok(Value::scalar(1)),
             _ => Err(Error::Type("a parameter key must be a name")),

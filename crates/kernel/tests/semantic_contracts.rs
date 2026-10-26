@@ -101,7 +101,7 @@ fn runtime_arity_uses_the_same_contract_without_a_compiled_book_use() {
         fn lookup(&self, text: &str, _: NameRole) -> Result<Option<Value>, Error> {
             Ok((text == "USD").then_some(Value::unit_value(Sym(1), 2)))
         }
-        fn call(&self, _: &str, args: &[Value]) -> Result<Value, Error> {
+        fn call(&self, _: axiom_kernel::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(args[0])
         }

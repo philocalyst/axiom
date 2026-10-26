@@ -14,7 +14,11 @@ impl expr::Environment for Environment {
             _ => Ok(None),
         }
     }
-    fn call(&self, _: &str, _: &[expr::Value]) -> Result<expr::Value, expr::Error> {
+    fn call(
+        &self,
+        _: axiom_kernel::expr::Callee<'_>,
+        _: &[expr::Value],
+    ) -> Result<expr::Value, expr::Error> {
         Err(expr::Error::Type("no call"))
     }
     fn symbol(&self, _: &str) -> Option<Sym> {

@@ -1,0 +1,11 @@
+# One typed call channel
+
+Environment receives `Callee { name, target }` in `call` and `literal_argument`. `name` borrows the original spelling. `target` is the existing parser-authored `CallTarget::{Named, Indexed, Builtin}`; it is authoritative. This is an intentional public API migration. No AST field, financial state, cache, second enum or interpreter was added.
+
+`Environment::index` is removed. An embedding that previously inherited its default should continue to use its former call body for every target, including Indexed. An embedding that overrode index should route Indexed to that former body and Named/Builtin to its former call body. Forwarding environments pass the same Callee inward. A former literal callback obtains its old function spelling from `callee.name` and its old bool from `callee.target == CallTarget::Indexed`.
+
+The financial Context executes its existing enum handler for Builtin and its existing scoped parameter reader for Named/Indexed. It no longer recovers those choices from spelling. The parser keeps recognized parenthesized names as builtins; builtin-spelled brackets remain parameters. Local/input/parameter lookup, literal fallback and dynamic selector roles retain their existing order. Outer temporal and residence reads still use their separate callbacks. Arity remains before arguments; argument evaluation and enter/leave/cancellation boundaries are unchanged.
+
+Implicit cross-commodity conversion explicitly constructs the known Builtin(Value) target with the same static spelling `"value"`, then uses the existing call and conversion body. Constant still rejects calls. Public fields allow synthetic calls; callers must supply the intended target rather than expect name-based redispatch. `CallTarget::builtin()` provides the existing enum projection to external wrappers.
+
+The borrowed Callee is 24 bytes on native and 12 on WASM in the component probe. Out-of-line Rust probes pass it indirectly, unlike the former split &str argument. This is a transient ABI tradeoff, not retained-state growth; actual optimized consumers must be inspected before claiming a runtime gain. The migration removes spelling recovery and adapter methods, but makes no timing claim from source alone.

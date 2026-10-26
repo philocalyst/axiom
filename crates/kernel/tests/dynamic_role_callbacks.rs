@@ -22,21 +22,23 @@ impl Environment for Legacy {
             _ => None,
         })
     }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
+    fn call(&self, callee: axiom_kernel::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
+        let name = callee.name;
+        if callee.target == axiom_kernel::expr::CallTarget::Indexed {
+            self.0.borrow_mut().push(format!("index {name} {args:?}"));
+            return Ok(Value::scalar(333));
+        }
         self.0.borrow_mut().push(format!("call {name} {args:?}"));
         Ok(Value::scalar(777))
     }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.0.borrow_mut().push(format!("index {name} {args:?}"));
-        Ok(Value::scalar(333))
-    }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: axiom_kernel::expr::Callee<'_>,
         index: usize,
         name: &str,
     ) -> Option<Value> {
+        let function = callee.name;
+        let indexed = callee.target == axiom_kernel::expr::CallTarget::Indexed;
         self.0
             .borrow_mut()
             .push(format!("literal {function} {indexed} {index} {name}"));
@@ -64,20 +66,16 @@ impl Environment for Canonical<'_> {
     fn lookup(&self, name: &str, role: NameRole) -> Result<Option<Value>, Error> {
         self.inner.lookup(name, role)
     }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.inner.call(name, args)
-    }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.inner.index(name, args)
+    fn call(&self, callee: axiom_kernel::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
+        self.inner.call(callee, args)
     }
     fn literal_argument(
         &self,
-        function: &str,
-        indexed: bool,
+        callee: axiom_kernel::expr::Callee<'_>,
         index: usize,
         name: &str,
     ) -> Option<Value> {
-        self.inner.literal_argument(function, indexed, index, name)
+        self.inner.literal_argument(callee, index, name)
     }
     fn symbol_name(&self, symbol: Sym) -> Option<&str> {
         self.inner

@@ -16,7 +16,7 @@ impl Environment for CountEntries {
     ) -> Result<Option<Value>, Error> {
         Ok(None)
     }
-    fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+    fn call(&self, _: axiom_kernel::expr::Callee<'_>, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("unexpected call"))
     }
     fn symbol(&self, _: &str) -> Option<Sym> {

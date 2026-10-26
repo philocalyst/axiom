@@ -290,7 +290,13 @@ impl Value {
         let precision = target
             .precision(target.unit())
             .ok_or(Error::Type("expected a commodity precision"))?;
-        let value = env.call("value", &[self, Self::unit_value(target.unit(), precision)])?;
+        let value = env.call(
+            Callee {
+                name: "value",
+                target: CallTarget::Builtin(Builtin::Value),
+            },
+            &[self, Self::unit_value(target.unit(), precision)],
+        )?;
         if value.unit() != target.unit() {
             return Err(Error::Type("conversion returned another commodity"));
         }
@@ -355,12 +361,20 @@ impl NameRole {
             .flatten()
     }
 }
+/// Original borrowed spelling and the namespace already selected by the parser.
+#[derive(Clone, Copy, Debug)]
+pub struct Callee<'a> {
+    /// Original borrowed spelling, also retained for synthetic calls.
+    pub name: &'a str,
+    /// Authoritative namespace; no name-based reclassification is needed.
+    pub target: CallTarget,
+}
 pub trait Environment {
     fn cancelled(&self) -> bool {
         false
     }
     fn lookup(&self, text: &str, role: NameRole) -> Result<Option<Value>, Error>;
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error>;
+    fn call(&self, callee: Callee<'_>, args: &[Value]) -> Result<Value, Error>;
     fn residence(
         &self,
         _entity: Value,
@@ -382,9 +396,6 @@ pub trait Environment {
     fn bound(&self, _node: u32) -> Option<Result<Value, Error>> {
         None
     }
-    fn index(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.call(name, args)
-    }
     fn symbol(&self, text: &str) -> Option<Sym>;
     /// Canonical text of an evaluated symbol, when this environment owns it.
     /// Absence preserves authored argument roles for custom environments.
@@ -401,13 +412,7 @@ pub trait Environment {
     fn program(&self, _text: &str) -> Option<&Program> {
         None
     }
-    fn literal_argument(
-        &self,
-        _function: &str,
-        _indexed: bool,
-        _index: usize,
-        _name: &str,
-    ) -> Option<Value> {
+    fn literal_argument(&self, _callee: Callee<'_>, _index: usize, _name: &str) -> Option<Value> {
         None
     }
     fn enter(&self) -> Result<(), Error> {
@@ -425,7 +430,7 @@ impl Environment for Constant<'_> {
             .filter(|unit| self.0.commodities.contains_key(unit))
             .map(|unit| Value::Unit(unit, self.0.precision(unit) as u8)))
     }
-    fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+    fn call(&self, _: Callee<'_>, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("constant expressions cannot call functions"))
     }
     fn symbol(&self, text: &str) -> Option<Sym> {
@@ -460,13 +465,13 @@ enum TextLiteral {
     Bound(Sym),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CallTarget {
+pub enum CallTarget {
     Indexed,
     Named,
     Builtin(Builtin),
 }
 impl CallTarget {
-    fn builtin(self) -> Option<Builtin> {
+    pub fn builtin(self) -> Option<Builtin> {
         match self {
             Self::Builtin(builtin) => Some(builtin),
             _ => None,
@@ -1306,8 +1311,10 @@ impl ProgramView<'_> {
                 binary(*op, left, self.node(*b, env, depth + 1)?, env)
             }
             Node::Call { name, args, target } => {
-                let function = text(*name);
-                let indexed = *target == CallTarget::Indexed;
+                let callee = Callee {
+                    name: text(*name),
+                    target: *target,
+                };
                 let mut plan = target
                     .builtin()
                     .map(|builtin| self.call_plan(builtin, args));
@@ -1337,7 +1344,7 @@ impl ProgramView<'_> {
                     } else if let Some(span) = self.word_span(a) {
                         let name = text(span);
                         let literal = matches!(role, Some(ArgumentRole::Literal(_)))
-                            .then(|| env.literal_argument(function, false, argument, name))
+                            .then(|| env.literal_argument(callee, argument, name))
                             .flatten();
                         if let Some(value) = literal {
                             value
@@ -1349,7 +1356,7 @@ impl ProgramView<'_> {
                                     Node::Bool(value, _) => Some(Value::Bool(value)),
                                     _ => None,
                                 })
-                                .or_else(|| env.literal_argument(function, indexed, argument, name))
+                                .or_else(|| env.literal_argument(callee, argument, name))
                                 .ok_or_else(|| Error::Unknown(name.into()))?
                         }
                     } else {
@@ -1364,11 +1371,7 @@ impl ProgramView<'_> {
                     }
                     values.push(value);
                 }
-                if indexed {
-                    env.index(text(*name), &values)
-                } else {
-                    env.call(text(*name), &values)
-                }
+                env.call(callee, &values)
             }
         }
     }
@@ -2142,7 +2145,8 @@ mod check_tests {
                 2,
             )))
         }
-        fn call(&self, name: &str, _: &[Value]) -> Result<Value, Error> {
+        fn call(&self, callee: crate::expr::Callee<'_>, _: &[Value]) -> Result<Value, Error> {
+            let name = callee.name;
             self.0.borrow_mut().push(name.into());
             if name == "value" {
                 Ok(Value::Number(Money::from(2), Sym(1), 2))
@@ -2211,7 +2215,8 @@ mod kind_plan_tests {
                 _ => None,
             })
         }
-        fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
+        fn call(&self, callee: crate::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
+            let name = callee.name;
             self.0.borrow_mut().push(name.into());
             Ok(match name {
                 "choose" => Value::Bool(true),

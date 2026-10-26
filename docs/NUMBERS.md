@@ -24,6 +24,8 @@ The ordinary evaluator uses the existing num-rational checked operations without
 
 ## Embedding
 
+Environment receives original spelling and the parser-selected namespace in one borrowed `Callee`; see [the embedding migration](spikes/callee-dispatch.md).
+
 Scalar is a transparent private-field wrapper around the existing rational implementation. `Scalar::new(numerator, denominator)` widens, normalizes and reduces signed i64 terms before checking the final bounds; zero denominators cannot enter a value. `FromStr` parses exact values and `Display` delegates to rational formatting. `from_integer` is const; read accessors expose only immutable terms.
 
 Unit name resolution returns `Value::unit_value(symbol, precision)` so amount literals have explicit commodity precision. Amount values use `Value::amount(quantity, precision)`; callers must supply the commodity's declared precision (0 through 28). `Value::scalar(i64)`, `Value::parse_scalar(text)` and checked `Value::scalar_decimal(decimal)` construct dimensionless values. `Value::Number` carries precision, so direct enum-pattern users must update their patterns deliberately.

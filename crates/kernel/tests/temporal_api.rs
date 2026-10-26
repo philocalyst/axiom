@@ -9,7 +9,7 @@ impl Environment for Inner {
     fn lookup(&self, _: &str, _: NameRole) -> Result<Option<Value>, Error> {
         Ok(None)
     }
-    fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+    fn call(&self, _: axiom_kernel::expr::Callee<'_>, _: &[Value]) -> Result<Value, Error> {
         Err(Error::Type("unexpected eager call"))
     }
     fn temporal(
@@ -50,8 +50,8 @@ impl Environment for Bound<'_> {
             self.value.clone()
         })
     }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, Error> {
-        self.inner.call(name, args)
+    fn call(&self, callee: axiom_kernel::expr::Callee<'_>, args: &[Value]) -> Result<Value, Error> {
+        self.inner.call(callee, args)
     }
     fn temporal(
         &self,
@@ -178,7 +178,7 @@ fn direct_residence_counts_borrow_the_actual_receiver_once_without_a_history() {
                 Value::Bool(true)
             })
         }
-        fn call(&self, _: &str, _: &[Value]) -> Result<Value, Error> {
+        fn call(&self, _: axiom_kernel::expr::Callee<'_>, _: &[Value]) -> Result<Value, Error> {
             panic!("not an eager builtin call")
         }
         fn symbol(&self, _: &str) -> Option<Sym> {
