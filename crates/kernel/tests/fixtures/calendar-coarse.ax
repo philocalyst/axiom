@@ -1,0 +1,21 @@
+use std
+base USD
+entity me : person
+entity greystar : org
+account checking : bank
+opening 2026-01-01
+  checking 20_000 USD
+// Coarse landings merge repeated cadence bases into one due day.
+// Actual reference forecast to 2026-02-20: 19,840 USD committed.
+contract a with greystar
+  10 USD weekly on 15 from checking
+  from 2026-01-01
+contract b with greystar
+  10 USD monthly on 04-15 from checking
+  from 2026-01-01
+contract c with greystar
+  10 USD every 3d on monday from checking
+  from 2026-01-01
+contract d with greystar
+  10 USD daily on monday from checking
+  from 2026-01-01

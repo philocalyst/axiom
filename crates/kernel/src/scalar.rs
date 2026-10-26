@@ -144,9 +144,11 @@ impl Day {
     pub fn year_start(self) -> Self {
         Self::ymd(self.year(), 1, 1).unwrap_or(self)
     }
+    pub(crate) fn weekday(self) -> u8 {
+        (self.0 + 3).rem_euclid(7) as u8
+    }
     pub fn week_start(self) -> Self {
-        let weekday = (self.0 + 3).rem_euclid(7);
-        Self(self.0 - weekday)
+        Self(self.0 - i32::from(self.weekday()))
     }
 }
 impl<'de> Deserialize<'de> for Day {
@@ -186,6 +188,9 @@ impl DayRange {
     pub fn week(day: Day) -> Self {
         let first = day.week_start();
         Self(first, first.add_days(6).unwrap_or(Day::MAX))
+    }
+    pub fn week_ending(day: Day) -> Self {
+        Self(day.add_days(-6).unwrap_or(Day::MIN), day)
     }
     pub fn month(day: Day) -> Self {
         let first = day.month_start();

@@ -3209,7 +3209,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 header.payment = Payment::Loan;
             }
             let mut cadence = Cadence::Months(1);
-            let mut on: SmallVec<[Landing; 2]> = smallvec![Landing::Day(1)];
+            let mut on = SmallVec::<[Landing; 2]>::new();
             for (i, token) in w.iter().enumerate() {
                 match token.text {
                     "daily" => cadence = Cadence::Days(1),
@@ -3275,20 +3275,6 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
             on.sort_unstable_by_key(|d| d.order());
             on.dedup();
-            let valid = match on.as_slice() {
-                [Landing::Weekday(_)] => matches!(cadence,Cadence::Days(d)if d%7==0),
-                days if days.iter().all(|d| matches!(d, Landing::Annual { .. })) => {
-                    cadence == Cadence::Months(12)
-                }
-                days => days.iter().all(|d| matches!(d, Landing::Day(_))),
-            };
-            if !valid {
-                self.error(
-                    Code::Unsupported,
-                    loc,
-                    "calendar landing does not agree with its cadence",
-                );
-            }
             if kind == StreamKind::Regular
                 && let Some(loan) = &mut contract.loan
             {

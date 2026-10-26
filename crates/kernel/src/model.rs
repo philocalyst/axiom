@@ -1,7 +1,7 @@
 pub(crate) const PURPOSE_ROOTS: [&str; 4] = ["income", "spending", "capital", "transfer"];
 
 pub use crate::expr::ExprId;
-use crate::scalar::{Day, Money, Quantity, Span as CalendarSpan};
+use crate::scalar::{Day, DayRange, Money, Quantity, Span as CalendarSpan};
 use axiom_syntax::Span;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -605,6 +605,28 @@ pub enum Cadence {
     Months(u32),
     TwiceMonthly,
 }
+impl Cadence {
+    /// Seek from the original anchor; month-end clamping never shifts later bases.
+    fn seek(self, anchor: Day, from: Day) -> Option<Day> {
+        let from = from.max(anchor);
+        let months = match self {
+            Self::Days(0) => return None,
+            Self::Days(step) => {
+                let elapsed = i64::from(from.epoch_days() - anchor.epoch_days());
+                let step = i64::from(step);
+                return anchor.add_days((elapsed + step - 1) / step * step);
+            }
+            Self::Months(step) => i64::from(step.max(1)),
+            Self::TwiceMonthly => 1,
+        };
+        let elapsed = i64::from(from.year() - anchor.year()) * 12 + i64::from(from.month())
+            - i64::from(anchor.month());
+        let count = (elapsed + months - 1) / months;
+        let at = |count| anchor.add_months(i32::try_from(count * months).ok()?);
+        let day = at(count)?;
+        if day < from { at(count + 1) } else { Some(day) }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Landing {
     Day(u8),
@@ -644,6 +666,42 @@ impl Landing {
             Self::Weekday(day) => (0, day),
         }
     }
+    fn land(self, base: Day) -> Option<Day> {
+        let (month, raw) = match self {
+            Self::Day(day) => (base.month(), day),
+            Self::Annual { month, day } => (month, day),
+            Self::Weekday(weekday) => {
+                let offset = (i32::from(weekday) - i32::from(base.weekday())).rem_euclid(7);
+                return base.add_days(i64::from(offset));
+            }
+        };
+        let last = DayRange::month(Day::ymd(base.year(), month, 1)?)
+            .bounds()
+            .1
+            .day();
+        Day::ymd(
+            base.year(),
+            month,
+            if raw == 0 { last } else { raw.min(last) },
+        )
+    }
+    /// Every cadence base in this interval maps to the same due day.
+    fn preimage(self, due: Day) -> DayRange {
+        match self {
+            Self::Day(_) => DayRange::month(due),
+            Self::Annual { .. } => DayRange::year(due),
+            Self::Weekday(_) => DayRange::week_ending(due),
+        }
+    }
+    fn next_due(self, cadence: Cadence, anchor: Day, from: Day) -> Option<Day> {
+        let mut due = self.land(from)?;
+        if due < from {
+            // The next bucket starts past all duplicate cadence ticks for this due.
+            due = self.land(self.preimage(due).bounds().1.add_days(1)?)?;
+        }
+        let base = cadence.seek(anchor, self.preimage(due).bounds().0)?;
+        self.land(base).filter(|due| *due >= from)
+    }
 }
 /// The same calendar iterator serves written contracts and inferred habits.
 pub fn calendar_days(
@@ -660,117 +718,35 @@ pub struct Occurrences<'a> {
     cadence: Cadence,
     on: &'a [Landing],
     anchor: Day,
-    from: Day,
     until: Day,
     next: Option<Day>,
-    month: i32,
-    slot: usize,
-    last: Option<Day>,
 }
 impl<'a> Occurrences<'a> {
     fn new(cadence: Cadence, on: &'a [Landing], anchor: Day, from: Day, until: Day) -> Self {
-        let next = if let Cadence::Days(step) = cadence {
-            if step == 0 {
-                None
-            } else {
-                let anchor = if let [Landing::Weekday(weekday)] = on {
-                    // 1970-01-01 was Thursday, with Monday numbered zero.
-                    let start_weekday = (anchor.0 as i64 + 3).rem_euclid(7);
-                    anchor.add_days((i64::from(*weekday) - start_weekday).rem_euclid(7))
-                } else {
-                    Some(anchor)
-                };
-                anchor.and_then(|anchor| {
-                    let elapsed = (from.0 as i64 - anchor.0 as i64).max(0);
-                    let count = (elapsed + step as i64 - 1) / step as i64;
-                    anchor.add_days(count * step as i64)
-                })
-            }
-        } else {
-            None
-        };
-        let step = match cadence {
-            Cadence::Months(step) => step.max(1) as i32,
-            _ => 1,
-        };
-        let anchor_month = if on.iter().any(|on| matches!(on, Landing::Annual { .. })) {
-            1
-        } else {
-            anchor.month()
-        };
-        let delta =
-            (from.year() - anchor.year()) * 12 + from.month() as i32 - i32::from(anchor_month);
         Self {
             cadence,
             on,
             anchor,
-            from,
             until,
-            next,
-            month: delta.max(0) / step * step,
-            slot: 0,
-            last: None,
+            next: Some(from.max(anchor)),
         }
     }
 }
 impl Iterator for Occurrences<'_> {
     type Item = Day;
     fn next(&mut self) -> Option<Day> {
-        if self.from > self.until {
-            return None;
-        }
-        if let Cadence::Days(step) = self.cadence {
-            let day = self.next.filter(|d| *d <= self.until)?;
-            self.next = day.add_days(step as i64);
-            return Some(day);
-        }
-        let step = match self.cadence {
-            Cadence::Months(step) => step.max(1) as i32,
-            _ => 1,
-        };
-        if self.on.is_empty() {
-            return None;
-        }
-        loop {
-            let anchor = if self
-                .on
+        let from = self.next.filter(|from| *from <= self.until)?;
+        let due = if self.on.is_empty() {
+            self.cadence.seek(self.anchor, from)
+        } else {
+            self.on
                 .iter()
-                .any(|on| matches!(on, Landing::Annual { .. }))
-            {
-                Day::ymd(self.anchor.year(), 1, 1)?
-            } else {
-                self.anchor.month_start()
-            };
-            let base = anchor.add_months(self.month)?;
-            if base > self.until {
-                return None;
-            }
-            let (month, raw) = match self.on[self.slot] {
-                Landing::Day(day) => (base.month(), day),
-                Landing::Annual { month, day } => (month, day),
-                Landing::Weekday(_) => return None,
-            };
-            let month_start = Day::ymd(base.year(), month, 1)?;
-            let last = month_start
-                .add_months(1)
-                .and_then(|d| d.add_days(-1))
-                .unwrap_or(Day::MAX)
-                .day();
-            let day = Day::ymd(
-                base.year(),
-                month,
-                if raw == 0 { last } else { raw.min(last) },
-            )?;
-            self.slot += 1;
-            if self.slot == self.on.len() {
-                self.slot = 0;
-                self.month = self.month.checked_add(step)?;
-            }
-            if day >= self.from && day <= self.until && self.last != Some(day) {
-                self.last = Some(day);
-                return Some(day);
-            }
-        }
+                .filter_map(|landing| landing.next_due(self.cadence, self.anchor, from))
+                .min()
+        };
+        let day = due.filter(|day| *day <= self.until)?;
+        self.next = day.add_days(1);
+        Some(day)
     }
 }
 #[derive(Clone, Debug)]
