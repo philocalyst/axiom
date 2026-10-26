@@ -6,4 +6,4 @@ The separate loan controls already match literal index resets, periodic/lifetime
 
 This audit executes nine inputs and 84 subprocess records using pinned `1dc1680` and v5 binaries, with actual implementation/test provenance. It establishes the narrow split gap and the listed loan controls; it does not claim every corporate action or loan convention is implemented. The split correction remains separate work, including explicit treatment of fractional dispositions and exact cancelling totals.
 
-[The proof](corporate-loan-audit-proof.tar.gz), 7,937,954 bytes, SHA-256 `c1dc936995267cb6eaaeb5182879480d50262f4e59833cd4ea7d9fdc6eee43ea`, verifies 208 entries and preserves complete raw/parsed results, source pins, primary excerpts and both actual executables.
+[The proof](../evidence.md#corporate-loan-audit-proof-tar-gz), 7,937,954 bytes, SHA-256 `c1dc936995267cb6eaaeb5182879480d50262f4e59833cd4ea7d9fdc6eee43ea`, verifies 208 entries and preserves complete raw/parsed results, source pins, primary excerpts and both actual executables.

@@ -8,4 +8,4 @@ On the composed partial-motion tree, all 86 kernel unit tests and 47 focused tes
 
 A one-year versus 74-year sparse gap performs the same 22 root evaluations, retains seven tape rows and allocates 21 blocks / 11,264 bytes during prepare and fold. Direct residence reads allocate nothing for the measured inline interval case. Dense changing nested histories can still be quadratic, and generic future Check reach remains separate work. This is a semantic and scheduling change, with no whole-program speed or source reduction claim.
 
-The [frozen source proof](watch-subscriptions-proof.tar.gz) includes source pins, both dependency patches, commands, raw reference results, measurements and the report. SHA-256: `513831162031e0391d71fd4eefbd8fc9eb5f76f4259ee6dede0cc7fb8910bd78`.
+The [frozen source proof](../evidence.md#watch-subscriptions-proof-tar-gz) includes source pins, both dependency patches, commands, raw reference results, measurements and the report. SHA-256: `513831162031e0391d71fd4eefbd8fc9eb5f76f4259ee6dede0cc7fb8910bd78`.

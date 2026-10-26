@@ -2,7 +2,7 @@
 
 The complete cross-host checkpoint uses production source `a5cf1ac` and final test source `5f73fca`. It composes native-unit observations, actual derived returns, canonical property storage and inherited precision, recipient-scoped fulfillment, typed derived endpoints, self-transfer occasions, direct outside movements, bound activity attribution and completed static classifications. Full Claude-branch parity remains incomplete.
 
-The [checkpoint proof](spikes/checkpoint-ownership-core-proof.tar.gz) preserves 684 authored inputs, 13 actual compiled artifacts, raw results, production bundles and the fair inventory: 26,444,866 bytes, SHA-256 `de880bf361d4debd7b5ea5700747c0fdff84b2a315d9480fba650d427366460a`. All 1,057 entries independently verify. The test follow-up changes only the cross-host JS harness and four .ax fixtures; all Rust sources are identical. The [preceding complete checkpoint](spikes/checkpoint-tagged-quantized-core-proof.tar.gz) retains its independent `f0d2916`/`c07614c` source boundaries and results.
+The [checkpoint proof](evidence.md#checkpoint-ownership-core-proof-tar-gz) preserves 684 authored inputs, 13 actual compiled artifacts, raw results, production bundles and the fair inventory: 26,444,866 bytes, SHA-256 `de880bf361d4debd7b5ea5700747c0fdff84b2a315d9480fba650d427366460a`. All 1,057 entries independently verify. The test follow-up changes only the cross-host JS harness and four .ax fixtures; all Rust sources are identical. The [preceding complete checkpoint](evidence.md#checkpoint-tagged-quantized-core-proof-tar-gz) retains its independent `f0d2916`/`c07614c` source boundaries and results.
 
 | Check | Executed result |
 |---|---|

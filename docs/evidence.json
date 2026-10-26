@@ -1,0 +1,1017 @@
+{
+  "adaptive-cash-source.tar.gz": {
+    "path": "docs/spikes/adaptive-cash-source.tar.gz",
+    "blob": "3a56ec8bc9237e1d398ab3d69888843bb8e7934d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13502117,
+    "sha256": "28d52dd5dd9f6fd7bef6bec3e69bfbac0317ff45b62a66a85458e193d64da2b4"
+  },
+  "address-roles-source.tar.gz": {
+    "path": "docs/spikes/address-roles-source.tar.gz",
+    "blob": "bb6d2d8babab063438cb047478bfd7c70e5f2d44",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 130578,
+    "sha256": "e259d98d83ea25dd1a041247cc06aae5bc4a6ecde61087eddef45b16cf9dbeaa"
+  },
+  "alternating-role-placement-proof.tar.gz": {
+    "path": "docs/spikes/alternating-role-placement-proof.tar.gz",
+    "blob": "dfd452319e19aedac43d279266e3f93bf48e1f88",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3812995,
+    "sha256": "82b32680bdfaae39a05681431e5ea27e444f0352fb740d0e80491fad68e16ca1"
+  },
+  "arena-ordered-analysis-proof.tar.gz": {
+    "path": "docs/spikes/arena-ordered-analysis-proof.tar.gz",
+    "blob": "4c00925cc1c74eb1c6234e2bc19d18a0663355df",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13604813,
+    "sha256": "a0d31d704c34a3685470a473063ffccd03fbf52260f4779f1b3d673db80c1f46"
+  },
+  "attribution-proof.tar.gz": {
+    "path": "docs/spikes/attribution-proof.tar.gz",
+    "blob": "5fbf01272e931678995c5b25b4704b7cc11c21de",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 364404,
+    "sha256": "d92bd780674a2fdfab2febf3b3bd333c7ed2447274485eca634f44206811f251"
+  },
+  "available-proof.tar.gz": {
+    "path": "docs/spikes/available-proof.tar.gz",
+    "blob": "7c3c568a6695278256efac9485122b1ea079a611",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 24508229,
+    "sha256": "6b070fee3fb3f571ceaf02b3c1147d2cf86f0e98063c6b9c0b13a7f0b9d08b9d"
+  },
+  "bank-alias-ownership-source.tar.gz": {
+    "path": "docs/spikes/bank-alias-ownership-source.tar.gz",
+    "blob": "c3c194b2f6e51af2e39af572a0e59961f4e36ed1",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 735689,
+    "sha256": "b6db16b5c9cc97defed48c0a3a126cafdc4e8b134e069d40e3c5febfea6db757"
+  },
+  "bank-id-source.tar.gz": {
+    "path": "docs/spikes/bank-id-source.tar.gz",
+    "blob": "4ee6279b3eeab0733465f61acf7ee65fa4565b7d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 25448,
+    "sha256": "8bc67e9e44e842e513b07b3fbf1634d355f27a0537d34638f6c0cf1719690775"
+  },
+  "bank-import-source.tar.gz": {
+    "path": "docs/spikes/bank-import-source.tar.gz",
+    "blob": "e09fdec950f8cd563eb4e26f780b077b45869545",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 147532,
+    "sha256": "2a1bd394ef784c58841c247368e9d49298d3f092472d15202930cd8210d74d84"
+  },
+  "bank-input-boundary-source.tar.gz": {
+    "path": "docs/spikes/bank-input-boundary-source.tar.gz",
+    "blob": "67f4882ebd790b85043fb1e24e251ac29759b8c0",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 391959,
+    "sha256": "f5022b6f364a1fe0e3d6f47918b8ae50d81bd1700e231a344b3100f3a25ce1c2"
+  },
+  "bank-mixed-import-source.tar.gz": {
+    "path": "docs/spikes/bank-mixed-import-source.tar.gz",
+    "blob": "9605968f868533bfb25bd5670caaad2ae8cd2b75",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 710339,
+    "sha256": "038cbd17ebaf723e122a7a133526b7a5b6713e6c3801166dd980e7a851eeb790"
+  },
+  "bank-multicast-source.tar.gz": {
+    "path": "docs/spikes/bank-multicast-source.tar.gz",
+    "blob": "d3330c1c6e60932d2d209efd3ba262cd5229484e",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1125176,
+    "sha256": "b6ca5258b8ef2e840aec005d5584120a7ae6267eaccddb44be175db8bb344170"
+  },
+  "borrowed-browser-results-proof.tar.gz": {
+    "path": "docs/spikes/borrowed-browser-results-proof.tar.gz",
+    "blob": "96205816df7082bf95a9d7d96f44510d8c8a94a8",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 6666706,
+    "sha256": "3cc5225b759dcf21f272afe0b78b4f7687ef837bea0040633a9af20ff4fab38b"
+  },
+  "borrowed-pratt-proof.tar.gz": {
+    "path": "docs/spikes/borrowed-pratt-proof.tar.gz",
+    "blob": "8ce9d19f50a13316562d8ec5eabe7a9444ae6b93",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7053517,
+    "sha256": "b96360697c24ef54593f6d4f5d1273f627971296649e4a8c673b5757760e8df4"
+  },
+  "bounded-decimal-proof.tar.gz": {
+    "path": "docs/spikes/bounded-decimal-proof.tar.gz",
+    "blob": "e52d342733ea8acd0f734f253df269b746eefe5c",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7748214,
+    "sha256": "be0715e94f42fa882404dad4cf41d1297ebd4968788bd5b368453d6a1098aae2"
+  },
+  "browser-git-source.tar.gz": {
+    "path": "docs/spikes/browser-git-source.tar.gz",
+    "blob": "1e3d1c37966db7303f0d934c582dfa61581cdb9d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3580894,
+    "sha256": "18bdca150da547d31cdf734f52a55f2572dc2ef3a769a070da4097738261e9da"
+  },
+  "budget-carry-proof.tar.gz": {
+    "path": "docs/spikes/budget-carry-proof.tar.gz",
+    "blob": "49dd8d78b0e31bc3b3408260861554f123485f75",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 273226,
+    "sha256": "e669c48fcb6708549d6eee2a2348fc2df65fe513477b7d809149acdc004c454e"
+  },
+  "builtin-contracts-proof.tar.gz": {
+    "path": "docs/spikes/builtin-contracts-proof.tar.gz",
+    "blob": "2adfb26f863d5ab1989d6981ecd7a4ebe0947b71",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 33627470,
+    "sha256": "c9d37ab96b75dc6d28162e33b8ca1d10207a51af46cfaa6b836d4fbaec0cf983"
+  },
+  "call-targets-proof.tar.gz": {
+    "path": "docs/spikes/call-targets-proof.tar.gz",
+    "blob": "f803f56dba809bc5ce2eee15db4f110436c30f76",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1422079,
+    "sha256": "ac3c81ba5e0c4423556949e74faf130ae1de20341d7788dc6bb9ea17ea4a0f9f"
+  },
+  "callee-dispatch-proof.tar.gz": {
+    "path": "docs/spikes/callee-dispatch-proof.tar.gz",
+    "blob": "82b7a8ee0cb8460cf12b9271572c6ce717f4eded",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 59847358,
+    "sha256": "8d2a8c28c548d53884b5abca6b1f78452ec5297a7395b81059306fe001d184f2"
+  },
+  "capital-polarity-audit-proof.tar.gz": {
+    "path": "docs/spikes/capital-polarity-audit-proof.tar.gz",
+    "blob": "b665f00f794ed612a3710788e06d215238e0cc2c",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 276962,
+    "sha256": "e09531365a22c8994ed32b6cac10adc9e6163137d74c36aa359d1fbc1e795ad2"
+  },
+  "capital-recognition-proof.tar.gz": {
+    "path": "docs/spikes/capital-recognition-proof.tar.gz",
+    "blob": "68ab3b222ea5b79e25a980a7f8390c7da954dff3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 21596060,
+    "sha256": "d4cfcc9709f436b81d26f353897ce3cde8920c8c278f9da31e09a10299ec8ecf"
+  },
+  "carry-state-sharing-proof.tar.gz": {
+    "path": "docs/spikes/carry-state-sharing-proof.tar.gz",
+    "blob": "cc9d2b29fa814dcc2c99b4aec5a21382c4d2daaf",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 18095439,
+    "sha256": "d5e90e13476211f5389949160d9de51076078f08f57d3ea1661b2bfc8682c571"
+  },
+  "checkpoint-1dc1680-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-1dc1680-proof.tar.gz",
+    "blob": "7885842642200d44c19cdbb8060a3f5045b2addc",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 27210866,
+    "sha256": "78fe5429c435e5a35a94cc831585c746a6a73e94ded6acc5a04c21901103920c"
+  },
+  "checkpoint-370ba87-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-370ba87-proof.tar.gz",
+    "blob": "8f9af989180e28ea3c4ae2efccbf6cfc99242d65",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 30428872,
+    "sha256": "dfbd24f1a4dac8b75afd42ab015b6c309b3af6be27cab0713555144750c22fd1"
+  },
+  "checkpoint-45ef505-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-45ef505-proof.tar.gz",
+    "blob": "7a47a1663fd7f294ef0dc4917b8cfaabe52f60a8",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 24766550,
+    "sha256": "db5d1bcc5e802883e6aabddfe1487213fd2e839bb2cbdde31f287b0f6ca04b0e"
+  },
+  "checkpoint-b258ea1-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-b258ea1-proof.tar.gz",
+    "blob": "417a3bc71baf186594ac267d6ba7bbaa18bc287c",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13610228,
+    "sha256": "cc461b99fd6fecc4e1cb42bcd60ef8a4843bdc9d8664ca1f77878f5ff2535c68"
+  },
+  "checkpoint-d817212-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-d817212-proof.tar.gz",
+    "blob": "f375f803a462fe78adb2700cea0d20db2cd961e3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13957239,
+    "sha256": "1aff3829221089feebbf50c88348887a3291a606adbcfaaa86343e9c9b841315"
+  },
+  "checkpoint-ownership-core-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-ownership-core-proof.tar.gz",
+    "blob": "aa642a70a056998a6bd36d48fc4931190087fa7f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 26444866,
+    "sha256": "de880bf361d4debd7b5ea5700747c0fdff84b2a315d9480fba650d427366460a"
+  },
+  "checkpoint-tagged-quantized-core-proof.tar.gz": {
+    "path": "docs/spikes/checkpoint-tagged-quantized-core-proof.tar.gz",
+    "blob": "bf47376ba0abeedc6efff62c7bef61aff49a97cc",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 31924200,
+    "sha256": "6b33b99b49390b4117ca3066d3c088b19623afeface6cfc5a315937eba249670"
+  },
+  "claim-fulfillment-integration.tar.gz": {
+    "path": "docs/spikes/claim-fulfillment-integration.tar.gz",
+    "blob": "cea9fc9e264fb70050f7706324d100092b231f28",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 40536,
+    "sha256": "8a853fbd3e6d1a5acdc68d4cdb221f6df2ae2cac974cbbe7a199f15f59f0de9e"
+  },
+  "claim-fulfillment-proof.tar.gz": {
+    "path": "docs/spikes/claim-fulfillment-proof.tar.gz",
+    "blob": "6f9e2f407081fd7c88d1acb486249b80aacf75bc",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 28041403,
+    "sha256": "1afc5edb906f2368d6111bea6172866deba0c792bab404ffd9a9a0979a94c365"
+  },
+  "claim-recognition-proof.tar.gz": {
+    "path": "docs/spikes/claim-recognition-proof.tar.gz",
+    "blob": "42ac1c7b189eefd356a55c6010f1e015354a7178",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 33657981,
+    "sha256": "e767cdf00191dbea19890ff2064a5666cf34f7ad3fd5aed0c7dcb854d42d4aa2"
+  },
+  "claim-terms-proof.tar.gz": {
+    "path": "docs/spikes/claim-terms-proof.tar.gz",
+    "blob": "d03a37d243aba2cf4a51ff7f9a7793187fc0c32b",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2386281,
+    "sha256": "5568c39eb4a93f9f9a7f4c31eb8147e0499d340473e8dc8fda5049a913ab8c4f"
+  },
+  "compact-nodes-source.tar.gz": {
+    "path": "docs/spikes/compact-nodes-source.tar.gz",
+    "blob": "a223558837de85939d322a519a9c70e1813f4bcc",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 33528,
+    "sha256": "3019a2ccaa05892d1410896f1a56bef5920c6b600e4de80335e5f9cc77272ebf"
+  },
+  "compact-parts-source.tar.gz": {
+    "path": "docs/spikes/compact-parts-source.tar.gz",
+    "blob": "1b5bcb56ac6e2134257c043c534c253db56d4763",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 34290,
+    "sha256": "24fadcb292cdb98f89517484350cd86ae78480d61d82916036d22a724015bf52"
+  },
+  "compiled-book-api-proof.tar.gz": {
+    "path": "docs/spikes/compiled-book-api-proof.tar.gz",
+    "blob": "1f6b8bed392bceb16d4914aab413dd481d25a29d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3413816,
+    "sha256": "6195f0f685a394cc1b90299e5435376fc510801f3dd69698407ac76d7ae07289"
+  },
+  "compiler-bindings-proof.tar.gz": {
+    "path": "docs/spikes/compiler-bindings-proof.tar.gz",
+    "blob": "22f09aaae62939d19f42a85f92c695a81cb5f48c",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 233137,
+    "sha256": "47b869a76cd4cadde88076d4f2ad3fe4b6ccc2268ed27d89d7bb64e5b51dba13"
+  },
+  "computed-amounts-proof.tar.gz": {
+    "path": "docs/spikes/computed-amounts-proof.tar.gz",
+    "blob": "923060bcbd53e1e8c16fa183be9673fd6edf4aa2",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 94342,
+    "sha256": "ff48152af7570830d672a3fc260528b0f62094a6b188656f4fd1cc3d9e391661"
+  },
+  "computed-by-proof.tar.gz": {
+    "path": "docs/spikes/computed-by-proof.tar.gz",
+    "blob": "d655117dceae08a255c40be440b5e76a56778066",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 963869,
+    "sha256": "51398e617ed8d3c9e907caa381c291042234b6c090f67624cbf91de314cbc6b8"
+  },
+  "const-arity-proof.tar.gz": {
+    "path": "docs/spikes/const-arity-proof.tar.gz",
+    "blob": "8de6dbe38b7f87de18efa0fb62c04c01fae6cea3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 17056139,
+    "sha256": "7234ee0dabf875b8fbdce4be1c11e3396fa2a1f2acb41b100831e30cb40f9228"
+  },
+  "consuming-tails-proof.tar.gz": {
+    "path": "docs/spikes/consuming-tails-proof.tar.gz",
+    "blob": "deb7aab33f37286256d1a8f9300059f20b53ef57",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 120005,
+    "sha256": "97691af0b3046a6966b03e1b1226f98f07ec3251b8d04e1f3344525e69c92143"
+  },
+  "context-values-proof.tar.gz": {
+    "path": "docs/spikes/context-values-proof.tar.gz",
+    "blob": "b54c370401fe8690e3737aa37dd67ccd740cec0f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 153477,
+    "sha256": "0b73bf7d2fb35aaf5af53c05ff11930ab0ff9717b45538c0cffc00ddd02315c8"
+  },
+  "contract-streams-proof.tar.gz": {
+    "path": "docs/spikes/contract-streams-proof.tar.gz",
+    "blob": "126336380606326fad4dff4ca192959ceb53d02b",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 668793,
+    "sha256": "4ab6b034c36e82b801e19ae926531d27754d0fc3a2f939f2b8fcf8cfbbe7c1b8"
+  },
+  "cooperative-compilation-proof.tar.gz": {
+    "path": "docs/spikes/cooperative-compilation-proof.tar.gz",
+    "blob": "efc5653c7c0d8f60ca47a132449e15b92580ce7f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 73622,
+    "sha256": "7833f83bbdebb17f815a224d61a81d921c95308c7a5c8484b588f03e5aa9af3a"
+  },
+  "corporate-loan-audit-proof.tar.gz": {
+    "path": "docs/spikes/corporate-loan-audit-proof.tar.gz",
+    "blob": "003526f5026f923b1b6c227dc833165dfb6e462d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7937954,
+    "sha256": "c1dc936995267cb6eaaeb5182879480d50262f4e59833cd4ea7d9fdc6eee43ea"
+  },
+  "counted-projection-patches.tar.gz": {
+    "path": "docs/spikes/counted-projection-patches.tar.gz",
+    "blob": "423f2a5e014117ea0aa1dc10ecd1a95aae6a0798",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 6490,
+    "sha256": "b934d51f80c0156be16d97e763355a7bf0ad3a178a1e0b84c5977302aebcbfb8"
+  },
+  "cross-host-6c76f7c-proof.tar.gz": {
+    "path": "docs/spikes/cross-host-6c76f7c-proof.tar.gz",
+    "blob": "8b3c9d2fad9a1a376707c3ebe4e309082a2069fd",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 18493449,
+    "sha256": "3c81c50ad7c57f0cf282bbaf567a36aabd5d058a13336d7b00d8abf8c0d8789a"
+  },
+  "csv-trim-proof.tar.gz": {
+    "path": "docs/spikes/csv-trim-proof.tar.gz",
+    "blob": "954af3d3e9e822a6a13e328a9d89283d561e3d23",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1099055,
+    "sha256": "1493a2bd992fe402bbbc917c98da7508b026cadfafdc22c75baf836526cacdc0"
+  },
+  "date-views-proof.tar.gz": {
+    "path": "docs/spikes/date-views-proof.tar.gz",
+    "blob": "67dd65f5925c3af33d94f19bba4594ea6dcfbc5b",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13201871,
+    "sha256": "324803f82b25123f127d0ad29a82d7d802d017bdf6593fba7d80a88d6c28906d"
+  },
+  "default-claim-kinds-proof.tar.gz": {
+    "path": "docs/spikes/default-claim-kinds-proof.tar.gz",
+    "blob": "c3ec3d13d916d15b31ab77c375b1930bce1d4ab1",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 5969,
+    "sha256": "18e8c82119a8e09b3e3c17dbfcd2c9b50c829d5ccc4a84edf532b43b4b1dc11e"
+  },
+  "dense-contracts-source.tar.gz": {
+    "path": "docs/spikes/dense-contracts-source.tar.gz",
+    "blob": "21ef2b4afb85160c64604f1b10c3373315f8353a",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 8032,
+    "sha256": "1b5c83d29a6dcb162e4458e0f1e4243705f138d8c62433d8ec6a74bfeaa4c0ab"
+  },
+  "derived-returns-integration.tar.gz": {
+    "path": "docs/spikes/derived-returns-integration.tar.gz",
+    "blob": "1770ef066a711d54d885f6ccab7b63dc36a98f5e",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 32827,
+    "sha256": "abefb85e64dd03fbca9f8c2303166a0054a81f64c8e0e333a1ee9dcd977444d0"
+  },
+  "derived-returns-proof.tar.gz": {
+    "path": "docs/spikes/derived-returns-proof.tar.gz",
+    "blob": "1113d611374de4077a5868fc98a3c56092053241",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 27894495,
+    "sha256": "a35874549603411f7c5c54edd074eb78f09d1b2c6a1501598f4657055fb85ac1"
+  },
+  "dimensions-source.tar.gz": {
+    "path": "docs/spikes/dimensions-source.tar.gz",
+    "blob": "433cd087a5ce15e5412b544b159969c04649043a",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 15369227,
+    "sha256": "02ee142c8873b999ffb425d2d9b3b38fec90a55f8f436979f1acbc8263051a09"
+  },
+  "dynamic-role-runtime-proof.tar.gz": {
+    "path": "docs/spikes/dynamic-role-runtime-proof.tar.gz",
+    "blob": "6a291d1c5706fef68adc0336bf8579bac7eecc00",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 24780398,
+    "sha256": "844040125a9f095d1c28162e0870554c89bf86c68dae15ad699ec9904c6781ea"
+  },
+  "dynamic-role-source-proof.tar.gz": {
+    "path": "docs/spikes/dynamic-role-source-proof.tar.gz",
+    "blob": "fc9403481648ea188a4a320ee5d7d346cddc695e",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 12094960,
+    "sha256": "61fdfd0a35d6be0922a982099ea4dcc337d30758b6c724df273d1793d22e2142"
+  },
+  "envelope-assembly-source.tar.gz": {
+    "path": "docs/spikes/envelope-assembly-source.tar.gz",
+    "blob": "ce8545c50d70ae8c43f00a59e95c469a47a81c3f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7176,
+    "sha256": "08762d227f8b19ca26ac0d3cc6a2c809558929c425bced4e8ed672b461ec2f54"
+  },
+  "envelope-sources-source.tar.gz": {
+    "path": "docs/spikes/envelope-sources-source.tar.gz",
+    "blob": "164853b8c28f6f93e4236ad30d6d545b442d199d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7644420,
+    "sha256": "cbeefcb11241bc89bba5e3fe9cdd319599b1b66fce100e5685b61567a7df03e3"
+  },
+  "event-selection-proof.tar.gz": {
+    "path": "docs/spikes/event-selection-proof.tar.gz",
+    "blob": "29a3045f1b0baf90de0ee381c657e11c04a1689e",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3463809,
+    "sha256": "b2c78dd66084f2bfc27f466c8f60825a005f818fbae5877f5a4577224e484532"
+  },
+  "exact-scalars-source.tar.gz": {
+    "path": "docs/spikes/exact-scalars-source.tar.gz",
+    "blob": "ff451f19a792f1b61aab07ad9a2420f4df8d72d9",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 902074,
+    "sha256": "1954f26bef0f09e3e3051c8b4c31349464e7d111ffd20f181740d090e8fa99c7"
+  },
+  "expected-loan-reference-source.tar.gz": {
+    "path": "docs/spikes/expected-loan-reference-source.tar.gz",
+    "blob": "7c86fa0d439f7d8653d92c58bf9c0f46daaf98c7",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 14454,
+    "sha256": "27517c11f4eda95a64390a3a974bb6c0bb70aea293b975d6deabc00d4f0b1935"
+  },
+  "expression-arena-native-proof.tar.gz": {
+    "path": "docs/spikes/expression-arena-native-proof.tar.gz",
+    "blob": "8932ae8c858e8256e61180a14a99d224ad098530",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 44207954,
+    "sha256": "24101a672c4b93052cbe7c2715ebb6b30ab346b6193124de3b6503292867818c"
+  },
+  "expression-arena-replay-proof.tar.gz": {
+    "path": "docs/spikes/expression-arena-replay-proof.tar.gz",
+    "blob": "e46386843d0d7f229d46d7c7eb4c51f811ff1534",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2100813,
+    "sha256": "4a71d1ef09b78557db10a34311543670d8e6fcaee36377c2152fe4d59446e9f0"
+  },
+  "expression-binding-source.tar.gz": {
+    "path": "docs/spikes/expression-binding-source.tar.gz",
+    "blob": "67ab5756ae67ceeb749e90bd414d3cd03bbc32e3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 17371,
+    "sha256": "3957f022e3beabb49f8fd266621143cf7beaa806979c6408a08a08233ec1a0f2"
+  },
+  "filed-limits-proof.tar.gz": {
+    "path": "docs/spikes/filed-limits-proof.tar.gz",
+    "blob": "07ab9877062b46447c32a2c9fd5344276cd0856d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 348503,
+    "sha256": "9b428b239fd38cb2a1c121a2621a4f53c7930e8f8a60d70a1eaae03727b01a61"
+  },
+  "financial-places-proof.tar.gz": {
+    "path": "docs/spikes/financial-places-proof.tar.gz",
+    "blob": "498780b7921a76cff96b051f30f752152e35735a",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2876030,
+    "sha256": "fef2a9c3b109ce5b10b0d9d32fe88b269f9df64783cbce7a2b9fe974298c88bb"
+  },
+  "forecast-category-order-proof.tar.gz": {
+    "path": "docs/spikes/forecast-category-order-proof.tar.gz",
+    "blob": "9b2b3cd9b8fc516303a6769e0ecf2cd1a80161e0",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 14464493,
+    "sha256": "1b9cf5ced05c824ee40d65b7e32b34d7e87f3f856cc26271855be63abc798de5"
+  },
+  "forecast-policy-proof.tar.gz": {
+    "path": "docs/spikes/forecast-policy-proof.tar.gz",
+    "blob": "cda0001ad9c716d7296b6652bb4e4003f82a5f83",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 4157780,
+    "sha256": "53fb458ce4290809026fb9fc6e98414c5614414d8d6916be562ec9b9b616c2a4"
+  },
+  "forecast-program-groups-proof.tar.gz": {
+    "path": "docs/spikes/forecast-program-groups-proof.tar.gz",
+    "blob": "b9b4bcdd458811eb6bda199bba8235de51baf321",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 817155,
+    "sha256": "4117bbbb4e92171c08f9785bea15480dc7a39414cd8e03b4bf237791f960062b"
+  },
+  "forecast-sampling-source.tar.gz": {
+    "path": "docs/spikes/forecast-sampling-source.tar.gz",
+    "blob": "9b400d9ad26dde2386df6dfc3ba452909d767a67",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 11194,
+    "sha256": "08cee5f3150180d0b599422add4be9db63a0092ca9aedccc97383f58d6375a00"
+  },
+  "formatter-borrowed-source.tar.gz": {
+    "path": "docs/spikes/formatter-borrowed-source.tar.gz",
+    "blob": "0559de263c881c6b6ce9f6f01adfb01a4ffb980f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 6207126,
+    "sha256": "3c3fd30ade8379087d802e57a3f6cab620ae21ac197a33619c8422e430f667f8"
+  },
+  "future-checks-proof.tar.gz": {
+    "path": "docs/spikes/future-checks-proof.tar.gz",
+    "blob": "b8b1b0ccc1b13ff3438b8d458bed1994a411bef0",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 530979,
+    "sha256": "6f48f6f92f1d257b3d020fa93c4ba4566b4a6870c041b634e3ee3392acbd243c"
+  },
+  "goals-spending-audit-proof.tar.gz": {
+    "path": "docs/spikes/goals-spending-audit-proof.tar.gz",
+    "blob": "b51d15f25ec477e9e8efa95b93c2ce0d13d29910",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 23812,
+    "sha256": "a24867497b1518eb6e7f422b3bba55a68fdc3f274298544f8d02b09d1d35aea1"
+  },
+  "index-boundary-proof.tar.gz": {
+    "path": "docs/spikes/index-boundary-proof.tar.gz",
+    "blob": "30c46f899d85095302a69b3aa335eb4111ce328b",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 90893,
+    "sha256": "b41fe39e245db718658b93ecfbc22e5fd37ce00bc20f01ddc16af4e2a6d641f7"
+  },
+  "input-arena-proof.tar.gz": {
+    "path": "docs/spikes/input-arena-proof.tar.gz",
+    "blob": "5351c277c844489debd2700db3a0772cee80da09",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 536251,
+    "sha256": "bdeaf23863ebd433d80b4f1b25cec19044c299c063699c542ad7b437b8d69652"
+  },
+  "kind-totals-proof.tar.gz": {
+    "path": "docs/spikes/kind-totals-proof.tar.gz",
+    "blob": "18f9f89e5753b807ca125fea5894e53ac9a3b909",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2473753,
+    "sha256": "937f15670bf1dd83d88947d6f05bf50831758160b0ccbb85a137d6b2e4e7f211"
+  },
+  "known-purpose-role-proof.tar.gz": {
+    "path": "docs/spikes/known-purpose-role-proof.tar.gz",
+    "blob": "a3cadd8a08a74c6b31478ccaca528faba62db3e2",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 32783500,
+    "sha256": "27b54a62d5e4774c4142479a268b2d03f2387e2de7e638e0a2b7f401de78a6cf"
+  },
+  "known-references-proof.tar.gz": {
+    "path": "docs/spikes/known-references-proof.tar.gz",
+    "blob": "6f9dc9f00614c3325ba66d49ca8d2ebe5021a423",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2424295,
+    "sha256": "0894248094852a74590a1fad44c69b6e5a897306ed24e406dbbc94fbe9040530"
+  },
+  "lazy-forecast-proof.tar.gz": {
+    "path": "docs/spikes/lazy-forecast-proof.tar.gz",
+    "blob": "0a5955f7be12c10f32f707bc41e73783b86cf899",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 6800734,
+    "sha256": "48d8173b7036f862b449f8b320786d09b6a4de724e93cf7a6c1ea8bcfab69f11"
+  },
+  "lexical-scopes-proof.tar.gz": {
+    "path": "docs/spikes/lexical-scopes-proof.tar.gz",
+    "blob": "4d2ca7d65858eb9c942da46bc2bcb762273ccbd3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 4337666,
+    "sha256": "443ff121b5744b62c342cf9b48c0c41f13cc9967a52822b755d56827de9f7359"
+  },
+  "loan-arena-source.tar.gz": {
+    "path": "docs/spikes/loan-arena-source.tar.gz",
+    "blob": "1e3840977c1b0ae841667fa66a30a0dc15adcac5",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1128133,
+    "sha256": "2f2bf65e5c1a17bb2303ef0919f407f129e66e9efc4b774851e639f83c334cfa"
+  },
+  "loan-terms-proof.tar.gz": {
+    "path": "docs/spikes/loan-terms-proof.tar.gz",
+    "blob": "dcaa8e34afc580c7d76a236ea905eaf366950942",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1115591,
+    "sha256": "8d9e14645d4687fc06d75c81b324ac71853216fd4f06e5dba3fc7c4e8b45e375"
+  },
+  "local-facts-proof.tar.gz": {
+    "path": "docs/spikes/local-facts-proof.tar.gz",
+    "blob": "108181f50ee06b63f8869edb74103701b1899388",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 26920149,
+    "sha256": "3e6fa336a64c646c9d783c95b7ca7cdcd3a2505e366d8d01954a799dab1530eb"
+  },
+  "lots-index-proof.tar.gz": {
+    "path": "docs/spikes/lots-index-proof.tar.gz",
+    "blob": "2b151f9bdf3f690e7700c504210ae288a4a11e30",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7017478,
+    "sha256": "1573e29d12570b35ca5fd3510b95612253153073d220eaeffbd1994a949e1f3a"
+  },
+  "lsp-local-bindings-proof.tar.gz": {
+    "path": "docs/spikes/lsp-local-bindings-proof.tar.gz",
+    "blob": "0b2c731348f6e70caea518f87faa0edc85a97255",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2004173,
+    "sha256": "469e62ccec23910ec2502501412f6494117ae275e254c5273e57dbde4bd390be"
+  },
+  "lsp-multiroot-source.tar.gz": {
+    "path": "docs/spikes/lsp-multiroot-source.tar.gz",
+    "blob": "47d30439c3d057b10d504ca1e200b704a32db70f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 40087,
+    "sha256": "f6170a419f06f11b441dd38f3d79e81bb1434e97ba4076baa31c617a7de4d7be"
+  },
+  "lsp-services-source.tar.gz": {
+    "path": "docs/spikes/lsp-services-source.tar.gz",
+    "blob": "197259041f22a9594e49991a31af1788bb691b8c",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 12921835,
+    "sha256": "441ea1ea5775da9960264019fed35b6325222ee21557eb167f30102ff827d5d7"
+  },
+  "luna-lots-review.tar.gz": {
+    "path": "docs/spikes/luna-lots-review.tar.gz",
+    "blob": "97d1be3857c6c88bfae5b21fa530d2f1f1cc4267",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 14945,
+    "sha256": "ff4459ae884256840214257e11b1901a5ffb3056f34da79821db1565ce315ace"
+  },
+  "measure-projection-proof.tar.gz": {
+    "path": "docs/spikes/measure-projection-proof.tar.gz",
+    "blob": "7ce83df8c056b5f13c47bc1182075d13c255367d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 11957300,
+    "sha256": "678f9707c5dffd82c2ee6ffd6873398907292d4e458dc446751acdcb2c4331f6"
+  },
+  "measure-reference-source.tar.gz": {
+    "path": "docs/spikes/measure-reference-source.tar.gz",
+    "blob": "4f6b3f23a3d93fcdd736601a07d86cb163b0914d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 26702,
+    "sha256": "c8766fa523b3731bed55a3472d0abbb431dc46c17c12c76a43827fdf8d37c455"
+  },
+  "member-projection-financial-proof.tar.gz": {
+    "path": "docs/spikes/member-projection-financial-proof.tar.gz",
+    "blob": "5a0fcd0cf0e1c18f6e092433d637f3d0f7566aaf",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 48511103,
+    "sha256": "01bb64a00544048c65dd295ce8cd9a62f0902d473f7f4223a7c7e3265994c5d0"
+  },
+  "member-projection-proof.tar.gz": {
+    "path": "docs/spikes/member-projection-proof.tar.gz",
+    "blob": "ec9236e1911ce043d56505e6953ba62824a541cd",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 15145926,
+    "sha256": "f54bab4726b501e8ed0f6466d5d7d40bb454b9a03f85b3a867db892f5629b72c"
+  },
+  "missed-progress-source.tar.gz": {
+    "path": "docs/spikes/missed-progress-source.tar.gz",
+    "blob": "5c1f22a8b79ff6961a52f6b72066517140328efa",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 4894838,
+    "sha256": "60c4b00de123874c248d0e34360d220ffb933b16620d8f0e9385a3b07d49c2e7"
+  },
+  "motion-inventory-source.tar.gz": {
+    "path": "docs/spikes/motion-inventory-source.tar.gz",
+    "blob": "b97c19c75c4993628d62a9d78fa0d25b72594fc1",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1431137,
+    "sha256": "ca04f6ba8bbf22552b78dd7ff6524fcdcc765855e3075cabb533c8efa27d75ef"
+  },
+  "native-checkpoint-97239fe-proof.tar.gz": {
+    "path": "docs/spikes/native-checkpoint-97239fe-proof.tar.gz",
+    "blob": "60b4397ddf6280baab160d5c58419c3521821bcd",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 4968563,
+    "sha256": "765aaaff68db99d4c5cb30ad9e53a02436f0d63c71e972164527f374eb9f718c"
+  },
+  "negative-arrow-proof.tar.gz": {
+    "path": "docs/spikes/negative-arrow-proof.tar.gz",
+    "blob": "f60c70a2da8a0a8664f92bb1a397699d295add75",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 991967,
+    "sha256": "cf41a1a18d314e62539e8d7af768e251fabb14d9ff1d5310300998ff3fa1d03f"
+  },
+  "nested-else-proof.tar.gz": {
+    "path": "docs/spikes/nested-else-proof.tar.gz",
+    "blob": "b730a1ad75a21bcfd2906c3ae49d9ae124fc86bd",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 93054,
+    "sha256": "fda003f7995ebe7ee9c97249ac1c1722d37115c6be01e81434dfe31e14e3f917"
+  },
+  "open-claims-proof.tar.gz": {
+    "path": "docs/spikes/open-claims-proof.tar.gz",
+    "blob": "1a4b44a1d3a57e346c3bcd56e4a0605a91566fdf",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3192196,
+    "sha256": "bd73c7ac2c77cfa03005709a4bb464ec30be9013f52bb4350dd470c179847954"
+  },
+  "overdue-claims-proof.tar.gz": {
+    "path": "docs/spikes/overdue-claims-proof.tar.gz",
+    "blob": "2f80e02a28768c8a350638220d2ac11fc0603773",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 30676007,
+    "sha256": "a7d62d7e2fc1d0f8ce267bed1eeadc8d4254d933713241b7aa918ba25d08e19f"
+  },
+  "parameter-bindings-proof.tar.gz": {
+    "path": "docs/spikes/parameter-bindings-proof.tar.gz",
+    "blob": "8f34241c1366e8899d52bceb474a28b72708a809",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2210911,
+    "sha256": "87b84564e58ac383687e27f11027f5ed01e4812d49b813e5f34d3587426833d0"
+  },
+  "parameter-lookup-proof.tar.gz": {
+    "path": "docs/spikes/parameter-lookup-proof.tar.gz",
+    "blob": "2ec9e995e40136cca57b2155b9519b284a30c458",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 395620,
+    "sha256": "19a15258ef50865e05fbb9e8b19a3e04230fb321c8b0d4bf2df21f3002c6f34f"
+  },
+  "partial-motions-proof.tar.gz": {
+    "path": "docs/spikes/partial-motions-proof.tar.gz",
+    "blob": "aa9f9131ebe1266a3ce02ab7b0f3092d73f8d1b0",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 7117009,
+    "sha256": "709782899a623c977f29ccc4263f0dd81e655433cd9408b389858d778cd29bc7"
+  },
+  "partial-name-lookup-proof.tar.gz": {
+    "path": "docs/spikes/partial-name-lookup-proof.tar.gz",
+    "blob": "14bc50a3d0f3b48d2cf134c44df610732786bafa",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1045991,
+    "sha256": "864f9fd8f37fb4b1c4e5ec2db177bf731cbefddaf1708963f26b57681b433cc4"
+  },
+  "payment-eligibility-source.tar.gz": {
+    "path": "docs/spikes/payment-eligibility-source.tar.gz",
+    "blob": "e38f383bcfdce67c7f2057e48d4eef8cd51ac469",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 112004,
+    "sha256": "538703adb1b939d5fae63ea0aeee6d887f9f51a0f47c707fcaad0be3ee87e182"
+  },
+  "payment-returns-source.tar.gz": {
+    "path": "docs/spikes/payment-returns-source.tar.gz",
+    "blob": "730af6fc4ef799bd30cf9e2e1fa28e62f46c29f9",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 595394,
+    "sha256": "4a3c4a34adf43caff046a37a7c6735e092906c3c45e2f594e974e68677bebc68"
+  },
+  "physical-totals-proof.tar.gz": {
+    "path": "docs/spikes/physical-totals-proof.tar.gz",
+    "blob": "639a9030ba43564c64840529dc5bd5623ecbd9af",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 468400,
+    "sha256": "80a8308e8633a3e6bfa17392034fff933f58776053ead6b262f9e577401396b2"
+  },
+  "pratt-lazy-entry-proof.tar.gz": {
+    "path": "docs/spikes/pratt-lazy-entry-proof.tar.gz",
+    "blob": "dee42df84ce01e86eddd53308e1ae05ee5d5b520",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1338367,
+    "sha256": "c726f0b43462f964f40ac886a2896082469fbf5dd0af4b4a26830d6dd6d3fa27"
+  },
+  "promise-templates-proof.tar.gz": {
+    "path": "docs/spikes/promise-templates-proof.tar.gz",
+    "blob": "b3e6ebba226c730e356b58e150cd515cb9ea4463",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 295766,
+    "sha256": "c9be35d31564f8311dd6682f52904c67c9c431724af31f713c1f0afd261edaba"
+  },
+  "property-atoms-proof.tar.gz": {
+    "path": "docs/spikes/property-atoms-proof.tar.gz",
+    "blob": "c5f5ba871663afe8b8ecbf1d07af308098e6a966",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2725401,
+    "sha256": "5680552eb73431429088a42bc752eb2ae2e9f35686cd7273060f4c5c330e455d"
+  },
+  "property-source-proof.tar.gz": {
+    "path": "docs/spikes/property-source-proof.tar.gz",
+    "blob": "5fa74ac5cba257762977ac4da5fa6b84985db193",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 99800,
+    "sha256": "0e74c10e946cc212c7606e9142187ac3dab674682d17698ec18843cecb814fee"
+  },
+  "property-storage-integration.tar.gz": {
+    "path": "docs/spikes/property-storage-integration.tar.gz",
+    "blob": "653e3394b74a5d7a776b3a91ba28d81f8797c52d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 20345,
+    "sha256": "db474d6ca074aae681067081bcafe6b27d202db0e3abb2022adf595b469b324a"
+  },
+  "property-storage-proof.tar.gz": {
+    "path": "docs/spikes/property-storage-proof.tar.gz",
+    "blob": "d859a0196690eddf289d5a0760fb4f4e48ee3445",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 40348447,
+    "sha256": "1629d0985b8c26ad81c6b805e1319358c1c5ef76fc624de764298059ea8fb26a"
+  },
+  "ra-jit-developer-source.tar.gz": {
+    "path": "docs/spikes/ra-jit-developer-source.tar.gz",
+    "blob": "1e3e000d3e9598e3fc32eb45d688b8035240312e",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 164485,
+    "sha256": "7796ede5d14bfeda048bde149721efdf03d05d4470937d68ff0af9b0ff2f18d7"
+  },
+  "read-frame-layout-proof.tar.gz": {
+    "path": "docs/spikes/read-frame-layout-proof.tar.gz",
+    "blob": "4bd1a447f0fff990ed5c8b4bea6837c192b297c3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1627849,
+    "sha256": "9a92d3f66b325888fcb51ec4106249a292be60ccfb2e4d6a736c20e9badcbb66"
+  },
+  "read-frames-proof.tar.gz": {
+    "path": "docs/spikes/read-frames-proof.tar.gz",
+    "blob": "7eafcb9a74f205982da77f65e73855a32f740e13",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1284078,
+    "sha256": "87423e8a2f4d403d80a34ead57afba0d422decbb583e8f6b972dadd4e071b515"
+  },
+  "reference-feature-audit-proof.tar.gz": {
+    "path": "docs/spikes/reference-feature-audit-proof.tar.gz",
+    "blob": "ae9c302ad2e6037de969e4ded6ff74fd41c37ec2",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 8018241,
+    "sha256": "134ef3e4195702064cc8a809a9dc030c3a22b17d7170c72c0c1f4ca3b637e418"
+  },
+  "rejected-read-binding-source.tar.gz": {
+    "path": "docs/spikes/rejected-read-binding-source.tar.gz",
+    "blob": "b4e975f4406b7b6f68d8e55ef354aa741969b4f1",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 27576,
+    "sha256": "4eb7600982f15bfef14eba18484946be131dd2a2d3b65bf17cc37c14925db00e"
+  },
+  "rename-membership-proof.tar.gz": {
+    "path": "docs/spikes/rename-membership-proof.tar.gz",
+    "blob": "2eac1eba25aa0df72ab69666c5e59fc754ee9e85",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 56736,
+    "sha256": "67ad9d56e67bfbf16bc1a8d2aa699ba85f1b082bdede7dcbf71085fd225e99b8"
+  },
+  "rule-invocation-proof.tar.gz": {
+    "path": "docs/spikes/rule-invocation-proof.tar.gz",
+    "blob": "d08caf6be03c6d85be9c679d6cff0cc579de7471",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 266826,
+    "sha256": "9ed26ba18fa98fe1bfaea6173e0ba24493f1b99400c1a1c4ba17600adc59db2a"
+  },
+  "runtime-parity-audit-proof.tar.gz": {
+    "path": "docs/spikes/runtime-parity-audit-proof.tar.gz",
+    "blob": "830935230a26b54f8e3226831ca1674ef39bc643",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 159318,
+    "sha256": "9d132eabdb6ede1274ee4107cebde597f39ae25ae6cf0a4be63d8fa233c1f821"
+  },
+  "runtime-source-leaves-proof.tar.gz": {
+    "path": "docs/spikes/runtime-source-leaves-proof.tar.gz",
+    "blob": "edb86e395be70181c0b86c88f45cbaa7c3890d01",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 27467686,
+    "sha256": "5400436295fcba2afa4c562649f60915e2eb428ae086af267d1e0cd9931390b7"
+  },
+  "same-day-controls-proof.tar.gz": {
+    "path": "docs/spikes/same-day-controls-proof.tar.gz",
+    "blob": "202b76f33cba751aa465bd48e155689a92d6e0f9",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 4505,
+    "sha256": "80403e0731bf848c567cb62a64807ce1e60fa9ae3bb0338e0374844352047859"
+  },
+  "semantic-contracts-proof.tar.gz": {
+    "path": "docs/spikes/semantic-contracts-proof.tar.gz",
+    "blob": "9b6b75dcfe7f5ebc5417b1cd276518bfff8344d7",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 49558803,
+    "sha256": "a9a87a5a744ce9e775e73c28189db41c0b3704fc26a0aa5f07d5296213a98a49"
+  },
+  "semantic-rename-proof.tar.gz": {
+    "path": "docs/spikes/semantic-rename-proof.tar.gz",
+    "blob": "ef525843e3f63540a534f7108c069758c98c6a1d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1976068,
+    "sha256": "cffd4659da0636d426c94827a2b6b00dd880d95fb0f012b49a2bd5eaaacde64d"
+  },
+  "settlement-state-sharing-proof.tar.gz": {
+    "path": "docs/spikes/settlement-state-sharing-proof.tar.gz",
+    "blob": "2317e4380442659207206f777344a73f70f80429",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 20394041,
+    "sha256": "aa6df535a8bc9aea6a211206ebbe1324faa4c00e246113c3378152c2f1f5e951"
+  },
+  "short-occurrence-hash-proof.tar.gz": {
+    "path": "docs/spikes/short-occurrence-hash-proof.tar.gz",
+    "blob": "7c3dc4935fdc940136afc42e2b56eb319b2bd995",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 354548,
+    "sha256": "f188272c28788c34666ed585532bdef0421fd4b6b8fd9cd90774e6a8c85a3062"
+  },
+  "source-bindings-proof.tar.gz": {
+    "path": "docs/spikes/source-bindings-proof.tar.gz",
+    "blob": "670c57126180ecb10679cdde9714a6c6457f0f93",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 1931302,
+    "sha256": "c950ddb61484c3e74ff09e27c29cfd162d58505b5bcc87e652391077220b848c"
+  },
+  "source-context-proof.tar.gz": {
+    "path": "docs/spikes/source-context-proof.tar.gz",
+    "blob": "1b4620aed5f2209e235ff278e4bcd88627fa16d2",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 235176,
+    "sha256": "78ce042ac0ba80cf17b677262f7d6407a5ec7afdd5e4ab34bc1b7ca840ef828e"
+  },
+  "source-handle-proof.tar.gz": {
+    "path": "docs/spikes/source-handle-proof.tar.gz",
+    "blob": "80f4a04c06d05a577b5410b9c5b2ddbcb929d36d",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2557622,
+    "sha256": "302d708ab4b15a5c7b5c5e882f0b3a35aee47d52b7f773ed9d34ab61a11174ad"
+  },
+  "source-ranges-proof.tar.gz": {
+    "path": "docs/spikes/source-ranges-proof.tar.gz",
+    "blob": "40a128444d6aca5d5e41c462e8ef97486abfbd19",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 29629822,
+    "sha256": "df1e3df1a62e49d245ac7d101e9733f2af52101f7f3ca3661fb3040f9b7b5592"
+  },
+  "source-semantics-proof.tar.gz": {
+    "path": "docs/spikes/source-semantics-proof.tar.gz",
+    "blob": "e025f6ccc21e47785b7ba12b9466d684b44eff28",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 13371817,
+    "sha256": "66dc590fe6d90f1cebffbdac0bea7cbee8c32e35ea84164325beadbb2139e78f"
+  },
+  "span-source-cache-source.tar.gz": {
+    "path": "docs/spikes/span-source-cache-source.tar.gz",
+    "blob": "f472b3a66b8867a21db8cb51cabc8d9f6f7e83b5",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2168134,
+    "sha256": "30f07fc9427b15abe9d3685e59916d0f465032fceed32fb1697922e8d6ad1174"
+  },
+  "sparse-inference-source.tar.gz": {
+    "path": "docs/spikes/sparse-inference-source.tar.gz",
+    "blob": "7042d5229c4bd427b55c4d8b9776a8389a2b7230",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 6397214,
+    "sha256": "6fd00bb4f0fae9ee31589fdfc94b9cf27c167430c7de89d1a77b10bedc4a1dc6"
+  },
+  "statement-patterns-proof.tar.gz": {
+    "path": "docs/spikes/statement-patterns-proof.tar.gz",
+    "blob": "6be9c9abae774bd6b046a668a573c831cf01807f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 2066759,
+    "sha256": "129adf36236bf2d29c745394c6d7191fecd00a1ec6e11c1b304a836a25981bc3"
+  },
+  "stock-split-proof.tar.gz": {
+    "path": "docs/spikes/stock-split-proof.tar.gz",
+    "blob": "2d4da103d150e75397998d8b2c484133e6aaf801",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 45716237,
+    "sha256": "cc440f48c3847505531c5e5626bb7995b508465bd373b3bcc942ae2337c927ab"
+  },
+  "tagged-selector-proof.tar.gz": {
+    "path": "docs/spikes/tagged-selector-proof.tar.gz",
+    "blob": "b1050d4aede450cc79ab5e98c9cb4b57603648d2",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 28251117,
+    "sha256": "afb9022448ae5d29c8dd94fc9bae3faefc47e87bb9efb01b45a8b02d8dd97381"
+  },
+  "temporal-budgets-proof.tar.gz": {
+    "path": "docs/spikes/temporal-budgets-proof.tar.gz",
+    "blob": "44862ddfddfeed969ceace49b71192c92fdd5c8a",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 11982828,
+    "sha256": "abe024f73811fdad23603a1830ee48942f90cfbbe1eb9b5d5522f6ce39443f83"
+  },
+  "temporal-watches-proof.tar.gz": {
+    "path": "docs/spikes/temporal-watches-proof.tar.gz",
+    "blob": "01af641d6173694e8bc4c5d8c6ceba324b03a6f8",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 674369,
+    "sha256": "262d5f39dba1a29cfc4ae1df63f670bbddc345f86a41b826080c8ad404042925"
+  },
+  "threaded-wasm-proof.tar.gz": {
+    "path": "docs/spikes/threaded-wasm-proof.tar.gz",
+    "blob": "ace3c6c6b171a1129c6f10bca62b78755cbc9962",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 26280929,
+    "sha256": "e4d0d5612c2a190260a72b6e102cf6d2a90f250f760ed578b40a37a142f0a1de"
+  },
+  "typed-history-source.tar.gz": {
+    "path": "docs/spikes/typed-history-source.tar.gz",
+    "blob": "0f66163f79181c92ed2b8fceacef23dbd667beb3",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 17291,
+    "sha256": "972c150f4b0232cbdfdeba9f7b3fa43a73537e1ccdd14c5c120e4ffe723929c5"
+  },
+  "typed-noun-results-proof.tar.gz": {
+    "path": "docs/spikes/typed-noun-results-proof.tar.gz",
+    "blob": "63b2e3355991b4a0d06f8b7646f2615123aa8d55",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 19961450,
+    "sha256": "d7caf497a9d8ba45b337d8c08e4e2c30a0f8b2a3ef58f5b321262b585410fb35"
+  },
+  "unknown-components-proof.tar.gz": {
+    "path": "docs/spikes/unknown-components-proof.tar.gz",
+    "blob": "6e5f9435d8dc0a7c976282bb0765f61f34b1f020",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 716323,
+    "sha256": "e2d9cca6554c9c3758baff0b333234ffb1e586eadbb30ba3f1c4b57172001ea7"
+  },
+  "watch-subscriptions-proof.tar.gz": {
+    "path": "docs/spikes/watch-subscriptions-proof.tar.gz",
+    "blob": "2831a84b5092c226ba3858401ece3207321467bb",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 3000156,
+    "sha256": "513831162031e0391d71fd4eefbd8fc9eb5f76f4259ee6dede0cc7fb8910bd78"
+  },
+  "weighted-ownership-proof.tar.gz": {
+    "path": "docs/spikes/weighted-ownership-proof.tar.gz",
+    "blob": "a8814e28ac2a7776d6b2ff740d9ab2bf3aea035f",
+    "commit": "42fcf3cf7facd772a90b3bca2d0978d94f070c75",
+    "bytes": 11163671,
+    "sha256": "420867f997b7523ae1d84af1f5c0c3c3943f936d5044c87e61cca446eb2f9a14"
+  }
+}

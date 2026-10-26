@@ -55,4 +55,4 @@ Artifacts: source-pins.json, fair-count-final/{reference,rewrite,summary}.json a
 
 Root integration adds a production mode to the Chromium regression and the `test:date-browser` package command. The composed tree passes 130 kernel unit/date tests plus editing, Available and source-cache checks, all 27 real LSP protocol tests, strict workspace/all-target Clippy, Rust and selected JavaScript formatting, 15 direct Node/WASM tests, and the production Chromium date/history flow. The initial Node run loaded stale bindings because root generated them into a nested directory; that failed run was excluded and the output path corrected before the successful checks. Native run hashes and allocation claims above remain those of the isolated measured candidate.
 
-The [portable proof](date-views-proof.tar.gz) has SHA-256 `324803f82b25123f127d0ad29a82d7d802d017bdf6593fba7d80a88d6c28906d`.
+The [portable proof](../evidence.md#date-views-proof-tar-gz) has SHA-256 `324803f82b25123f127d0ad29a82d7d802d017bdf6593fba7d80a88d6c28906d`.

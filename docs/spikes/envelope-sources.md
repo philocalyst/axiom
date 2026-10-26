@@ -74,4 +74,4 @@ The portable source bundle contains baseline/candidate workspaces, unchanged inp
 
 Main preserves later payment eligibility, sparse posted-control classification and register notes. `Book::custody` uses the shared address resolver instead of a separate suffix search; a regression resolves `me/jar` to `me/acme/jar`. The frozen isolated archive predates this small integration refinement. Its allocation and timing observations describe the frozen candidate, not a newly measured combined main.
 
-The portable [source and proof archive](envelope-sources-source.tar.gz) is 7,644,420 bytes, SHA-256 `cbeefcb11241bc89bba5e3fe9cdd319599b1b66fce100e5685b61567a7df03e3`. Extraction verification checked 986 file hashes, eight relative manifest graphs and an actual ordinary Cargo run.
+The portable [source and proof archive](../evidence.md#envelope-sources-source-tar-gz) is 7,644,420 bytes, SHA-256 `cbeefcb11241bc89bba5e3fe9cdd319599b1b66fce100e5685b61567a7df03e3`. Extraction verification checked 986 file hashes, eight relative manifest graphs and an actual ordinary Cargo run.

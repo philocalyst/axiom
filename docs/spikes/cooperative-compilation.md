@@ -8,4 +8,4 @@ The frozen LSP spike separately passes 147 checks, including 27 real transport t
 
 Cancellation is cooperative: current allocations, sorts and remaining whole index operations can finish between polls. The isolated assembly check shows `Never` disappearing in the control seam, without claiming a whole-evaluator speedup. These additions increase source; larger structural reductions remain separate work.
 
-The [integration proof](cooperative-compilation-proof.tar.gz) retains the exact root patch/new control module, checks, frozen component patches and source/binary pins. Full frozen binaries remain in the original LSP proof directory.
+The [integration proof](../evidence.md#cooperative-compilation-proof-tar-gz) retains the exact root patch/new control module, checks, frozen component patches and source/binary pins. Full frozen binaries remain in the original LSP proof directory.

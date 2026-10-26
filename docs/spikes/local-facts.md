@@ -8,4 +8,4 @@ Fourteen complete fact/reference/diagnostic/Run witnesses match the baseline. Ca
 
 The isolated source adds 25 shipping physical/nonblank lines and passes 174 unit/integration controls, strict library Clippy and formatting. Root's clean three-way composition over scopes/call metadata/targets passes 197 controls and strict kernel/all-target Clippy. The complete `1dc1680` composition passes the [cross-host matrix](../VALIDATION.md).
 
-[The proof](local-facts-proof.tar.gz), 26,920,149 bytes, SHA-256 `3e6fa336a64c646c9d783c95b7ca7cdcd3a2505e366d8d01954a799dab1530eb`, verifies all 42 included entries, preserving both actual executables, source/patches, complete witnesses, controlled/raw allocator runs and root integration logs.
+[The proof](../evidence.md#local-facts-proof-tar-gz), 26,920,149 bytes, SHA-256 `3e6fa336a64c646c9d783c95b7ca7cdcd3a2505e366d8d01954a799dab1530eb`, verifies all 42 included entries, preserving both actual executables, source/patches, complete witnesses, controlled/raw allocator runs and root integration logs.

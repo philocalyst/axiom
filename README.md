@@ -77,6 +77,6 @@ Compiled expressions borrow one Book-owned arena and original source ranges. `Bo
 - [`axiom`](crates/host/src/lib.rs): filesystem projects, declared input globs, real libgit2 synchronization, CLI and stdio LSP.
 - [`axiom-web`](crates/web/src/lib.rs): wasm-bindgen adapter; [`web/`](web/) supplies the worker, interface and browser Git transport.
 
-Read [the design](docs/DESIGN.md), [financial foundations](docs/RESEARCH.md), [verification and allocation measurements](docs/VALIDATION.md), and [remaining compatibility work](docs/PARITY.md).
+Read [the design](docs/DESIGN.md), [financial foundations](docs/RESEARCH.md), [verification and allocation measurements](docs/VALIDATION.md), [remaining compatibility work](docs/PARITY.md), and [historical proof archives](docs/evidence.md).
 
 The [workspace migration](docs/MIGRATION.md) records the root layout and where to find the earlier implementations. CI runs the native and serial kernels, CLI/WASM comparisons, browser editing and imports, and Git synchronization with a local smart-HTTP remote.

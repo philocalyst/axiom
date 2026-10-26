@@ -8,4 +8,4 @@ Root composition with captured receiver watches passes 178 focused tests, includ
 
 A cold query still evaluates Snapshot's closed Run and captures an open historical prefix. The next execution-cache work must prove preparation compatibility before sharing that work; no single-total-fold claim is made here. Reference section/narrative formatting and an aggregate unpriced omission note remain incomplete.
 
-The [frozen proof](available-proof.tar.gz) contains the report, source patch, host outputs, reference results and source/executable pins. SHA-256: `6b070fee3fb3f571ceaf02b3c1147d2cf86f0e98063c6b9c0b13a7f0b9d08b9d`.
+The [frozen proof](../evidence.md#available-proof-tar-gz) contains the report, source patch, host outputs, reference results and source/executable pins. SHA-256: `6b070fee3fb3f571ceaf02b3c1147d2cf86f0e98063c6b9c0b13a7f0b9d08b9d`.

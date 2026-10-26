@@ -4,3 +4,4 @@
 /web/dist/
 
 /web/public/pkg-threads/
+__pycache__/

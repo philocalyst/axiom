@@ -132,4 +132,4 @@ Exports:
 
 ## Main integration
 
-The focused patch applies after the browser draft formatter. Main reran both development and built-bundle workflows with its newly regenerated combined WASM; both pass. The normal build and Prettier check pass. The original archive retains the earlier isolated WASM and its explicitly recorded hash; it is not claimed to contain the later main bundle. The [portable proof](browser-git-source.tar.gz) is SHA-256 `18bdca150da547d31cdf734f52a55f2572dc2ef3a769a070da4097738261e9da`.
+The focused patch applies after the browser draft formatter. Main reran both development and built-bundle workflows with its newly regenerated combined WASM; both pass. The normal build and Prettier check pass. The original archive retains the earlier isolated WASM and its explicitly recorded hash; it is not claimed to contain the later main bundle. The [portable proof](../evidence.md#browser-git-source-tar-gz) is SHA-256 `18bdca150da547d31cdf734f52a55f2572dc2ef3a769a070da4097738261e9da`.

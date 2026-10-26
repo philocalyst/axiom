@@ -19,7 +19,7 @@ The original compiler build took 10m12s. At readiness the worker reported 1431MB
 
 The original kernel dependency was an immutable isolated ExprId prototype snapshot, shared by both contenders. It was not a live main dependency. The package preserves all included kernel/syntax source, bundled modules and manifests byte-for-byte. Unused host/web/tests/examples and the old snapshot's toolchain-selection file are omitted; the explicit environment selects 1.99.0. Main files and its default 1.99.1 toolchain were unchanged, and the original private daemon was stopped.
 
-The [source archive](ra-jit-developer-source.tar.gz) contains the files below. [Original measurements](ra-jit-developer-results.json) and the [packaging verification](ra-jit-developer-verification.json) are also available separately. Extract the archive and run the commands from its top-level directory.
+The [source archive](../evidence.md#ra-jit-developer-source-tar-gz) contains the files below. [Original measurements](ra-jit-developer-results.json) and the [packaging verification](ra-jit-developer-verification.json) are also available separately. Extract the archive and run the commands from its top-level directory.
 
 ## Contents
 

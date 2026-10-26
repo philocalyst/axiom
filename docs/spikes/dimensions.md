@@ -73,4 +73,4 @@ The runtime algebra supports all five closed shapes. It does not replace the ref
 
 ## Main integration
 
-The patch applies after signed custody inventory without replacing its endpoint projections or payment eligibility. The combined main passes 373 workspace tests, strict Clippy and formatting. The isolated measurements above predate that integration. The [portable proof archive](dimensions-source.tar.gz) has SHA-256 `02ee142c8873b999ffb425d2d9b3b38fec90a55f8f436979f1acbc8263051a09`. It preserves the frozen baseline, final patch, reference inputs, original measurements and reconstruction verifier.
+The patch applies after signed custody inventory without replacing its endpoint projections or payment eligibility. The combined main passes 373 workspace tests, strict Clippy and formatting. The isolated measurements above predate that integration. The [portable proof archive](../evidence.md#dimensions-source-tar-gz) has SHA-256 `02ee142c8873b999ffb425d2d9b3b38fec90a55f8f436979f1acbc8263051a09`. It preserves the frozen baseline, final patch, reference inputs, original measurements and reconstruction verifier.
