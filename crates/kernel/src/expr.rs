@@ -540,25 +540,12 @@ pub enum ReadPeriod {
 }
 impl ReadPeriod {
     pub(crate) fn window(self, day: Day) -> (Day, Day) {
+        use crate::scalar::DayRange;
         match self {
-            Self::Day => (day, day),
-            Self::Week => {
-                let from = day.week_start();
-                (from, from.add_days(6).unwrap_or(Day::MAX))
-            }
-            Self::Month => {
-                let from = day.month_start();
-                (
-                    from,
-                    from.add_months(1)
-                        .and_then(|next| next.add_days(-1))
-                        .unwrap_or(Day::MAX),
-                )
-            }
-            Self::Year | Self::Tally => (
-                day.year_start(),
-                Day::ymd(day.year(), 12, 31).unwrap_or(Day::MAX),
-            ),
+            Self::Day => DayRange::on(day).bounds(),
+            Self::Week => DayRange::week(day).bounds(),
+            Self::Month => DayRange::month(day).bounds(),
+            Self::Year | Self::Tally => DayRange::year(day).bounds(),
             Self::Ever => (Day::MIN, Day::MAX),
         }
     }

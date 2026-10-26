@@ -172,6 +172,38 @@ impl fmt::Display for Day {
         write!(f, "{:04}-{:02}-{:02}", d.year(), d.month() as u8, d.day())
     }
 }
+
+/// A checked inclusive calendar interval, independent of an occurrence date.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct DayRange(Day, Day);
+impl DayRange {
+    pub fn new(first: Day, last: Day) -> Option<Self> {
+        (first <= last).then_some(Self(first, last))
+    }
+    pub fn on(day: Day) -> Self {
+        Self(day, day)
+    }
+    pub fn week(day: Day) -> Self {
+        let first = day.week_start();
+        Self(first, first.add_days(6).unwrap_or(Day::MAX))
+    }
+    pub fn month(day: Day) -> Self {
+        let first = day.month_start();
+        Self(
+            first,
+            first
+                .add_months(1)
+                .and_then(|next| next.add_days(-1))
+                .unwrap_or(Day::MAX),
+        )
+    }
+    pub fn year(day: Day) -> Self {
+        Self(day.year_start(), Day::ymd(day.year(), 12, 31).unwrap())
+    }
+    pub fn bounds(self) -> (Day, Day) {
+        (self.0, self.1)
+    }
+}
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Span {
     pub months: i32,

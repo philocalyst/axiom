@@ -97,7 +97,8 @@ impl<C: Control> Compiler<'_, C> {
         }
     }
     pub(super) fn occurrence_inputs(&mut self, docs: &[Document<'_>]) {
-        for (file, node, event_index) in std::mem::take(&mut self.written_occurrences) {
+        for (file, node, event_index, context) in std::mem::take(&mut self.written_occurrences) {
+            self.date_context = context;
             let doc = &docs[file as usize];
             let event = self.book.events[event_index].clone();
             let Some(contract) = self.book.promises.get(event.from) else {

@@ -1,4 +1,6 @@
 mod contracts;
+mod dates;
+use dates::DateContext;
 #[cfg(test)]
 mod expression_ids_tests;
 use crate::{
@@ -128,6 +130,7 @@ pub(crate) fn compile_controlled<C: Control>(
         expression_ids: ExpressionIds::default(),
         source_uses: Vec::new(),
         reference_context: Default::default(),
+        date_context: Default::default(),
         linked_expressions: std::collections::BTreeSet::new(),
         duplicates: HashMap::with_capacity(nodes),
         terms: BTreeMap::new(),
@@ -294,6 +297,7 @@ struct Compiler<'a, C: Control = Never> {
     expression_ids: ExpressionIds,
     source_uses: Vec<SourceUse>,
     reference_context: SourceContext,
+    date_context: DateContext,
     linked_expressions: std::collections::BTreeSet<ExprId>,
     duplicates: HashMap<[u8; 16], u32>,
     terms: BTreeMap<(Sym, Sym), Vec<crate::temporal::Layer<Term>>>,
@@ -301,7 +305,7 @@ struct Compiler<'a, C: Control = Never> {
     deposits: Vec<Deposit>,
     input_scope: Option<InputSchemaId>,
     input_programs: BTreeMap<(InputSchemaId, ExprId), BoundProgram>,
-    written_occurrences: Vec<(u32, usize, usize)>,
+    written_occurrences: Vec<(u32, usize, usize, DateContext)>,
     budget_rows: Vec<BudgetRow>,
 }
 struct BudgetRow {
@@ -1200,24 +1204,7 @@ impl<'a, C: Control> Compiler<'a, C> {
     }
     fn items(&mut self, doc: &Document<'_>, file: u32) {
         let path = self.source(file).path();
-        let mut year = path.split('/').find_map(|p| {
-            p.strip_suffix(".ax")
-                .unwrap_or(p)
-                .parse::<i32>()
-                .ok()
-                .filter(|y| (1000..=9999).contains(y))
-        });
-        let mut month = None;
-        let segments: Vec<_> = path.split('/').collect();
-        for pair in segments.windows(2) {
-            if pair[0].parse::<i32>().ok() == year {
-                month = pair[1]
-                    .trim_end_matches(".ax")
-                    .parse::<u8>()
-                    .ok()
-                    .filter(|m| (1..=12).contains(m));
-            }
-        }
+        self.date_context = DateContext::from_path(path);
         for node in doc.roots() {
             if self.control.cancelled() {
                 return;
@@ -1271,7 +1258,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 "param" => self.parameter(doc, file, node),
                 "law" => self.rule(doc, file, node, Sym(0)),
                 "opening" => {
-                    let day = t.get(1).and_then(|t| date_context(t.text, year, month));
+                    let day = t.get(1).and_then(|t| self.date_context.point(t.text));
                     if let Some(day) = day {
                         self.opening(doc, file, node, day);
                     } else {
@@ -1281,27 +1268,16 @@ impl<'a, C: Control> Compiler<'a, C> {
                 "format" | "sync" => self.source_format(doc, file, node),
                 "pattern" | "code" => {}
                 _ => {
-                    if let Ok(y) = first.parse::<i32>()
-                        && first.len() == 4
-                    {
-                        year = Some(y);
-                        month = None;
+                    if let Some(context) = DateContext::heading(first) {
+                        if t.len() == 1 {
+                            self.date_context = context;
+                        } else {
+                            self.error(Code::InvalidDate, location, "a calendar heading must be on its own line; date a fact with YYYY-MM-DD");
+                        }
                         continue;
                     }
-                    if first.len() == 7
-                        && first.as_bytes()[4] == b'-'
-                        && let Ok(day) = format!("{first}-01").parse::<Day>()
-                    {
-                        year = Some(day.year());
-                        month = Some(day.month());
-                        continue;
-                    }
-                    if let Some((start, end)) = first.split_once("..") {
-                        let covered = (|| {
-                            let start = date_context(start, year, month)?;
-                            let end = date_context(end, Some(start.year()), Some(start.month()))?;
-                            (start <= end).then_some((start, end))
-                        })();
+                    if first.contains("..") {
+                        let covered = self.date_context.covered(first).map(|range| range.bounds());
                         if let Some((start, end)) = covered {
                             self.event(doc, file, node, start, Some((start, end)), false);
                         } else {
@@ -1311,7 +1287,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                                 "a covered fact needs valid chronological dates",
                             );
                         }
-                    } else if let Some(day) = date_context(first, year, month) {
+                    } else if let Some(day) = self.date_context.point(first) {
                         self.event(doc, file, node, day, None, false);
                     } else {
                         self.error(
@@ -1392,11 +1368,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                 event.action = Action::Acquire;
                 event.mode = Mode::Opening;
             }
-            self.tail(
+            if !self.tail(
                 &mut event,
                 words.slice(consumed + 1..),
                 TailPolicy::Ordinary,
-            );
+            ) {
+                continue;
+            }
             self.book.events.push(event);
         }
     }
@@ -1653,6 +1631,37 @@ impl<'a, C: Control> Compiler<'a, C> {
             self.error(Code::Syntax, location, "a dated line needs a subject");
             return;
         }
+        // Read the retained `-> end amount` spelling as `end <- amount`.
+        // Keep the written endpoint token: references and edits use its span.
+        let absent_subject = !opening && t.at(subject).text == "->";
+        if !opening && t.at(subject).text == "<-" {
+            self.error(Code::Syntax, location, "an incoming arrow needs a subject");
+            return;
+        }
+        if absent_subject && doc.children(node).next().is_none() {
+            self.error(
+                Code::Syntax,
+                location,
+                "an arrow with no subject needs split legs",
+            );
+            return;
+        }
+        let subject = subject + usize::from(absent_subject);
+        if absent_subject
+            && t.get(subject).is_none_or(|token| {
+                !matches!(token.kind, Kind::Word | Kind::String) && token.text != "?"
+                    || decimal(token.text).is_ok()
+                    || token.text == "?"
+                        && t.get(subject + 1).is_some_and(|unit| is_unit(unit.text))
+            })
+        {
+            self.error(
+                Code::Syntax,
+                location,
+                "an arrow with no subject needs an endpoint",
+            );
+            return;
+        }
         self.reference_context.day = Some(day);
         self.reference_context.site = crate::expr::EvaluationSite::OrdinarySource;
         let subject_use = self.source_uses.len();
@@ -1661,8 +1670,9 @@ impl<'a, C: Control> Compiler<'a, C> {
         let anchor = self.anchor(file, t);
         let mut e = Event::at(day, from, Action::Keep, location, anchor);
         e.covers = covers;
-        if t.get(subject + 1)
-            .is_some_and(|token| token.text == "basis")
+        if !absent_subject
+            && t.get(subject + 1)
+                .is_some_and(|token| token.text == "basis")
         {
             if covers.is_some() || doc.children(node).next().is_some() {
                 self.error(
@@ -1707,18 +1717,26 @@ impl<'a, C: Control> Compiler<'a, C> {
         {
             e.mode = Mode::Pending;
         }
-        let own_amount = self.flow_amount(t.slice(at..), location);
+        let own_amount = if absent_subject {
+            None
+        } else {
+            self.flow_amount(t.slice(at..), location)
+        };
         let mut main_written = own_amount.is_some();
         let mut received_written = false;
         if let Some((amount, used)) = own_amount {
             total = self.amount_slot(&mut e, amount, QuantitySlot::Main);
             at += used;
         }
-        let verb = t.get(at).map(|t| t.text).unwrap_or("");
+        let verb = if absent_subject {
+            "<-"
+        } else {
+            t.get(at).map(|t| t.text).unwrap_or("")
+        };
         match verb {
             "->" | "<-" => {
                 let incoming = verb == "<-";
-                at += 1;
+                at += usize::from(!absent_subject);
                 e.action = Action::Transfer;
                 let pending = t.get(at).is_some_and(|t| t.text == "(");
                 if pending {
@@ -1743,7 +1761,11 @@ impl<'a, C: Control> Compiler<'a, C> {
                     main_written = true;
                     total = self.amount_slot(&mut e, amount, slot).or(total);
                     at += used;
-                } else if let Some(token) = t.get(at) {
+                } else if !absent_subject
+                    && let Some(token) = t
+                        .get(at)
+                        .filter(|token| !token.text.starts_with(['#', '^']))
+                {
                     e.to = self.endpoint(token, file);
                     at += 1;
                     let pending = t.get(at).is_some_and(|t| t.text == "(");
@@ -1820,7 +1842,8 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
                 // A one-ended exchange settles both commodities at its holding.
                 let one_ended = e.from == Sym(0) || e.to == Sym(0);
-                if e.action == Action::Exchange && one_ended {
+                if e.action == Action::Exchange && one_ended && doc.children(node).next().is_none()
+                {
                     if incoming {
                         e.from = e.to
                     } else {
@@ -2055,8 +2078,8 @@ impl<'a, C: Control> Compiler<'a, C> {
                 self.book.split_ratios.pop();
                 return;
             }
-        } else {
-            self.tail(&mut e, t.slice(at..), TailPolicy::Ordinary);
+        } else if !self.tail(&mut e, t.slice(at..), TailPolicy::Ordinary) {
+            return;
         }
         if e.action == Action::Waive && self.book.text(e.from).starts_with('^') {
             self.book.events.push(e);
@@ -2080,7 +2103,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         if e.action == Action::Keep && doc.children(node).next().is_some() {
             self.written_occurrences
-                .push((file, node, self.book.events.len()));
+                .push((file, node, self.book.events.len(), self.date_context));
         }
         self.book.events.push(e);
     }
@@ -2479,10 +2502,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
             } else if text == "for" {
                 if let Some((_, t)) = words.next() {
-                    if let Some(period) = period(t.text, e.day) {
-                        e.covers = Some(period);
-                    } else {
-                        e.tie = self.party(t, e.location.file);
+                    match self.date_context.period(t.text) {
+                        Ok(Some(period)) => e.covers = Some(period.bounds()),
+                        Ok(None) => e.tie = self.party(t, e.location.file),
+                        Err(message) => {
+                            self.error(Code::InvalidDate, e.location, message);
+                            return false;
+                        }
                     }
                 }
             } else if text == "planned" {
@@ -2605,7 +2631,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
                 Role::Leg { incoming }
             } else if words.get(1).is_some_and(|t| {
-                t.text == "..." || t.text == "=" || t.text == "all" || decimal(t.text).is_ok()
+                matches!(t.text, "..." | "=" | "all" | "(") || decimal(t.text).is_ok()
             }) && !matches!(words.at(0).text, "+" | "-" | "empty")
                 && decimal(words.at(0).text).is_err()
             {
@@ -5491,31 +5517,6 @@ fn joined(tokens: Tokens<'_, '_>) -> String {
 pub(crate) fn is_unit(text: &str) -> bool {
     text.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
 }
-fn date_context(text: &str, year: Option<i32>, month: Option<u8>) -> Option<Day> {
-    if text.len() == 10 {
-        return text.parse().ok();
-    }
-    if text.len() == 5 && text.as_bytes()[2] == b'-' {
-        return Day::ymd(year?, text[..2].parse().ok()?, text[3..].parse().ok()?);
-    }
-    Day::ymd(year?, month?, text.parse().ok()?)
-}
-fn period(text: &str, day: Day) -> Option<(Day, Day)> {
-    if text.len() == 4 {
-        let year = text.parse().ok()?;
-        return Some((Day::ymd(year, 1, 1)?, Day::ymd(year, 12, 31)?));
-    }
-    if text.len() == 7 {
-        let start = format!("{text}-01").parse::<Day>().ok()?;
-        return Some((start, start.add_months(1)?.add_days(-1)?));
-    }
-    if let Some((a, b)) = text.split_once("..") {
-        return Some((a.parse().ok()?, b.parse().ok()?));
-    }
-    let _ = day;
-    None
-}
-
 fn deadline(text: &str, from: Day) -> Option<Day> {
     if let Ok(day) = text.parse() {
         return Some(day);
@@ -5525,16 +5526,14 @@ fn deadline(text: &str, from: Day) -> Option<Day> {
     }
     if text.len() == 5 {
         for year in from.year()..=from.year().checked_add(4)? {
-            if let Some(day) = date_context(text, Some(year), None).filter(|d| *d >= from) {
+            if let Some(day) = DateContext::year(year).point(text).filter(|d| *d >= from) {
                 return Some(day);
             }
         }
     } else if text.len() <= 2 {
         for months in 0..12 {
             let base = from.month_start().add_months(months)?;
-            if let Some(day) =
-                date_context(text, Some(base.year()), Some(base.month())).filter(|d| *d >= from)
-            {
+            if let Some(day) = DateContext::at(base).point(text).filter(|d| *d >= from) {
                 return Some(day);
             }
         }
