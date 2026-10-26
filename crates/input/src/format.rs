@@ -1,5 +1,5 @@
 use super::*;
-use axiom_syntax::{Document, Kind, Token};
+use axiom_syntax::{Document, Kind, Span, Token};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -395,11 +395,18 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
 }
 /// Legacy layouts retain their exact byte shape; Jiff owns calendar parsing.
 /// Native strptime is explicit so every legacy separator, including `%`, stays literal.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct DateField {
+    span: Span,
+    max: u8,
+}
 #[derive(Clone, Debug)]
 pub(super) enum DateLayout {
     Legacy {
         written: Cow<'static, str>,
         format: Cow<'static, str>,
+        fields: [DateField; 3],
+        short_year: bool,
     },
     Strptime(String),
 }
@@ -408,6 +415,21 @@ impl DateLayout {
     pub(super) const COMPACT: Self = Self::Legacy {
         written: Cow::Borrowed("YYYYMMDD"),
         format: Cow::Borrowed("%Y%m%d"),
+        fields: [
+            DateField {
+                span: Span::new(0, 4),
+                max: 4,
+            },
+            DateField {
+                span: Span::new(4, 6),
+                max: 2,
+            },
+            DateField {
+                span: Span::new(6, 8),
+                max: 2,
+            },
+        ],
+        short_year: false,
     };
     fn written(&self) -> &str {
         match self {
@@ -420,20 +442,40 @@ impl DateLayout {
             ensure!(!format.is_empty(), "native date layout is empty");
             return Ok(Self::Strptime(written));
         }
+        ensure!(
+            u32::try_from(written.len()).is_ok(),
+            "date layout exceeds byte span limits"
+        );
         let mut layout = written.as_str();
         let mut seen = [false; 3];
-        let capacity = written.len() + written.bytes().filter(|&byte| byte == b'%').count();
+        let mut fields = [DateField::default(); 3];
+        let mut count = 0;
+        let mut short_year = false;
+        let capacity = written.len() + written.bytes().filter(|&byte| byte == b'%').count() + 2;
         let mut format = String::with_capacity(capacity);
         while !layout.is_empty() {
-            if let Some((slot, part)) = ["YYYY", "MM", "DD"]
-                .into_iter()
-                .enumerate()
-                .find(|(_, part)| layout.starts_with(part))
+            if let Some((part, slot, max, directive)) = [
+                ("YYYY", 0, 4, 'Y'),
+                ("YY", 0, 2, 'y'),
+                ("MM", 1, 2, 'm'),
+                ("M", 1, 2, 'm'),
+                ("DD", 2, 2, 'd'),
+                ("D", 2, 2, 'd'),
+            ]
+            .into_iter()
+            .find(|(part, ..)| layout.starts_with(part))
             {
                 ensure!(!seen[slot], "date layout repeats {part}");
                 seen[slot] = true;
+                let start = written.len() - layout.len();
+                fields[count] = DateField {
+                    span: Span::new(start, start + part.len()),
+                    max,
+                };
+                count += 1;
+                short_year |= slot == 0 && part == "YY";
                 format.push('%');
-                format.push(['Y', 'm', 'd'][slot]);
+                format.push(directive);
                 layout = &layout[part.len()..];
             } else {
                 let ch = layout.chars().next().unwrap();
@@ -447,40 +489,115 @@ impl DateLayout {
         }
         ensure!(
             seen.into_iter().all(|present| present),
-            "date layout needs YYYY, MM and DD"
+            "date layout needs a year, month and day"
+        );
+        let variable = |field: &DateField| field.span.end - field.span.start < u32::from(field.max);
+        ensure!(
+            fields
+                .windows(2)
+                .all(|pair| pair[0].span.end != pair[1].span.start
+                    || !variable(&pair[0]) && !variable(&pair[1])),
+            "variable date fields need separators"
+        );
+        // Fixed legacy layouts retain numeric literals. New variable forms use
+        // nonnumeric separators, so their widths have one unambiguous boundary.
+        ensure!(
+            !fields.iter().any(variable) || !written.chars().any(char::is_numeric),
+            "variable date fields need nonnumeric separators"
         );
         Ok(Self::Legacy {
             written: Cow::Owned(written),
             format: Cow::Owned(format),
+            fields,
+            short_year,
         })
     }
+    fn swapped(&self) -> Option<Self> {
+        let Self::Legacy {
+            written, fields, ..
+        } = self
+        else {
+            return None;
+        };
+        let mut pattern = String::with_capacity(written.len());
+        let mut at = 0;
+        for field in fields {
+            pattern.push_str(&written[at..field.span.start as usize]);
+            let token = &written[field.span.range()];
+            pattern.push_str(match token {
+                "MM" => "DD",
+                "M" => "D",
+                "DD" => "MM",
+                "D" => "M",
+                year => year,
+            });
+            at = field.span.end as usize;
+        }
+        pattern.push_str(&written[at..]);
+        Self::compile(pattern).ok()
+    }
     fn read(&self, text: &str) -> Result<Day> {
-        let (format, date) = match self {
-            Self::Strptime(written) => (&written[Self::PREFIX.len()..], text),
-            Self::Legacy { written, format } => {
-                let date = text.get(..written.len()).context("invalid date width")?;
-                // Compilation proves all alphabetic bytes are YYYY/MM/DD fields.
-                // This enforces exact digits/literals; it never extracts or parses fields.
-                ensure!(
-                    date.bytes().zip(written.bytes()).all(|(byte, pattern)| {
-                        if pattern.is_ascii_alphabetic() {
-                            byte.is_ascii_digit()
-                        } else {
-                            byte == pattern
-                        }
-                    }),
-                    "date `{text}` does not match `{written}`"
-                );
-                let rest = &text[written.len()..];
+        let result = self.parse(text);
+        if result.is_err()
+            && let Some(swapped) = self.swapped()
+            && swapped.parse(text).is_ok()
+        {
+            result.with_context(|| {
+                format!(
+                    "date `{text}` matches the alternative layout `{}`",
+                    swapped.written()
+                )
+            })
+        } else {
+            result
+        }
+    }
+    /// Parse without error hints, also used by implicit compact-date captures.
+    pub(super) fn parse(&self, text: &str) -> Result<Day> {
+        let (format, date, short_year) = match self {
+            Self::Strptime(written) => (&written[Self::PREFIX.len()..], text, false),
+            Self::Legacy {
+                written,
+                format,
+                fields,
+                short_year,
+            } => {
+                let mut rest = text;
+                let mut pattern_at = 0;
+                for field in fields {
+                    rest = rest
+                        .strip_prefix(&written[pattern_at..field.span.start as usize])
+                        .context("date separator does not match its layout")?;
+                    let width = rest
+                        .bytes()
+                        .take(usize::from(field.max))
+                        .take_while(u8::is_ascii_digit)
+                        .count();
+                    ensure!(
+                        width >= (field.span.end - field.span.start) as usize,
+                        "invalid date width or digits"
+                    );
+                    rest = &rest[width..];
+                    pattern_at = field.span.end as usize;
+                }
+                rest = rest
+                    .strip_prefix(&written[pattern_at..])
+                    .context("date suffix does not match its layout")?;
+                let date = &text[..text.len() - rest.len()];
                 ensure!(
                     rest.is_empty() || (written == "YYYYMMDD" && valid_ofx_time(rest)),
                     "unexpected date suffix `{rest}`"
                 );
-                (format.as_ref(), date)
+                (format.as_ref(), date, *short_year)
             }
         };
-        let date =
-            jiff::civil::Date::strptime(format, date).context("invalid booking date or layout")?;
+        let mut parsed = jiff::fmt::strtime::BrokenDownTime::parse(format, date)
+            .context("invalid booking date or layout")?;
+        if short_year {
+            let year = parsed.year().context("date layout needs a year")?;
+            parsed.set_year(Some(2000 + year % 100))?;
+        }
+        let date = parsed.to_date().context("invalid calendar date")?;
         Day::from_date(date).context("date must be in years 0001 through 9999")
     }
 }

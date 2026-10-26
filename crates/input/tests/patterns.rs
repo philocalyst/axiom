@@ -310,6 +310,8 @@ fn captured_dates_keep_literal_percent_and_explicit_native_layouts_after_format_
         ("%YYYY%MM%DD%", "%2026%01%10%", "%2026%01%05%"),
         ("YYYY🦀MM、DD", "2026🦀01、10", "2026🦀01、05"),
         ("strptime:%Y-%j", "2026-010", "2026-005"),
+        ("M/D/YY", "1/10/26", "1/5/26"),
+        ("YY%M%D", "26%1%10", "26%1%5"),
     ] {
         let s = snapshot(
             "entity vendor\n  known-as \"DAY \" date:rest\n2026-01-05 checking -> client 12 USD\n",
@@ -335,4 +337,21 @@ fn captured_dates_keep_literal_percent_and_explicit_native_layouts_after_format_
             "2026-01-05"
         );
     }
+}
+
+#[test]
+fn an_implicit_compact_capture_does_not_suggest_an_authored_date_layout() {
+    let s = snapshot(
+        "entity vendor\n  known-as \"DAY \" date:rest\nformat plain\n  date 1\n  amount 2\n  memo 3\n",
+    );
+    let format = axiom_input::StatementFormat::named(&s, "plain").unwrap();
+    let statement = axiom_input::read_statement("2026-01-10,-12,DAY 20261903\n", &format).unwrap();
+    let message = format!(
+        "{:#}",
+        axiom_input::preview_statements(&s, [statement], Some("checking"))
+            .err()
+            .expect("the invalid captured day must fail")
+    );
+    assert!(message.contains("invalid captured day"), "{message}");
+    assert!(!message.contains("alternative layout"), "{message}");
 }

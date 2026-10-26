@@ -403,7 +403,7 @@ pub(super) fn adopt_date(
         record.date = match layout {
             Some(layout) => crate::format::read_date(text, Some(layout)),
             None if text.len() == 8 && text.bytes().all(|b| b.is_ascii_digit()) => {
-                crate::format::read_date(text, Some(&crate::format::DateLayout::COMPACT))
+                crate::format::DateLayout::COMPACT.parse(text)
             }
             None => text.parse().map_err(anyhow::Error::msg),
         }
