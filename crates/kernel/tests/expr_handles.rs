@@ -90,17 +90,24 @@ fn shared_property_and_parameter_programs_keep_the_callers_locals_and_scope() {
 }
 
 #[test]
-fn fresh_literal_headers_keep_the_original_binding_and_failure_phase() {
-    for amount in ["1", "-1"] {
+fn bound_literal_headers_normalize_without_changing_pending_validation() {
+    for (prior, amount) in [
+        ("", "1"),
+        ("entity novel\n", "1"),
+        ("", "-1"),
+        ("entity novel\n", "-1"),
+    ] {
         let source = format!(
-            "base USD\naccount checking\nentity vendor\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> vendor (if \"novel\" == \"novel\" then {amount} USD else 0 USD)\n"
+            "base USD\naccount checking\nentity vendor\n{prior}opening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> vendor (if \"novel\" == \"novel\" then {amount} USD else 0 USD)\n"
         );
         let book = compile(vec![Source::new("book.ax", source)]);
         assert!(book.diagnostics().is_empty(), "{:?}", book.diagnostics());
         let event = book.events().last().unwrap();
-        assert!(
-            event.quantity.is_none(),
-            "literal binding moved before the header fold"
+        assert_eq!(event.mode, Mode::Pending);
+        assert_eq!(
+            event.quantity.map(|quantity| quantity.value),
+            (amount == "1").then_some(Money::ONE),
+            "normalization must depend on the expression, not prior text interning"
         );
         let run = evaluate(&book, "2026-01-31".parse().unwrap());
         if amount == "-1" {

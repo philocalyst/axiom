@@ -1467,7 +1467,33 @@ impl<'a, C: Control> Compiler<'a, C> {
         });
         unit
     }
+    /// Fold bound nonnegative constants; negative expressions retain their IDs
+    /// so the literal-only sign guard preserves authored adjustment intent.
     fn flow_amount(
+        &mut self,
+        tokens: Tokens<'_, '_>,
+        location: Location,
+    ) -> Option<(crate::flow::Amount, usize)> {
+        use crate::flow::Amount;
+        let (mut amount, used) = self.amount_source(tokens, location)?;
+        if let Amount::Expression(id) = amount
+            && !self
+                .input_scope
+                .is_some_and(|schema| self.input_programs.contains_key(&(schema, id)))
+            && let Ok(quantity) = self
+                .book
+                .expression(id)
+                .evaluate(&crate::expr::Constant(&self.book))
+                .and_then(|value| {
+                    value.quantity(self.book.base, self.book.precision(self.book.base) as u8)
+                })
+            && quantity.value >= Money::ZERO
+        {
+            amount = Amount::Exact(quantity);
+        }
+        Some((amount, used))
+    }
+    fn amount_source(
         &mut self,
         tokens: Tokens<'_, '_>,
         location: Location,
@@ -1566,21 +1592,8 @@ impl<'a, C: Control> Compiler<'a, C> {
             self.book.code.rollback(parsed.nodes.start as usize);
             return None;
         }
-        let constant = program
-            .evaluate(&crate::expr::Constant(book))
-            .and_then(|value| value.quantity(book.base, book.precision(book.base) as u8));
         let id = self.parsed_expression(parsed, tokens.slice(..used), location.file);
-        let bound = self
-            .input_scope
-            .is_some_and(|schema| self.input_programs.contains_key(&(schema, id)));
-        Some((
-            if bound {
-                Amount::Expression(id)
-            } else {
-                constant.map_or(Amount::Expression(id), Amount::Exact)
-            },
-            used,
-        ))
+        Some((Amount::Expression(id), used))
     }
     fn amount_slot(
         &mut self,
@@ -3173,18 +3186,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                 incoming: false,
                 attribution,
             };
-            let expression_start = self.source_uses.len();
-            if let Some((amount, used)) = self.flow_amount(w, loc) {
-                let program =
-                    self.source_uses
-                        .get(expression_start)
-                        .and_then(|use_| match use_.kind {
-                            SourceKind::Expression(id) => Some(id),
-                            _ => None,
-                        });
-                header.payment = match (amount, program) {
-                    (_, Some(id)) => Payment::Computed(id),
-                    (Amount::Exact(q), None) => {
+            if let Some((amount, used)) = self.amount_source(w, loc) {
+                header.payment = match amount {
+                    Amount::Exact(q) => {
                         if q.value < Money::ZERO {
                             self.error(
                                 Code::InvalidAmount,
@@ -3194,7 +3198,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                         }
                         Payment::Literal(q)
                     }
-                    (Amount::Expression(id), None) => Payment::Computed(id),
+                    Amount::Expression(id) => Payment::Computed(id),
                     _ => {
                         self.error(
                             Code::InvalidAmount,
