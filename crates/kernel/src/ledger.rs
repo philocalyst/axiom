@@ -92,6 +92,19 @@ pub struct PositionKey {
     pub place: Place,
     pub unit: Sym,
 }
+impl Book {
+    /// Place policy (including the claim default) precedes commodity policy.
+    fn relief_for(&self, key: PositionKey) -> Relief {
+        let place = key.place.label();
+        if self.property(place, "select").is_some() {
+            self.relief(place)
+        } else if key.place.is_claim(self) {
+            Relief::Exact
+        } else {
+            self.relief(key.unit)
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Position {
     pub key: PositionKey,
@@ -3541,7 +3554,8 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         e: &Event,
         spender: Sym,
     ) -> Result<ReliefPlan, Fault> {
-        let place = self.state.run.positions[p].key.place;
+        let key = self.state.run.positions[p].key;
+        let place = key.place;
         let selector = self.book.text(e.selector);
         let override_policy = match selector {
             "fifo" => Some(Relief::Fifo),
@@ -3636,13 +3650,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             }
         }
         let lots = &self.state.run.parcels;
-        let policy = override_policy.unwrap_or_else(|| {
-            if place.is_claim(self.book) && self.book.property(place.label(), "select").is_none() {
-                Relief::Exact
-            } else {
-                self.book.relief(place.label())
-            }
-        });
+        let policy = override_policy.unwrap_or_else(|| self.book.relief_for(key));
         if policy == Relief::Hifo
             && self
                 .state

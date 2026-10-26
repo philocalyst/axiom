@@ -1,0 +1,12 @@
+use std
+base USD
+commodity ABC : security
+  select lifo
+account checking : bank
+account broker : asset
+purpose sale : income
+opening 2026-01-01
+  checking 100 USD
+2026-01-02 checking -> broker 1 ABC @ 10 USD
+2026-01-03 checking -> broker 1 ABC @ 20 USD
+2026-01-04 broker 1 ABC -> checking @ 30 USD #sale
