@@ -1,6 +1,6 @@
 {
-  "source_commit": "1dc16801530407ef3ebe793faf884c3641f6572c",
-  "counter": "Unchanged AST counter/parser v2 on complete streamed git archive authored source; generated dependency/adapter output retained separately; exact replay inputs preserved",
+  "source_commit": "f0d2916ec59404aff694952191f3a0f39e953b78",
+  "counter": "Unchanged Python classification with parser v3 correcting Unicode byte ranges; complete streamed authored git archive; all four preceding corpus summaries replay identically; exact old/new tools and inputs preserved",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -8,12 +8,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 52311,
-        "nonblank": 51729
+        "physical": 52914,
+        "nonblank": 52325
       },
       "ratios": {
-        "physical": 0.7289207831115446,
-        "nonblank": 0.7866810633250197
+        "physical": 0.7373232076917717,
+        "nonblank": 0.7957448749923961
       }
     },
     "implementation_plus_example_consumers": {
@@ -22,12 +22,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 52736,
-        "nonblank": 52154
+        "physical": 53339,
+        "nonblank": 52750
       },
       "ratios": {
-        "physical": 0.7108810525180632,
-        "nonblank": 0.7679757329445892
+        "physical": 0.7190094899169632,
+        "nonblank": 0.7767519253140139
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -36,9 +36,10 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 55459,
-        "nonblank": 54984
+        "physical": 57489,
+        "nonblank": 56990
       }
     }
-  }
+  },
+  "test_only_followup": "c07614cdad9349e1e1061cbe0fb4bb6c66c1ffe8; shipping sources unchanged"
 }
