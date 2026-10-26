@@ -34,7 +34,18 @@ test('claims borrow first-clause terms and allocate the current financial title'
       'utf8',
     );
     ledger.load(JSON.stringify([{ path: 'claim-terms.ax', text }]));
-    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const diagnostics = JSON.parse(ledger.diagnostics());
+    assert.equal(diagnostics.length, 1);
+    const [{ code, severity, message, location }] = diagnostics;
+    assert.deepEqual(
+      { code, severity, message },
+      {
+        code: 'overdue',
+        severity: 'warning',
+        message: 'client still owes 1.00 USD, 1 days past its due day 2026-02-01',
+      },
+    );
+    assert.equal(text.slice(location.span.start, location.span.end), '  0 USD due 2026-02-01\n');
     const table = JSON.parse(ledger.query(JSON.stringify({ view: 'claims', owner: 'me' })));
     assert.equal(table.rows.length, 1);
     const cells = table.cells;
