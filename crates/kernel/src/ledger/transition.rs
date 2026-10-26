@@ -192,7 +192,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     None
                 }
             }
-        } else if out.is_some() && !from_owned {
+        } else if out.is_some() && !from_owned && to_owned {
             incoming.and_then(|quantity| self.observed_value(quantity, event))
         } else {
             None

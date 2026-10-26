@@ -12,8 +12,6 @@ use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 
-const PURPOSE_ROOTS: [&str; 4] = ["income", "spending", "capital", "transfer"];
-
 /// A transient index of canonical expression IDs. Source bytes belong only to
 /// the Book; equality and resize hashing borrow them for the lookup operation.
 #[derive(Default)]

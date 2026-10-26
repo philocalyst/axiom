@@ -1,0 +1,10 @@
+use std
+base USD
+entity ann
+entity vendor
+account checking : bank
+2026-01-02 ann owes me 500 USD ^invoice
+2026-01-20 me <- ann 100 USD
+  -> checking 0 USD
+  -> vendor (100 USD) ^pending
+2026-01-25 ^pending void

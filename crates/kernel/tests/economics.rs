@@ -38,7 +38,7 @@ fn clean(s: &Snapshot) {
     assert!(!s.run().has_errors(), "{:#?}", s.run().diagnostics);
 }
 #[test]
-fn a_measure_can_count_its_value_without_creating_cash_or_a_claim() {
+fn a_measure_retains_native_units_without_a_financial_law_occasion() {
     let s = snapshot(include_str!("fixtures/measure-laws.ax"));
     clean(&s);
     assert!(s.run().positions.is_empty());
@@ -50,7 +50,18 @@ fn a_measure_can_count_its_value_without_creating_cash_or_a_claim() {
         .filter(|(key, _)| key.year == 2026 && s.book().text(key.line) == "deductions")
         .map(|(_, amount)| *amount)
         .sum();
-    assert_eq!(counted, money("2.10"));
+    // Work/use observations retain their units; financial on-flow laws do not fire.
+    assert_eq!(counted, Money::ZERO);
+    assert_eq!(s.run().postings.len(), 1);
+    let observation = &s.run().postings[0];
+    assert_eq!(
+        observation.known_amount(),
+        Quantity::new(Money::from(3), s.book().names().get("MI").unwrap()),
+    );
+    assert!(matches!(
+        observation.cause,
+        ledger::PostingCause::Measured(MeasureAction::Use)
+    ));
 }
 #[test]
 fn transfers_conserve_value_and_namespaces_do_not_alias() {

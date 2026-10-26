@@ -3342,7 +3342,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         {
             for value in &bound {
                 let event = value.event(header);
-                legs.push(self.payment_leg(&event, false)?);
+                legs.push(self.payment_leg(&event)?);
             }
             self.source_recipient_support(header, &mut recipients)?;
         }
@@ -3355,7 +3355,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                     self.claim(&event, HistoryOrigin::Source(event.anchor))?;
                     continue;
                 }
-                let (physical, _) = self.motion(&event)?;
                 self.state.memory.payment_match = if let Some(leg) = legs.get(index) {
                     let matching = self.match_payment(header.anchor, leg, &payments)?;
                     self.reduce_payment(&mut payments, leg)?;
@@ -3363,21 +3362,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 } else {
                     None
                 };
-                let outside = !book.owned(physical.from) && !book.owned(physical.to);
-                if outside {
-                    // A party-to-party leg passes through this transaction's owner.
-                    // Cash at its holding changes only by the net leg.
-                    let owner = if header.attribution.owner != Sym(0) {
-                        header.attribution.owner
-                    } else {
-                        book.owner(header.from)
-                    };
-                    let mut arrival = event.clone();
-                    arrival.to = owner;
-                    arrival.attribution.purpose = header.attribution.purpose;
-                    self.post_controlled(&arrival, Money::ZERO)?;
-                    event.from = owner;
-                }
                 if Some(index) == exchange && event.mode != Mode::Pending {
                     self.post_controlled(&event, exchange_cost)?;
                 } else if Some(index) == exchange && !exchange_cost.is_zero() {
@@ -4326,17 +4310,22 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         let matching = compound.filter(|payment| q.unit == payment.unit);
         let from_owned = self.book.owned(e.from);
         let to_owned = self.book.owned(e.to);
-        if from_owned == to_owned {
-            return Ok(());
-        }
-        let party = if from_owned { e.to } else { e.from };
-        let owner = matching
-            .and_then(|payment| payment.owner)
-            .unwrap_or_else(|| self.book.owner(if from_owned { e.from } else { e.to }));
+        let (party, owner, incoming) =
+            if let Some(owner) = matching.and_then(|payment| payment.owner) {
+                (e.from, owner, true)
+            } else if from_owned != to_owned {
+                (
+                    if from_owned { e.to } else { e.from },
+                    self.book.owner(if from_owned { e.from } else { e.to }),
+                    !from_owned,
+                )
+            } else {
+                return Ok(());
+            };
         let place = Place::Claim {
             owner,
             party,
-            incoming: !from_owned,
+            incoming,
         };
         if let Some(&position) = self.state.run.index.get(&PositionKey {
             place,
@@ -4374,7 +4363,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     ) -> Result<(), Fault> {
         if let Some(posted) = posted {
             let previous_match = self.state.memory.payment_match;
-            let leg = self.payment_leg(&posted, true)?;
+            let leg = self.payment_leg(&posted)?;
             self.state.memory.payment_match =
                 self.match_payment(posted.cause.unwrap_or(posted.anchor), &leg, payments)?;
             if posted.from == leg.party {

@@ -9,35 +9,21 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             && !self.book.is_debt(leg.target))
         .then(|| self.book.owner(leg.target))
     }
-    pub(super) fn payment_leg(
-        &self,
-        event: &Event,
-        source_ends: bool,
-    ) -> Result<PaymentLeg, Fault> {
-        let mut source = std::borrow::Cow::Borrowed(event);
+    pub(super) fn payment_leg(&self, event: &Event) -> Result<PaymentLeg, Fault> {
         let template = self
             .state
             .run
             .source_template(self.book, event.source.reference());
         let mut order = usize::MAX;
-        if let Some(SourceTemplate::Part { site, part, .. }) = template {
+        if let Some(SourceTemplate::Part { site, .. }) = template {
             order = site
                 .and_then(|site| match self.book.source_site(site) {
                     Some(crate::provenance::SourceSite::Part { part, .. }) => Some(part.index()),
                     _ => None,
                 })
                 .unwrap_or(usize::MAX);
-            if source_ends {
-                let event = source.to_mut();
-                event.from = part.from;
-                event.to = part.to;
-            }
-        } else if source_ends && let Some(SourceTemplate::Event(original)) = template {
-            let event = source.to_mut();
-            event.from = original.from;
-            event.to = original.to;
         }
-        let (physical, _) = self.motion(&source)?;
+        let (physical, _) = self.motion(event)?;
         let quantity = event
             .quantity
             .unwrap_or(Quantity::new(Money::ZERO, self.book.base));
@@ -241,7 +227,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             if groups.binary_search(&group).is_err() {
                 continue;
             }
-            let mut leg = self.payment_leg(&payment.event, true)?;
+            let mut leg = self.payment_leg(&payment.event)?;
             leg.realized = false;
             legs.push(leg);
             if let Some(SourceTemplate::Part {
@@ -254,7 +240,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             if payment.targeted_by(control) {
                 let mut preview = payment.clone();
                 if let Ok(Some(posted)) = preview.apply(control, |unit| self.book.precision(unit)) {
-                    let leg = self.payment_leg(&posted, true)?;
+                    let leg = self.payment_leg(&posted)?;
                     if posted.from == leg.party {
                         legs.push(leg);
                     }
@@ -274,31 +260,22 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 continue;
             };
             let template = run.source_template(self.book, posting.provenance);
-            let (from, to, order) = match template {
-                Some(SourceTemplate::Part { part, site, .. }) => (
-                    part.from,
-                    part.to,
-                    site.and_then(|site| match self.book.source_site(site) {
+            let order = match template {
+                Some(SourceTemplate::Part { site, .. }) => site
+                    .and_then(|site| match self.book.source_site(site) {
                         Some(crate::provenance::SourceSite::Part { part, .. }) => {
                             Some(part.index())
                         }
                         _ => None,
                     })
                     .unwrap_or(usize::MAX),
-                ),
-                Some(SourceTemplate::Event(event)) => (event.from, event.to, usize::MAX),
+                Some(SourceTemplate::Event(_)) => usize::MAX,
                 _ => continue,
             };
             legs.push(PaymentLeg {
                 group,
-                party: self
-                    .book
-                    .custody(from)
-                    .map_err(|code| Fault::new(code, "invalid fulfillment source"))?,
-                target: self
-                    .book
-                    .custody(to)
-                    .map_err(|code| Fault::new(code, "invalid fulfillment target"))?,
+                party: posting.from.label(),
+                target: posting.to.label(),
                 quantity,
                 realized: false,
                 order,

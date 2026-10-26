@@ -531,6 +531,20 @@ pub fn project(
                         Direction::Out
                     })
                 }
+                (false, false)
+                    if !post.from.owned(book)
+                        && !post.to.owned(book)
+                        && crate::model::PURPOSE_ROOTS
+                            .iter()
+                            .any(|root| book.is_a(post.attribution.purpose, root)) =>
+                {
+                    // Outside activity is attributed to its owner without moving their cash.
+                    Some(if post.is_return() {
+                        Direction::In
+                    } else {
+                        Direction::Out
+                    })
+                }
                 _ => None,
             };
             let change = if post.is_return() {
@@ -921,6 +935,10 @@ impl Piece {
             return self.direction;
         }
         let ends = self.source_ends(book, run);
+        if !ends.0.owned(book) && !ends.1.owned(book) {
+            // The canonical outside direction already includes this return's course.
+            return self.direction;
+        }
         let direction = if ends.0.owned(book) {
             Some(Direction::Out)
         } else if ends.1.owned(book) {
@@ -946,7 +964,14 @@ impl Piece {
             CountedAt::claim(run, &run.claims[id.0])
         } else {
             let ends = self.source_ends(book, run);
-            if ends.0.owned(book) { ends.0 } else { ends.1 }
+            if ends.0.owned(book) {
+                ends.0
+            } else if ends.1.owned(book) {
+                ends.1
+            } else {
+                // A counting title, not an inventory position or physical endpoint.
+                CountedAt::Account(self.owner)
+            }
         }
     }
 }

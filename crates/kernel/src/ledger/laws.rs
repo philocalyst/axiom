@@ -849,9 +849,12 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         if let std::borrow::Cow::Owned(resolved) = resolved {
                             machine.events[event].event = resolved;
                         }
-                        if let Some(movement) =
-                            self.post_movement(&machine.events[event].event, Money::ZERO, spender)?
-                        {
+                        // A law's movement is not another leg of its cause's payment.
+                        let previous = self.state.memory.payment_match.take();
+                        let movement =
+                            self.post_movement(&machine.events[event].event, Money::ZERO, spender);
+                        self.state.memory.payment_match = previous;
+                        if let Some(movement) = movement? {
                             machine.events[event].motion = Some(movement.fact);
                             if self.book.governance.watches(Trigger::Out)
                                 && let Some(mark) = movement.before
@@ -1602,7 +1605,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         (|| {
                             let from = context.endpoint(flow.from)?;
                             let to = context.endpoint(flow.to)?;
-                            if !book.owned(from) && !book.owned(to) {
+                            // An occurrence projects only the contract roles this book owns.
+                            if frame.occurrence.is_some() && !book.owned(from) && !book.owned(to) {
                                 return Ok(None);
                             }
                             let amount = book.expression(flow.amount).evaluate(&context)?;

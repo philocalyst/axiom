@@ -1,0 +1,29 @@
+use std
+use us
+base USD
+purpose payroll-tax : spending
+  law tax-count
+    on flow
+    count value(amount, USD) as paid-tax
+kind employment : contract
+  has employee person
+  has employer employer
+  also employer -> irs 7.65% of amount #payroll-tax
+entity acme : employer
+entity alex : person
+account checking : bank
+  owner alex
+contract pay : employment with acme
+  employee alex
+  employer acme
+  1000 USD monthly on 15 into checking #source-tag
+  from 2026-01-01
+2026-01-15 pay
+purpose source-tag : income
+  law outside-after-pay
+    on flow
+    derive acme -> irs 1% of amount #post-fee
+purpose post-fee : spending
+  law post-fees
+    on flow
+    count value(amount, USD) as post-fees

@@ -1,3 +1,5 @@
+pub(crate) const PURPOSE_ROOTS: [&str; 4] = ["income", "spending", "capital", "transfer"];
+
 pub use crate::expr::ExprId;
 use crate::scalar::{Day, Money, Quantity, Span as CalendarSpan};
 use axiom_syntax::Span;
