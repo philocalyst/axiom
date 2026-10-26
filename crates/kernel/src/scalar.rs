@@ -121,8 +121,8 @@ impl Day {
     }
     pub fn add_days(self, days: i64) -> Option<Self> {
         // Domain exhaustion is ordinary calendar termination, not a Jiff error.
-        let target = i64::from(self.days_since(Self::MIN)).checked_add(days)?;
-        if !(0..=i64::from(Self::MAX.days_since(Self::MIN))).contains(&target) {
+        let boundary = if days < 0 { Self::MIN } else { Self::MAX };
+        if days.unsigned_abs() > i64::from(boundary.days_since(self)).unsigned_abs() {
             return None;
         }
         Self::from_date(

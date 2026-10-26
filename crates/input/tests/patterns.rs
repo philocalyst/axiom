@@ -303,3 +303,36 @@ fn the_root_owner_is_not_a_memo_counterparty_even_with_an_explicit_known_as() {
         None
     );
 }
+
+#[test]
+fn captured_dates_keep_literal_percent_and_explicit_native_layouts_after_format_drop() {
+    for (layout, bank_date, captured) in [
+        ("%YYYY%MM%DD%", "%2026%01%10%", "%2026%01%05%"),
+        ("YYYY🦀MM、DD", "2026🦀01、10", "2026🦀01、05"),
+        ("strptime:%Y-%j", "2026-010", "2026-005"),
+    ] {
+        let s = snapshot(
+            "entity vendor\n  known-as \"DAY \" date:rest\n2026-01-05 checking -> client 12 USD\n",
+        );
+        let fields = std::collections::BTreeMap::from([
+            (
+                "date".into(),
+                format!("1 {}", serde_json::to_string(layout).unwrap()),
+            ),
+            ("amount".into(), "2".into()),
+            ("memo".into(), "3".into()),
+        ]);
+        let format = axiom_input::StatementFormat::compile("external", &fields).unwrap();
+        let csv = format!("{bank_date},-12,DAY {captured}\n");
+        let statement = axiom_input::read_statement(&csv, &format)
+            .unwrap()
+            .into_owned();
+        drop(format);
+        let imported = axiom_input::preview_statements(&s, [statement], Some("checking")).unwrap();
+        assert_eq!((imported.added, imported.duplicates), (0, 1), "{layout}");
+        assert_eq!(
+            imported.records.get(0).unwrap().date.to_string(),
+            "2026-01-05"
+        );
+    }
+}

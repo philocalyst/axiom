@@ -522,11 +522,14 @@ pub fn preview_statements<'a>(
     for statement in statements {
         rows.reserve(statement.records.len());
         let start = out.records.len();
-        let layout = statement.date_layout;
+        let layout = statement
+            .date_layout
+            .map(crate::format::DateLayout::compile)
+            .transpose()?;
         readings.reserve(statement.records.len());
         for mut record in statement.records.iter() {
             let reading = recognizer.read(&record.memo, &mut scratch);
-            crate::recognize::adopt_date(&mut record, &reading, layout.as_deref())?;
+            crate::recognize::adopt_date(&mut record, &reading, layout.as_ref())?;
             let binding = Binding::new(book, &record, statement.unit.as_deref(), account)?;
             crate::recognize::adopt(book, &mut record, &reading, binding.unit)?;
             readings.push(crate::recognize::MemoReading::from(reading));

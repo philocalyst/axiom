@@ -82,7 +82,7 @@ pub(super) struct Spec {
     pub field: Field,
     pub places: Vec<Selector>,
     pub multiplicity: Multiplicity,
-    pub layout: Option<String>,
+    pub layout: Option<DateLayout>,
     pub rule: Rule,
 }
 #[derive(Clone, Debug)]
@@ -121,7 +121,7 @@ impl StatementFormat {
         self.specs
             .iter()
             .find(|s| s.field == Field::Date)
-            .and_then(|s| s.layout.as_deref())
+            .and_then(|s| s.layout.as_ref().map(DateLayout::written))
     }
 
     pub fn named(snapshot: &Snapshot, name: &str) -> Result<Self> {
@@ -341,8 +341,7 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
             let token = tokens[at];
             ensure!(token.kind == Kind::String, "date layout must be quoted");
             let text = token_text(token)?;
-            validate_layout(&text)?;
-            layout = Some(text);
+            layout = Some(DateLayout::compile(text)?);
             at += 1;
             Rule::Plain
         }
@@ -388,32 +387,96 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
         rule,
     })
 }
-fn validate_layout(mut layout: &str) -> Result<()> {
-    if layout.contains('%') {
-        // Native directives and values are checked together by Jiff at row parsing.
-        return Ok(());
-    }
-    let mut seen = [false; 3];
-    while !layout.is_empty() {
-        if let Some((slot, part)) = ["YYYY", "MM", "DD"]
-            .into_iter()
-            .enumerate()
-            .find(|(_, part)| layout.starts_with(part))
-        {
-            ensure!(!seen[slot], "date layout repeats {part}");
-            seen[slot] = true;
-            layout = &layout[part.len()..];
-        } else {
-            let ch = layout.chars().next().unwrap();
-            ensure!(!ch.is_alphabetic(), "invalid date layout");
-            layout = &layout[ch.len_utf8()..];
+/// Legacy layouts retain their exact byte shape; Jiff owns calendar parsing.
+/// Native strptime is explicit so every legacy separator, including `%`, stays literal.
+#[derive(Clone, Debug)]
+pub(super) enum DateLayout {
+    Legacy {
+        written: Cow<'static, str>,
+        format: Cow<'static, str>,
+    },
+    Strptime(String),
+}
+impl DateLayout {
+    const PREFIX: &'static str = "strptime:";
+    pub(super) const COMPACT: Self = Self::Legacy {
+        written: Cow::Borrowed("YYYYMMDD"),
+        format: Cow::Borrowed("%Y%m%d"),
+    };
+    fn written(&self) -> &str {
+        match self {
+            Self::Legacy { written, .. } => written,
+            Self::Strptime(written) => written,
         }
     }
-    ensure!(
-        seen.into_iter().all(|present| present),
-        "date layout needs YYYY, MM and DD"
-    );
-    Ok(())
+    pub(super) fn compile(written: String) -> Result<Self> {
+        if let Some(format) = written.strip_prefix(Self::PREFIX) {
+            ensure!(!format.is_empty(), "native date layout is empty");
+            return Ok(Self::Strptime(written));
+        }
+        let mut layout = written.as_str();
+        let mut seen = [false; 3];
+        let capacity = written.len() + written.bytes().filter(|&byte| byte == b'%').count();
+        let mut format = String::with_capacity(capacity);
+        while !layout.is_empty() {
+            if let Some((slot, part)) = ["YYYY", "MM", "DD"]
+                .into_iter()
+                .enumerate()
+                .find(|(_, part)| layout.starts_with(part))
+            {
+                ensure!(!seen[slot], "date layout repeats {part}");
+                seen[slot] = true;
+                format.push('%');
+                format.push(['Y', 'm', 'd'][slot]);
+                layout = &layout[part.len()..];
+            } else {
+                let ch = layout.chars().next().unwrap();
+                ensure!(!ch.is_alphabetic(), "invalid date layout");
+                format.push(ch);
+                if ch == '%' {
+                    format.push('%');
+                }
+                layout = &layout[ch.len_utf8()..];
+            }
+        }
+        ensure!(
+            seen.into_iter().all(|present| present),
+            "date layout needs YYYY, MM and DD"
+        );
+        Ok(Self::Legacy {
+            written: Cow::Owned(written),
+            format: Cow::Owned(format),
+        })
+    }
+    fn read(&self, text: &str) -> Result<Day> {
+        let (format, date) = match self {
+            Self::Strptime(written) => (&written[Self::PREFIX.len()..], text),
+            Self::Legacy { written, format } => {
+                let date = text.get(..written.len()).context("invalid date width")?;
+                // Compilation proves all alphabetic bytes are YYYY/MM/DD fields.
+                // This enforces exact digits/literals; it never extracts or parses fields.
+                ensure!(
+                    date.bytes().zip(written.bytes()).all(|(byte, pattern)| {
+                        if pattern.is_ascii_alphabetic() {
+                            byte.is_ascii_digit()
+                        } else {
+                            byte == pattern
+                        }
+                    }),
+                    "date `{text}` does not match `{written}`"
+                );
+                let rest = &text[written.len()..];
+                ensure!(
+                    rest.is_empty() || (written == "YYYYMMDD" && valid_ofx_time(rest)),
+                    "unexpected date suffix `{rest}`"
+                );
+                (format.as_ref(), date)
+            }
+        };
+        let date =
+            jiff::civil::Date::strptime(format, date).context("invalid booking date or layout")?;
+        Day::from_date(date).context("date must be in years 0001 through 9999")
+    }
 }
 
 pub(super) struct Bound<'f> {
@@ -463,7 +526,7 @@ impl<'f> Plan<'f> {
         let date = text(Field::Date).context("record is missing its date")?;
         let date = read_date(
             &date,
-            self.of(Field::Date).and_then(|b| b.spec.layout.as_deref()),
+            self.of(Field::Date).and_then(|b| b.spec.layout.as_ref()),
         )?;
         let gross = money(Field::Gross)?;
         let fee = money(Field::Fee)?;
@@ -557,60 +620,16 @@ pub(super) fn join<'a>(values: impl Iterator<Item = Cow<'a, str>>) -> Cow<'a, st
     }
     out
 }
-pub(super) fn read_date(text: &str, layout: Option<&str>) -> Result<Day> {
-    let Some(layout) = layout else {
-        // Keep the written civil booking date; offsets do not request a UTC shift.
-        let pieces = jiff::fmt::temporal::Pieces::parse(text.trim())
-            .context("invalid ISO booking date or datetime")?;
-        return Day::from_date(pieces.date()).context("date must be in years 0001 through 9999");
-    };
-    if layout.contains('%') {
-        let date =
-            jiff::civil::Date::strptime(layout, text).context("invalid booking date or layout")?;
-        return Day::from_date(date).context("date must be in years 0001 through 9999");
+pub(super) fn read_date(text: &str, layout: Option<&DateLayout>) -> Result<Day> {
+    if let Some(layout) = layout {
+        return layout.read(text);
     }
-    let mut year = None;
-    let mut month = None;
-    let mut day = None;
-    let mut pattern = layout;
-    let mut rest = text;
-    while !pattern.is_empty() {
-        let (width, slot) = if pattern.starts_with("YYYY") {
-            (4, &mut year)
-        } else if pattern.starts_with("MM") {
-            (2, &mut month)
-        } else if pattern.starts_with("DD") {
-            (2, &mut day)
-        } else {
-            let literal = pattern.chars().next().unwrap();
-            ensure!(
-                rest.starts_with(literal),
-                "date `{text}` does not match `{layout}`"
-            );
-            pattern = &pattern[literal.len_utf8()..];
-            rest = &rest[literal.len_utf8()..];
-            continue;
-        };
-        let digits = rest
-            .get(..width)
-            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-            .context("invalid date digits")?;
-        *slot = Some(digits.parse::<i32>()?);
-        rest = &rest[width..];
-        pattern = &pattern[width..];
-    }
-    // OFX timestamps carry time and zone after the declared YYYYMMDD day.
-    ensure!(
-        rest.is_empty() || (layout == "YYYYMMDD" && valid_ofx_time(rest)),
-        "unexpected date suffix `{rest}`"
-    );
-    Day::ymd(
-        year.context("date layout needs YYYY")?,
-        month.context("date layout needs MM")?.try_into()?,
-        day.context("date layout needs DD")?.try_into()?,
-    )
-    .context("invalid calendar date")
+    // Keep the written civil booking date; offsets do not request a UTC shift.
+    let pieces = jiff::fmt::temporal::Pieces::parse(text.trim())
+        .context("invalid ISO booking date or datetime")?;
+    Day::from_date(pieces.date()).context("date must be in years 0001 through 9999")
 }
+
 fn valid_ofx_time(rest: &str) -> bool {
     let (clock, zone) = rest
         .split_once('[')
@@ -727,9 +746,9 @@ mod calendar_tests {
 
     #[test]
     fn explicit_native_layouts_cover_advanced_iso_forms() {
-        let spec = parse_spec(Field::Date, r#""Date" "%Y-%j""#, false).unwrap();
+        let spec = parse_spec(Field::Date, r#""Date" "strptime:%Y-%j""#, false).unwrap();
         assert_eq!(
-            read_date("2026-002", spec.layout.as_deref())
+            read_date("2026-002", spec.layout.as_ref())
                 .unwrap()
                 .to_string(),
             "2026-01-02"
@@ -741,9 +760,9 @@ mod calendar_tests {
             ("+002026-002T12:30:00Z", "%06Y-%jT%H:%M:%SZ"),
             ("2026-01-02T12:30.5+14:00", "%Y-%m-%dT%H:%M%.f%:z"),
         ] {
-            validate_layout(layout).unwrap();
+            let layout = DateLayout::compile(format!("strptime:{layout}")).unwrap();
             assert_eq!(
-                read_date(text, Some(layout)).unwrap().to_string(),
+                read_date(text, Some(&layout)).unwrap().to_string(),
                 "2026-01-02",
                 "{text}"
             );
@@ -762,18 +781,29 @@ mod calendar_tests {
         ] {
             assert!(read_date(text, None).is_err(), "{text}");
         }
-        assert!(read_date("2026-02-30", Some("%Y-%m-%d")).is_err());
+        assert!(
+            DateLayout::compile("strptime:%Y-%m-%d".into())
+                .unwrap()
+                .read("2026-02-30")
+                .is_err()
+        );
         assert_eq!(
-            read_date("02/01/2026", Some("DD/MM/YYYY"))
+            DateLayout::compile("DD/MM/YYYY".into())
+                .unwrap()
+                .read("02/01/2026")
                 .unwrap()
                 .to_string(),
             "2026-01-02"
         );
         assert_eq!(
-            read_date("20260102123000.000[-5:EST]", Some("YYYYMMDD"))
+            DateLayout::COMPACT
+                .read("20260102123000.000[-5:EST]")
                 .unwrap()
                 .to_string(),
             "2026-01-02"
         );
     }
 }
+
+#[cfg(test)]
+mod date_layout_tests;

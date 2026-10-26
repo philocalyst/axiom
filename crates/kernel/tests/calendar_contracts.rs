@@ -61,6 +61,13 @@ fn checked_days_reject_every_boundary_escape() {
     assert!(Day::MAX.add_days(1).is_none());
     assert!(Day::EPOCH.add_days(i64::MIN).is_none());
     assert!(Day::EPOCH.add_days(i64::MAX).is_none());
+    let width = i64::from(Day::MAX.days_since(Day::MIN));
+    assert_eq!(Day::MIN.add_days(width), Some(Day::MAX));
+    assert_eq!(Day::MAX.add_days(-width), Some(Day::MIN));
+    assert!(Day::MIN.add_days(width + 1).is_none());
+    assert!(Day::MAX.add_days(-width - 1).is_none());
+    assert_eq!(Day::MIN.add_days(0), Some(Day::MIN));
+    assert_eq!(Day::MAX.add_days(0), Some(Day::MAX));
     // 0001-01-01 is Monday: week_start never needs an unsupported prior date.
     for offset in 0..7 {
         assert_eq!(Day::MIN.add_days(offset).unwrap().week_start(), Day::MIN);

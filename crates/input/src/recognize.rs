@@ -395,7 +395,7 @@ fn starts<'a>(book: &'a Book, mut ops: &[Op], depth: usize) -> Option<Vec<&'a st
 pub(super) fn adopt_date(
     record: &mut crate::Record<'_>,
     reading: &Reading,
-    layout: Option<&str>,
+    layout: Option<&crate::format::DateLayout>,
 ) -> Result<()> {
     use anyhow::Context;
     if let Some(span) = &reading.date {
@@ -403,7 +403,7 @@ pub(super) fn adopt_date(
         record.date = match layout {
             Some(layout) => crate::format::read_date(text, Some(layout)),
             None if text.len() == 8 && text.bytes().all(|b| b.is_ascii_digit()) => {
-                crate::format::read_date(text, Some("YYYYMMDD"))
+                crate::format::read_date(text, Some(&crate::format::DateLayout::COMPACT))
             }
             None => text.parse().map_err(anyhow::Error::msg),
         }
