@@ -52,6 +52,8 @@ A `Claim` retains its creation descriptor and a stable `ParcelId`. Its remaining
 
 Observed quantities survive missing prices and insufficient holdings. An unpriced receipt retains its native commodity and reports `MissingPrice`; a shortfall retains signed plain inventory and reports `Insufficient`. Invalid endpoints and arithmetic faults roll back their transaction. Distinguishing these outcomes preserves evidence without turning a malformed operation into an observation.
 
+Work and usage retain a typed observation cause in the existing record stream. Their canonical pieces preserve native quantity, action, owner and object, with no financial endpoints or counted direction. Financial projections exclude them before valuation; an observation report selects them before the same canonical projection. They do not dispatch monetary flow laws. A currency unit alone therefore cannot turn a measurement into cash.
+
 Outgoing and incoming amount knowledge are independent. Known ends use ordinary relief and delivery; unknown ends retain their commodity without a numeric posting. Parcel metadata carries basis knowledge through the same inventory, including wash status, transfers and rollback. Basis, gain, proceeds, asset costs and settlement basis are optional facts. Numeric consumers receive a typed inference failure; physical quantities and quoted market values can remain available. Complete exchange reconciliation and some fractional inference remain unfinished.
 
 ## Authored clauses and actual motions

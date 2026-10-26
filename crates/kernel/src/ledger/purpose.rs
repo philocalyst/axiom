@@ -100,6 +100,9 @@ impl Window {
                 }
             }
             Target::In(_) | Target::Out(_) | Target::InKind { .. } | Target::OutKind { .. } => {
+                let Some((from, to)) = fact.places(run) else {
+                    return Ok(());
+                };
                 let measure = match fact {
                     Fact::Posted(id) => run.postings[id.0].measure(
                         run,
@@ -116,7 +119,6 @@ impl Window {
                     }
                     _ => return Ok(()),
                 };
-                let (from, to) = fact.places(run).unwrap();
                 let incoming = matches!(self.target, Target::In(_) | Target::InKind { .. });
                 let (end, other) = if incoming { (to, from) } else { (from, to) };
                 let selected = match self.target {

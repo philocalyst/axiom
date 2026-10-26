@@ -1809,7 +1809,11 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
             }
             "worked" | "used" => {
-                e.action = Action::Measure;
+                e.action = Action::Measure(if verb == "worked" {
+                    MeasureAction::Work
+                } else {
+                    MeasureAction::Use
+                });
                 at += 1;
                 e.quantity = self.amount(t.slice(at..), location).map(|p| p.0);
             }
@@ -2430,7 +2434,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                             | Action::ClaimItems(_)
                             | Action::Keep
                             | Action::Installment(_)
-                            | Action::Measure
+                            | Action::Measure(_)
                     ) {
                         e.attribution.payee = party;
                     }
@@ -4991,7 +4995,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
             } else if matches!(
                 action,
-                Action::Transfer | Action::Exchange | Action::Compound(_) | Action::Measure
+                Action::Transfer | Action::Exchange | Action::Compound(_) | Action::Measure(_)
             ) {
                 *payee = [*to, *from]
                     .into_iter()
@@ -5244,7 +5248,18 @@ impl<'a, C: Control> Compiler<'a, C> {
             .events
             .iter()
             .map(|e| {
-                if matches!(e.action, Action::Claim | Action::ClaimItems(_)) {
+                if matches!(e.action, Action::Measure(_)) {
+                    if self
+                        .book
+                        .definitions
+                        .get(&e.from)
+                        .is_some_and(|d| d.sort == Sort::Entity)
+                    {
+                        e.from
+                    } else {
+                        self.book.owner(e.from)
+                    }
+                } else if matches!(e.action, Action::Claim | Action::ClaimItems(_)) {
                     self.book.claim_owner(e.from, e.to)
                 } else if self.book.owners.contains(&e.tie) {
                     e.tie

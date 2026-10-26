@@ -451,11 +451,69 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                     Err(code) => table.diagnostics.push(report_error(code, p.location)),
                 }
             }
+            let mut measures = BTreeMap::<(MeasureAction, Sym, Sym, Sym, Sym), Money>::new();
+            for piece in run.measured_pieces(book) {
+                let piece = match piece {
+                    Ok(piece) => piece,
+                    Err((code, location)) => {
+                        table.diagnostics.push(report_error(code, location));
+                        continue;
+                    }
+                };
+                let Some(action) = piece.measure_action(run) else {
+                    continue;
+                };
+                if !matches(piece.purpose)
+                    || !scope.owns(piece.owner)
+                    || !(range.0..=range.1).contains(&piece.measure.occurred)
+                {
+                    continue;
+                }
+                let quantity = piece.measure.quantity.known().expect("measures are known");
+                let current = measures
+                    .entry((
+                        action,
+                        piece.purpose,
+                        piece.owner,
+                        piece.object,
+                        quantity.unit,
+                    ))
+                    .or_default();
+                let Some(sum) = current.checked_add(quantity.value) else {
+                    table
+                        .diagnostics
+                        .push(report_error(Code::Overflow, piece.location));
+                    return table;
+                };
+                *current = sum;
+            }
+            let has_measures = !measures.is_empty();
+            if has_measures {
+                table
+                    .columns
+                    .extend(["Action", "Owner", "Object"].map(Cow::Borrowed));
+            }
             for (purpose, value) in totals {
+                let purpose = text(book, purpose);
+                let amount = amount(book, Quantity::new(value, book.base));
+                if has_measures {
+                    table.push(
+                        [purpose, amount, Cell::Empty, Cell::Empty, Cell::Empty],
+                        None,
+                        None,
+                    );
+                } else {
+                    table.push([purpose, amount], None, None);
+                }
+            }
+            for ((action, purpose, owner, object, unit), value) in measures {
                 table.push(
                     [
                         text(book, purpose),
-                        amount(book, Quantity::new(value, book.base)),
+                        amount(book, Quantity::new(value, unit)),
+                        action.word().into(),
+                        text(book, owner),
+                        text(book, object),
                     ],
                     None,
                     None,

@@ -672,7 +672,7 @@ impl Posting {
             | PostingCause::Settled(id)
             | PostingCause::Returned(id) => Some(id),
             PostingCause::Issued(issue) => issue.payment,
-            PostingCause::Source | PostingCause::Derived(_) => None,
+            PostingCause::Source | PostingCause::Derived(_) | PostingCause::Measured(_) => None,
         }
     }
     pub fn parent(&self, run: &Run) -> Option<Anchor> {
@@ -786,6 +786,8 @@ impl ClaimIssue {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum PostingCause {
     Source,
+    /// A native-unit observation, with no financial inventory movement.
+    Measured(MeasureAction),
     Controlled(PaymentId),
     Issued(ClaimIssue),
     Derived(Anchor),
@@ -3071,7 +3073,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             }
             Action::Assert => self.assert(e),
             Action::Claim => self.claim(e, HistoryOrigin::Source(e.anchor)),
-            Action::Measure => {
+            Action::Measure(action) => {
                 let q = e
                     .quantity
                     .ok_or_else(|| Fault::new(Code::InvalidAmount, "measure needs a quantity"))?;
@@ -3084,21 +3086,12 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                     detail: None,
                     attribution: e.attribution,
                     anchor: e.anchor,
-                    cause: e.cause.map_or(PostingCause::Source, PostingCause::Derived),
+                    cause: PostingCause::Measured(action),
                     location: e.location,
                     gain: Money::ZERO,
                     basis: Money::ZERO,
                     covers: e.covers,
                 });
-                self.rules(
-                    e,
-                    Movement::new(
-                        q,
-                        q,
-                        self.state.run.realizations.len(),
-                        crate::recognition::Fact::Posted(PostId(self.state.run.postings.len() - 1)),
-                    ),
-                )?;
                 Ok(())
             }
             Action::Settle | Action::Void | Action::Returned => self.lifecycle(e),

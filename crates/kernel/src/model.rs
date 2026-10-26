@@ -252,6 +252,19 @@ pub enum Sort {
     Contract,
     Gauge,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum MeasureAction {
+    Work,
+    Use,
+}
+impl MeasureAction {
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Use => "use",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Relief {
     #[default]
@@ -297,7 +310,7 @@ pub enum Action {
     Exchange,
     Assert,
     Price,
-    Measure,
+    Measure(MeasureAction),
     Claim,
     ClaimItems(u32),
     Settle,

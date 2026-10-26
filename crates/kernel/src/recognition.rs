@@ -244,7 +244,8 @@ impl Fact {
         match self {
             Self::Posted(id) => {
                 let post = &run.postings[id.0];
-                Some((post.from, post.to))
+                (!matches!(post.cause, crate::ledger::PostingCause::Measured(_)))
+                    .then_some((post.from, post.to))
             }
             Self::Claim(id) => Some(run.claims[id.0].source_ends(run)),
             Self::WrittenOff(_) => None,
@@ -477,6 +478,23 @@ pub fn project(
         }
         Fact::Posted(id) => {
             let post = &run.postings[id.0];
+            if matches!(post.cause, PostingCause::Measured(_)) {
+                out.push(Piece {
+                    origin: Origin::Posting(id),
+                    purpose: post.attribution.purpose,
+                    object: post.attribution.object,
+                    owner: post.attribution.owner,
+                    measure: Measure::impulse(
+                        post.day,
+                        crate::ledger::Amount::Known(post.known_amount()),
+                    ),
+                    direction: None,
+                    change: Change::Recognize,
+                    anchor: post.anchor,
+                    location: post.location,
+                });
+                return Ok(());
+            }
             // Making a claim is value between a claim place and an outside
             // party. Funding or moving a claim is an ordinary physical motion.
             let making = post.from.is_claim(book) && !post.to.owned(book)
@@ -644,20 +662,34 @@ impl crate::Run {
         &'a self,
         book: &'a crate::Book,
     ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
-        self.projected_pieces(book, |_| Ok(()))
+        self.projected_pieces(book, self.purpose_ids(), |_| Ok(()))
     }
     pub(crate) fn purpose_occasions<'a>(
         &'a self,
         book: &'a crate::Book,
     ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
-        self.projected_pieces(book, coalesce_occasions)
+        self.projected_pieces(book, self.purpose_ids(), coalesce_occasions)
+    }
+    pub(crate) fn measured_pieces<'a>(
+        &'a self,
+        book: &'a crate::Book,
+    ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
+        let facts = self
+            .postings
+            .iter()
+            .enumerate()
+            .filter_map(|(index, post)| {
+                matches!(post.cause, crate::ledger::PostingCause::Measured(_))
+                    .then_some(Fact::Posted(crate::ledger::PostId(index)))
+            });
+        self.projected_pieces(book, facts, |_| Ok(()))
     }
     fn projected_pieces<'a>(
         &'a self,
         book: &'a crate::Book,
+        mut facts: impl Iterator<Item = Fact> + 'a,
         finish: impl Fn(&mut Pieces) -> Result<(), Code> + 'a,
     ) -> impl Iterator<Item = Result<Piece, (Code, crate::Location)>> + 'a {
-        let mut facts = self.purpose_ids();
         let mut out = Pieces::new();
         let mut at = 0;
         std::iter::from_fn(move || {
@@ -835,6 +867,15 @@ impl CountedAt {
     }
 }
 impl Piece {
+    pub fn measure_action(self, run: &crate::Run) -> Option<crate::MeasureAction> {
+        match self.origin {
+            Origin::Posting(id) => match run.postings[id.0].cause {
+                crate::ledger::PostingCause::Measured(action) => Some(action),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     pub fn has_claim(self) -> bool {
         !matches!(self.origin, Origin::Posting(_))
     }
@@ -873,6 +914,9 @@ impl Piece {
         }
     }
     pub fn counted_direction(self, book: &crate::Book, run: &crate::Run) -> Option<Direction> {
+        if self.measure_action(run).is_some() {
+            return None;
+        }
         if self.has_claim() {
             return self.direction;
         }
@@ -941,7 +985,10 @@ impl crate::Run {
         book: &'a crate::Book,
         wanted: impl Fn(&Piece) -> bool + 'a,
     ) -> impl Iterator<Item = Result<Counted, (Code, crate::Location)>> + 'a {
-        let mut facts = self.purpose_ids();
+        let mut facts = self.purpose_ids().filter(|fact| {
+            !matches!(fact, Fact::Posted(id)
+                if matches!(self.postings[id.0].cause, crate::ledger::PostingCause::Measured(_)))
+        });
         let mut pieces = Pieces::new();
         let mut out = smallvec::SmallVec::<[Counted; 4]>::new();
         let mut at = 0;
