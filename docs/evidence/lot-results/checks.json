@@ -1,0 +1,76 @@
+{
+  "production_commit": "98433ea4c8e4591ccfd2a44b85db82fe96619ac3",
+  "test_commit": "46648bab58527747053d44221995aa9e3c7ea7c7",
+  "native_matrix": {
+    "commands": 138,
+    "tests": 1236,
+    "doctests": 9
+  },
+  "serial_matrix": {
+    "commands": 125,
+    "tests": 1102,
+    "doctests": 9
+  },
+  "node_tests": 25,
+  "complete_native_wasm_tables": 722,
+  "query_order_workflows": 36,
+  "replayed_operations_per_pool": 1039,
+  "replayed_return_values_per_pool": 881,
+  "pool_sizes": [
+    2,
+    4
+  ],
+  "production_base_paths": [
+    "/",
+    "/ledger/"
+  ],
+  "production_workers": {
+    "isolated": 5,
+    "fallback": 1,
+    "after_idle_termination": 0
+  },
+  "cell_layout_x86_64": {
+    "before_bytes": 40,
+    "after_bytes": 40,
+    "alignment": 8
+  },
+  "artifacts": {
+    "axiom": {
+      "bytes": 12873776,
+      "sha256": "c9e480cf36189f1e6f8510edcff8396a219b7d8685d2d645bd9a6f3890eef9e5"
+    },
+    "preview": {
+      "bytes": 5273760,
+      "sha256": "64c1dde093394317d2b79cd6dec6e4aa13816bdfd543231750d0b05fc88f8d91"
+    },
+    "serial-raw.wasm": {
+      "bytes": 5497655,
+      "sha256": "2ab3d25c958d7acdeb6e31e0b91169dc8795656bc00357c26cf7be081a090327"
+    },
+    "serial.wasm": {
+      "bytes": 5497017,
+      "sha256": "b4dc9050a152dff04e87cb0b48475737e6ea8243fb16fc4e9309b8dac5aeeae3"
+    },
+    "serial.js": {
+      "bytes": 20122,
+      "sha256": "09e39daac998e3e79abd36908286fedf1234f0be5981ba1ff386a853bfad11b5"
+    },
+    "thread-raw.wasm": {
+      "bytes": 6162495,
+      "sha256": "c113becef9dcff22b50a7b84f7b3644f57fb38b65fbf0fa9ac7305e2b1a8cea0"
+    },
+    "thread.wasm": {
+      "bytes": 5683781,
+      "sha256": "9c3d4372d6733f9fd2052e233b29194d795926a3693d0575d6a660c1f8d13e4d"
+    },
+    "thread.js": {
+      "bytes": 24718,
+      "sha256": "054d04f0dca2646e00ffcf9e1720c988a0144c4ec4b99dc5b0cfc1923bde75de"
+    }
+  },
+  "scope": "Composed source/calendar + typed lot projection, canonical Place ownership, duration wire/rendering. No full Claude parity or universal memory/throughput claim.",
+  "counter_sha256": "8e2370f52ac480c3c4dd55b0fdb1bc04025836e5d7ee7d8ab535898fc66e708e",
+  "parser_sha256": "18132b40005ff857d5ecf4023dcbeec9e891be7100a145f4d5f2b8867938bf62",
+  "input_pin_sha256": "96203f530b036c8f072d32550b16af3860628b305034c4fc2607baef7e0da277",
+  "source_inventory_commit": "46648bab58527747053d44221995aa9e3c7ea7c7"
+}

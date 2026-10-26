@@ -13,6 +13,15 @@ The script rebuilds the threaded standard library, enables atomics/bulk memory/S
 
 The build emits the ordinary serial package in `web/pkg` and an unbundled threaded package in `web/public/pkg-threads`. Vite copies the latter into `dist`. Keeping the adapter's no-bundler package intact preserves its module and worker URLs in both production and standalone embedding. Do not discard its `snippets` directory.
 
+The repository includes a portable end-to-end check:
+
+```sh
+cargo build --release -p axiom --bin axiom --locked
+AXIOM_NATIVE_BIN="$PWD/target/release/axiom" npm --prefix web run test:threads
+```
+
+It captures freshly compared native/serial results, replays them with real two- and four-worker pools, checks direct embedding, and builds temporary production bundles at `/` and `/ledger/`. Both isolation and serial fallback must match native and terminate all worker targets. Captures and temporary bundles are removed afterwards. `CHROMIUM_PATH` selects a browser; the test uses loopback servers and rejects remote imports.
+
 The app enables thread selection only when built with `AXIOM_WEB_THREADS=1`. Its ledger worker checks browser isolation and actual WASM thread support, initializes a pool of up to four workers, and only then constructs a Ledger. Unsupported hosts use the existing serial package. For development, set both `AXIOM_WEB_THREADS=1` and `VITE_AXIOM_THREADS=1` when starting Vite.
 
 ## Hosting and embedding

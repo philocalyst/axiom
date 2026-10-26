@@ -1,0 +1,16 @@
+warning: unused field `rust-version` in `workspace.package`
+ --> Cargo.toml:9:1
+  |
+9 | rust-version = "1.90"
+  | ^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.rust-version`
+warning: workspace (manifest) generated 1 warning
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+   Compiling axiom-input v0.6.0 (/workspace/axiom/crates/input)
+   Compiling axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Finished `release` profile [optimized] target(s) in 1m 44s

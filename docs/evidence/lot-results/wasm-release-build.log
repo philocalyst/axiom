@@ -1,0 +1,7 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+   Compiling axiom-input v0.6.0 (/workspace/axiom/crates/input)
+   Compiling axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Finished `release` profile [optimized] target(s) in 1m 41s

@@ -1,0 +1,37 @@
+
+> axiom-folio@0.6.0 test
+> node --test --test-isolation=none test/*.test.js
+
+✔ real WASM exposes declared import options and equals every pure/native preview field (820.558974ms)
+✔ zoom is monotonic and continuously spans weeks (0.568912ms)
+✔ dates round trip across leap and epoch boundaries (0.514882ms)
+✔ money never passes through floating point for display (0.526498ms)
+✔ flat table rows reconstruct the correct cells (0.301076ms)
+✔ import destinations stay inside the source book (0.314525ms)
+✔ statement additions preserve existing content and line endings (0.170342ms)
+✔ calendar duration cells preserve zero and leap-month remainders (0.513309ms)
+✔ open claims allocate and round each canonical parcel (22.300563ms)
+✔ claims borrow first-clause terms and allocate the current financial title (4.514817ms)
+✔ inherited template flows keep occurrence codes and parse shared code glob lists (6.327863ms)
+✔ real WASM parses, folds, queries and versions the same economic source (4.947787ms)
+✔ system documents can be inspected while exports and edits stay authored (3.707023ms)
+✔ computed source operands use the same live fold in real WASM (5.216116ms)
+✔ acquisition basis, incoming split and covered recognition share one dated execution (6.165939ms)
+✔ coarse calendar landings post one forecast payment per due day (8.797571ms)
+✔ draft formatting shares syntax without changing revision or source (1.782156ms)
+✔ financial preview returns both snapshots without applying a draft (1.339401ms)
+✔ daily observations do not become a calendar spending habit (8.851241ms)
+✔ claim recognition shares source facts across laws, flow and budgets (5.167773ms)
+✔ filed provenance and limit readings share the kernel query surface (4.784817ms)
+✔ dynamic limit readings retain the actual same-day comparison (1.94019ms)
+✔ nested require reparations share ordered locals and the normal effect path (1.077689ms)
+✔ temporal budgets retain legal ownership and restore dated allowances (2.257278ms)
+✔ date views preserve source revision and edit history through dated properties and future checks (5.062207ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1115.278254

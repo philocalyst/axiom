@@ -1,0 +1,29 @@
+{
+  "baseline_description": "Candidate v1, with Cell enum unchanged from root base d52dcb7",
+  "baseline_rlib_sha256": "c6eefeaf1068d3d6d89e3a161f71090b993339c31c9eb2630fb0100c713c6881",
+  "command": [
+    "/workspace/toolchains/rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "--edition=2024",
+    "-L",
+    "dependency=/tmp/axiom-main-target/debug/deps",
+    "--extern",
+    "axiom_kernel=/tmp/axiom-lots-artifacts/artifacts/libaxiom_kernel.rlib",
+    "/tmp/axiom-lots-artifacts/cell-layout.rs",
+    "-o",
+    "/tmp/axiom-lots-artifacts/artifacts/cell-layout"
+  ],
+  "result": "40 8",
+  "candidate_rlib_sha256": "873703bd0e01a50ec86719bb1f404f62b29ca53a9bdedcda47b80a9954277c79",
+  "candidate_result": "40 8",
+  "candidate_command": [
+    "/workspace/toolchains/rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "--edition=2024",
+    "-L",
+    "dependency=/tmp/axiom-main-target/debug/deps",
+    "--extern",
+    "axiom_kernel=/tmp/axiom-lots-artifacts/artifacts/libaxiom_kernel.rlib",
+    "/tmp/axiom-lots-artifacts/cell-layout.rs",
+    "-o",
+    "/tmp/axiom-lots-artifacts/artifacts/cell-layout"
+  ]
+}

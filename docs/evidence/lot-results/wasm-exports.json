@@ -1,0 +1,274 @@
+{
+  "serial": [
+    {
+      "name": "memory",
+      "kind": "memory"
+    },
+    {
+      "name": "__wbg_ledger_free",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_apply",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_diagnostics",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_documents",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_forecast",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_format",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_import_options",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_import_preview",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_load",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_new",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_preview",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_query",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_redo",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_replace",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_replace_checked",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_revision",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_set_date",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_sources",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_undo",
+      "kind": "function"
+    },
+    {
+      "name": "__abort_handler",
+      "kind": "global"
+    },
+    {
+      "name": "__instance_terminated",
+      "kind": "global"
+    },
+    {
+      "name": "__wbindgen_externrefs",
+      "kind": "table"
+    },
+    {
+      "name": "__wbindgen_malloc",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_realloc",
+      "kind": "function"
+    },
+    {
+      "name": "__externref_table_dealloc",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_free",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_start",
+      "kind": "function"
+    }
+  ],
+  "threads": [
+    {
+      "name": "__tls_base",
+      "kind": "global"
+    },
+    {
+      "name": "__wbg_ledger_free",
+      "kind": "function"
+    },
+    {
+      "name": "__wbg_wbg_rayon_poolbuilder_free",
+      "kind": "function"
+    },
+    {
+      "name": "initThreadPool",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_apply",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_diagnostics",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_documents",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_forecast",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_format",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_import_options",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_import_preview",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_load",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_new",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_preview",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_query",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_redo",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_replace",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_replace_checked",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_revision",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_set_date",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_sources",
+      "kind": "function"
+    },
+    {
+      "name": "ledger_undo",
+      "kind": "function"
+    },
+    {
+      "name": "wbg_rayon_poolbuilder_build",
+      "kind": "function"
+    },
+    {
+      "name": "wbg_rayon_poolbuilder_mainJS",
+      "kind": "function"
+    },
+    {
+      "name": "wbg_rayon_poolbuilder_numThreads",
+      "kind": "function"
+    },
+    {
+      "name": "wbg_rayon_poolbuilder_receiver",
+      "kind": "function"
+    },
+    {
+      "name": "wbg_rayon_start_worker",
+      "kind": "function"
+    },
+    {
+      "name": "__abort_handler",
+      "kind": "global"
+    },
+    {
+      "name": "__instance_terminated",
+      "kind": "global"
+    },
+    {
+      "name": "__stack_alloc",
+      "kind": "global"
+    },
+    {
+      "name": "memory",
+      "kind": "memory"
+    },
+    {
+      "name": "__externref_table_alloc",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_externrefs",
+      "kind": "table"
+    },
+    {
+      "name": "__wbindgen_malloc",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_realloc",
+      "kind": "function"
+    },
+    {
+      "name": "__externref_table_dealloc",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_free",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_thread_destroy",
+      "kind": "function"
+    },
+    {
+      "name": "__wbindgen_start",
+      "kind": "function"
+    }
+  ]
+}

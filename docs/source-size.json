@@ -1,6 +1,6 @@
 {
-  "source_commit": "d52dcb728647f2717f0a13e05398f936eb259fdf",
-  "production_commit": "419a58b922754e57e3133d540956708d5b794ade",
+  "source_commit": "46648bab58527747053d44221995aa9e3c7ea7c7",
+  "production_commit": "98433ea4c8e4591ccfd2a44b85db82fe96619ac3",
   "counter": "Unchanged fair source-counter v3 and classification, complete committed git archive; reference inventory replayed. Tests and generated outputs classified independently.",
   "summary": {
     "shipping_implementation": {
@@ -9,12 +9,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 54180,
-        "nonblank": 53566
+        "physical": 54282,
+        "nonblank": 53665
       },
       "ratios": {
-        "physical": 0.7549641189995123,
-        "nonblank": 0.8146176774742989
+        "physical": 0.756385424649899,
+        "nonblank": 0.8161232435062961
       }
     },
     "implementation_plus_example_consumers": {
@@ -23,12 +23,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 54661,
-        "nonblank": 54046
+        "physical": 54763,
+        "nonblank": 54145
       },
       "ratios": {
-        "physical": 0.7368300442143858,
-        "nonblank": 0.7958357261710179
+        "physical": 0.7382050037743988,
+        "nonblank": 0.7972935165142613
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -37,10 +37,10 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 59164,
-        "nonblank": 58644
+        "physical": 59254,
+        "nonblank": 58731
       }
     }
   },
-  "followup": "Portable embedding and calendar-allocation tests add no shipping implementation; later documentation is outside the counted commit."
+  "followup": "Documentation does not add shipping implementation; no archived evidence payloads are counted as a code reduction."
 }

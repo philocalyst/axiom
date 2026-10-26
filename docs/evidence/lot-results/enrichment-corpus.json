@@ -1,0 +1,2310 @@
+{
+  "scope": "Candidate v2 kernel query new fields versus actual original reference CLI parcel rows from same source/day. Row identity excludes basis because known044 pre/post-close difference remains. Raw duration objects retained alongside display normalization. Notes/totals not credited. Not full CLI/WASM/report parity.",
+  "matched_reference_rows": 34,
+  "all_rows": 34,
+  "equal_by_field": {
+    "Value": 34,
+    "Unrealized": 34,
+    "Held": 34,
+    "Term": 34
+  },
+  "rows": [
+    {
+      "case": "002",
+      "key": [
+        "assets/wallet",
+        [
+          "EUR",
+          "5E+2"
+        ],
+        "2025-02-05"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "6E+2"
+          ],
+          "native": [
+            "USD",
+            "6E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "600.0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "25"
+          ],
+          "native": [
+            "USD",
+            "25"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "25.0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m26d",
+          "native": "1m26d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 26
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "003",
+      "key": [
+        "assets/girokonto",
+        [
+          "EUR",
+          "7200.26"
+        ],
+        "2025-06-27"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "8404.86"
+          ],
+          "native": [
+            "USD",
+            "8404.86"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "8404.86",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-39.62"
+          ],
+          "native": [
+            "USD",
+            "-39.62"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-39.62",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "6m4d",
+          "native": "6m4d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 6,
+              "days": 4
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "004",
+      "key": [
+        "assets/girokonto",
+        [
+          "EUR",
+          "8100.26"
+        ],
+        "2025-06-27"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "9455.43"
+          ],
+          "native": [
+            "USD",
+            "9455.43"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "9455.43",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-44.57"
+          ],
+          "native": [
+            "USD",
+            "-44.57"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-44.57",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "6m4d",
+          "native": "6m4d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 6,
+              "days": 4
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "005",
+      "key": [
+        "assets/broker",
+        [
+          "VTI",
+          "1E+1"
+        ],
+        "2020-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2857.14"
+          ],
+          "native": [
+            "USD",
+            "2857.14"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "2857.14",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1857.14"
+          ],
+          "native": [
+            "USD",
+            "1857.14"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "1857.14",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "5y11m30d",
+          "native": "5y11m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 71,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": "long",
+          "native": "long",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "long"
+          }
+        }
+      }
+    },
+    {
+      "case": "005",
+      "key": [
+        "assets/broker",
+        [
+          "VTI",
+          "7"
+        ],
+        "2025-04-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2E+3"
+          ],
+          "native": [
+            "USD",
+            "2E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "2000.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "8m30d",
+          "native": "8m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 8,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "009",
+      "key": [
+        "assets/girokonto",
+        [
+          "EUR",
+          "7300.26"
+        ],
+        "2025-06-27"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "8521.59"
+          ],
+          "native": [
+            "USD",
+            "8521.59"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "8521.59",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-40.17"
+          ],
+          "native": [
+            "USD",
+            "-40.17"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-40.17",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "6m4d",
+          "native": "6m4d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 6,
+              "days": 4
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "011",
+      "key": [
+        "assets/savings",
+        [
+          "USD",
+          "5E+2"
+        ],
+        "2025-09-06"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "5E+2"
+          ],
+          "native": [
+            "USD",
+            "5E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "500",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "3m25d",
+          "native": "3m25d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 3,
+              "days": 25
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "011",
+      "key": [
+        "assets/savings",
+        [
+          "USD",
+          "5E+1"
+        ],
+        "2025-09-07"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "5E+1"
+          ],
+          "native": [
+            "USD",
+            "5E+1"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "50",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "3m24d",
+          "native": "3m24d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 3,
+              "days": 24
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "013",
+      "key": [
+        "assets/broker",
+        [
+          "VTI",
+          "1E+1"
+        ],
+        "2020-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2857.14"
+          ],
+          "native": [
+            "USD",
+            "2857.14"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "2857.14",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1857.14"
+          ],
+          "native": [
+            "USD",
+            "1857.14"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "1857.14",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "5y11m30d",
+          "native": "5y11m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 71,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": "long",
+          "native": "long",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "long"
+          }
+        }
+      }
+    },
+    {
+      "case": "013",
+      "key": [
+        "assets/broker",
+        [
+          "VTI",
+          "7"
+        ],
+        "2025-04-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2E+3"
+          ],
+          "native": [
+            "USD",
+            "2E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "2000.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1E+1"
+          ],
+          "native": [
+            "USD",
+            "1E+1"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "10.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "8m30d",
+          "native": "8m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 8,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "019",
+      "key": [
+        "assets/savings",
+        [
+          "USD",
+          "5E+2"
+        ],
+        "2025-09-06"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "5E+2"
+          ],
+          "native": [
+            "USD",
+            "5E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "500",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "3m25d",
+          "native": "3m25d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 3,
+              "days": 25
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "020",
+      "key": [
+        "condo",
+        [
+          "condo",
+          "1"
+        ],
+        "2024-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Unrealized": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Held": {
+          "reference": "1y5m",
+          "native": "1y5m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 17,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": "long",
+          "native": "long",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "long"
+          }
+        }
+      }
+    },
+    {
+      "case": "021",
+      "key": [
+        "assets/savings",
+        [
+          "USD",
+          "5E+2"
+        ],
+        "2025-09-06"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "5E+2"
+          ],
+          "native": [
+            "USD",
+            "5E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "500",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "3m25d",
+          "native": "3m25d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 3,
+              "days": 25
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "037",
+      "key": [
+        "checking",
+        [
+          "USD",
+          "6"
+        ],
+        "2026-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "6"
+          ],
+          "native": [
+            "USD",
+            "6"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "6",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "6"
+          ],
+          "native": [
+            "USD",
+            "6"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "6",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1d",
+          "native": "1d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 0,
+              "days": 1
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "039",
+      "key": [
+        "ben",
+        [
+          "USD",
+          "1.05E+3"
+        ],
+        "2025-03-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1.05E+3"
+          ],
+          "native": [
+            "USD",
+            "1.05E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "1050",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m",
+          "native": "1m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "039",
+      "key": [
+        "cleo",
+        [
+          "USD",
+          "1.05E+3"
+        ],
+        "2025-03-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1.05E+3"
+          ],
+          "native": [
+            "USD",
+            "1.05E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "1050",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m",
+          "native": "1m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "044",
+      "key": [
+        "condo",
+        [
+          "condo",
+          "1"
+        ],
+        "2025-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Unrealized": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Held": {
+          "reference": "1m26d",
+          "native": "1m26d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 26
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "046",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "3E+2"
+        ],
+        "2026-01-03"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "3E+2"
+          ],
+          "native": [
+            "USD",
+            "3E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "300.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m26d",
+          "native": "1m26d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 26
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "047",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "3E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "3E+2"
+          ],
+          "native": [
+            "USD",
+            "3E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "300",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m27d",
+          "native": "1m27d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 27
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "049",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "3.1E+3"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "3.1E+3"
+          ],
+          "native": [
+            "USD",
+            "3.1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "3100.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m27d",
+          "native": "1m27d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 27
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "050",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "2E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2E+2"
+          ],
+          "native": [
+            "USD",
+            "2E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "200",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m27d",
+          "native": "1m27d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 27
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "053",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "3E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "3E+2"
+          ],
+          "native": [
+            "USD",
+            "3E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "300",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m27d",
+          "native": "1m27d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 27
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "055",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "1E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1E+2"
+          ],
+          "native": [
+            "USD",
+            "1E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "100",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "1m27d",
+          "native": "1m27d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 1,
+              "days": 27
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "083",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "3E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "3E+2"
+          ],
+          "native": [
+            "USD",
+            "3E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "300",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "2m30d",
+          "native": "2m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "088",
+      "key": [
+        "ann",
+        [
+          "USD",
+          "2.5E+2"
+        ],
+        "2026-01-02"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "2.5E+2"
+          ],
+          "native": [
+            "USD",
+            "2.5E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "250",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "2m30d",
+          "native": "2m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "100",
+      "key": [
+        "tenant",
+        [
+          "USD",
+          "1E+3"
+        ],
+        "2026-02-17"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1E+3"
+          ],
+          "native": [
+            "USD",
+            "1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "1000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "0"
+          ],
+          "native": [
+            "USD",
+            "0"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "0",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "21d",
+          "native": "21d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 0,
+              "days": 21
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "102",
+      "key": [
+        "savings",
+        [
+          "USD",
+          "1E+2"
+        ],
+        "2026-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1E+2"
+          ],
+          "native": [
+            "USD",
+            "1E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "100.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1E+1"
+          ],
+          "native": [
+            "USD",
+            "1E+1"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "10.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "2m",
+          "native": "2m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "104",
+      "key": [
+        "savings",
+        [
+          "USD",
+          "1E+2"
+        ],
+        "2026-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1E+2"
+          ],
+          "native": [
+            "USD",
+            "1E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "100.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1E+1"
+          ],
+          "native": [
+            "USD",
+            "1E+1"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "10.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "2m",
+          "native": "2m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "106",
+      "key": [
+        "assets/k",
+        [
+          "USD",
+          "9E+3"
+        ],
+        "2025-03-31"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "9E+3"
+          ],
+          "native": [
+            "USD",
+            "9E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "9000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-1E+3"
+          ],
+          "native": [
+            "USD",
+            "-1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-1000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "9m",
+          "native": "9m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 9,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "111",
+      "key": [
+        "assets/k",
+        [
+          "USD",
+          "9E+3"
+        ],
+        "2025-03-31"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "9E+3"
+          ],
+          "native": [
+            "USD",
+            "9E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "9000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-1E+3"
+          ],
+          "native": [
+            "USD",
+            "-1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-1000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "9m",
+          "native": "9m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 9,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "115",
+      "key": [
+        "savings",
+        [
+          "USD",
+          "1E+2"
+        ],
+        "2026-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "1E+2"
+          ],
+          "native": [
+            "USD",
+            "1E+2"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "100.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "1E+1"
+          ],
+          "native": [
+            "USD",
+            "1E+1"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "10.00",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "2m30d",
+          "native": "2m30d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 30
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "116",
+      "key": [
+        "house",
+        [
+          "house",
+          "1"
+        ],
+        "2026-01-01"
+      ],
+      "fields": {
+        "Value": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Unrealized": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        },
+        "Held": {
+          "reference": "2m14d",
+          "native": "2m14d",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 2,
+              "days": 14
+            }
+          }
+        },
+        "Term": {
+          "reference": "short",
+          "native": "short",
+          "equal": true,
+          "raw_native": {
+            "type": "text",
+            "value": "short"
+          }
+        }
+      }
+    },
+    {
+      "case": "126",
+      "key": [
+        "assets/k",
+        [
+          "USD",
+          "9E+3"
+        ],
+        "2025-03-31"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "9E+3"
+          ],
+          "native": [
+            "USD",
+            "9E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "9000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-1E+3"
+          ],
+          "native": [
+            "USD",
+            "-1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-1000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "9m",
+          "native": "9m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 9,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    },
+    {
+      "case": "127",
+      "key": [
+        "assets/k",
+        [
+          "USD",
+          "9E+3"
+        ],
+        "2025-03-31"
+      ],
+      "fields": {
+        "Value": {
+          "reference": [
+            "USD",
+            "9E+3"
+          ],
+          "native": [
+            "USD",
+            "9E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "9000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Unrealized": {
+          "reference": [
+            "USD",
+            "-1E+3"
+          ],
+          "native": [
+            "USD",
+            "-1E+3"
+          ],
+          "equal": true,
+          "raw_native": {
+            "type": "amount",
+            "value": {
+              "value": "-1000",
+              "unit": "USD"
+            }
+          }
+        },
+        "Held": {
+          "reference": "9m",
+          "native": "9m",
+          "equal": true,
+          "raw_native": {
+            "type": "duration",
+            "value": {
+              "months": 9,
+              "days": 0
+            }
+          }
+        },
+        "Term": {
+          "reference": null,
+          "native": null,
+          "equal": true,
+          "raw_native": {
+            "type": "empty"
+          }
+        }
+      }
+    }
+  ]
+}
