@@ -14,6 +14,8 @@ impl Environment for Legacy {
         self.0.borrow_mut().push(format!("lookup {name} {role:?}"));
         Ok(match (name, role) {
             ("selector" | "#purpose", _) => Some(Value::Name(Sym(1))),
+            ("subject", _) => Some(Value::Subject(Sym(1))),
+            ("typed-purpose", _) => Some(Value::Name(Sym((2 << 29) | 1))),
             ("cash", NameRole::Kind) => Some(Value::Name(Sym(0x2000_0003))),
             ("bank", NameRole::Kind) => Some(Value::Name(Sym(0x2000_0004))),
             ("cash" | "bank", _) => Some(Value::Name(Sym(3))),
@@ -43,6 +45,7 @@ impl Environment for Legacy {
             "year" => Some(Value::Name(Sym(2))),
             "cash" => Some(Value::Name(Sym(3))),
             "label" => Some(Value::Name(Sym(5))),
+            "gain" => Some(Value::Name(Sym(4))),
             _ => None,
         }
     }
@@ -81,7 +84,10 @@ impl Environment for Canonical<'_> {
             .0
             .borrow_mut()
             .push(format!("symbol-name {}", symbol.0));
-        (symbol == Sym(1)).then_some(self.first)
+        (symbol == Sym(1)
+            || symbol == Sym(4)
+            || symbol.namespace() == axiom_kernel::Namespace::Purpose)
+            .then_some(self.first)
     }
     fn symbol(&self, text: &str) -> Option<Sym> {
         self.inner.symbol(text)
@@ -164,6 +170,7 @@ fn custom_indexed_and_fixed_builtin_paths_do_not_consult_reverse_names() {
         "total[2026,label]",
         "abs(3)",
         "total(in,year,cash)",
+        "total(subject,year,cash)",
     ] {
         let plain = Legacy::default();
         let wrapped = Legacy::default();
@@ -254,6 +261,58 @@ fn an_external_environment_can_give_a_hash_spelling_a_physical_selector() {
     );
     assert!(matches!(
         Program::compile("total(#purpose,year,cash,1 / 0)")
+            .unwrap()
+            .evaluate(&wrapped),
+        Err(Error::Arithmetic)
+    ));
+}
+
+#[test]
+fn tagged_purposes_win_canonical_keywords_only_inside_the_capability_gate() {
+    for first in ["in", "out", "month", "year", "gain"] {
+        let legacy = Legacy::default();
+        assert_eq!(evaluate("total(typed-purpose,year,cash)", &legacy), 777);
+        assert!(
+            !legacy
+                .0
+                .borrow()
+                .iter()
+                .any(|entry| entry.starts_with("symbol-name"))
+        );
+        legacy.0.borrow_mut().clear();
+        let wrapped = Canonical {
+            inner: &legacy,
+            first,
+        };
+        assert_eq!(evaluate("total(typed-purpose,year,cash)", &wrapped), 777);
+        assert!(
+            legacy
+                .0
+                .borrow()
+                .iter()
+                .any(|entry| entry == "literal total false 2 cash"),
+            "{:?}",
+            legacy.0.borrow()
+        );
+        assert!(
+            !legacy
+                .0
+                .borrow()
+                .iter()
+                .any(|entry| entry == "lookup cash Kind")
+        );
+    }
+}
+#[test]
+fn authored_gain_keeps_union_arity_and_later_errors_before_final_callbacks() {
+    let legacy = Legacy::default();
+    assert_eq!(evaluate("total(gain,year,cash,1)", &legacy), 777);
+    let wrapped = Canonical {
+        inner: &legacy,
+        first: "gain",
+    };
+    assert!(matches!(
+        Program::compile("total(gain,year,cash,1 / 0)")
             .unwrap()
             .evaluate(&wrapped),
         Err(Error::Arithmetic)

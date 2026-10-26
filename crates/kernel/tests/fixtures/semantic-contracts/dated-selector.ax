@@ -1,0 +1,17 @@
+use std
+base USD
+purpose in : income
+purpose other : income
+kind receiver : bank
+  has direction one of in | out
+account checking : receiver
+  direction in
+  law inspect
+    on in
+    let bank = cash
+    let ready = 1 == 1
+    count peak(if ready then total(if date < date(2026,2,1) then self.direction else #in, month, bank) else empty, year) as observed
+entity client
+2026-01-05 checking <- client 1 USD #in
+2026-02-03 checking <- client 4 USD #other
+2026-02-05 checking <- client 2 USD #in

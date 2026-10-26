@@ -3156,9 +3156,9 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
         Ok(self.amount(total, unit))
     }
     fn total(&self, args: &[Value]) -> Result<Value, expr::Error> {
-        let plan = expr::Builtin::Total.plan(args.first().and_then(|value| {
+        let plan = expr::Builtin::Total.evaluated(args.first().and_then(|value| {
             if let Value::Name(name) = value {
-                Some(self.book.text(*name))
+                Some((*name, self.book.text(*name)))
             } else {
                 None
             }
@@ -3248,22 +3248,25 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                     crate::recognition::Recognition::default()
                 }
             });
-        let target = match name {
-            "in" => kind.map_or_else(
+        let target = match expr::Builtin::Total
+            .evaluated(Some((target, name)))
+            .selector()
+        {
+            expr::Selector::In => kind.map_or_else(
                 || purpose::Target::In(self.subject()),
                 |kind| purpose::Target::InKind {
                     owner: self.owner(),
                     kind,
                 },
             ),
-            "out" => kind.map_or_else(
+            expr::Selector::Out => kind.map_or_else(
                 || purpose::Target::Out(self.subject()),
                 |kind| purpose::Target::OutKind {
                     owner: self.owner(),
                     kind,
                 },
             ),
-            "gain" => purpose::Target::Gain,
+            expr::Selector::Gain => purpose::Target::Gain,
             _ => purpose::Target::Purpose {
                 owner: self.owner(),
                 purpose: target,

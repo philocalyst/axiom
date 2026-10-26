@@ -247,12 +247,14 @@ impl Builtin {
 #[derive(Clone, Copy)]
 pub(crate) struct CallPlan {
     builtin: Builtin,
-    overload: Overload,
+    overload: Selector,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Overload {
+pub(crate) enum Selector {
     Ordinary,
-    Physical,
+    In,
+    Out,
+    Gain,
     Window,
     Deferred,
 }
@@ -268,10 +270,10 @@ impl CallPlan {
         let physical = const { PHYSICAL_TOTAL.bounds() }.accepts(count);
         let window = const { WINDOW_TOTAL.bounds() }.accepts(count);
         let accepted = match self.overload {
-            Overload::Ordinary => ordinary,
-            Overload::Physical => physical,
-            Overload::Window => window,
-            Overload::Deferred => {
+            Selector::Ordinary | Selector::Gain => ordinary,
+            Selector::In | Selector::Out => physical,
+            Selector::Window => window,
+            Selector::Deferred => {
                 ordinary || self.builtin == Builtin::Total && (physical || window)
             }
         };
@@ -284,16 +286,16 @@ impl CallPlan {
     /// A source name can evaluate to a direction selector; only evaluated values
     /// establish that the ordinary total overload has at most three operands.
     pub(crate) fn authored(mut self) -> Self {
-        if self.builtin == Builtin::Total && self.overload == Overload::Ordinary {
-            self.overload = Overload::Deferred;
+        if self.builtin == Builtin::Total && self.ordinary() {
+            self.overload = Selector::Deferred;
         }
         self
     }
     pub(crate) fn ordinary(self) -> bool {
-        self.overload == Overload::Ordinary
+        matches!(self.overload, Selector::Ordinary | Selector::Gain)
     }
     pub(crate) fn deferred_selector(self) -> Option<Builtin> {
-        (self.builtin == Builtin::Total && self.overload == Overload::Deferred)
+        (self.builtin == Builtin::Total && self.overload == Selector::Deferred)
             .then_some(self.builtin)
     }
     pub(crate) fn possible_kind(self, index: usize) -> bool {
@@ -304,15 +306,15 @@ impl CallPlan {
     }
     fn signature_index(self) -> usize {
         match self.overload {
-            Overload::Physical => 1,
-            Overload::Window => 2,
+            Selector::In | Selector::Out => 1,
+            Selector::Window => 2,
             _ => 0,
         }
     }
     fn signature(self) -> Signature {
         match self.overload {
-            Overload::Physical => PHYSICAL_TOTAL,
-            Overload::Window => WINDOW_TOTAL,
+            Selector::In | Selector::Out => PHYSICAL_TOTAL,
+            Selector::Window => WINDOW_TOTAL,
             _ => self.builtin.signature(),
         }
     }
@@ -322,15 +324,18 @@ impl CallPlan {
             .iter()
             .position(|p| p.expectation == expected)
     }
+    pub(crate) fn selector(self) -> Selector {
+        self.overload
+    }
     pub(crate) fn shorthand(self) -> bool {
-        self.overload == Overload::Window
+        self.overload == Selector::Window
     }
     pub(crate) fn expectation(self, index: usize) -> Expectation {
         let expected = self
             .signature()
             .parameter(index)
             .map_or(Expectation::Any, |p| p.expectation);
-        if self.overload == Overload::Deferred
+        if self.overload == Selector::Deferred
             && self
                 .builtin
                 .signatures()
@@ -368,16 +373,27 @@ impl CallPlan {
     }
 }
 impl Builtin {
+    pub(crate) fn evaluated(self, first: Option<(crate::Sym, &str)>) -> CallPlan {
+        let mut plan = self.plan(first.map(|(_, text)| text));
+        if self == Self::Total
+            && first.is_some_and(|(name, _)| name.namespace() == crate::Namespace::Purpose)
+        {
+            plan.overload = Selector::Ordinary;
+        }
+        plan
+    }
     pub(crate) fn plan(self, first: Option<&str>) -> CallPlan {
         let overload = if self == Self::Total {
             match first {
-                Some("in" | "out") => Overload::Physical,
-                Some("week" | "month" | "year" | "ever") => Overload::Window,
-                None => Overload::Deferred,
-                _ => Overload::Ordinary,
+                Some("in") => Selector::In,
+                Some("out") => Selector::Out,
+                Some("gain") => Selector::Gain,
+                Some("week" | "month" | "year" | "ever") => Selector::Window,
+                None => Selector::Deferred,
+                _ => Selector::Ordinary,
             }
         } else {
-            Overload::Ordinary
+            Selector::Ordinary
         };
         CallPlan {
             builtin: self,

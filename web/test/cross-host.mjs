@@ -104,6 +104,8 @@ try {
     ['debt-fields', '2026-01-02'],
     ['loan-funding', '2026-01-01'],
     ['semantic-contracts/dynamic-kind-shadow', '2026-01-31'],
+    ['semantic-contracts/tagged-purpose', '2026-01-31'],
+    ['semantic-contracts/dated-selector', '2026-02-28'],
     ['member-projection/member', '2026-01-31'],
     ['member-projection/transitive', '2026-01-31'],
     ['member-projection/dated', '2026-02-28'],

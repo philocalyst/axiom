@@ -1,0 +1,15 @@
+# Total selectors retain identity
+
+An evaluated purpose named `in`, `out`, `month`, `year` or `gain` is a purpose. Its spelling cannot select a physical direction, a window shorthand or realized gains. One constructor now classifies the tagged symbol and its borrowed canonical text. The existing compact call plan carries that classification through argument roles, arity, signature help and the financial target. Implicit purpose focus uses the same constructor.
+
+This removes the second, conflicting string switch in the financial target reader. Known explicit purposes and the fixed bare `gain` literal also use that authority when proving source roles. Dynamic selectors remain conservative: a dated selector can change from a physical direction to a purpose with the same spelling, and historical captures must retain the local values that a later branch can read.
+
+The authored plan remains provisional. Evaluation still admits the exact union of authored overloads before evaluating operands, evaluates the first operand once and preserves later errors before final financial arity checking. Refinement remains behind `Environment::symbol_name`; environments that leave that capability unavailable retain their original callback behavior. No environment API changes here.
+
+Actual before/current/reference controls establish the namespace gap. With an unrelated receipt, `total(#in, month)` changes from 5 USD to the reference's 1 USD. Explicit `#out`, `#month` and `#year` likewise reach the reference's purpose result. An implicit focused `total(month)` changes from 3 USD to 1 USD. Aliases, zero-argument totals and third purpose-policy arguments are rewrite extensions rejected by the audited v5 executable; their controls establish internal consistency, not reference parity.
+
+Capital signs are an independent difference. `#gain` now reaches the ordinary capital-purpose reader, which currently returns +1 USD for the audited receipt, just as a non-keyword capital purpose does. The reference returns −1 USD for both. This change deliberately leaves that sign policy intact; complete raw objects and source pointers preserve the distinction.
+
+The patch adds 28 physical and 28 nonblank shipping lines, with no retained fields. Native assertions retain a 2 B call plan, 24 B source name-use classification and 12 B input binding. The isolated gates passed 297 kernel tests, 30 actual stdio protocol tests, strict Clippy, formatting and a fresh WASM compilation. Root composition separately passed 204 focused kernel tests, all 30 protocol tests, strict workspace/all-target/all-feature Clippy and formatting. Two maintained fixtures extend the next complete native/WASM table matrix; that matrix has not yet run on this source.
+
+The [sealed proof](tagged-selector-proof.tar.gz) contains exact source, the patch, commands, raw before/current/v5 outputs, allocation/layout scope, failed controls, binary pins and cache retirement records. It is 28,251,117 bytes, SHA-256 `afb9022448ae5d29c8dd94fc9bae3faefc47e87bb9efb01b45a8b02d8dd97381`; root independently verified all 1,277 manifest entries. This is scoped evidence, not a new complete product checkpoint.

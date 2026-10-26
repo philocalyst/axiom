@@ -2307,3 +2307,35 @@ fn stdio_builtin_arguments_rank_retained_units_and_kinds_from_the_shared_contrac
         && item["sortText"].as_str().unwrap().starts_with("0:")));
     client.finish();
 }
+
+#[test]
+fn stdio_tagged_purpose_and_fixed_gain_preserve_policy_navigation_and_local_rename() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let text = "use std\nbase USD\npurpose in : income\naccount checking : bank\n  law inspect\n    on in\n    let cash = 9 USD\n    count cash as ordinary\n    count total(#in, month, cash) as purpose-observed\n    count total(gain, month, cash) as gains-observed\nentity client\n2026-01-05 checking <- client 1 USD #in\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    for (id, needle) in [(2, "total(#in, month, ca"), (3, "total(gain, month, ca")] {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":service_position(text,needle)}}));
+        assert!(client.response(id)["result"].is_null());
+    }
+    for (id, needle) in [(4, "total(#in, month, "), (5, "total(gain, month, ")] {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":service_position(text,needle)}}));
+        let help: lsp_types::SignatureHelp =
+            serde_json::from_value(client.response(id)["result"].clone()).unwrap();
+        assert_eq!(help.active_signature, Some(0));
+        assert_eq!(help.active_parameter, Some(2));
+    }
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":service_position(text,"    count ca"),"newName":"ordinary-cash"}}));
+    let response = client.response(6);
+    let edits: Vec<lsp_types::TextEdit> =
+        serde_json::from_value(response["result"]["changes"][&uri].clone()).unwrap();
+    assert_eq!(edits.len(), 2, "{response}");
+    assert!(
+        edits
+            .iter()
+            .all(|edit| [6, 7].contains(&edit.range.start.line))
+    );
+    client.finish();
+}

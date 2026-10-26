@@ -17,7 +17,7 @@ mod number;
 mod semantics;
 pub(crate) use semantics::Fact;
 mod temporal;
-pub(crate) use builtin::{ArgumentLookup, ArgumentRole};
+pub(crate) use builtin::{ArgumentLookup, ArgumentRole, Selector};
 pub use builtin::{Builtin, Cardinality, Expectation, Signature, SignatureParameter};
 pub use number::Scalar;
 pub use temporal::{TemporalFunction, TemporalRead, TemporalWindow};
@@ -712,13 +712,22 @@ impl<'view, 'source> NameUse<'view, 'source> {
             if mode.is_some() || NameRole::Kind.literal(names, self.text()).is_some())
     }
     fn kind_in(self, names: Option<&crate::Names>) -> NameUseKind<'source> {
-        // Only Book-backed source uses can prove this selector ordinary.
-        // Generic environments and keyword-named purposes stay conservative.
+        // Only Book-backed source uses can prove a fixed selector's identity.
         if let NameUseKind::PossibleKind(_, Some(selector)) = self.kind
-            && let Some(purpose) = selector.strip_prefix('#')
             && names.is_some_and(|names| {
-                names.get_in(crate::Namespace::Purpose, purpose).is_some()
-                    && Builtin::Total.plan(Some(purpose)).ordinary()
+                let symbol = selector.strip_prefix('#').map_or_else(
+                    || {
+                        Builtin::Total
+                            .literal_argument(0, selector)
+                            .and_then(|lookup| lookup.get(names, selector))
+                    },
+                    |purpose| names.get_in(crate::Namespace::Purpose, purpose),
+                );
+                symbol.is_some_and(|name| {
+                    Builtin::Total
+                        .evaluated(Some((name, names.text(name))))
+                        .ordinary()
+                })
             })
         {
             return self.ordinary();
@@ -1351,7 +1360,7 @@ impl ProgramView<'_> {
                         && let Value::Name(symbol) = value
                         && let Some(name) = env.symbol_name(symbol)
                     {
-                        plan = Some(builtin.plan(Some(name)));
+                        plan = Some(builtin.evaluated(Some((symbol, name))));
                     }
                     values.push(value);
                 }
@@ -2225,6 +2234,7 @@ mod kind_plan_tests {
         names.intern_in(crate::Namespace::Kind, "bank");
         names.intern_in(crate::Namespace::Purpose, "meals");
         names.intern_in(crate::Namespace::Purpose, "in");
+        names.intern("gain");
         for (source, word, ambiguous, reads) in [
             ("total(selector,year,cash)", "cash", true, false),
             ("total(selector,year,accrual)", "accrual", true, true),
@@ -2232,7 +2242,8 @@ mod kind_plan_tests {
             ("total(selector,year,policy)", "policy", false, true),
             ("total(#meals,year,cash)", "cash", false, false),
             ("total(#unknown,year,cash)", "cash", true, false),
-            ("total(#in,year,bank)", "bank", true, true),
+            ("total(#in,year,bank)", "bank", false, true),
+            ("total(gain,year,cash)", "cash", false, false),
             (
                 "total(#meals,year,if condition then bank else bank)",
                 "bank",
@@ -2270,6 +2281,7 @@ mod kind_plan_tests {
             }
         );
         assert_eq!(size_of::<crate::InputBinding>(), 12);
+        assert_eq!(size_of::<builtin::CallPlan>(), 2);
     }
     #[test]
     fn conditional_kind_arguments_evaluate_each_selected_operand_once() {

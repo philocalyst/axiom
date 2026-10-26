@@ -53,14 +53,16 @@ fn arbitrary_descriptor_order_and_rest_position_keep_exact_public_semantics() {
 fn every_overload_and_deferred_union_matches_the_descriptor_interpreter() {
     for &builtin in Builtin::ALL {
         for overload in [
-            Overload::Ordinary,
-            Overload::Physical,
-            Overload::Window,
-            Overload::Deferred,
+            Selector::Ordinary,
+            Selector::In,
+            Selector::Out,
+            Selector::Gain,
+            Selector::Window,
+            Selector::Deferred,
         ] {
             let plan = CallPlan { builtin, overload };
             for count in (0..=9).chain([usize::MAX]) {
-                let expected = if overload == Overload::Deferred {
+                let expected = if overload == Selector::Deferred {
                     builtin.signatures().any(|s| original_accepts(s, count))
                 } else {
                     original_accepts(plan.signature(), count)
