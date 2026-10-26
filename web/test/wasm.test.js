@@ -4,6 +4,36 @@ import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
 import { dayNumber } from '../src/model.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('keyed parameter tables retain the reference amounts in real WASM', async () => {
+  const ledger = new Ledger('2026-01-31');
+  try {
+    for (const [fixture, expected] of [
+      ['named', '5'],
+      ['two-names', '7'],
+      ['dated-names', '4'],
+      ['dated-before-change', '3'],
+      ['undated-schedule', '50'],
+    ]) {
+      const text = await readFile(
+        new URL(
+          `../../crates/kernel/tests/fixtures/keyed-parameters/${fixture}.ax`,
+          import.meta.url,
+        ),
+        'utf8',
+      );
+      ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text }]));
+      assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+      const table = JSON.parse(ledger.query(JSON.stringify({ view: 'tax' })));
+      assert.deepEqual(
+        table.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
+        [{ value: expected, unit: 'USD' }],
+      );
+    }
+  } finally {
+    ledger.free();
+  }
+});
+
 test('open claims allocate and round each canonical parcel', async () => {
   const ledger = new Ledger('2026-12-31');
   try {
@@ -309,6 +339,116 @@ test('financial preview returns both snapshots without applying a draft', () => 
   assert.deepEqual(JSON.parse(ledger.query('{}')), before);
   assert.deepEqual(JSON.parse(ledger.sources()), [source]);
   ledger.free();
+});
+
+test('one immutable analysis shares all authored drafts across preview and navigation', () => {
+  const ledger = new Ledger('2026-01-31');
+  const declarations =
+    'use std\naccount checking : bank\naccount savings : bank\nopening 2026-01-01\n  checking 100 USD\n';
+  const payment = '2026-01-02 checking -> savings 25 USD ^move\n';
+  const sources = [
+    { path: 'accounts.ax', text: declarations },
+    { path: 'journal.ax', text: payment },
+  ];
+  const revision = ledger.load(JSON.stringify(sources));
+  const drafts = [
+    { path: 'accounts.ax', text: `// 🦀 draft\n${declarations}` },
+    { path: 'journal.ax', text: payment.replace('25 USD', '37 USD') },
+  ];
+  const analysis = ledger.analyze(JSON.stringify(drafts));
+  try {
+    assert.equal(analysis.base_revision(), revision);
+    assert.notEqual(analysis.revision(), revision);
+    const preview = JSON.parse(analysis.preview());
+    assert.equal(preview.revision, analysis.revision());
+    assert.deepEqual(preview.diagnostics, []);
+    const amounts = (table) =>
+      table.cells.filter((cell) => cell.type === 'amount').map((cell) => cell.value.value);
+    assert.deepEqual(amounts(preview.before), ['75', '25']);
+    assert.deepEqual(amounts(preview.balance), ['63', '37']);
+    const documents = JSON.parse(analysis.documents());
+    const [target] = JSON.parse(analysis.definition('journal.ax', payment.indexOf('checking') + 2));
+    assert.equal(documents[target.file].path, 'accounts.ax');
+    assert.equal(
+      Buffer.from(documents[target.file].text)
+        .subarray(target.span.start, target.span.end)
+        .toString(),
+      'account checking : bank\n',
+    );
+    assert.deepEqual(JSON.parse(ledger.sources()), sources);
+    assert.equal(ledger.revision(), revision);
+    ledger.replace('journal.ax', payment.replace('25 USD', '50 USD'));
+    assert.deepEqual(
+      JSON.parse(analysis.preview()),
+      preview,
+      'later session edits cannot change captured inputs',
+    );
+    assert.deepEqual(JSON.parse(analysis.documents()), documents);
+    ledger.set_date('2026-01-01');
+    assert.equal(analysis.at(), '2026-01-31');
+    assert.deepEqual(JSON.parse(analysis.preview()), preview);
+    const earlier = ledger.analyze(JSON.stringify(drafts));
+    try {
+      assert.equal(earlier.at(), '2026-01-01');
+      assert.equal(earlier.revision(), analysis.revision());
+      assert.equal(amounts(JSON.parse(earlier.preview()).balance)[0], '100');
+    } finally {
+      earlier.free();
+    }
+  } finally {
+    analysis.free();
+    ledger.free();
+  }
+});
+
+test('draft analysis uses shared incomplete-call signatures and shipped definitions', () => {
+  const ledger = new Ledger('2026-01-31');
+  const source = { path: 'book.ax', text: 'use std\naccount checking : bank\n' };
+  ledger.load(JSON.stringify([source]));
+  const text = `${source.text}law demo\n  each month\n  count max(1 USD, min(2 USD, `;
+  const analysis = ledger.analyze(JSON.stringify([{ ...source, text }]));
+  try {
+    const help = JSON.parse(analysis.signature_help(source.path, Buffer.byteLength(text)));
+    assert.match(help.signatures[help.active_signature].label, /^min\(/);
+    assert.equal(help.active_parameter, 1);
+    const [target] = JSON.parse(analysis.definition(source.path, text.indexOf('bank') + 1));
+    const document = JSON.parse(analysis.documents())[target.file];
+    assert.equal(document.path, '@systems/std.ax');
+    assert.equal(document.readOnly, true);
+    assert.equal(
+      Buffer.from(document.text).subarray(target.span.start, target.span.end).toString(),
+      'kind bank : deposit\n',
+    );
+  } finally {
+    analysis.free();
+    ledger.free();
+  }
+});
+
+test('analysis validates authored drafts and byte boundaries without changing the session', () => {
+  const ledger = new Ledger('2026-01-31');
+  const source = { path: 'book.ax', text: '// 🦀\nuse std\naccount checking : bank\n' };
+  const revision = ledger.load(JSON.stringify([source]));
+  const analysis = ledger.analyze('[]');
+  try {
+    assert.equal(analysis.revision(), revision);
+    for (const drafts of [
+      [{ path: 'missing.ax', text: '' }],
+      [{ path: '@systems/std.ax', text: '' }],
+      [source, source],
+    ])
+      assert.throws(() => ledger.analyze(JSON.stringify(drafts)));
+    for (const offset of [4, Buffer.byteLength(source.text) + 1]) {
+      assert.throws(() => analysis.definition(source.path, offset));
+      assert.throws(() => analysis.signature_help(source.path, offset));
+    }
+    assert.throws(() => analysis.definition('missing.ax', 0));
+    assert.equal(ledger.revision(), revision);
+    assert.deepEqual(JSON.parse(ledger.sources()), [source]);
+  } finally {
+    analysis.free();
+    ledger.free();
+  }
 });
 
 test('daily observations do not become a calendar spending habit', async () => {

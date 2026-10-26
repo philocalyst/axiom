@@ -1011,21 +1011,63 @@ pub enum DerivedEnd {
     ParentTo,
     Named(Sym),
 }
+/// Whether lookup keys begin with a date/year or directly with exact names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ParameterShape {
+    Dated,
+    Undated,
+}
+impl ParameterShape {
+    pub const fn timed(self) -> bool {
+        matches!(self, Self::Dated)
+    }
+    pub const fn is_time_key(self, index: usize) -> bool {
+        self.timed() && index == 0
+    }
+    /// Separate the temporal argument from the exact name tuple once, using
+    /// the declaration's validated shape. Empty dated calls use their context.
+    pub fn arguments(
+        self,
+        args: &[crate::expr::Value],
+        context: Day,
+    ) -> Result<(Day, &[crate::expr::Value]), crate::expr::Error> {
+        use crate::expr::{Error, Value};
+        if !self.timed() {
+            return Ok((context, args));
+        }
+        let day = match args.first() {
+            Some(Value::Date(day)) => *day,
+            Some(value) => Day::ymd(
+                i32::try_from(value.integer()?).map_err(|_| Error::Arithmetic)?,
+                1,
+                1,
+            )
+            .ok_or(Error::Arithmetic)?,
+            None => context,
+        };
+        Ok((day, args.get(1..).unwrap_or_default()))
+    }
+}
+pub type ParameterVersions = Vec<(Option<Day>, u32)>;
 #[derive(Clone, Debug)]
 pub struct Parameter {
     pub name: Sym,
     pub dimension: Option<crate::dimension::Dim<Sym>>,
     pub rows: Vec<ParameterValue>,
+    pub shape: ParameterShape,
     /// Exact name keys select a day-sorted version run. Equal days retain
     /// source order, so a later restatement replaces the earlier value.
-    pub variants: BTreeMap<Box<[Sym]>, Vec<(Day, u32)>>,
+    pub variants: BTreeMap<Box<[Sym]>, ParameterVersions>,
     pub location: Location,
 }
 impl Parameter {
+    pub fn changes(&self) -> impl Iterator<Item = Day> + '_ {
+        self.variants.values().flatten().filter_map(|entry| entry.0)
+    }
     pub fn row_at(&self, day: Day, keys: &[Sym]) -> Option<(u32, &ParameterValue)> {
         let versions = self.variants.get(keys)?;
         let selected = versions
-            .partition_point(|version| version.0 <= day)
+            .partition_point(|version| version.0.is_none_or(|since| since <= day))
             .checked_sub(1)?;
         let row = versions[selected].1;
         Some((row, &self.rows[row as usize]))
@@ -1588,9 +1630,19 @@ impl Book {
         self.find_parameter(scope, name)?
             .ok_or_else(|| crate::expr::Error::Unknown(name.into()))
     }
-    /// A literal key belongs to the table selected in the caller's source scope.
-    pub(crate) fn parameter_word(&self, scope: Sym, callee: &str, word: &str) -> Option<Sym> {
+    /// A literal key belongs to the scope-selected table. A call position
+    /// additionally excludes the temporal slot; bare value admission has none.
+    pub(crate) fn parameter_word(
+        &self,
+        scope: Sym,
+        callee: &str,
+        index: Option<usize>,
+        word: &str,
+    ) -> Option<Sym> {
         let parameter = self.find_parameter(scope, callee).ok()??;
+        if index.is_some_and(|index| parameter.shape.is_time_key(index)) {
+            return None;
+        }
         let word = self.names.get_in(Namespace::Value, word)?;
         parameter
             .variants

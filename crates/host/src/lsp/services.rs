@@ -1,13 +1,41 @@
-//! Read-only editor structure over the source's cached lossless index.
+//! Host formatting for portable editor projections and structural selection.
 use super::{byte_to_position, line_break, span_range};
-use axiom_kernel::{
-    Book,
-    dimension::{Dim, Period},
-    expr::Builtin,
-};
-use axiom_syntax::{Document, Kind, Span};
+pub(super) use axiom_kernel::editor::{argument_expectation, builtin_at};
+use axiom_kernel::{Book, Location, editor};
+use axiom_syntax::{Document, Span};
 use lsp_types as lsp;
 use ropey::Rope;
+
+pub(super) fn signature(book: &Book, at: Location) -> Option<lsp::SignatureHelp> {
+    let help = editor::signature_help(book, at)?;
+    Some(lsp::SignatureHelp {
+        signatures: help
+            .signatures
+            .into_iter()
+            .map(|signature| lsp::SignatureInformation {
+                label: signature.label.into_owned(),
+                documentation: Some(lsp::Documentation::String(
+                    signature.documentation.into_owned(),
+                )),
+                parameters: Some(
+                    signature
+                        .parameters
+                        .into_iter()
+                        .map(|parameter| lsp::ParameterInformation {
+                            label: lsp::ParameterLabel::Simple(parameter.label.into_owned()),
+                            documentation: parameter
+                                .documentation
+                                .map(|text| lsp::Documentation::String(text.into_owned())),
+                        })
+                        .collect(),
+                ),
+                active_parameter: signature.active_parameter.map(|index| index as u32),
+            })
+            .collect(),
+        active_signature: Some(help.active_signature as u32),
+        active_parameter: help.active_parameter.map(|index| index as u32),
+    })
+}
 
 fn row_at(doc: &Document<'_>, at: usize) -> Option<usize> {
     doc.nodes
@@ -23,206 +51,6 @@ fn row_at(doc: &Document<'_>, at: usize) -> Option<usize> {
                         .is_some_and(line_break)
         })
 }
-pub(super) fn builtin_at(doc: &Document<'_>, span: Span) -> Option<Builtin> {
-    let node = row_at(doc, span.start as usize)?;
-    let words = doc.words(node);
-    let index = words.iter().position(|token| token.span == span)?;
-    (words.get(index + 1)?.text == "(")
-        .then(|| Builtin::lookup(doc.text(span)))
-        .flatten()
-}
-struct Call<'a> {
-    delimiter: &'a str,
-    name: Option<axiom_syntax::Token<'a>>,
-    argument: usize,
-    first: Option<&'a str>,
-}
-fn call_at<'s>(doc: &Document<'s>, at: usize) -> Option<Call<'s>> {
-    let node = row_at(doc, at)?;
-    let words = doc.words(node);
-    let mut calls = Vec::<Call<'_>>::new();
-    let mut previous = None::<axiom_syntax::Token<'_>>;
-    for token in words
-        .iter()
-        .take_while(|token| (token.span.start as usize) < at)
-    {
-        match token.text {
-            "(" | "[" => {
-                let name = previous.filter(|token| {
-                    token.kind == Kind::Word
-                        && ![
-                            "of", "and", "or", "not", "if", "then", "else", "up", "to", "is",
-                        ]
-                        .contains(&token.text)
-                });
-                calls.push(Call {
-                    delimiter: token.text,
-                    name,
-                    argument: 0,
-                    first: None,
-                });
-            }
-            ")" | "]" => {
-                let open = if token.text == ")" { "(" } else { "[" };
-                if calls.pop().is_none_or(|call| call.delimiter != open) {
-                    calls.clear();
-                }
-            }
-            "," => {
-                if let Some(call) = calls.last_mut() {
-                    call.argument += 1;
-                }
-            }
-            _ => {
-                if let Some(call) = calls.last_mut()
-                    && call.argument == 0
-                    && call.first.is_none()
-                {
-                    call.first = Some(token.text);
-                }
-            }
-        }
-        previous = Some(token);
-    }
-    if previous.is_some_and(|token| {
-        token.span.end as usize <= at
-            && doc.source[token.span.end as usize..at]
-                .trim_start()
-                .starts_with("//")
-    }) {
-        return None;
-    }
-    calls.into_iter().rev().find(|call| call.name.is_some())
-}
-impl Call<'_> {
-    fn builtin(&self) -> Option<Builtin> {
-        (self.delimiter == "(")
-            .then(|| Builtin::lookup(self.name?.text))
-            .flatten()
-    }
-}
-pub(super) fn argument_expectation(
-    doc: &Document<'_>,
-    at: usize,
-) -> Option<axiom_kernel::expr::Expectation> {
-    let call = call_at(doc, at)?;
-    Some(call.builtin()?.expectation(call.first, call.argument))
-}
-pub(super) fn signature(
-    book: &Book,
-    file: u32,
-    doc: &Document<'_>,
-    at: usize,
-) -> Option<lsp::SignatureHelp> {
-    let call = call_at(doc, at)?;
-    let Some(builtin) = call.builtin() else {
-        return parameter_signature(book, file, &call);
-    };
-    let signatures: Vec<_> = builtin
-        .signatures()
-        .map(|info| lsp::SignatureInformation {
-            label: info.label.into(),
-            documentation: Some(lsp::Documentation::String(info.documentation.into())),
-            parameters: Some(
-                info.parameters
-                    .iter()
-                    .map(|parameter| lsp::ParameterInformation {
-                        label: lsp::ParameterLabel::Simple(parameter.name.into()),
-                        documentation: None,
-                    })
-                    .collect(),
-            ),
-            active_parameter: info
-                .active_parameter(call.argument)
-                .map(|index| index as u32),
-        })
-        .collect();
-    let active = builtin.signature_index(call.first);
-    let parameter = signatures[active].active_parameter;
-    Some(lsp::SignatureHelp {
-        signatures,
-        active_signature: Some(active as u32),
-        active_parameter: parameter,
-    })
-}
-fn parameter_signature(book: &Book, file: u32, call: &Call<'_>) -> Option<lsp::SignatureHelp> {
-    let token = call.name?;
-    let name = token.text;
-    let parameter = book.parameter_at(axiom_kernel::Location {
-        file,
-        span: token.span,
-    })?;
-    let unit = match parameter.dimension {
-        Some(Dim::Number) => "number".into(),
-        Some(Dim::Of(unit)) => book.text(unit).to_owned(),
-        Some(Dim::Per(unit, per)) => format!("{}/{}", book.text(unit), book.text(per)),
-        Some(Dim::Rate(unit, period)) => format!(
-            "{}/{}",
-            book.text(unit),
-            if period == Period::Month {
-                "month"
-            } else {
-                "year"
-            }
-        ),
-        Some(Dim::Any) => "amount".into(),
-        None => "table value".into(),
-    };
-    let arities: std::collections::BTreeSet<_> =
-        parameter.variants.keys().map(|keys| keys.len()).collect();
-    let mut signatures = Vec::with_capacity(arities.len());
-    for arity in arities {
-        let mut labels = vec!["year = year".to_owned()];
-        labels.extend((1..=arity).map(|key| format!("key{key}")));
-        let closing = if call.delimiter == "[" { "]" } else { ")" };
-        let label = format!(
-            "{name}{}{joined}{closing} -> {unit}",
-            call.delimiter,
-            joined = labels.join(", ")
-        );
-        let mut parameters = Vec::with_capacity(arity + 1);
-        for (index, label) in labels.into_iter().enumerate() {
-            let detail = if index == 0 {
-                "Exact year; with no arguments, uses the law's recognition year.".to_owned()
-            } else {
-                let values: std::collections::BTreeSet<_> = parameter
-                    .variants
-                    .keys()
-                    .filter(|keys| keys.len() == arity)
-                    .map(|keys| book.text(keys[index - 1]))
-                    .collect();
-                format!(
-                    "Named key. Known values: {}",
-                    values.into_iter().collect::<Vec<_>>().join(", ")
-                )
-            };
-            parameters.push(lsp::ParameterInformation {
-                label: lsp::ParameterLabel::Simple(label),
-                documentation: Some(lsp::Documentation::String(detail)),
-            });
-        }
-        signatures.push(lsp::SignatureInformation {
-            label,
-            documentation: Some(lsp::Documentation::String(format!(
-                "Dated parameter {}. Selects the latest row at or before the year; named keys match exactly.",
-                book.text(parameter.name)
-            ))),
-            parameters: Some(parameters),
-            active_parameter: (call.argument <= arity).then_some(call.argument as u32),
-        });
-    }
-    let active = signatures
-        .iter()
-        .position(|signature| signature.active_parameter.is_some())
-        .unwrap_or(0);
-    let argument = signatures.get(active)?.active_parameter;
-    Some(lsp::SignatureHelp {
-        signatures,
-        active_signature: Some(active as u32),
-        active_parameter: argument,
-    })
-}
-
 fn subtree(doc: &Document<'_>, node: usize) -> Span {
     let first = &doc.nodes[node];
     let last = &doc.nodes[first.subtree_end() - 1];

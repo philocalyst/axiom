@@ -351,6 +351,7 @@ dialog p {
   top: 0;
 }
 .editor-tools {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
   margin: 15px 0;
@@ -491,4 +492,25 @@ textarea {
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+#signature section {
+  padding: 8px 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+#signature .active-signature {
+  color: inherit;
+}
+#signature p {
+  margin: 4px 0;
+}
+#definition-targets {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+#definition-targets button {
+  text-align: left;
+  overflow-wrap: anywhere;
 }

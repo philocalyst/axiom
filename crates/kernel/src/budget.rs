@@ -109,8 +109,10 @@ impl Plan {
                 } => true,
                 NameUseKind::Value {
                     role: NameRole::Expression | NameRole::Kind,
-                    key,
-                } => {
+                    ..
+                }
+                | NameUseKind::FirstParameterKey(_) => {
+                    let (_, key) = usage.value_kind(Some(&book.names)).unwrap();
                     !usage.reads_value(&book.names)
                         || self.name(book, scope, text, key, control, active)
                 }
@@ -128,14 +130,12 @@ impl Plan {
         book: &Book,
         scope: Sym,
         text: &str,
-        key: Option<&str>,
+        key: Option<(&str, usize)>,
         control: &impl Control,
         active: &mut std::collections::BTreeSet<ExprId>,
     ) -> bool {
         use crate::expr::ContextName;
-        if text.starts_with('#')
-            || key.is_some_and(|callee| book.parameter_word(scope, callee, text).is_some())
-        {
+        if text.starts_with('#') {
             return true;
         }
         if let Some(name) = ContextName::lookup(text) {
@@ -164,7 +164,10 @@ impl Plan {
             Err(_) => return false,
             Ok(None) => {}
         }
-        matches!(text, "true" | "false" | "empty")
+        key.is_some_and(|(callee, index)| {
+            book.parameter_word(scope, callee, Some(index), text)
+                .is_some()
+        }) || matches!(text, "true" | "false" | "empty")
             || book.constant_name(text, None).ok().flatten().is_some()
     }
     fn parameter(

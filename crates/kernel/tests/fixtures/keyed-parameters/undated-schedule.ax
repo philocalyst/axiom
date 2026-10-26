@@ -1,0 +1,10 @@
+use std
+base USD
+entity client
+param fee
+  retail 0 USD 10% | 100 USD 20%
+account checking : bank
+  law inspect
+    on in
+    count progressive(fee["retail"], 300 USD) as fees
+2026-01-02 client -> checking 10 USD

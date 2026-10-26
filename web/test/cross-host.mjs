@@ -142,6 +142,11 @@ try {
     ['amount-normalization', '2026-01-04'],
     ['amount-normalization', '2026-01-16'],
     ['unit-selection/unit-lifo', '2026-01-31'],
+    ['keyed-parameters/named', '2026-01-31'],
+    ['keyed-parameters/two-names', '2026-01-31'],
+    ['keyed-parameters/dated-names', '2026-01-31'],
+    ['keyed-parameters/dated-before-change', '2026-01-31'],
+    ['keyed-parameters/undated-schedule', '2026-01-31'],
     ['lots/valuation', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
@@ -252,6 +257,7 @@ try {
     ['calendar-coarse', '2026-01-01', '2026-04-30'],
     ['amount-normalization', '2026-01-04', '2026-03-31'],
     ['unit-selection/unit-lifo', '2026-01-02', '2026-02-28'],
+    ['keyed-parameters/undated-schedule', '2026-01-02', '2026-03-31'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;

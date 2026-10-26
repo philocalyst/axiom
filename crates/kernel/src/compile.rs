@@ -4125,7 +4125,8 @@ impl<'a, C: Control> Compiler<'a, C> {
             ..Default::default()
         };
         let mut rows = Vec::new();
-        let mut variants = BTreeMap::<Box<[Sym]>, Vec<(Day, u32)>>::new();
+        let mut variants = BTreeMap::<Box<[Sym]>, ParameterVersions>::new();
+        let mut shape = None;
         for child in doc.children(node) {
             if self.control.cancelled() {
                 return;
@@ -4147,6 +4148,14 @@ impl<'a, C: Control> Compiler<'a, C> {
                 continue;
             }
             let split = parameter_value_start(w);
+            if split == 0 {
+                self.error(
+                    Code::Syntax,
+                    row_location,
+                    "a parameter row needs a key before its value",
+                );
+                continue;
+            }
             let day = w.at(0).text.parse::<Day>().ok().or_else(|| {
                 w.at(0)
                     .text
@@ -4154,17 +4163,34 @@ impl<'a, C: Control> Compiler<'a, C> {
                     .ok()
                     .and_then(|year| Day::ymd(year, 1, 1))
             });
-            let Some(day) = day else {
+            let row_shape = if day.is_some() {
+                ParameterShape::Dated
+            } else if w.at(0).kind == Kind::Word && decimal(w.at(0).text).is_err() {
+                ParameterShape::Undated
+            } else {
                 self.error(
                     Code::Syntax,
                     row_location,
-                    "a parameter row begins with a valid year or date",
+                    "a parameter row begins with a year, date or name",
                 );
                 continue;
             };
+            if shape.is_some_and(|shape| shape != row_shape) {
+                self.error(
+                    Code::WrongKind,
+                    row_location,
+                    "parameter rows must agree on whether their first key is a date",
+                );
+                continue;
+            }
             if let Some(value) = self.parameter_value(w.slice(split..), row_location, dimension) {
-                let keys: SmallVec<[Sym; 2]> =
-                    w.slice(1..split).iter().map(|t| self.sym(t.text)).collect();
+                shape = Some(row_shape);
+                let first_name = usize::from(row_shape.timed());
+                let keys: SmallVec<[Sym; 2]> = w
+                    .slice(first_name..split)
+                    .iter()
+                    .map(|t| self.sym(t.text))
+                    .collect();
                 let version = (day, rows.len() as u32);
                 if let Some(versions) = variants.get_mut(keys.as_slice()) {
                     versions.push(version);
@@ -4183,6 +4209,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 name,
                 dimension,
                 rows,
+                shape: shape.unwrap_or(ParameterShape::Dated),
                 variants,
                 location,
             },
@@ -5532,6 +5559,11 @@ fn deadline(text: &str, from: Day) -> Option<Day> {
 }
 
 pub(crate) fn parameter_value_start(words: Tokens<'_, '_>) -> usize {
+    // An amount at the start is a value with no preceding key, not a year
+    // followed by a commodity expression.
+    if words.get(1).is_some_and(|word| is_unit(word.text)) && decimal(words.at(0).text).is_ok() {
+        return 0;
+    }
     let mut split = 1;
     while split + 1 < words.len()
         && words.at(split).kind == Kind::Word

@@ -550,7 +550,9 @@ impl Resolver<'_> {
                     }
                     (ReferenceTarget::Literal, at)
                 }
-                NameUseKind::Value { .. } => self.value(refs, use_, at, context),
+                NameUseKind::Value { .. } | NameUseKind::FirstParameterKey(_) => {
+                    self.value(refs, use_, at, context)
+                }
                 NameUseKind::PossibleKind(..) => unreachable!("uncertain uses were normalized"),
             };
             if matches!(
@@ -748,9 +750,9 @@ impl Resolver<'_> {
         let counters = self.counters;
         let raw = usage.text();
         let (text, whole, leaf) = selected(raw, at);
-        let NameUseKind::Value { role, key } = usage.kind else {
-            unreachable!()
-        };
+        let (role, key) = usage
+            .value_kind(Some(&book.names))
+            .expect("ordinary value use");
         use ReferenceTarget::*;
         let known = book.names.get_in(Namespace::Value, text);
         let late = || (LateBound(known.unwrap_or(Sym(0))), leaf);
@@ -816,7 +818,10 @@ impl Resolver<'_> {
             return (Literal, at);
         }
         let word = raw == text
-            && key.is_some_and(|callee| book.parameter_word(scope, callee, text).is_some());
+            && key.is_some_and(|(callee, index)| {
+                book.parameter_word(scope, callee, Some(index), text)
+                    .is_some()
+            });
         if word {
             return (Literal, leaf);
         }

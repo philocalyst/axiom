@@ -322,8 +322,7 @@ impl Dependencies<'_> {
                     if !self.dynamic
                         && let Ok(Some(parameter)) = self.book.find_parameter(self.scope, text)
                     {
-                        self.dates
-                            .extend(parameter.variants.values().flatten().map(|entry| entry.0));
+                        self.dates.extend(parameter.changes());
                     }
                 }
                 _ if use_.reads_value(&self.book.names) => {

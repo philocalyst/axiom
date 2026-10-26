@@ -7,6 +7,7 @@ pub mod budget;
 pub mod compile;
 pub mod depreciation;
 pub mod dimension;
+pub mod editor;
 pub mod expr;
 pub mod flow;
 pub mod forecast;

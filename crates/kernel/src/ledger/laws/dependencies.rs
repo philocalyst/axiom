@@ -155,7 +155,7 @@ impl Graph<'_, '_> {
     fn name(
         &mut self,
         text: &str,
-        key: Option<&str>,
+        key: Option<(&str, usize)>,
         visible: usize,
         receiver: Sym,
     ) -> Option<smallvec::SmallVec<[Value; 2]>> {
@@ -165,12 +165,6 @@ impl Graph<'_, '_> {
                 book.names
                     .get_in(Namespace::Purpose, text.trim_start_matches('#'))?
             )]);
-        }
-        if key.is_some_and(|callee| {
-            book.parameter_word(self.context.scope(), callee, text)
-                .is_some()
-        }) {
-            return Some(Default::default());
         }
         let (head, fields) = text
             .split_once('.')
@@ -241,7 +235,10 @@ impl Graph<'_, '_> {
                 // an operand belonging to one source occasion.
                 if !book.steps.iter().any(
                     |step| matches!(step.kind,Instruction::Count{name,..} if book.text(name)==head),
-                ) {
+                ) && !key.is_some_and(|(callee, index)| {
+                    book.parameter_word(self.context.scope(), callee, Some(index), text)
+                        .is_some()
+                }) {
                     return None;
                 }
             }

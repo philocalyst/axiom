@@ -1060,9 +1060,10 @@ impl Server {
                     .context("invalid UTF-16 position")?;
                 return Ok(serde_json::to_value(services::signature(
                     book,
-                    file as u32,
-                    &doc,
-                    at,
+                    Location {
+                        file: file as u32,
+                        span: Span::new(at, at),
+                    },
                 ))?);
             }
             "textDocument/selectionRange" => {
@@ -1208,27 +1209,27 @@ impl Server {
                 }))
             }
             "textDocument/definition" => {
-                at.context("definition needs position")?;
-                let mut motions: Vec<_> = name
-                    .into_iter()
-                    .flat_map(|name| book.code_events(name))
-                    .map(|event| event.location)
-                    .collect();
-                motions.sort_unstable_by_key(|location| {
-                    (location.file, location.span.start, location.span.end)
-                });
-                motions.dedup();
-                if !motions.is_empty() {
-                    return Ok(json!(
-                        motions
-                            .into_iter()
-                            .map(|location| self.location(snapshot, location))
-                            .collect::<Vec<_>>()
-                    ));
-                }
-                Ok(binding
-                    .and_then(|binding| book.binding_declaration(binding))
-                    .map_or(Value::Null, |at| self.location(snapshot, at)))
+                let offset = at.context("definition needs position")?;
+                Ok(
+                    match axiom_kernel::editor::definition(
+                        book,
+                        Location {
+                            file: file as u32,
+                            span: Span::new(offset, offset),
+                        },
+                    ) {
+                        Some(axiom_kernel::editor::Definition::CodeEvents(locations)) => json!(
+                            locations
+                                .into_iter()
+                                .map(|location| self.location(snapshot, location))
+                                .collect::<Vec<_>>()
+                        ),
+                        Some(axiom_kernel::editor::Definition::Declaration(location)) => {
+                            self.location(snapshot, location)
+                        }
+                        None => Value::Null,
+                    },
+                )
             }
             "textDocument/references" => {
                 let params: lsp::ReferenceParams = serde_json::from_value(r.params.clone())?;

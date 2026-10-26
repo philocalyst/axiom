@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, preview } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { checkStatementImport } from './browser-import.mjs';
+import { checkEditor, installEditorProbe } from './browser-editor.mjs';
 let app;
 let address = process.env.AXIOM_TEST_URL;
 if (!address) {
@@ -20,9 +21,12 @@ try {
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await installEditorProbe(page);
   await page.goto(address);
   await page.locator('#notice').filter({ hasText: 'Example book' }).waitFor({ timeout: 30000 });
   assert.deepEqual(await page.locator('#results tbody tr td:first-child').allTextContents(), [
@@ -89,10 +93,11 @@ try {
   assert.ok((await page.locator('#results tbody tr').count()) > 0);
   assert.equal(await page.locator('#views button.active').textContent(), 'Horizon');
   await checkStatementImport(page);
+  await checkEditor(page);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/tmp/axiom-web.png', fullPage: true });
   console.log(
-    'Browser smoke passed: WASM worker, draft formatting and editing, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.',
+    'Browser smoke passed: WASM worker, draft formatting, multi-document analysis/navigation/signatures, stale response guards, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.',
   );
 } finally {
   await browser?.close();

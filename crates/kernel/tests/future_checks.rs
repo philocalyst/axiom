@@ -635,3 +635,24 @@ fn canonical_capture_ids_resume_nonzero_rule_ranges_with_ordered_guards_and_rela
         Some(Money::from(7))
     );
 }
+
+#[test]
+fn a_local_shadowing_a_table_key_remains_a_captured_check_dependency() {
+    for (rows, call) in [
+        ("  retail 100 USD\n  wholesale 200 USD\n", "ceiling[retail]"),
+        (
+            "  2026 retail 100 USD\n  2026 wholesale 200 USD\n",
+            "ceiling[year, retail]",
+        ),
+    ] {
+        let source = format!(
+            "base USD\nparam ceiling USD\n{rows}account checking\nentity insurer\npurpose future-premium : spending\n  law cap\n    on flow\n    let retail = if value(amount, USD) > 100 USD then \"retail\" else \"wholesale\"\n    warn value(total(month), USD) <= {call}\nopening 2026-01-01\n  checking 1000 USD\n2026-01-05 checking -> insurer 1 USD #future-premium for 2026-02\n2026-01-06 checking -> insurer 180 USD #future-premium for 2026-02\n"
+        );
+        let s = Snapshot::new(
+            vec![Source::new("keys.ax", source)],
+            "2026-02-02".parse().unwrap(),
+        );
+        clean(&s);
+        assert_eq!(warnings(&s), 1, "{call}");
+    }
+}

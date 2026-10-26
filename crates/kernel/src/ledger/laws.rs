@@ -2590,6 +2590,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                                     self.book.parameter_word(
                                         self.scope(),
                                         self.book.text(parameter),
+                                        None,
                                         word,
                                     )
                                 })
@@ -3071,13 +3072,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
         }))
     }
     fn parameter_change(parameter: &Parameter, after: Day) -> Option<Day> {
-        parameter
-            .variants
-            .values()
-            .flatten()
-            .map(|entry| entry.0)
-            .filter(|day| *day > after)
-            .min()
+        parameter.changes().filter(|day| *day > after).min()
     }
     fn parameter(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         let parameter = self.book.parameter_in(self.scope(), name)?;
@@ -3091,21 +3086,16 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
     ) -> Result<Value, expr::Error> {
         self.observe_cut(Self::parameter_change(p, self.day()));
         let sym = p.name;
-        let day = match args.first() {
-            Some(Value::Date(day)) => *day,
-            Some(value) => Day::ymd(
-                i32::try_from(value.integer()?).map_err(|_| expr::Error::Arithmetic)?,
-                1,
-                1,
-            )
-            .ok_or(expr::Error::Arithmetic)?,
-            None => self.covers().map_or(self.day(), |window| window.0),
-        };
-        let keys: SmallVec<[Sym; 2]> = args
+        let (day, names) = p
+            .shape
+            .arguments(args, self.covers().map_or(self.day(), |window| window.0))?;
+        let keys: SmallVec<[Sym; 2]> = names
             .iter()
-            .skip(1)
             .map(|value| match value {
-                Value::Name(name) | Value::Subject(name) | Value::Unit(name, _) => Ok(*name),
+                Value::Name(name)
+                | Value::Text(name)
+                | Value::Subject(name)
+                | Value::Unit(name, _) => Ok(*name),
                 _ => Err(expr::Error::Type("parameter keys must be names")),
             })
             .collect::<Result<_, _>>()?;
@@ -3525,10 +3515,10 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
         {
             return Some(Value::Name(value));
         }
-        if index > 0 && builtin.is_none() {
+        if builtin.is_none() {
             return self
                 .book
-                .parameter_word(self.scope(), callee.name, name)
+                .parameter_word(self.scope(), callee.name, Some(index), name)
                 .map(Value::Name);
         }
         None

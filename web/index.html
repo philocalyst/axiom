@@ -87,10 +87,13 @@
         <div class="editor-tools">
           <select id="source-file" aria-label="Source file"></select
           ><button id="undo">Undo</button><button id="redo">Redo</button
-          ><button id="format-source">Format draft</button><button id="apply">Apply edit</button>
+          ><button id="definition" title="Go to definition (F12)">Definition</button>
+          <button id="format-source">Format draft</button><button id="apply">Apply edit</button>
         </div>
         <textarea id="source" spellcheck="false" aria-label="Axiom source"></textarea>
-        <div id="preview"></div>
+        <div id="signature" aria-label="Signature help" aria-live="polite"></div>
+        <div id="definition-targets" aria-label="Definition targets" aria-live="polite"></div>
+        <div id="preview" aria-live="polite"></div>
         <div id="consequences" hidden>
           <section aria-label="Current balances">
             <h3>Current balances</h3>

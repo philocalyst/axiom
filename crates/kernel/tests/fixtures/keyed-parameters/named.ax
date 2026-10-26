@@ -1,0 +1,11 @@
+use std
+base USD
+entity client
+param fee USD
+  retail 5 USD
+  wholesale 2 USD
+account checking : bank
+  law fee-table
+    on in
+    count fee["retail"] as fees
+2026-01-02 client -> checking 10 USD

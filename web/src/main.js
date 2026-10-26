@@ -12,12 +12,12 @@ import {
   escapeHtml as esc,
 } from './model.js';
 import * as repository from './git.js';
+import { createEditor } from './editor.js';
 const $ = (selector) => document.querySelector(selector);
 let worker,
   sequence = 0,
   pending = new Map(),
   sources = [],
-  documents = [],
   directory = null,
   gitMode = false,
   view = 'available',
@@ -46,17 +46,37 @@ function startWorker() {
   };
 }
 function call(method, ...args) {
+  return send({ method, args });
+}
+function callAnalysis(capture, method, ...args) {
+  return send({ capture, method, args });
+}
+function send(request) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
     pending.set(id, { resolve, reject });
-    worker.postMessage({ id, method, args });
+    worker.postMessage({ id, ...request });
   });
 }
 function notice(text, error = false) {
   $('#notice').textContent = text;
   $('#notice').classList.toggle('error', error);
 }
+const editor = createEditor({
+  call,
+  analyzeCall: callAnalysis,
+  revision: () => revision,
+  date: () => $('#today').value,
+  changed: async (message) => {
+    revision = await call('revision');
+    sources = JSON.parse(await call('sources'));
+    await refresh();
+    if (message) notice(message);
+  },
+  tableMarkup,
+});
 async function load(next) {
+  editor.reset();
   sources = next;
   revision = await call('initialize', $('#today').value, sources);
   $('#identity').textContent =
@@ -73,6 +93,7 @@ function updateNavigation() {
     .forEach((button) => button.classList.toggle('active', button.dataset.view === view));
 }
 async function refresh() {
+  await editor.refresh();
   lensGeneration++;
   $('#lens').close();
   const generation = ++refreshGeneration;
@@ -204,31 +225,6 @@ function draw(table) {
     .join(' ');
   $('#chart').innerHTML =
     `<svg viewBox="0 0 1000 160" role="img" aria-label="Net worth over the selected span"><line x1="0" y1="150" x2="1000" y2="150"/><polyline points="${points}"/></svg><div class="chart-label"><span>NET WORTH</span><strong>${esc(values.at(-1).toLocaleString(undefined, { maximumFractionDigits: 2 }))}</strong><span>${esc(tableRows(table).at(-1)?.cells[2]?.value?.unit || '')}</span></div>`;
-}
-async function openEditor(file = 0, start = 0) {
-  documents = JSON.parse(await call('documents'));
-  $('#source-file').innerHTML = documents
-    .map(
-      (s, i) => `<option value="${i}">${esc(s.path)}${s.readOnly ? ' (read-only)' : ''}</option>`,
-    )
-    .join('');
-  $('#source-file').value = String(file);
-  selectDocument();
-  if (!$('#editor').open) $('#editor').showModal();
-  const bytePrefix = new TextEncoder().encode($('#source').value).slice(0, start);
-  const caret = new TextDecoder().decode(bytePrefix).length;
-  $('#source').setSelectionRange(caret, caret);
-  $('#source').focus();
-}
-function selectDocument() {
-  clearTimeout(editTimer);
-  const source = documents[Number($('#source-file').value)];
-  $('#source').value = source?.text || '';
-  $('#source').readOnly = Boolean(source?.readOnly);
-  $('#apply').disabled = !source || source.readOnly;
-  $('#format-source').disabled = !source || source.readOnly;
-  $('#preview').textContent = source?.readOnly ? 'Shipped system module · read-only' : '';
-  $('#consequences').hidden = true;
 }
 async function save() {
   sources = JSON.parse(await call('sources'));
@@ -468,76 +464,7 @@ $('#bank-apply').onclick = action(async () => {
 });
 $('#save').onclick = action(save);
 $('#theme').onclick = () => document.documentElement.classList.toggle('dark');
-$('#edit-open').onclick = action(() => openEditor());
-$('#source-file').onchange = selectDocument;
-$('#source').oninput = () => {
-  clearTimeout(editTimer);
-  $('#consequences').hidden = true;
-  const source = documents[Number($('#source-file').value)];
-  if (!source || source.readOnly) return;
-  const text = $('#source').value;
-  $('#preview').textContent = 'Checking draft…';
-  editTimer = setTimeout(
-    action(async () => {
-      const result = JSON.parse(await call('preview', source.path, text));
-      if (
-        source !== documents[Number($('#source-file').value)] ||
-        text !== $('#source').value ||
-        result.base_revision !== revision
-      )
-        return;
-      $('#preview').textContent =
-        result.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n') ||
-        'This draft has no diagnostics.';
-      $('#current-balance').innerHTML = tableMarkup(result.before, false);
-      $('#draft-balance').innerHTML = tableMarkup(result.balance, false);
-      $('#draft-balance-title').textContent = result.diagnostics.some(
-        (diagnostic) => diagnostic.severity === 'error',
-      )
-        ? 'Draft balances · contains errors'
-        : 'Draft balances';
-      $('#consequences').hidden = false;
-    }),
-    250,
-  );
-};
-$('#format-source').onclick = action(async () => {
-  const source = documents[Number($('#source-file').value)];
-  if (!source || source.readOnly) return;
-  const text = $('#source').value;
-  const formatted = await call('format', source.path, text);
-  if (source !== documents[Number($('#source-file').value)] || text !== $('#source').value) return;
-  $('#source').value = formatted;
-  $('#source').oninput();
-  $('#source').focus();
-});
-$('#apply').onclick = action(async () => {
-  const file = Number($('#source-file').value);
-  const source = documents[file];
-  if (!source || source.readOnly) return;
-  const edits = [
-    {
-      file,
-      span: { start: 0, end: new TextEncoder().encode(source.text).length },
-      text: $('#source').value,
-    },
-  ];
-  const result = JSON.parse(await call('apply', revision, JSON.stringify(edits)));
-  revision = result.after;
-  sources = JSON.parse(await call('sources'));
-  await openEditor(file);
-  await refresh();
-  notice('Edit applied. Save or export to persist it.');
-});
-for (const method of ['undo', 'redo'])
-  $(`#${method}`).onclick = action(async () => {
-    if (await call(method)) {
-      revision = await call('revision');
-      sources = JSON.parse(await call('sources'));
-      await openEditor(Number($('#source-file').value));
-      await refresh();
-    }
-  });
+$('#edit-open').onclick = action(() => editor.open());
 $('#results').onclick =
   $('#attention').onclick =
   $('#lens-results').onclick =
@@ -548,7 +475,7 @@ $('#results').onclick =
         return;
       }
       const row = event.target.closest('[data-file]');
-      if (row) await openEditor(Number(row.dataset.file), Number(row.dataset.start));
+      if (row) await editor.open(Number(row.dataset.file), Number(row.dataset.start));
     });
 $('#git-open').onclick = () => $('#git-dialog').showModal();
 $('#git-close').onclick = () => $('#git-dialog').close();

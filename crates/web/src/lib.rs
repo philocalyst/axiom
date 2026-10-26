@@ -42,6 +42,8 @@ struct Preview<'a> {
     balance: axiom_kernel::query::Table<'a>,
 }
 use wasm_bindgen::prelude::*;
+mod analysis;
+pub use analysis::Analysis;
 #[wasm_bindgen]
 pub struct Ledger {
     session: Session,

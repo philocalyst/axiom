@@ -143,7 +143,10 @@ fn word_collision(book: &Book, name: Sym) -> bool {
         .filter(|p| p.variants.keys().any(|keys| keys.contains(&name)))
         .flat_map(|p| {
             let full = book.text(p.name);
-            [full, full.rsplit("::").next().unwrap()]
+            [
+                (full, p.shape.timed()),
+                (full.rsplit("::").next().unwrap(), p.shape.timed()),
+            ]
         })
         .collect();
     if fields.is_empty() && parameters.is_empty() {
@@ -154,7 +157,11 @@ fn word_collision(book: &Book, name: Sym) -> bool {
             let mut collision = false;
             program.visit_name_uses(|use_| {
                 collision |= match use_.value_kind(Some(&book.names)) {
-                    Some((_, Some(callee))) => parameters.contains(callee),
+                    Some((_, Some((callee, index)))) => {
+                        parameters.contains(&(callee, false))
+                            || index > 0 && parameters.contains(&(callee, true))
+                            || fields.contains(use_.text().rsplit('.').next().unwrap())
+                    }
                     Some((_, None)) => fields.contains(use_.text().rsplit('.').next().unwrap()),
                     None => false,
                 };
@@ -1209,6 +1216,7 @@ fn validate(
             .dimension
             .map(|dim| dim.map(|unit| mapped(book, names, unit)))
             != new.dimension.map(|dim| dim.map(|unit| key(next, unit)))
+            || parameter.shape != new.shape
             || parameter.rows.len() != new.rows.len()
             || parameter.variants.len() != new.variants.len()
             || parameter.variants.iter().any(|(keys, versions)| {

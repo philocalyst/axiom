@@ -637,6 +637,7 @@ pub(crate) enum NameUseKind<'a> {
         role: NameRole,
         key: Option<&'a str>,
     },
+    FirstParameterKey(&'a str),
     /// A deferred selector may replace this ordinary role with Kind.
     PossibleKind(Option<ArgumentLookup>, Option<&'a str>),
     Endpoint,
@@ -686,9 +687,12 @@ impl<'view, 'source> NameUse<'view, 'source> {
     pub(crate) fn value_kind(
         self,
         names: Option<&crate::Names>,
-    ) -> Option<(NameRole, Option<&'source str>)> {
+    ) -> Option<(NameRole, Option<(&'source str, usize)>)> {
         match self.kind_in(names) {
-            NameUseKind::Value { role, key } => Some((role, key)),
+            NameUseKind::Value { role, key } => Some((role, key.map(|callee| (callee, 1)))),
+            NameUseKind::FirstParameterKey(callee) => {
+                Some((NameRole::Expression, Some((callee, 0))))
+            }
             NameUseKind::PossibleKind(mode, _)
                 if mode.is_none()
                     || names.is_none_or(|names| {
@@ -889,11 +893,16 @@ impl<'source> ProgramView<'source> {
                                 key: None,
                             },
                             Some(ArgumentRole::Literal(lookup)) => NameUseKind::Lookup(lookup),
-                            _ if builtin.is_none() && at > 0 && word.is_some() => {
+                            _ if builtin.is_none() && word.is_some() && at > 0 => {
                                 NameUseKind::Value {
                                     role: NameRole::Expression,
                                     key: Some(function),
                                 }
+                            }
+                            _ if builtin.is_none()
+                                && word.is_some_and(|word| ContextName::lookup(word).is_none()) =>
+                            {
+                                NameUseKind::FirstParameterKey(function)
                             }
                             _ => plain,
                         };
