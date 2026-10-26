@@ -18,7 +18,7 @@ mod semantics;
 pub(crate) use semantics::Fact;
 mod temporal;
 pub(crate) use builtin::{ArgumentLookup, ArgumentRole};
-pub use builtin::{Builtin, Signature};
+pub use builtin::{Builtin, Cardinality, Expectation, Signature, SignatureParameter};
 pub use number::Scalar;
 pub use temporal::{TemporalFunction, TemporalRead, TemporalWindow};
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]

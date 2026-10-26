@@ -2221,3 +2221,89 @@ fn completion_uses_primary_lexical_bindings_in_incomplete_source() {
         client.finish();
     }
 }
+
+#[test]
+fn stdio_builtin_arguments_rank_retained_units_and_kinds_from_the_shared_contract() {
+    fn items(
+        client: &mut Client,
+        uri: &str,
+        text: &str,
+        needle: &str,
+        id: i32,
+    ) -> Vec<serde_json::Value> {
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":id,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":service_position(text,needle)}}));
+        client.response(id)["result"]["items"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+    fn rank(items: &[serde_json::Value], label: &str) -> String {
+        items.iter().find(|item| item["label"] == label).unwrap()["sortText"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("axiom.ax");
+    let text = "use std\nparam abs USD\n  2026 1 USD\nentity client\nkind receiving : bank\n  has direction one of in | out\naccount cash : bank\naccount checking : receiving\n  direction in\n  law inspect\n    on in\n    let local_unit = USD\n    count value(amount, USD) as converted\n    count value(amount, local_unit) as local-converted\n    count total(in, year, cash) as physical\n    count total(self.direction, year, bank, cash) as deferred\n    count abs[year] as indexed\n    require max(1, 2, 3) == 3\n2026-01-01 checking <- client 1 USD\naccount elsewhere\n  law unrelated\n    on out\n    let checking = USD\n    count 0 USD as unrelated\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut client = Client::start(directory.path());
+    let unit = items(&mut client, &uri, text, "value(amount, ", 2);
+    assert!(rank(&unit, "USD") < rank(&unit, "checking"));
+    assert!(
+        rank(&unit, "checking").starts_with("2:"),
+        "unrelated law leaked into this scope"
+    );
+    assert!(rank(&unit, "EUR") < rank(&unit, "client"));
+    assert!(rank(&unit, "value").starts_with("1:"));
+    let kind = items(&mut client, &uri, text, "total(in, year, ", 3);
+    for (sort, prefix) in [("Kind", "0:"), ("Account", "2:")] {
+        assert!(kind.iter().any(|item| item["label"] == "cash"
+            && item["detail"].as_str().unwrap().starts_with(sort)
+            && item["sortText"].as_str().unwrap().starts_with(prefix)));
+    }
+    let deferred = items(&mut client, &uri, text, "total(self.direction, year, ", 4);
+    let indexed = items(&mut client, &uri, text, "abs[", 5);
+    for candidates in [&deferred, &indexed] {
+        assert_eq!(candidates.len(), unit.len());
+        assert!(
+            candidates
+                .iter()
+                .all(|item| item["sortText"].as_str().unwrap().starts_with("1:"))
+        );
+    }
+    let local = items(&mut client, &uri, text, "value(amount, local_", 6);
+    assert_eq!(local.len(), unit.len());
+    client.send(serde_json::json!({"jsonrpc":"2.0","id":7,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":service_position(text,"max(1, 2, ")}}));
+    let help: lsp_types::SignatureHelp =
+        serde_json::from_value(client.response(7)["result"].clone()).unwrap();
+    assert_eq!(help.active_parameter, Some(1));
+    assert_eq!(
+        help.signatures[0].parameters.as_ref().unwrap()[1].label,
+        lsp_types::ParameterLabel::Simple("values".into())
+    );
+    let shadowed = text.replace(
+        "    count value(amount, USD)",
+        "    let checking = USD\n    count value(amount, USD)",
+    );
+    client.send(serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":shadowed}}}));
+    let shadow = items(&mut client, &uri, &shadowed, "value(amount, ", 8);
+    assert!(rank(&shadow, "checking").starts_with("1:"));
+    assert!(rank(&shadow, "USD").starts_with("0:"));
+    assert!(rank(&shadow, "EUR").starts_with("0:"));
+    assert_eq!(shadow.len(), unit.len());
+    let kind_shadow = text.replace(
+        "    let local_unit = USD",
+        "    let local_unit = USD\n    let cash = 1 USD",
+    );
+    client.send(serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":kind_shadow}]}}));
+    let kind_items = items(&mut client, &uri, &kind_shadow, "total(in, year, ", 9);
+    assert!(kind_items.iter().any(|item| item["label"] == "cash"
+        && item["detail"] == "local binding"
+        && item["sortText"].as_str().unwrap().starts_with("1:")));
+    assert!(kind_items.iter().any(|item| item["label"] == "cash"
+        && item["detail"].as_str().unwrap().starts_with("Kind")
+        && item["sortText"].as_str().unwrap().starts_with("0:")));
+    client.finish();
+}

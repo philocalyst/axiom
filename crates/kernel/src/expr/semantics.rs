@@ -230,6 +230,17 @@ impl ProgramView<'_> {
                 if let Some(builtin) = builtin {
                     let plan = self.call_plan(builtin, args);
                     plan.check_arity(args.len()).and_then(|()| {
+                        for (index, &arg) in args.iter().enumerate() {
+                            match plan.expectation(index) {
+                                super::builtin::Expectation::Condition => {
+                                    facts[arg as usize].condition()?
+                                }
+                                super::builtin::Expectation::Ordered => {
+                                    facts[arg as usize].ordered()?
+                                }
+                                _ => {}
+                            }
+                        }
                         let first = args.first().map_or(Fact::Deferred, |&a| facts[a as usize]);
                         match builtin {
                             Builtin::Date => Ok(Fact::Date),
@@ -237,13 +248,11 @@ impl ProgramView<'_> {
                                 Fact::Unit(unit) if unit != Sym(0) => Fact::Numeric(Dim::Of(unit)),
                                 _ => Fact::Deferred,
                             }),
-                            Builtin::Days => first.condition().map(|()| Fact::Numeric(Dim::Number)),
+                            Builtin::Days => Ok(Fact::Numeric(Dim::Number)),
                             Builtin::Min | Builtin::Max => {
-                                first.ordered()?;
                                 let mut result = first;
                                 for &arg in &args[1..] {
                                     let next = facts[arg as usize];
-                                    next.ordered()?;
                                     result.binary(Operator::Lt, next)?;
                                     // The winner may retain either operand's
                                     // representation, including scalar zero.

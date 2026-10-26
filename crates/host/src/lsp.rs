@@ -1111,37 +1111,39 @@ impl Server {
         }
         match r.method.as_str() {
             "textDocument/completion" => {
-                let mut items: Vec<_> = book
-                    .definitions()
-                    .values()
-                    .map(|d| {
-                        json!({
-                            "label": book.text(d.name), "kind": completion_kind(d.sort),
-                            "detail": format!("{:?} : {}", d.sort, book.text(d.kind)),
-                            "documentation": book.property(d.name, "name"),
-                        })
-                    })
-                    .collect();
-                if let Some(scope) = book.scope_at(axiom_kernel::Location {
+                let expected = services::argument_expectation(&doc, at.unwrap());
+                let scope = book.scope_at(axiom_kernel::Location {
                     file: file as u32,
                     span: axiom_kernel::Span {
                         start: at.unwrap() as u32,
                         end: at.unwrap() as u32,
                     },
-                }) {
-                    let mut names: std::collections::HashSet<_> =
-                        scope.declarations().map(|binding| binding.name).collect();
-                    items.retain(|item| {
-                        item["kind"] == 7
-                            || item["label"]
-                                .as_str()
-                                .is_none_or(|name| !names.contains(name))
-                    });
-                    items.extend(scope.declarations().filter(|binding| names.remove(binding.name)).map(|binding| json!({"label": binding.name, "kind":6, "detail": if matches!(binding.binding, Binding::Input(_)) {"occurrence input"} else {"local binding"}})));
+                });
+                let mut names: std::collections::HashSet<_> = scope
+                    .into_iter()
+                    .flat_map(|scope| scope.declarations().map(|binding| binding.name))
+                    .collect();
+                let mut items: Vec<_> = book
+                    .definitions()
+                    .values()
+                    .filter(|d| d.sort == Sort::Kind || !names.contains(book.text(d.name)))
+                    .map(|d| {
+                        let label = book.text(d.name);
+                        let matching = expected.filter(|e| *e != axiom_kernel::expr::Expectation::Unit || !names.contains(label)).and_then(|e| e.matches_name(book, d.name));
+                        let rank = match matching { Some(true) => 0, None => 1, Some(false) => 2 };
+                        json!({
+                            "label": label, "sortText": format!("{rank}:{label}"), "kind": completion_kind(d.sort),
+                            "detail": format!("{:?} : {}", d.sort, book.text(d.kind)),
+                            "documentation": book.property(d.name, "name"),
+                        })
+                    })
+                    .collect();
+                if let Some(scope) = scope {
+                    items.extend(scope.declarations().filter(|binding| names.remove(binding.name)).map(|binding| json!({"label": binding.name, "kind":6, "sortText":format!("1:{}",binding.name), "detail": if matches!(binding.binding, Binding::Input(_)) {"occurrence input"} else {"local binding"}})));
                 }
                 items.extend(axiom_kernel::expr::Builtin::ALL.iter().map(|builtin| {
                     let info=builtin.signature();
-                    json!({"label":info.name,"kind":3,"detail":info.label,"documentation":info.documentation})
+                    json!({"label":info.name,"kind":3,"detail":info.label,"documentation":info.documentation,"sortText":format!("1:{}",info.name)})
                 }));
                 Ok(json!({"isIncomplete":false,"items":items}))
             }

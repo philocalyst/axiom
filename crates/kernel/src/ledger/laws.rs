@@ -3155,9 +3155,12 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                 None
             }
         }));
-        let shorthand = plan.shorthand;
+        let shorthand = plan.shorthand();
         plan.check_arity(args.len())?;
-        let kind = match plan.kind.and_then(|index| args.get(index)) {
+        let kind = match plan
+            .argument(expr::Expectation::Kind)
+            .and_then(|index| args.get(index))
+        {
             None | Some(Value::Zero) => None,
             Some(Value::Name(kind)) if kind.namespace() == Namespace::Kind => Some(*kind),
             _ => return Err(expr::Error::ExpectedKind),
@@ -3223,7 +3226,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
         };
         let name = self.book.text(target);
         let policy = args
-            .get(plan.recognition)
+            .get(plan.argument(expr::Expectation::Recognition).unwrap())
             .map(|value| match value {
                 Value::Name(name) => self.book.text(*name).parse(),
                 _ => Err("recognition policy must be a name"),
@@ -4126,6 +4129,28 @@ mod subscription_phase_tests {
 #[cfg(test)]
 mod kind_argument_tests {
     use super::*;
+    #[test]
+    fn value_checks_target_before_unknown_money_without_a_blanket_argument_guard() {
+        let book = crate::compile(vec![Source::new(
+            "priority.ax",
+            "account checking\n2026-01-01 checking <- client 1 USD\n",
+        )]);
+        let run = evaluate(&book, "2026-01-31".parse().unwrap());
+        let context = Context::at(&book, &run, None, book.events.last().unwrap());
+        let unknown = Value::UnknownAmount(book.base);
+        assert_eq!(
+            expr::Environment::call(&context, "value", &[unknown, Value::scalar(1)]),
+            Err(expr::Error::Type("value needs a target unit"))
+        );
+        assert_eq!(
+            expr::Environment::call(
+                &context,
+                "value",
+                &[unknown, Value::unit_value(book.base, 2)]
+            ),
+            Err(expr::Error::UnknownAmount(book.base))
+        );
+    }
     #[test]
     fn absent_historical_or_numeric_knowledge_cannot_select_an_unfiltered_total() {
         let book = crate::compile(vec![Source::new(

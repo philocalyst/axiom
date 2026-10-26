@@ -3,12 +3,87 @@
 pub struct Signature {
     pub name: &'static str,
     pub label: &'static str,
-    pub parameters: &'static [&'static str],
+    pub parameters: &'static [SignatureParameter],
     pub documentation: &'static str,
-    pub variadic: bool,
+}
+/// Argument shape information; Any leaves the operand's shape unproven.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Expectation {
+    Any,
+    Condition,
+    Ordered,
+    Unit,
+    Kind,
+    Window,
+    Recognition,
+}
+impl Expectation {
+    /// Whether this bare global name matches; expressions and lexical shadows
+    /// remain unproven. This is a hint, not an evaluation guard.
+    pub fn matches_name(self, book: &crate::Book, name: crate::Sym) -> Option<bool> {
+        match self {
+            Self::Unit => Some(book.commodities().contains_key(&name)),
+            Self::Kind => Some(name.namespace() == crate::Namespace::Kind),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Cardinality {
+    Required,
+    Optional,
+    Rest,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct SignatureParameter {
+    pub name: &'static str,
+    pub expectation: Expectation,
+    pub cardinality: Cardinality,
+}
+impl SignatureParameter {
+    pub const fn new(
+        name: &'static str,
+        expectation: Expectation,
+        cardinality: Cardinality,
+    ) -> Self {
+        Self {
+            name,
+            expectation,
+            cardinality,
+        }
+    }
+}
+impl Signature {
+    pub fn active_parameter(self, index: usize) -> Option<usize> {
+        (index < self.parameters.len())
+            .then_some(index)
+            .or_else(|| {
+                self.parameters
+                    .len()
+                    .checked_sub(1)
+                    .filter(|&last| self.parameters[last].cardinality == Cardinality::Rest)
+            })
+    }
+    pub fn parameter(self, index: usize) -> Option<&'static SignatureParameter> {
+        self.active_parameter(index)
+            .map(|index| &self.parameters[index])
+    }
+    pub fn accepts(self, count: usize) -> bool {
+        count
+            >= self
+                .parameters
+                .iter()
+                .filter(|p| p.cardinality == Cardinality::Required)
+                .count()
+            && (count <= self.parameters.len()
+                || self
+                    .parameters
+                    .last()
+                    .is_some_and(|p| p.cardinality == Cardinality::Rest))
+    }
 }
 macro_rules! builtins {
-    ($($id:ident: $name:literal, $label:literal, [$($parameter:literal),*], $variadic:literal, $documentation:literal;)*) => {
+    ($($id:ident: $name:literal, $label:literal, [$(($parameter:literal, $expectation:ident, $cardinality:ident)),*], $documentation:literal;)*) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum Builtin { $($id,)* }
         impl Builtin {
@@ -18,43 +93,89 @@ macro_rules! builtins {
             }
             pub const fn signature(self) -> Signature {
                 match self { $(Self::$id => Signature {
-                    name: $name, label: $label, parameters: &[$($parameter),*],
-                    documentation: $documentation, variadic: $variadic,
+                    name: $name, label: $label, parameters: const { &[$(SignatureParameter::new($parameter, Expectation::$expectation, Cardinality::$cardinality)),*] },
+                    documentation: $documentation,
                 },)* }
             }
         }
     };
 }
 builtins! {
-    Abs: "abs", "abs(value)", ["value"], false,
+    Abs: "abs", "abs(value)", [
+        ("value", Any, Required)
+    ],
         "Absolute value of a scalar or amount; the unit is retained.";
-    Floor: "floor", "floor(value)", ["value"], false,
+    Floor: "floor", "floor(value)", [
+        ("value", Any, Required)
+    ],
         "Round a scalar or amount toward minus infinity. Scalars remain exact.";
-    Ceil: "ceil", "ceil(value)", ["value"], false,
+    Ceil: "ceil", "ceil(value)", [
+        ("value", Any, Required)
+    ],
         "Round a scalar or amount toward plus infinity. Scalars remain exact.";
-    Min: "min", "min(first, ...values)", ["first", "values"], true,
+    Min: "min", "min(first, ...values)", [
+        ("first", Ordered, Required),
+        ("values", Ordered, Rest)
+    ],
         "The smallest matching scalar or amount. Requires at least one value.";
-    Max: "max", "max(first, ...values)", ["first", "values"], true,
+    Max: "max", "max(first, ...values)", [
+        ("first", Ordered, Required),
+        ("values", Ordered, Rest)
+    ],
         "The largest matching scalar or amount. Requires at least one value.";
-    Date: "date", "date(year, month, day)", ["year", "month", "day"], false,
+    Date: "date", "date(year, month, day)", [
+        ("year", Any, Required),
+        ("month", Any, Required),
+        ("day", Any, Required)
+    ],
         "Construct a valid calendar date from three exact integers.";
-    Value: "value", "value(amount, unit)", ["amount", "unit"], false,
+    Value: "value", "value(amount, unit)", [
+        ("amount", Any, Required),
+        ("unit", Unit, Required)
+    ],
         "Convert an amount into the target commodity using prices at the event date. Missing prices are errors.";
-    Total: "total", "total(purpose, window = ever, recognition = accrual)", ["purpose", "window", "recognition"], false,
+    Total: "total", "total(purpose, window = ever, recognition = accrual)", [
+        ("purpose", Any, Optional),
+        ("window", Window, Optional),
+        ("recognition", Recognition, Optional)
+    ],
         "Sum a purpose or gain over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates. Physical in/out totals take an optional Kind before recognition.";
-    Peak: "peak", "peak(value, window)", ["value", "window"], false,
+    Peak: "peak", "peak(value, window)", [
+        ("value", Any, Required),
+        ("window", Window, Required)
+    ],
         "The greatest value observed in a month, year or ever, including intraday changes.";
-    Low: "low", "low(value, window)", ["value", "window"], false,
+    Low: "low", "low(value, window)", [
+        ("value", Any, Required),
+        ("window", Window, Required)
+    ],
         "The least value observed in a month, year or ever, including intraday changes.";
-    Days: "days", "days(condition, window)", ["condition", "window"], false,
+    Days: "days", "days(condition, window)", [
+        ("condition", Condition, Required),
+        ("window", Window, Required)
+    ],
         "Count inclusive days whose final state satisfies a condition in a month, year or ever.";
-    Open: "open", "open(code)", ["code"], false,
+    Open: "open", "open(code)", [
+        ("code", Any, Required)
+    ],
         "Read remaining receivable and payable claims bearing one exact source code, allocated per claim into the current owner's currency.";
-    Tally: "tally", "tally(line, year = year)", ["line", "year"], false,
+    Tally: "tally", "tally(line, year = year)", [
+        ("line", Any, Required),
+        ("year", Any, Optional)
+    ],
         "Read the owner's counted total for a line and year; the current recognition year is the default.";
-    Progressive: "progressive", "progressive(schedule, amount)", ["schedule", "amount"], false,
+    Progressive: "progressive", "progressive(schedule, amount)", [
+        ("schedule", Any, Required),
+        ("amount", Any, Required)
+    ],
         "Apply a parameter table's marginal tax brackets to an amount, rounding each bracket's tax to its commodity quantum.";
-    StraightLine: "straight-line", "straight-line(cost, life, in_service, period, convention = actual)", ["cost", "life", "in_service", "period", "convention"], false,
+    StraightLine: "straight-line", "straight-line(cost, life, in_service, period, convention = actual)", [
+        ("cost", Any, Required),
+        ("life", Any, Required),
+        ("in_service", Any, Required),
+        ("period", Any, Required),
+        ("convention", Any, Optional)
+    ],
         "Straight-line depreciation over the current window. Life is a whole-month span, period is month or year, and convention is actual or mid-month.";
 }
 
@@ -108,10 +229,14 @@ impl Builtin {
 #[derive(Clone, Copy)]
 pub(crate) struct CallPlan {
     builtin: Builtin,
-    pub kind: Option<usize>,
-    pub recognition: usize,
-    pub shorthand: bool,
-    dynamic: bool,
+    overload: Overload,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Overload {
+    Ordinary,
+    Physical,
+    Window,
+    Deferred,
 }
 #[derive(Clone, Copy)]
 pub(crate) enum ArgumentRole {
@@ -121,26 +246,14 @@ pub(crate) enum ArgumentRole {
 }
 impl CallPlan {
     pub(crate) fn check_arity(self, count: usize) -> Result<(), super::Error> {
-        use Builtin::*;
-        let (min, max) = match self.builtin {
-            Min | Max => (1, usize::MAX),
-            Abs | Floor | Ceil | Open => (1, 1),
-            Date => (3, 3),
-            Value | Progressive | Peak | Low | Days => (2, 2),
-            Tally => (1, 2),
-            StraightLine => (4, 5),
-            Total => (
-                usize::from(self.kind.is_some()),
-                if self.kind.is_some() || self.dynamic {
-                    4
-                } else if self.shorthand {
-                    2
-                } else {
-                    3
-                },
-            ),
+        let accepted = if self.overload == Overload::Deferred {
+            self.builtin
+                .signatures()
+                .any(|signature| signature.accepts(count))
+        } else {
+            self.signature().accepts(count)
         };
-        if (min..=max).contains(&count) {
+        if accepted {
             Ok(())
         } else {
             Err(super::Error::Syntax("wrong number of builtin arguments"))
@@ -149,23 +262,66 @@ impl CallPlan {
     /// A source name can evaluate to a direction selector; only evaluated values
     /// establish that the ordinary total overload has at most three operands.
     pub(crate) fn authored(mut self) -> Self {
-        self.dynamic |= self.builtin == Builtin::Total && self.kind.is_none() && !self.shorthand;
+        if self.builtin == Builtin::Total && self.overload == Overload::Ordinary {
+            self.overload = Overload::Deferred;
+        }
         self
     }
+    fn signature_index(self) -> usize {
+        match self.overload {
+            Overload::Physical => 1,
+            Overload::Window => 2,
+            _ => 0,
+        }
+    }
+    fn signature(self) -> Signature {
+        match self.overload {
+            Overload::Physical => PHYSICAL_TOTAL,
+            Overload::Window => WINDOW_TOTAL,
+            _ => self.builtin.signature(),
+        }
+    }
+    pub(crate) fn argument(self, expected: Expectation) -> Option<usize> {
+        self.signature()
+            .parameters
+            .iter()
+            .position(|p| p.expectation == expected)
+    }
+    pub(crate) fn shorthand(self) -> bool {
+        self.overload == Overload::Window
+    }
+    pub(crate) fn expectation(self, index: usize) -> Expectation {
+        let expected = self
+            .signature()
+            .parameter(index)
+            .map_or(Expectation::Any, |p| p.expectation);
+        if self.overload == Overload::Deferred
+            && self
+                .builtin
+                .signatures()
+                .any(|s| s.parameter(index).is_none_or(|p| p.expectation != expected))
+        {
+            Expectation::Any
+        } else {
+            expected
+        }
+    }
     pub fn role(self, index: usize, name: Option<&str>) -> ArgumentRole {
-        if self.kind == Some(index) {
+        let expected = self
+            .signature()
+            .parameter(index)
+            .map_or(Expectation::Any, |p| p.expectation);
+        if expected == Expectation::Kind {
             return ArgumentRole::Kind;
         }
         if self.builtin == Builtin::Total && index > 0 {
-            let literal = name.is_some_and(|name| {
-                if index == self.recognition {
+            let literal = match (expected, name) {
+                (Expectation::Recognition, Some(name)) => {
                     name.parse::<crate::recognition::Recognition>().is_ok()
-                } else {
-                    !self.shorthand
-                        && index == 1
-                        && matches!(name, "week" | "month" | "year" | "ever")
                 }
-            });
+                (Expectation::Window, Some("week" | "month" | "year" | "ever")) => true,
+                _ => false,
+            };
             return if literal {
                 ArgumentRole::Literal(ArgumentLookup::Value)
             } else {
@@ -178,51 +334,135 @@ impl CallPlan {
 }
 impl Builtin {
     pub(crate) fn plan(self, first: Option<&str>) -> CallPlan {
-        let physical = self == Self::Total && matches!(first, Some("in" | "out"));
-        let shorthand =
-            self == Self::Total && matches!(first, Some("week" | "month" | "year" | "ever"));
+        let overload = if self == Self::Total {
+            match first {
+                Some("in" | "out") => Overload::Physical,
+                Some("week" | "month" | "year" | "ever") => Overload::Window,
+                None => Overload::Deferred,
+                _ => Overload::Ordinary,
+            }
+        } else {
+            Overload::Ordinary
+        };
         CallPlan {
             builtin: self,
-            dynamic: first.is_none(),
-            kind: physical.then_some(2),
-            recognition: if physical {
-                3
-            } else if shorthand {
-                1
-            } else {
-                2
-            },
-            shorthand,
+            overload,
         }
     }
+    /// Expected shape at an authored argument, including incomplete editor calls.
+    /// Dynamic total selectors keep ambiguous operand positions unproven.
+    pub fn expectation(self, first: Option<&str>, index: usize) -> Expectation {
+        self.plan(first).authored().expectation(index)
+    }
     pub fn signatures(self) -> impl Iterator<Item = Signature> {
-        std::iter::once(self.signature()).chain((self == Self::Total).then_some([
-            Signature {
-                name: "total",
-                label: "total(in | out, window = ever, kind = empty, recognition = accrual)",
-                parameters: &["in | out", "window", "kind", "recognition"],
-                documentation: "Without a Kind, consolidate the subject boundary. With a Kind, count matching members' receipt/disposal volumes for the current owner, including internal transfers. Use written empty before an explicit fourth recognition policy. A known Kind literal precedes ordinary locals.",
-                variadic: false,
-            },
-            Signature {
-                name: "total",
-                label: "total(window = ever, recognition = accrual)",
-                parameters: &["window", "recognition"],
-                documentation: "Sum the current legal purpose with an optional recognition policy.",
-                variadic: false,
-            },
-        ]).into_iter().flatten())
+        std::iter::once(self.signature()).chain(
+            (self == Self::Total)
+                .then_some([PHYSICAL_TOTAL, WINDOW_TOTAL])
+                .into_iter()
+                .flatten(),
+        )
     }
     /// Signature selection shares the evaluator's overload selector. This also
     /// works for incomplete editor calls, before a full Program can be compiled.
     pub fn signature_index(self, first: Option<&str>) -> usize {
-        let plan = self.plan(first);
-        if plan.kind.is_some() {
-            1
-        } else if plan.shorthand {
-            2
-        } else {
-            0
+        self.plan(first).signature_index()
+    }
+}
+
+const PHYSICAL_TOTAL: Signature = Signature {
+    name: "total",
+    label: "total(in | out, window = ever, kind = empty, recognition = accrual)",
+    parameters: &[
+        SignatureParameter::new("in | out", Expectation::Any, Cardinality::Required),
+        SignatureParameter::new("window", Expectation::Window, Cardinality::Optional),
+        SignatureParameter::new("kind", Expectation::Kind, Cardinality::Optional),
+        SignatureParameter::new(
+            "recognition",
+            Expectation::Recognition,
+            Cardinality::Optional,
+        ),
+    ],
+    documentation: "Without a Kind, consolidate the subject boundary. With a Kind, count matching members' receipt/disposal volumes for the current owner, including internal transfers. Use written empty before an explicit fourth recognition policy. A known Kind literal precedes ordinary locals.",
+};
+
+const WINDOW_TOTAL: Signature = Signature {
+    name: "total",
+    label: "total(window = ever, recognition = accrual)",
+    parameters: &[
+        SignatureParameter::new("window", Expectation::Window, Cardinality::Optional),
+        SignatureParameter::new(
+            "recognition",
+            Expectation::Recognition,
+            Cardinality::Optional,
+        ),
+    ],
+    documentation: "Sum the current legal purpose with an optional recognition policy.",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cardinality_preserves_the_actual_builtin_defaults_and_rest_operands() {
+        use Builtin::*;
+        for (builtin, first, min, max) in [
+            (Abs, None, 1, 1),
+            (Floor, None, 1, 1),
+            (Ceil, None, 1, 1),
+            (Min, None, 1, usize::MAX),
+            (Max, None, 1, usize::MAX),
+            (Date, None, 3, 3),
+            (Value, None, 2, 2),
+            (Total, Some("gain"), 0, 3),
+            (Total, Some("in"), 1, 4),
+            (Total, Some("year"), 0, 2),
+            (Total, None, 0, 4),
+            (Peak, None, 2, 2),
+            (Low, None, 2, 2),
+            (Days, None, 2, 2),
+            (Open, None, 1, 1),
+            (Tally, None, 1, 2),
+            (Progressive, None, 2, 2),
+            (StraightLine, None, 4, 5),
+        ] {
+            for count in 0..=8 {
+                assert_eq!(
+                    builtin.plan(first).check_arity(count).is_ok(),
+                    (min..=max).contains(&count),
+                    "{builtin:?} {first:?} {count}"
+                );
+            }
         }
+        assert_eq!(Min.signature().active_parameter(20), Some(1));
+        assert_eq!(Value.signature().active_parameter(2), None);
+    }
+
+    #[test]
+    fn authored_roles_do_not_infer_a_selector_or_turn_unit_hints_into_unit_lookup() {
+        assert_eq!(
+            Builtin::Value.expectation(Some("amount"), 1),
+            Expectation::Unit
+        );
+        assert!(matches!(
+            Builtin::Value.plan(None).role(1, Some("local_unit")),
+            ArgumentRole::Expression
+        ));
+        assert_eq!(Builtin::Total.expectation(Some("in"), 2), Expectation::Kind);
+        for first in [None, Some("self.direction"), Some("selection"), Some("if")] {
+            assert_eq!(Builtin::Total.expectation(first, 2), Expectation::Any);
+            assert!(Builtin::Total.plan(first).authored().check_arity(4).is_ok());
+        }
+        assert!(Builtin::Total.plan(Some("gain")).check_arity(4).is_err());
+        assert!(Builtin::Total.plan(None).authored().check_arity(5).is_err());
+    }
+
+    #[test]
+    fn native_contract_layouts_are_small_without_changing_expression_storage() {
+        if cfg!(target_pointer_width = "64") {
+            assert_eq!(std::mem::size_of::<Signature>(), 64);
+            assert_eq!(std::mem::size_of::<SignatureParameter>(), 24);
+        }
+        assert_eq!(std::mem::size_of::<CallPlan>(), 2);
     }
 }

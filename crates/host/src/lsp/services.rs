@@ -37,12 +37,7 @@ struct Call<'a> {
     argument: usize,
     first: Option<&'a str>,
 }
-pub(super) fn signature(
-    book: &Book,
-    file: u32,
-    doc: &Document<'_>,
-    at: usize,
-) -> Option<lsp::SignatureHelp> {
+fn call_at<'s>(doc: &Document<'s>, at: usize) -> Option<Call<'s>> {
     let node = row_at(doc, at)?;
     let words = doc.words(node);
     let mut calls = Vec::<Call<'_>>::new();
@@ -97,38 +92,49 @@ pub(super) fn signature(
     }) {
         return None;
     }
-    let call = calls.iter().rev().find(|call| call.name.is_some())?;
-    let name = call.name?.text;
-    let builtin = (call.delimiter == "(")
-        .then(|| Builtin::lookup(name))
-        .flatten();
-    let Some(builtin) = builtin else {
-        return parameter_signature(book, file, call);
+    calls.into_iter().rev().find(|call| call.name.is_some())
+}
+impl Call<'_> {
+    fn builtin(&self) -> Option<Builtin> {
+        (self.delimiter == "(")
+            .then(|| Builtin::lookup(self.name?.text))
+            .flatten()
+    }
+}
+pub(super) fn argument_expectation(
+    doc: &Document<'_>,
+    at: usize,
+) -> Option<axiom_kernel::expr::Expectation> {
+    let call = call_at(doc, at)?;
+    Some(call.builtin()?.expectation(call.first, call.argument))
+}
+pub(super) fn signature(
+    book: &Book,
+    file: u32,
+    doc: &Document<'_>,
+    at: usize,
+) -> Option<lsp::SignatureHelp> {
+    let call = call_at(doc, at)?;
+    let Some(builtin) = call.builtin() else {
+        return parameter_signature(book, file, &call);
     };
     let signatures: Vec<_> = builtin
         .signatures()
-        .map(|info| {
-            let active = if call.argument < info.parameters.len() {
-                Some(call.argument as u32)
-            } else if info.variadic {
-                Some((info.parameters.len() - 1) as u32)
-            } else {
-                None
-            };
-            lsp::SignatureInformation {
-                label: info.label.into(),
-                documentation: Some(lsp::Documentation::String(info.documentation.into())),
-                parameters: Some(
-                    info.parameters
-                        .iter()
-                        .map(|parameter| lsp::ParameterInformation {
-                            label: lsp::ParameterLabel::Simple((*parameter).into()),
-                            documentation: None,
-                        })
-                        .collect(),
-                ),
-                active_parameter: active,
-            }
+        .map(|info| lsp::SignatureInformation {
+            label: info.label.into(),
+            documentation: Some(lsp::Documentation::String(info.documentation.into())),
+            parameters: Some(
+                info.parameters
+                    .iter()
+                    .map(|parameter| lsp::ParameterInformation {
+                        label: lsp::ParameterLabel::Simple(parameter.name.into()),
+                        documentation: None,
+                    })
+                    .collect(),
+            ),
+            active_parameter: info
+                .active_parameter(call.argument)
+                .map(|index| index as u32),
         })
         .collect();
     let active = builtin.signature_index(call.first);

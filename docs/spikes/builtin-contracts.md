@@ -1,0 +1,13 @@
+# Typed call contracts across execution and editing
+
+Builtin parameters now describe their name, expectation and cardinality once. Static/runtime arity, signature-help parameter selection, existing condition/ordering checks and completion hints consume those descriptors. A compact overload enum replaces independently stored Kind/recognition indices and flags. Evaluated financial checks and literal lookup keep their existing boundaries.
+
+Native CallPlan shrinks from 32 to two bytes and Signature from 72 to 64, measured using actual baseline and candidate code. New WASM sizes are two and 32 bytes. No Book/node/fact field grows. Parameter descriptors use 24 bytes native and 12 on WASM; their static storage costs remain, and no whole-product speedup is claimed.
+
+Completion ranks known Unit/Kind matches while retaining candidates admitted by the compiler's scope view. Active local/input names come from that same view and its existing request-local deduplication set. Lexical type uncertainty stays neutral; unrelated laws do not affect ranking. A unit expectation continues to mean an ordinary expression, so unit-valued locals remain valid. Known Kind literals keep precedence over same-spelled locals. Indexed parameters and dynamic selectors remain neutral.
+
+This changes the public `Signature.parameters` element type to `SignatureParameter { name, expectation, cardinality }`. The old `variadic` field is replaced by `active_parameter`, `parameter` and `accepts`. Wire parameter labels remain unchanged. The checker remains partial: these descriptors do not add blanket runtime argument guards or complete contextual typing.
+
+The independent source passes 150 units, 28 focused integrations, 28 protocol tests, native Clippy and a WASM check; actual baseline/candidate stdio preserves 157 completion candidates and exact signature/error-priority controls. Scoped composition passes all 29 protocol tests and removes the provisional file-wide shadow set. Its final typed delta is 193 shipping physical / 190 nonblank lines. Static min/max now checks argument contracts before pairwise dimensions: `min(1 USD,1 EUR,"text")` reports an ordering-type error before unlike currencies. Runtime min/max behavior is unchanged. Root composition with parser targets and shared name roles passes 239 controls plus strict workspace Clippy and formatting; the complete host matrix follows separately.
+
+[The proof](builtin-contracts-proof.tar.gz), 33,627,470 bytes, SHA-256 `c9d37ab96b75dc6d28162e33b8ca1d10207a51af46cfaa6b836d4fbaec0cf983`, verifies all 1255 included entries. Independent and composed sources/results stay separately labeled. Completed Cargo-library cache payloads remain outside this compact capsule with their historical manifests retained.
