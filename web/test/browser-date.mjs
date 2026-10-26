@@ -114,9 +114,38 @@ try {
   assert.ok(
     await page.evaluate(() => window.ledgerCalls.some((call) => call.method === 'set_date')),
   );
+  const lots = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/lots/valuation.ax', import.meta.url),
+    'utf8',
+  );
+  const beforeLots = await page.locator('#revision').textContent();
+  await page
+    .locator('#files')
+    .setInputFiles({ name: 'valuation.ax', mimeType: 'text/plain', buffer: Buffer.from(lots) });
+  await page.waitForFunction(
+    (revision) => document.querySelector('#revision').textContent !== revision,
+    beforeLots,
+  );
+  await page.locator('#views button[data-view=lots]').click();
+  await date('2026-01-31');
+  const parcel = (account) =>
+    page.locator('#results tbody').evaluate((body, account) => {
+      const row = [...body.rows].find((row) => row.cells[0].textContent === account);
+      return [...row.cells].map((cell) => cell.textContent);
+    }, account);
+  assert.deepEqual((await parcel('broker')).slice(5), ['20 USD', '10 USD', '1y30d', 'long', '—']);
+  assert.deepEqual((await parcel('unpriced')).slice(5, 7), ['—', '—']);
+  assert.equal((await parcel('client'))[9], '^invoice');
+  const lotRevision = await page.locator('#revision').textContent();
+  await date('2026-02-28');
+  assert.deepEqual((await parcel('broker')).slice(5, 9), ['24 USD', '14 USD', '1y1m27d', 'long']);
+  assert.equal(await page.locator('#revision').textContent(), lotRevision);
+  await page.locator('#filter').fill('broker');
+  await page.waitForFunction(() => document.querySelectorAll('#results tbody tr').length === 1);
+  assert.equal((await parcel('broker'))[5], '24 USD');
   assert.deepEqual(errors, []);
   console.log(
-    'Browser date flow passed: unchanged revision, dated-property/future-check results, preserved edit/undo/redo and no worker reinitialization.',
+    'Browser date flow passed: unchanged revisions, dated properties/checks, edit history, typed lot durations, dated valuation, unavailable prices and filtering.',
   );
 } finally {
   await browser?.close();
