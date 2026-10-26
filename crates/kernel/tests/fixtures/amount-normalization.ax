@@ -1,0 +1,15 @@
+use std
+base USD
+entity vendor
+param adjustment USD
+  2026 -1 USD
+account checking : bank
+opening 2026-01-01
+  checking 100 USD
+2026-01-05 checking -> vendor if "novel" == "novel" then -1 USD else 0 USD
+2026-01-06 checking -> vendor adjustment[2026]
+contract reverse with vendor
+  if "novel" == "novel" then -1 USD else 0 USD monthly on 15 from checking
+  from 2026-01-01
+  until 2026-03-31
+2026-01-15 reverse

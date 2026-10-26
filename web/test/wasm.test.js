@@ -239,6 +239,38 @@ test('coarse calendar landings post one forecast payment per due day', async () 
     ledger.free();
   }
 });
+test('computed adjustment intent and commodity lot policy survive real WASM', async () => {
+  const ledger = new Ledger('2026-01-16');
+  const query = (view) => JSON.parse(ledger.query(JSON.stringify({ view })));
+  try {
+    for (const fixture of ['amount-normalization', 'unit-selection/unit-lifo']) {
+      const text = await readFile(
+        new URL(`../../crates/kernel/tests/fixtures/${fixture}.ax`, import.meta.url),
+        'utf8',
+      );
+      ledger.load(JSON.stringify([{ path: 'book.ax', text }]));
+      assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+      if (fixture === 'amount-normalization') {
+        const cash = query('balance').cells.find((cell) => cell.type === 'amount');
+        assert.deepEqual(cash.value, { value: '103', unit: 'USD' });
+      } else {
+        const gains = query('gains').cells;
+        assert.equal(gains[3].value, '2026-01-03');
+        assert.deepEqual(
+          gains.filter((cell) => cell.type === 'amount').map((cell) => cell.value),
+          [
+            { value: '1', unit: 'ABC' },
+            { value: '20', unit: 'USD' },
+            { value: '30', unit: 'USD' },
+            { value: '10', unit: 'USD' },
+          ],
+        );
+      }
+    }
+  } finally {
+    ledger.free();
+  }
+});
 test('draft formatting shares syntax without changing revision or source', () => {
   const ledger = new Ledger('2026-01-31');
   const text = 'use std\naccount checking : bank\n2026-01-05   checking ->   market 5 USD\n';

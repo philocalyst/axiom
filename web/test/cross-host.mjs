@@ -139,6 +139,9 @@ try {
     ['source-programs/acquisition-and-coverage', '2026-02-20'],
     ['calendar-coarse', '2026-01-01'],
     ['calendar-coarse', '2026-02-20'],
+    ['amount-normalization', '2026-01-04'],
+    ['amount-normalization', '2026-01-16'],
+    ['unit-selection/unit-lifo', '2026-01-31'],
     ['lots/valuation', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
@@ -247,6 +250,8 @@ try {
     ['outside-pending-void', '2026-01-24', '2026-02-28'],
     ['source-programs/acquisition-and-coverage', '2026-02-02', '2026-03-31'],
     ['calendar-coarse', '2026-01-01', '2026-04-30'],
+    ['amount-normalization', '2026-01-04', '2026-03-31'],
+    ['unit-selection/unit-lifo', '2026-01-02', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
