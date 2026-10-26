@@ -343,6 +343,10 @@ pub enum NameRole {
     Parameter,
 }
 impl NameRole {
+    pub(crate) fn reads_value(self, names: &crate::Names, text: &str) -> bool {
+        matches!(self, Self::Expression | Self::Kind | Self::Residence)
+            && self.literal(names, text).is_none()
+    }
     /// Expected Kind literals precede lexical/input values; other roles keep
     /// their existing lookup rules. All binding consumers use this precedence.
     pub(crate) fn literal(self, names: &crate::Names, text: &str) -> Option<Sym> {
@@ -662,14 +666,8 @@ impl<'view, 'source> NameUse<'view, 'source> {
     /// Whether this use can read a lexical/input/context value after its
     /// expected namespace has been checked. Fixed literals cannot capture one.
     pub(crate) fn reads_value(self, names: &crate::Names) -> bool {
-        matches!(
-            self.kind,
-            NameUseKind::Value {
-                role: NameRole::Expression | NameRole::Kind | NameRole::Residence,
-                ..
-            }
-        ) && match self.kind {
-            NameUseKind::Value { role, .. } => role.literal(names, self.text()).is_none(),
+        match self.kind {
+            NameUseKind::Value { role, .. } => role.reads_value(names, self.text()),
             _ => false,
         }
     }

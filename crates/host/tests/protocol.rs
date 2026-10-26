@@ -2173,3 +2173,51 @@ fn stdio_kind_totals_share_conditional_navigation_and_overload_help() {
             .all(|edit| [6, 9].contains(&edit.range.start.line))
     );
 }
+
+#[test]
+fn completion_uses_primary_lexical_bindings_in_incomplete_source() {
+    let source = "base USD\naccount checking\n  law inspect\n    on out\n    let water = 2 USD\n    count water as local-observed\nentity vendor\npurpose auditfee : spending\ncontract auditplan with vendor\n  (water) monthly on 1 from checking\n  input water USD\n  + 12% of water #auditfee\n  from 2026-01-01\nopening 2026-01-01\n  checking 10000 USD\n2026-01-01 auditplan\n  -> water = 155 USD\n";
+    for (label, text, needle) in [
+        (Some("local binding"), source.to_owned(), "count water"),
+        (Some("occurrence input"), source.to_owned(), "(water)"),
+        (
+            Some("local binding"),
+            source.replace("count water as local-observed", "count wa"),
+            "count wa",
+        ),
+        (
+            Some("occurrence input"),
+            source.replace("(water) monthly on 1 from checking", "(wa"),
+            "(wa",
+        ),
+        (Some("occurrence input"), source.to_owned(), "-> water ="),
+        (None, source.replace("  input water USD\n", "  input water USD\n  law private\n    on flow\n    let inside = 1 USD\n    count inside as nested\n"), "count inside"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("axiom.ax");
+        std::fs::write(&path, &text).unwrap();
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        let mut client = Client::start(dir.path());
+        client.send(serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":1,"text":text}}}));
+        let position = byte_to_position(
+            &Rope::from_str(&text),
+            text.find(needle).unwrap() + needle.len(),
+        )
+        .unwrap();
+        client.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":position}}));
+        let response = client.response(2);
+        let items = response["result"]["items"].as_array().unwrap();
+        let water: Vec<_> = items
+            .iter()
+            .filter(|item| item["label"] == "water")
+            .collect();
+        if let Some(label) = label {
+            assert_eq!(water.len(), 1, "{response}");
+            assert_eq!(water[0]["detail"], label);
+        } else {
+            assert!(water.is_empty(), "nested law captured occurrence inputs: {response}");
+            assert!(items.iter().any(|item| item["label"] == "inside"));
+        }
+        client.finish();
+    }
+}

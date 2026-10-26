@@ -1259,6 +1259,7 @@ pub struct Book {
     pub(crate) steps: Vec<RuleStep>,
     pub(crate) parameters: BTreeMap<Sym, Parameter>,
     pub(crate) references: Vec<Reference>,
+    pub(crate) lexical_scopes: Vec<crate::lexical::LexicalScope>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) relaxed: bool,
     pub(crate) expressions: Vec<crate::expr::Record>,

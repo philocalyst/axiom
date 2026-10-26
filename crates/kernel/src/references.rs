@@ -7,7 +7,7 @@ use crate::{
     schema::Range,
 };
 use axiom_syntax::{Document, Kind};
-use std::{collections::BTreeSet, ops::Range as IndexRange};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Origin {
@@ -37,7 +37,8 @@ pub(crate) struct Context {
     pub receiver: Option<Sym>,
     pub site: EvaluationSite,
     pub day: Option<Day>,
-    pub locals: IndexRange<usize>,
+    pub lexical: Option<std::num::NonZeroU32>,
+    pub local_end: u32,
     pub inputs: Option<InputSchemaId>,
 }
 impl Default for Context {
@@ -47,7 +48,8 @@ impl Default for Context {
             receiver: None,
             site: EvaluationSite::OrdinarySource,
             day: None,
-            locals: 0..0,
+            lexical: None,
+            local_end: 0,
             inputs: None,
         }
     }
@@ -107,7 +109,6 @@ pub(crate) fn resolve(
         .collect();
     let resolver = Resolver {
         book,
-        docs,
         authored,
         local_names: &local_names,
         counters: &counters,
@@ -292,20 +293,19 @@ pub(crate) fn resolve(
 }
 
 fn local(
-    docs: &[Document<'_>],
+    book: &Book,
     refs: &[Reference],
     context: &Context,
     text: &str,
+    at: Location,
 ) -> Option<LocalOrigin> {
-    refs[context.locals.clone()].iter().rev().find_map(|r| {
-        let ReferenceTarget::LocalDeclaration(declaration) = r.target else {
-            return None;
-        };
-        (docs[r.location.file as usize].text(r.location.span) == text).then_some(LocalOrigin {
-            file: r.location.file,
-            declaration,
-        })
-    })
+    let candidate = book
+        .lexical(context.lexical?, at.span.start)
+        .lookup_in(&refs[..context.local_end as usize], text)?;
+    match candidate.binding {
+        Binding::Local(origin) => Some(origin),
+        _ => None,
+    }
 }
 pub(crate) fn selected(text: &str, location: Location) -> (&str, Location, Location) {
     let prefix = usize::from(text.starts_with('#'));
@@ -391,14 +391,13 @@ struct Analysis<'a, C> {
     locals: std::collections::BTreeMap<LocalOrigin, Fact>,
     control: &'a C,
 }
-struct Resolver<'a, 's> {
+struct Resolver<'a> {
     book: &'a Book,
-    docs: &'a [Document<'s>],
     authored: usize,
     local_names: &'a BTreeSet<Sym>,
     counters: &'a BTreeSet<Sym>,
 }
-impl Resolver<'_, '_> {
+impl Resolver<'_> {
     fn expression<C: axiom_syntax::Control>(
         &self,
         refs: &mut Vec<Reference>,
@@ -691,7 +690,6 @@ impl Resolver<'_, '_> {
         context: &Context,
     ) -> (ReferenceTarget, Location) {
         let book = self.book;
-        let docs = self.docs;
         let local_names = self.local_names;
         let counters = self.counters;
         let raw = usage.text();
@@ -725,10 +723,10 @@ impl Resolver<'_, '_> {
                 at,
             );
         }
-        if let Some(origin) = local(docs, refs, context, raw) {
+        if let Some(origin) = local(book, refs, context, raw, at) {
             return (LocalUse(origin.declaration), at);
         }
-        if let Some(origin) = local(docs, refs, context, text) {
+        if let Some(origin) = local(book, refs, context, text, at) {
             return (LocalUse(origin.declaration), whole);
         }
         if let Some(name) = ContextName::lookup(text) {

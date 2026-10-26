@@ -108,6 +108,13 @@ impl<C: Control> Compiler<'_, C> {
                 .inputs(contract)
                 .map(|(id, i)| (i.name, id, i.unit))
                 .collect();
+            if let Some(schema) = schema {
+                self.book.lexical_scopes.push(crate::lexical::LexicalScope {
+                    file,
+                    node: u32::try_from(node).expect("source node limit"),
+                    bindings: crate::lexical::Bindings::Inputs(schema),
+                });
+            }
             inputs.sort_unstable_by_key(|(name, _, _)| *name);
             let selected = self.book.keeps(contract, event.day);
             let (stream, due) = match selected {

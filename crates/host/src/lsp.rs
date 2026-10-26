@@ -1122,6 +1122,23 @@ impl Server {
                         })
                     })
                     .collect();
+                if let Some(scope) = book.scope_at(axiom_kernel::Location {
+                    file: file as u32,
+                    span: axiom_kernel::Span {
+                        start: at.unwrap() as u32,
+                        end: at.unwrap() as u32,
+                    },
+                }) {
+                    let mut names: std::collections::HashSet<_> =
+                        scope.declarations().map(|binding| binding.name).collect();
+                    items.retain(|item| {
+                        item["kind"] == 7
+                            || item["label"]
+                                .as_str()
+                                .is_none_or(|name| !names.contains(name))
+                    });
+                    items.extend(scope.declarations().filter(|binding| names.remove(binding.name)).map(|binding| json!({"label": binding.name, "kind":6, "detail": if matches!(binding.binding, Binding::Input(_)) {"occurrence input"} else {"local binding"}})));
+                }
                 items.extend(axiom_kernel::expr::Builtin::ALL.iter().map(|builtin| {
                     let info=builtin.signature();
                     json!({"label":info.name,"kind":3,"detail":info.label,"documentation":info.documentation})

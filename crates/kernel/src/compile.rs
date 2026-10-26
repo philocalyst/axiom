@@ -111,6 +111,7 @@ pub(crate) fn compile_controlled<C: Control>(
             steps: Vec::new(),
             parameters: BTreeMap::new(),
             references: Vec::with_capacity(tokens),
+            lexical_scopes: Vec::new(),
             diagnostics: closure.diagnostics.clone(),
             relaxed: false,
             expressions: Vec::new(),
@@ -217,6 +218,7 @@ pub(crate) fn compile_controlled<C: Control>(
         .references
         .dedup_by(|a, b| a.target == b.target && a.location == b.location);
     c.book.references.shrink_to_fit();
+    c.book.finish_lexical(control)?;
     c.book
         .events
         .sort_unstable_by_key(|event| (crate::ledger::event_order(event), event.anchor));
@@ -594,9 +596,7 @@ impl<'a, C: Control> Compiler<'a, C> {
     fn source_use(&mut self, kind: SourceKind, location: Location) {
         let mut context = self.reference_context.clone();
         context.inputs = self.input_scope;
-        if matches!(context.origin, Origin::Law(_)) {
-            context.locals.end = self.book.references.len();
-        }
+        context.local_end = u32::try_from(self.book.references.len()).expect("reference limit");
         self.source_uses.push(SourceUse {
             kind,
             location,
@@ -2943,6 +2943,9 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
         }
         let mut kinds = SmallVec::<[StreamKind; 2]>::new();
+        if let Some(schema) = contract.inputs {
+            self.book.add_lexical(file, node, Some(schema));
+        }
         self.input_scope = contract.inputs;
         for child in schedules {
             let words = doc.words(child);
@@ -4157,23 +4160,32 @@ impl<'a, C: Control> Compiler<'a, C> {
         self.book.parameter_scope = visible;
     }
     fn rule(&mut self, doc: &Document<'_>, file: u32, node: usize, subject: Sym) {
-        let words = doc.words(node);
         let location = Location {
             file,
             span: doc.nodes[node].span,
         };
-        let old_context = std::mem::replace(
-            &mut self.reference_context,
+        let lexical = self.book.add_lexical(file, node, None);
+        self.with_source_context(
             SourceContext {
                 origin: Origin::Law(location),
                 receiver: Some(subject),
                 site: crate::expr::EvaluationSite::CallerDependentTerm,
-                locals: self.book.references.len()..self.book.references.len(),
+                lexical: Some(lexical),
                 ..Default::default()
             },
+            |compiler| compiler.rule_body(doc, file, node, subject, location),
         );
+    }
+    fn rule_body(
+        &mut self,
+        doc: &Document<'_>,
+        file: u32,
+        node: usize,
+        subject: Sym,
+        location: Location,
+    ) {
+        let words = doc.words(node);
         let binding_start = self.source_uses.len();
-        let references_start = self.book.references.len();
         let first = self.book.steps.len();
         let mut rule = Rule {
             scope: self.book.scopes[file as usize],
@@ -4287,7 +4299,6 @@ impl<'a, C: Control> Compiler<'a, C> {
         for use_ in &mut self.source_uses[binding_start..] {
             use_.context.site = crate::expr::EvaluationSite::Law(rule.trigger);
         }
-        self.reference_context = old_context;
         let derives = rule
             .steps(&self.book)
             .iter()
@@ -4301,7 +4312,6 @@ impl<'a, C: Control> Compiler<'a, C> {
         if derives && (rule.trigger != Trigger::Post || judges) {
             self.error(Code::WrongKind, location,
                 "a deriving law needs on flow and may contain guards and bindings; put judgments in another law");
-            self.book.references.truncate(references_start);
             self.source_uses.truncate(binding_start);
             self.book.steps.truncate(first);
             return;
@@ -4490,6 +4500,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                             span: token.span,
                         },
                     });
+                    if let Some(scope) = self.reference_context.lexical {
+                        self.book.extend_lexical(scope);
+                    }
                     Instruction::Let { name, expression }
                 }
                 "count" => {
