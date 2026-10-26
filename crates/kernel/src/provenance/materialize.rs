@@ -1,7 +1,7 @@
 //! A planned invocation borrows authored metadata and binds concrete operands.
 use super::{SourceTemplate, TemplateHeader};
 use crate::{
-    Action, Event, ExchangeKind, Mode, Quantity, Sym,
+    Action, Book, Event, ExchangeKind, Mode, Quantity, Sym,
     flow::Bound,
     ledger::{Amount, Amounts, AuthoredMotion, MotionRef, Place},
 };
@@ -9,10 +9,10 @@ use crate::{
 impl SourceTemplate<'_> {
     /// Materialize authored metadata without evaluating its original operands.
     /// Callers choose the new day and their policy for codes, waiver and basis.
-    pub fn projected_event(self, out: Quantity, received: Quantity) -> Option<Event> {
-        self.projected_amounts(Amounts::known(out, received))
+    pub fn projected_event(self, book: &Book, out: Quantity, received: Quantity) -> Option<Event> {
+        self.projected_amounts(book, Amounts::known(out, received))
     }
-    pub fn projected_amounts(self, amounts: Amounts) -> Option<Event> {
+    pub fn projected_amounts(self, book: &Book, amounts: Amounts) -> Option<Event> {
         let primary = amounts
             .outgoing
             .known()
@@ -40,7 +40,7 @@ impl SourceTemplate<'_> {
                         part.to
                     },
                 }
-                .event(header),
+                .event(header, book),
                 matches!(header.action, Action::ClaimItems(_)),
             ),
             _ => return None,
@@ -84,11 +84,11 @@ impl SourceTemplate<'_> {
 impl MotionRef<'_> {
     /// Bind one actual motion, including its solved exchange arrival. Native
     /// claim operands come from their direct claim source, never display labels.
-    pub fn projected_event(self) -> Option<Event> {
-        self.projected_operands(self.amounts())
+    pub fn projected_event(self, book: &Book) -> Option<Event> {
+        self.projected_operands(book, self.amounts())
     }
-    fn projected_operands(self, amounts: Amounts) -> Option<Event> {
-        let mut event = self.template?.projected_amounts(amounts)?;
+    fn projected_operands(self, book: &Book, amounts: Amounts) -> Option<Event> {
+        let mut event = self.template?.projected_amounts(book, amounts)?;
         if event.action != Action::Claim
             && let (Place::Account(from), Place::Account(to)) = (self.posting.from, self.posting.to)
         {
@@ -103,11 +103,14 @@ impl MotionRef<'_> {
 }
 
 impl AuthoredMotion<'_> {
-    pub fn projected_event(self) -> Option<Event> {
-        self.source.projected_operands(Amounts {
-            outgoing: Amount::Known(self.quantity),
-            incoming: self.received,
-        })
+    pub fn projected_event(self, book: &Book) -> Option<Event> {
+        self.source.projected_operands(
+            book,
+            Amounts {
+                outgoing: Amount::Known(self.quantity),
+                incoming: self.received,
+            },
+        )
     }
 }
 
@@ -136,7 +139,7 @@ mod tests {
         let out = Quantity::new("1.0".parse().unwrap(), book.base);
         let received = Quantity::new("1.00".parse().unwrap(), book.base);
         let event = SourceTemplate::Event(source)
-            .projected_event(out, received)
+            .projected_event(&book, out, received)
             .unwrap();
         assert_eq!(event.action, Action::Transfer);
         assert!(event.quantity.unwrap().same_representation(out));
@@ -149,7 +152,7 @@ mod tests {
         let run = crate::evaluate(&book, "2026-01-03".parse().unwrap());
         assert!(!run.has_errors(), "{:?}", run.diagnostics);
         let motion = run.authored_motions(&book).next().unwrap().unwrap();
-        let event = motion.projected_event().unwrap();
+        let event = motion.projected_event(&book).unwrap();
         assert_eq!(event.action, Action::Claim);
         assert_eq!(event.from, book.names.get("me").unwrap());
         assert_eq!(event.to, book.names.get("vendor-z").unwrap());
@@ -162,7 +165,7 @@ mod tests {
         let run = crate::evaluate(&book, "2026-01-03".parse().unwrap());
         assert!(!run.has_errors(), "{:?}", run.diagnostics);
         let motion = run.authored_motions(&book).next().unwrap().unwrap();
-        let event = motion.projected_event().unwrap();
+        let event = motion.projected_event(&book).unwrap();
         assert_eq!(event.action, Action::Exchange);
         assert!(event.quantity.unwrap().same_representation(motion.quantity));
         assert!(
@@ -187,7 +190,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(motions.len(), 1);
-        let event = motions[0].projected_event().unwrap();
+        let event = motions[0].projected_event(&book).unwrap();
         assert_eq!(event.quantity.unwrap().value, Money::from(30));
         assert_eq!(event.day, "2026-01-02".parse().unwrap());
         assert_eq!(event.mode, Mode::Planned);
@@ -204,7 +207,7 @@ mod tests {
             .unwrap();
         let quantity = Quantity::new(Money::from(10), book.base);
         let mut event = SourceTemplate::Event(source)
-            .projected_event(quantity, quantity)
+            .projected_event(&book, quantity, quantity)
             .unwrap();
         event.day = "2026-02-01".parse().unwrap();
         let run = crate::ledger::evaluate_events(&book, event.day, &[event], true);

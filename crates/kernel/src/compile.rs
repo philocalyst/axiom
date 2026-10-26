@@ -5317,14 +5317,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                     }
                 } else if matches!(e.action, Action::Claim | Action::ClaimItems(_)) {
                     self.book.claim_owner(e.from, e.to)
-                } else if self.book.owners.contains(&e.tie) {
-                    e.tie
-                } else if self.book.owned(e.from) {
-                    self.book.owner(e.from)
-                } else if self.book.owned(e.to) {
-                    self.book.owner(e.to)
+                } else if matches!(e.action, Action::Compound(_))
+                    && !self.book.owners.contains(&e.tie)
+                {
+                    // An ordinary component chooses its owner after its ends bind.
+                    Sym(0)
                 } else {
-                    me
+                    self.book.flow_owner(e)
                 }
             })
             .collect();

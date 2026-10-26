@@ -176,7 +176,7 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
         } else {
             (follows, stated)
         };
-        let Some(mut template) = last.projected_event() else {
+        let Some(mut template) = last.projected_event(book) else {
             continue;
         };
         template.quantity = Some(out);

@@ -23,7 +23,7 @@ fn a_conserved_part_keeps_its_bearing_owner_and_optional_payee() {
         from: header.from,
         to: header.to,
     };
-    let event = bound.event(&header);
+    let event = bound.event(&header, book);
     assert_eq!(event.attribution.owner, part.attribution.owner);
     assert_eq!(event.attribution.payee, header.attribution.payee);
     assert_eq!(event.attribution.purpose, part.attribution.purpose);

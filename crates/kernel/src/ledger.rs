@@ -2578,7 +2578,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                 from: part.from,
                                 to: part.to,
                             }
-                            .event(event);
+                            .event(event, self.book);
                             if !self.state.memory.controls.voids(&source) {
                                 self.remember_hole(&source, unit, [source.from, source.to]);
                             }
@@ -3234,7 +3234,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                         from: part.from,
                         to: part.to,
                     }
-                    .event(header)
+                    .event(header, book)
                 });
                 let event = draft.as_ref().unwrap_or(header);
                 if let Some(reading) = reading {
@@ -3341,7 +3341,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             && bound.iter().any(|value| !book.owned(value.from))
         {
             for value in &bound {
-                let event = value.event(header);
+                let event = value.event(header, book);
                 legs.push(self.payment_leg(&event)?);
             }
             self.source_recipient_support(header, &mut recipients)?;
@@ -3349,7 +3349,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         let mut payments = self.payment_groups(&legs, &mut recipients)?;
         let result = (|| {
             for (index, value) in bound.iter().copied().enumerate() {
-                let mut event = value.event(header);
+                let mut event = value.event(header, book);
                 if matches!(header.action, Action::ClaimItems(_)) {
                     event.action = Action::Claim;
                     self.claim(&event, HistoryOrigin::Source(event.anchor))?;

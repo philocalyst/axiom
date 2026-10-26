@@ -114,7 +114,7 @@ fn projected_parts_share_only_their_own_occurrence_group() {
                 from: header.from,
                 to: header.to,
             }
-            .event(header);
+            .event(header, book);
             event.action = Action::Claim;
             event.day = day.parse().unwrap();
             let template = book.source_template(site).unwrap();

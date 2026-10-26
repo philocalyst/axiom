@@ -182,7 +182,7 @@ fn history_keeps_known_outgoing_observations_and_projects_the_unknown_arrival() 
         motions[0].received,
         Amount::Unknown(snapshot.book().names().get("EUR").unwrap())
     );
-    let projected = motions[0].projected_event().unwrap();
+    let projected = motions[0].projected_event(snapshot.book()).unwrap();
     assert_eq!(
         projected
             .amounts(|unit| snapshot.book().precision(unit))

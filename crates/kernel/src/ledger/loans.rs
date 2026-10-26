@@ -291,7 +291,7 @@ fn authored(book: &Book) -> Vec<AuthoredInput> {
                     && let Ok(parts) = bound
                 {
                     for part in parts {
-                        movement(book, &part.event(event), &mut inputs);
+                        movement(book, &part.event(event, book), &mut inputs);
                     }
                 }
             }

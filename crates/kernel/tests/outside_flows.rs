@@ -349,7 +349,12 @@ fn fulfillment_title_does_not_rewrite_explicit_or_implicit_attribution() {
             .filter(|(key, _)| s.book().text(key.line) == "parents")
             .map(|(key, amount)| (s.book().text(key.owner), *amount))
             .collect();
-        assert_eq!(counted, [(owner, Money::from(200))]);
+        let expected = if header.is_empty() {
+            vec![("me", Money::from(120)), ("jordan", Money::from(80))]
+        } else {
+            vec![("jordan", Money::from(200))]
+        };
+        assert_eq!(counted, expected);
         let mine: Money = s
             .run()
             .claims
@@ -392,12 +397,17 @@ fn fulfillment_title_does_not_rewrite_explicit_or_implicit_attribution() {
         "{BASE}{other}2026-02-03 me <- ann 300 USD #source-tag\n  -> checking 80 USD\n  -> vendor 120 USD\n  -> other 100 USD\n"
     ));
     clean(&s);
-    assert!(
-        s.run()
+    for (owner, expected) in [("me", 200), ("jordan", 100)] {
+        let amount: Money = s
+            .run()
             .tallies
             .iter()
-            .filter(|(key, _)| s.book().text(key.line) == "parents")
-            .all(|(key, _)| s.book().text(key.owner) == "me")
-    );
+            .filter(|(key, _)| {
+                s.book().text(key.line) == "parents" && s.book().text(key.owner) == owner
+            })
+            .map(|(_, amount)| *amount)
+            .sum();
+        assert_eq!(amount, Money::from(expected));
+    }
     assert_eq!(tally(&s, "parents"), Money::from(300));
 }

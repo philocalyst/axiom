@@ -119,17 +119,17 @@ fn holding_label(book: &Book, place: Place, quantity: Quantity) -> Cell<'_> {
     }
 }
 fn hypothetical(
+    book: &Book,
     source: crate::provenance::AuthoredSource<'_>,
     today: Day,
-    from: Sym,
-    to: Sym,
+    (from, to): (Sym, Sym),
     quantity: Quantity,
     received: Quantity,
     owner: Sym,
 ) -> Option<Event> {
     let mut event = source
         .template()
-        .projected_amounts(crate::ledger::Amounts::known(quantity, received))?;
+        .projected_amounts(book, crate::ledger::Amounts::known(quantity, received))?;
     event.day = today;
     event.from = from;
     event.to = to;
@@ -442,10 +442,10 @@ pub(super) fn table<'a>(
                 );
             } else if let (Some(to), Some(source), Some(worth)) = (to, source, worth)
                 && let Some(event) = hypothetical(
+                    book,
                     source,
                     today,
-                    place.label(),
-                    to.label(),
+                    (place.label(), to.label()),
                     quantity,
                     Quantity::new(worth, book.base),
                     owner,

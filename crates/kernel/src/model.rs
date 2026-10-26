@@ -1902,6 +1902,17 @@ impl Book {
             .and_then(|name| self.names.get_in(Namespace::Value, name))
             .unwrap_or_else(|| self.names.get_in(Namespace::Value, "me").unwrap())
     }
+    pub(crate) fn flow_owner(&self, event: &Event) -> Sym {
+        if self.owners.contains(&event.tie) {
+            event.tie
+        } else if self.owned(event.from) {
+            self.owner(event.from)
+        } else if self.owned(event.to) {
+            self.owner(event.to)
+        } else {
+            self.names.get_in(Namespace::Value, "me").unwrap()
+        }
+    }
     /// A claim prefers the creditor's holding, then the debtor's. With neither
     /// holding, the named creditor owns the obligation without acquiring cash.
     pub(crate) fn claim_owner(&self, debtor: Sym, creditor: Sym) -> Sym {

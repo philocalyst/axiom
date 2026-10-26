@@ -396,7 +396,7 @@ impl Controls {
                     && control.day <= source.header.day
                     && codes.contains(&control.code)
             }) {
-                self.early.push(source.early_source().into_owned());
+                self.early.push(source.early_source(book).into_owned());
             }
             self.posted_codes
                 .extend(codes.iter().copied().filter(|code| {

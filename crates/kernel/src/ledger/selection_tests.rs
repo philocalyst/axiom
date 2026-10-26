@@ -60,7 +60,7 @@ fn projected_selected_parts_retain_their_exact_template_and_new_occurrence_day()
         };
         let mut event = source
             .template()
-            .projected_event(quantity, quantity)
+            .projected_event(&book, quantity, quantity)
             .unwrap();
         event.day = day("2026-02-03");
         projected.push(event);

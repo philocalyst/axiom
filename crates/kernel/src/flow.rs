@@ -112,7 +112,7 @@ pub(crate) struct Operands<L, H, C = Never> {
     pub hole: H,
 }
 impl Bound<'_> {
-    pub fn event(self, header: &Event) -> Event {
+    pub fn event(self, header: &Event, book: &Book) -> Event {
         let codes = self.part.map_or(&header.codes, |part| &part.codes).clone();
         let mut event = Event { codes, ..*header };
         if let Some(part) = self.part {
@@ -121,10 +121,18 @@ impl Bound<'_> {
             event.basis = part.basis;
             event.acquired = part.acquired;
             event.attribution = part.attribution;
+            event.tie = if part.tie == Sym(0) && book.owners.contains(&header.tie) {
+                header.tie
+            } else {
+                part.tie
+            };
             if event.attribution.owner == Sym(0) {
-                event.attribution.owner = header.attribution.owner;
+                event.attribution.owner = if book.owners.contains(&event.tie) {
+                    event.tie
+                } else {
+                    header.attribution.owner
+                };
             }
-            event.tie = part.tie;
             if event.attribution.payee == Sym(0) {
                 event.attribution.payee = header.attribution.payee;
             }
@@ -153,6 +161,9 @@ impl Bound<'_> {
         };
         event.from = self.from;
         event.to = self.to;
+        if event.attribution.owner == Sym(0) {
+            event.attribution.owner = book.flow_owner(&event);
+        }
         event.quantity = Some(self.quantity);
         event.unknown = Unknown::default();
         if self

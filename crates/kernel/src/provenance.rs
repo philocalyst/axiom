@@ -551,7 +551,7 @@ impl<'a> AuthoredSource<'a> {
     /// Materialize only the clause an early return will suppress. Binding the
     /// eventual monetary movement remains the conserved Flow program’s job.
     /// An unknown/computed operand remains absent; it is never a zero fact.
-    pub(crate) fn early_source(self) -> std::borrow::Cow<'a, crate::Event> {
+    pub(crate) fn early_source(self, book: &Book) -> std::borrow::Cow<'a, crate::Event> {
         let Some((_, part)) = self.part else {
             return std::borrow::Cow::Borrowed(self.header);
         };
@@ -567,7 +567,7 @@ impl<'a> AuthoredSource<'a> {
             from: part.from,
             to: part.to,
         }
-        .event(self.header);
+        .event(self.header, book);
         event.quantity = quantity;
         if matches!(part.amount, crate::flow::Amount::Hole(_)) {
             event.unknown.insert(crate::QuantitySlot::Main);

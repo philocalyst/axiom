@@ -10,7 +10,9 @@ fn projected(book: &Book) -> Vec<Event> {
             let crate::flow::Amount::Exact(quantity) = part.amount else {
                 return None;
             };
-            let mut event = source.template().projected_event(quantity, quantity)?;
+            let mut event = source
+                .template()
+                .projected_event(book, quantity, quantity)?;
             event.day = day("2026-02-03");
             Some(event)
         })

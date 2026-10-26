@@ -142,7 +142,7 @@ pub(crate) fn resolve_with_controls_controlled<'a>(
                         from: part.from,
                         to: part.to,
                     }
-                    .event(event);
+                    .event(event, book);
                     if !controls.voids(&source) {
                         units.entry(unit).or_default().push(Operand::Part(
                             PartId::new(index)
@@ -431,7 +431,7 @@ fn project(
                 from: part.from,
                 to: part.to,
             }
-            .event(&header);
+            .event(&header, book);
             if payments.as_ref().is_some_and(|p| p.controls.voids(&source)) {
                 continue;
             }
@@ -450,7 +450,7 @@ fn project(
         // The shared binder owns the residual's constant and endpoints. Its
         // affine terms subtract only the budget-consuming observed operands.
         if let Some(residual) = bound.residual {
-            let event = residual.event(&header);
+            let event = residual.event(&header, book);
             project(
                 selected, &event, positions, unit, None, before, columns, control,
             )?;
@@ -477,7 +477,7 @@ fn project(
             }
         }
         for value in bound.motions {
-            let event = value.event(&header);
+            let event = value.event(&header, book);
             project(
                 selected,
                 &event,
