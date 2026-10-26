@@ -71,6 +71,7 @@ mod overdue_probe;
 mod overdue_tests;
 mod realization;
 mod reconciliation;
+mod returns;
 #[cfg(test)]
 mod selection_tests;
 #[cfg(test)]
@@ -660,6 +661,7 @@ impl Posting {
         matches!(
             self.cause,
             PostingCause::Returned(_)
+                | PostingCause::Reversed(_)
                 | PostingCause::Issued(ClaimIssue {
                     course: Course::Back,
                     ..
@@ -672,7 +674,10 @@ impl Posting {
             | PostingCause::Settled(id)
             | PostingCause::Returned(id) => Some(id),
             PostingCause::Issued(issue) => issue.payment,
-            PostingCause::Source | PostingCause::Derived(_) | PostingCause::Measured(_) => None,
+            PostingCause::Source
+            | PostingCause::Derived(_)
+            | PostingCause::Measured(_)
+            | PostingCause::Reversed(_) => None,
         }
     }
     pub fn parent(&self, run: &Run) -> Option<Anchor> {
@@ -681,6 +686,7 @@ impl Posting {
                 Some(run.payments[id.index()].event.anchor)
             }
             PostingCause::Derived(anchor) => Some(anchor),
+            PostingCause::Reversed(id) => Some(run.postings[id.get() as usize - 1].anchor),
             PostingCause::Issued(issue) if issue.course == Course::Back => issue
                 .payment
                 .map(|id| run.payments[id.index()].event.anchor),
@@ -793,6 +799,8 @@ pub enum PostingCause {
     Derived(Anchor),
     Settled(PaymentId),
     Returned(PaymentId),
+    /// The exact accepted derived motion, reversed without re-evaluation.
+    Reversed(NonZeroU32),
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ClaimSource {
@@ -1299,10 +1307,13 @@ impl Run {
     /// The original concrete motion remains borrowable after a return; current
     /// eligibility is a separate projection over the payment's lifecycle.
     pub fn original_motion<'a>(&'a self, book: &'a Book, id: PostId) -> MotionRef<'a> {
-        let original = self.postings[id.0]
-            .payment()
-            .and_then(|id| self.payments[id.index()].first_post)
-            .unwrap_or(id);
+        let original = match self.postings[id.0].cause {
+            PostingCause::Reversed(original) => PostId(original.get() as usize - 1),
+            _ => self.postings[id.0]
+                .payment()
+                .and_then(|id| self.payments[id.index()].first_post)
+                .unwrap_or(id),
+        };
         self.motion(book, original)
     }
     pub fn motions<'a>(&'a self, book: &'a Book) -> impl Iterator<Item = MotionRef<'a>> + 'a {
@@ -1948,6 +1959,7 @@ struct ExecutionMemory {
     blocked: Option<usize>,
     payment_match: Option<PaymentMatch>,
     payment: Option<(PaymentId, SourceRef)>,
+    returning: Option<PostId>,
     has_custody: bool,
     changes: Vec<HistoryRecord>,
     candidates: Vec<u32>,
@@ -2236,6 +2248,7 @@ fn initialize_controlled<'b, C: axiom_syntax::Control + Copy>(
                 blocked: None,
                 payment_match: None,
                 payment: None,
+                returning: None,
                 occurrences: Default::default(),
                 solutions: None,
                 // Book is immutably borrowed throughout this fold. Additional motions
@@ -4034,9 +4047,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     }
     fn financial_places(&self, event: &Event) -> (Place, Place) {
         if event.reversal
-            && let Some((id, source)) = self.state.memory.payment
-            && source == event.source.reference()
-            && let Some(post) = self.state.run.payments[id.index()].first_post
+            && let Some(post) = self.returned_post(event)
         {
             let post = &self.state.run.postings[post.0];
             return (post.to, post.from);
@@ -4071,26 +4082,32 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             .payment
             .filter(|(_, source)| *source == event.source.reference())
             .map(|(id, _)| id);
-        let cause =
-            if event.reversal || self.state.memory.controls.settlement_cause(event).is_some() {
-                let id = payment.ok_or_else(|| {
-                    Fault::new(
-                        Code::Assertion,
-                        "a payment control needs its source identity",
-                    )
-                })?;
-                if event.reversal {
-                    PostingCause::Returned(id)
-                } else {
-                    PostingCause::Settled(id)
-                }
-            } else if let Some(id) = payment {
-                PostingCause::Controlled(id)
-            } else {
-                event
-                    .cause
-                    .map_or(PostingCause::Source, PostingCause::Derived)
+        let cause = if event.reversal
+            && let Some(original) = self.state.memory.returning
+        {
+            let SourceRef::Posting(original) = SourceRef::posting(original.0)? else {
+                unreachable!("a compact posting reference")
             };
+            PostingCause::Reversed(original)
+        } else if event.reversal || self.state.memory.controls.settlement_cause(event).is_some() {
+            let id = payment.ok_or_else(|| {
+                Fault::new(
+                    Code::Assertion,
+                    "a payment control needs its source identity",
+                )
+            })?;
+            if event.reversal {
+                PostingCause::Returned(id)
+            } else {
+                PostingCause::Settled(id)
+            }
+        } else if let Some(id) = payment {
+            PostingCause::Controlled(id)
+        } else {
+            event
+                .cause
+                .map_or(PostingCause::Source, PostingCause::Derived)
+        };
         let (primary, detail) = self.amount_detail(quantities, basis, gain_known)?;
         Ok(Posting {
             primary,
@@ -4339,6 +4356,9 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             let result = self.post(&posted, Money::ZERO);
             self.state.memory.payment = previous;
             result?;
+            if posted.reversal {
+                self.return_derivations(id, &posted)?;
+            }
         }
         Ok(())
     }
@@ -6260,7 +6280,7 @@ impl ExecutionState {
     fn reverse_settlements(
         &mut self,
         book: &Book,
-        payment: PaymentId,
+        original: PostId,
         day: Day,
         posting: PostId,
         from: Place,
@@ -6268,10 +6288,16 @@ impl ExecutionState {
     ) -> Result<(Money, Money), Fault> {
         let mut restored = (Money::ZERO, Money::ZERO);
         let mut net = BTreeMap::<ClaimId, (Money, Option<Money>)>::new();
+        let payment = self.run.postings[original.0].payment();
         for settlement in self.run.settlements.iter().filter(|s| {
             let post = s.posting(&self.run);
             s.posting.0 < posting.0
-                && post.payment() == Some(payment)
+                && if let Some(payment) = payment {
+                    post.payment() == Some(payment)
+                } else {
+                    s.posting == original
+                        || matches!(post.cause, PostingCause::Reversed(id) if id.get() as usize - 1 == original.0)
+                }
                 && !(post.from.is_claim(book) && !post.from.is_debt(book))
         }) {
             let value = net

@@ -72,8 +72,8 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         let restored = if event.reversal {
             self.state.reverse_settlements(
                 self.book,
-                payment.ok_or_else(|| {
-                    Fault::new(Code::Assertion, "a return needs its payment identity")
+                self.returned_post(event).ok_or_else(|| {
+                    Fault::new(Code::Assertion, "a return needs its original motion")
                 })?,
                 event.day,
                 PostId(posting),

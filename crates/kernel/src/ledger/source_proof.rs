@@ -191,12 +191,21 @@ pub(super) fn assert_provenance(book: &Book, run: &Run) {
         site(book, SourceSiteId::new(index).unwrap());
     }
     let check = |source| reference(book, run, source, &mut Vec::new());
-    for posting in &run.postings {
+    for (index, posting) in run.postings.iter().enumerate() {
         check(posting.provenance);
         location(book, posting.location);
+        if let PostingCause::Reversed(original) = posting.cause {
+            let original = original.get() as usize - 1;
+            assert!(original < index, "a reversal follows its actual original");
+            let original = &run.postings[original];
+            assert!(matches!(original.cause, PostingCause::Derived(_)));
+            assert_eq!(posting.provenance, original.provenance);
+            assert_eq!(posting.amounts(run), original.amounts(run).reversed());
+            assert_eq!((posting.from, posting.to), (original.to, original.from));
+        }
         if !matches!(
             posting.cause,
-            PostingCause::Settled(_) | PostingCause::Returned(_)
+            PostingCause::Settled(_) | PostingCause::Returned(_) | PostingCause::Reversed(_)
         ) && let Some(expected) = anchor(book, run, posting.provenance)
         {
             assert_eq!(posting.anchor, expected);

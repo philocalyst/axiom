@@ -33,7 +33,7 @@ fn a_member_role_stands_at_the_occurrence_holding_and_keeps_its_source() {
     assert!(matches!(leg.cause, PostingCause::Derived(_)));
     assert_eq!(leg.day, day("2026-01-15"));
     // Authored rule templates are date-independent; the posting owns runtime time.
-    assert_eq!(run.source_day(book, leg.provenance), None);
+    assert_eq!(run.source_day(book, leg.provenance), Some(leg.day));
     let Some(SourceTemplate::RuleStep { step, .. }) = run.source_template(book, leg.provenance)
     else {
         panic!("derived role keeps its authored rule step")

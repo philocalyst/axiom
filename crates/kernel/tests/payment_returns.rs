@@ -161,16 +161,16 @@ fn failure_on_a_later_return_leg_rolls_back_prior_legs_claims_and_states() {
     );
 }
 #[test]
-fn law_offspring_is_not_owned_by_the_authored_payment_control() {
+fn law_offspring_reverses_with_its_authored_cause_without_becoming_a_payment() {
     let run = snapshot(
         "account savings : bank\nlaw extra\n  on flow\n  when to == checking\n  derive client -> savings 10 USD\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-03 checking <- client 100 USD ^payment\n2026-01-05 ^payment returned\n",
         "2026-01-31",
     );
     assert!(!run.run().has_errors(), "{:?}", run.run().diagnostics);
     assert_eq!(balance(&run, "checking"), Money::from(1000));
-    assert_eq!(balance(&run, "savings"), Money::from(10));
+    assert_eq!(balance(&run, "savings"), Money::ZERO);
     assert_eq!(run.run().payments.len(), 1);
-    assert_eq!(run.run().claims[0].remaining(run.run()), Money::from(290));
+    assert_eq!(run.run().claims[0].remaining(run.run()), Money::from(300));
 }
 
 #[test]

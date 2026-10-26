@@ -835,6 +835,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         );
                     }
                     RuleTask::Post { event, depth } => {
+                        if let std::borrow::Cow::Owned(bound) =
+                            self.source_event(&machine.events[event].event)?
+                        {
+                            machine.events[event].event = bound;
+                        }
                         if let std::borrow::Cow::Owned(oriented) =
                             oriented(&machine.events[event].event)?
                         {
@@ -1586,6 +1591,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     Err(error) => self.rule_error(rule, error),
                 },
                 Instruction::Derive(flow) => {
+                    // A return watches the same laws, but reverses what its
+                    // cause actually derived instead of evaluating a new flow.
+                    if event.reversal {
+                        continue;
+                    }
                     let derived = {
                         let context =
                             invocation.expression(&self.state, locals, Some(flow.amount), id);
@@ -1629,7 +1639,17 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             derived.attribution.owner = context.owner();
                             derived.source = crate::provenance::SourceUse::part(
                                 book.step_source(id),
-                                event.source.reference(),
+                                match invocation.motion {
+                                    Some(crate::recognition::Fact::Posted(post)) => {
+                                        SourceRef::posting(post.0)
+                                            .map_err(|_| expr::Error::Arithmetic)?
+                                    }
+                                    Some(crate::recognition::Fact::Claim(claim)) => {
+                                        SourceRef::claim(claim.0)
+                                            .map_err(|_| expr::Error::Arithmetic)?
+                                    }
+                                    _ => event.source.reference(),
+                                },
                             );
                             derived.cause = Some(frame.input.anchor);
                             Ok::<_, expr::Error>(Some(derived))
