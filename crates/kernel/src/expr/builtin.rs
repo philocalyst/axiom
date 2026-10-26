@@ -68,18 +68,33 @@ impl Signature {
         self.active_parameter(index)
             .map(|index| &self.parameters[index])
     }
-    pub fn accepts(self, count: usize) -> bool {
-        count
-            >= self
-                .parameters
-                .iter()
-                .filter(|p| p.cardinality == Cardinality::Required)
-                .count()
-            && (count <= self.parameters.len()
-                || self
-                    .parameters
-                    .last()
-                    .is_some_and(|p| p.cardinality == Cardinality::Rest))
+    pub const fn accepts(self, count: usize) -> bool {
+        self.bounds().accepts(count)
+    }
+    const fn bounds(self) -> Bounds {
+        let mut min = 0;
+        let mut index = 0;
+        while index < self.parameters.len() {
+            if matches!(self.parameters[index].cardinality, Cardinality::Required) {
+                min += 1;
+            }
+            index += 1;
+        }
+        let max = match self.parameters.last() {
+            Some(parameter) if matches!(parameter.cardinality, Cardinality::Rest) => usize::MAX,
+            _ => self.parameters.len(),
+        };
+        Bounds { min, max }
+    }
+}
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: usize,
+    max: usize,
+}
+impl Bounds {
+    const fn accepts(self, count: usize) -> bool {
+        self.min <= count && count <= self.max
     }
 }
 macro_rules! builtins {
@@ -90,6 +105,9 @@ macro_rules! builtins {
             pub const ALL: &'static [Self] = &[$(Self::$id,)*];
             pub fn lookup(name: &str) -> Option<Self> {
                 match name { $($name => Some(Self::$id),)* _ => None }
+            }
+            fn bounds(self) -> Bounds {
+                match self { $(Self::$id => const { Builtin::$id.signature().bounds() },)* }
             }
             pub const fn signature(self) -> Signature {
                 match self { $(Self::$id => Signature {
@@ -246,12 +264,16 @@ pub(crate) enum ArgumentRole {
 }
 impl CallPlan {
     pub(crate) fn check_arity(self, count: usize) -> Result<(), super::Error> {
-        let accepted = if self.overload == Overload::Deferred {
-            self.builtin
-                .signatures()
-                .any(|signature| signature.accepts(count))
-        } else {
-            self.signature().accepts(count)
+        let ordinary = self.builtin.bounds().accepts(count);
+        let physical = const { PHYSICAL_TOTAL.bounds() }.accepts(count);
+        let window = const { WINDOW_TOTAL.bounds() }.accepts(count);
+        let accepted = match self.overload {
+            Overload::Ordinary => ordinary,
+            Overload::Physical => physical,
+            Overload::Window => window,
+            Overload::Deferred => {
+                ordinary || self.builtin == Builtin::Total && (physical || window)
+            }
         };
         if accepted {
             Ok(())
@@ -466,3 +488,6 @@ mod tests {
         assert_eq!(std::mem::size_of::<CallPlan>(), 2);
     }
 }
+
+#[cfg(test)]
+mod const_arity_tests;
