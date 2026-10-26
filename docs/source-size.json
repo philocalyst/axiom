@@ -1,6 +1,6 @@
 {
-  "source_commit": "45ef5054d166a0f547d24732b893221abbbaa1d6",
-  "counter": "Unchanged AST counter/parser v2 on clean git archive authored source; generated dependency/adapter output retained separately; exact replay inputs preserved",
+  "source_commit": "370ba876c2b5ebbcc7882675f0e6b027b5be7df6",
+  "counter": "Unchanged AST counter/parser v2 on complete streamed git archive authored source; generated dependency/adapter output retained separately; exact replay inputs preserved",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -8,12 +8,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 51390,
-        "nonblank": 50818
+        "physical": 51857,
+        "nonblank": 51280
       },
       "ratios": {
-        "physical": 0.7160872291507002,
-        "nonblank": 0.7728268142831073
+        "physical": 0.7225945795304117,
+        "nonblank": 0.7798527890990936
       }
     },
     "implementation_plus_example_consumers": {
@@ -22,12 +22,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 51815,
-        "nonblank": 51243
+        "physical": 52282,
+        "nonblank": 51705
       },
       "ratios": {
-        "physical": 0.6984659764908875,
-        "nonblank": 0.7545611167557539
+        "physical": 0.704761134476437,
+        "nonblank": 0.7613641383575562
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -36,8 +36,8 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 54218,
-        "nonblank": 53758
+        "physical": 54874,
+        "nonblank": 54407
       }
     }
   }
