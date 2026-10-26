@@ -54,6 +54,9 @@ impl<C: Control> Compiler<'_, C> {
                 input,
                 access,
             });
+            if usage.ambiguous(&self.book.names) {
+                return; // Keep the runtime candidate; Resolver owns its uncertain source use.
+            }
             let span = usage.span();
             references.push(Reference {
                 target: ReferenceTarget::InputUse(input),

@@ -468,8 +468,36 @@ impl Resolver<'_> {
             })
             .unwrap_or(&[]);
         program.visit_name_uses(|use_| {
-            if let Ok(i) = bindings.binary_search_by_key(&use_.node, |binding| binding.node) {
-                let binding = bindings[i];
+            let input = bindings
+                .binary_search_by_key(&use_.node, |binding| binding.node)
+                .ok()
+                .map(|i| bindings[i]);
+            if use_.ambiguous(&book.names) {
+                let span = use_.span();
+                let symbol = NameRole::Kind
+                    .literal(&book.names, use_.text())
+                    .or_else(|| input.map(|binding| book.input(binding.input).name))
+                    .or_else(|| book.names.get(use_.text()))
+                    .unwrap_or(Sym(0));
+                let end = input.map_or(span.end, |binding| {
+                    span.start + book.text(book.input(binding.input).name).len() as u32
+                });
+                refs.push(Reference {
+                    target: ReferenceTarget::LateBound(symbol),
+                    location: Location {
+                        file: location.file,
+                        span: Span {
+                            start: location.span.start + span.start,
+                            end: location.span.start + end,
+                        },
+                    },
+                });
+                facts[use_.node as usize] = Fact::Deferred;
+                return;
+            }
+            let mut use_ = use_;
+            use_.kind = use_.ordinary();
+            if let Some(binding) = input {
                 let unit = book.input(binding.input).unit;
                 facts[use_.node as usize] = match binding.access {
                     InputAccess::Unit => Fact::Unit(unit.unwrap_or(Sym(0))),
@@ -523,6 +551,7 @@ impl Resolver<'_> {
                     (ReferenceTarget::Literal, at)
                 }
                 NameUseKind::Value { .. } => self.value(refs, use_, at, context),
+                NameUseKind::PossibleKind(_) => unreachable!("uncertain uses were normalized"),
             };
             if matches!(
                 use_.kind,

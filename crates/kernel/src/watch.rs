@@ -326,7 +326,8 @@ impl Dependencies<'_> {
                             .extend(parameter.variants.values().flatten().map(|entry| entry.0));
                     }
                 }
-                NameUseKind::Value { role, .. } if use_.reads_value(&self.book.names) => {
+                _ if use_.reads_value(&self.book.names) => {
+                    let (role, _) = use_.value_kind(Some(&self.book.names)).unwrap();
                     let (name, field) = text
                         .split_once('.')
                         .map_or((text, None), |(name, field)| (name, Some(field)));

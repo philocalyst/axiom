@@ -289,6 +289,16 @@ impl CallPlan {
         }
         self
     }
+    pub(crate) fn deferred_selector(self) -> Option<Builtin> {
+        (self.builtin == Builtin::Total && self.overload == Overload::Deferred)
+            .then_some(self.builtin)
+    }
+    pub(crate) fn possible_kind(self, index: usize) -> bool {
+        self.deferred_selector().is_some()
+            && PHYSICAL_TOTAL
+                .parameter(index)
+                .is_some_and(|p| p.expectation == Expectation::Kind)
+    }
     fn signature_index(self) -> usize {
         match self.overload {
             Overload::Physical => 1,

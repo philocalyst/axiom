@@ -3729,6 +3729,9 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
     fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         self.parameter(name, args)
     }
+    fn symbol_name(&self, symbol: Sym) -> Option<&str> {
+        Some(self.book.text(symbol))
+    }
     fn symbol(&self, text: &str) -> Option<Sym> {
         self.book.bound_name(text, Some(self.day())).ok().flatten()
     }
@@ -3834,6 +3837,9 @@ impl<C: axiom_syntax::Control + Copy> Environment for InputContext<'_, '_, C> {
     }
     fn index(&self, name: &str, args: &[Value]) -> Result<Value, expr::Error> {
         self.inner.index(name, args)
+    }
+    fn symbol_name(&self, symbol: Sym) -> Option<&str> {
+        self.inner.symbol_name(symbol)
     }
     fn symbol(&self, text: &str) -> Option<Sym> {
         self.inner.symbol(text)

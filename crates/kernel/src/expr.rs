@@ -386,6 +386,11 @@ pub trait Environment {
         self.call(name, args)
     }
     fn symbol(&self, text: &str) -> Option<Sym>;
+    /// Canonical text of an evaluated symbol, when this environment owns it.
+    /// Absence preserves authored argument roles for custom environments.
+    fn symbol_name(&self, _symbol: Sym) -> Option<&str> {
+        None
+    }
     fn is_a(&self, name: Sym, kind: Sym) -> bool;
     fn matches(&self, value: Value, pattern: Value) -> Result<bool, Error> {
         matches(value, pattern, self)
@@ -639,6 +644,8 @@ pub(crate) enum NameUseKind<'a> {
         role: NameRole,
         key: Option<&'a str>,
     },
+    /// A deferred selector may replace this ordinary role with Kind.
+    PossibleKind(Option<ArgumentLookup>),
     Endpoint,
     Lookup(ArgumentLookup),
     ParameterLookup,
@@ -680,9 +687,38 @@ impl<'view, 'source> NameUse<'view, 'source> {
     /// Whether this use can read a lexical/input/context value after its
     /// expected namespace has been checked. Fixed literals cannot capture one.
     pub(crate) fn reads_value(self, names: &crate::Names) -> bool {
+        self.value_kind(Some(names))
+            .is_some_and(|(role, _)| role.reads_value(names, self.text()))
+    }
+    pub(crate) fn value_kind(
+        self,
+        names: Option<&crate::Names>,
+    ) -> Option<(NameRole, Option<&'source str>)> {
         match self.kind {
-            NameUseKind::Value { role, .. } => role.reads_value(names, self.text()),
-            _ => false,
+            NameUseKind::Value { role, key } => Some((role, key)),
+            NameUseKind::PossibleKind(mode)
+                if mode.is_none()
+                    || names.is_none_or(|names| {
+                        NameRole::Kind.literal(names, self.text()).is_none()
+                    }) =>
+            {
+                Some((NameRole::Expression, None))
+            }
+            _ => None,
+        }
+    }
+    pub(crate) fn ambiguous(self, names: &crate::Names) -> bool {
+        matches!(self.kind, NameUseKind::PossibleKind(mode)
+            if mode.is_some() || NameRole::Kind.literal(names, self.text()).is_some())
+    }
+    pub(crate) fn ordinary(self) -> NameUseKind<'source> {
+        match self.kind {
+            NameUseKind::PossibleKind(Some(lookup)) => NameUseKind::Lookup(lookup),
+            NameUseKind::PossibleKind(None) => NameUseKind::Value {
+                role: NameRole::Expression,
+                key: None,
+            },
+            kind => kind,
         }
     }
     pub fn span(self) -> Span {
@@ -786,16 +822,13 @@ impl<'source> ProgramView<'source> {
                     pending.push((*a, plain));
                 }
                 Node::If { condition, yes, no } => {
-                    let result = if matches!(
-                        kind,
+                    let result = match kind {
                         NameUseKind::Value {
                             role: NameRole::Kind,
                             ..
-                        }
-                    ) {
-                        kind
-                    } else {
-                        plain
+                        } => kind,
+                        NameUseKind::PossibleKind(_) => NameUseKind::PossibleKind(None),
+                        _ => plain,
                     };
                     pending.push((*no, result));
                     pending.push((*yes, result));
@@ -846,6 +879,14 @@ impl<'source> ProgramView<'source> {
                             }
                             _ => plain,
                         };
+                        let kind = if plan.is_some_and(|plan| plan.possible_kind(at)) {
+                            NameUseKind::PossibleKind(match kind {
+                                NameUseKind::Lookup(lookup) => Some(lookup),
+                                _ => None,
+                            })
+                        } else {
+                            kind
+                        };
                         pending.push((child, kind));
                     }
                 }
@@ -864,10 +905,12 @@ impl<'source> ProgramView<'source> {
     ) -> Option<Day> {
         let mut next = None;
         self.visit_name_uses_from(root, |usage| {
-            let role = match usage.kind {
-                NameUseKind::Value { role, .. } => role,
-                NameUseKind::ParameterLookup => NameRole::Parameter,
-                _ => return,
+            let role = if matches!(usage.kind, NameUseKind::ParameterLookup) {
+                NameRole::Parameter
+            } else if let Some((role, _)) = usage.value_kind(None) {
+                role
+            } else {
+                return;
             };
             if let Some(day) = env
                 .next_change(usage.text(), role, after)
@@ -1235,7 +1278,7 @@ impl ProgramView<'_> {
             Node::Call { name, args, target } => {
                 let function = text(*name);
                 let indexed = *target == CallTarget::Indexed;
-                let plan = target
+                let mut plan = target
                     .builtin()
                     .map(|builtin| self.call_plan(builtin, args));
                 if let Some(plan) = plan {
@@ -1256,38 +1299,41 @@ impl ProgramView<'_> {
                     let current = read.evaluate(env);
                     return env.temporal(read, current);
                 }
-                let values: smallvec::SmallVec<[Value; 4]> = args
-                    .iter()
-                    .enumerate()
-                    .map(|(argument, &a)| {
-                        let role =
-                            plan.map(|plan| plan.role(argument, self.word_span(a).map(text)));
-                        if matches!(role, Some(ArgumentRole::Kind)) {
-                            return self.node_in(a, env, depth + 1, NameRole::Kind);
-                        }
-                        if let Some(span) = self.word_span(a) {
-                            let name = text(span);
-                            if matches!(role, Some(ArgumentRole::Literal(_)))
-                                && let Some(value) =
-                                    env.literal_argument(function, false, argument, name)
-                            {
-                                return Ok(value);
-                            }
-                            if let Some(value) = env.bound(a) {
-                                return value;
-                            }
-                            return env
-                                .lookup(name, NameRole::Expression)?
+                let mut values = smallvec::SmallVec::<[Value; 4]>::new();
+                for (argument, &a) in args.iter().enumerate() {
+                    let role = plan.map(|plan| plan.role(argument, self.word_span(a).map(text)));
+                    let value = if matches!(role, Some(ArgumentRole::Kind)) {
+                        self.node_in(a, env, depth + 1, NameRole::Kind)?
+                    } else if let Some(span) = self.word_span(a) {
+                        let name = text(span);
+                        let literal = matches!(role, Some(ArgumentRole::Literal(_)))
+                            .then(|| env.literal_argument(function, false, argument, name))
+                            .flatten();
+                        if let Some(value) = literal {
+                            value
+                        } else if let Some(value) = env.bound(a) {
+                            value?
+                        } else {
+                            env.lookup(name, NameRole::Expression)?
                                 .or_else(|| match self.nodes[a as usize] {
                                     Node::Bool(value, _) => Some(Value::Bool(value)),
                                     _ => None,
                                 })
                                 .or_else(|| env.literal_argument(function, indexed, argument, name))
-                                .ok_or_else(|| Error::Unknown(name.into()));
+                                .ok_or_else(|| Error::Unknown(name.into()))?
                         }
-                        self.node(a, env, depth + 1)
-                    })
-                    .collect::<Result<_, _>>()?;
+                    } else {
+                        self.node(a, env, depth + 1)?
+                    };
+                    if argument == 0
+                        && let Some(builtin) = plan.and_then(builtin::CallPlan::deferred_selector)
+                        && let Value::Name(symbol) = value
+                        && let Some(name) = env.symbol_name(symbol)
+                    {
+                        plan = Some(builtin.plan(Some(name)));
+                    }
+                    values.push(value);
+                }
                 if indexed {
                     env.index(text(*name), &values)
                 } else {
@@ -1341,7 +1387,7 @@ fn bind_literals(source: &str, nodes: &mut [Node], root: u32, names: &mut crate:
         root,
     }
     .visit_name_uses(|usage| {
-        if matches!(usage.kind, NameUseKind::Lookup(_)) {
+        if matches!(usage.ordinary(), NameUseKind::Lookup(_)) {
             names.intern(usage.text());
         }
     });
@@ -2150,6 +2196,44 @@ mod kind_plan_tests {
         fn is_a(&self, _: Sym, _: Sym) -> bool {
             false
         }
+    }
+    #[test]
+    fn possible_kind_modes_share_ambiguity_and_capture_rules_without_retained_storage() {
+        let mut names = crate::Names::default();
+        names.intern_in(crate::Namespace::Kind, "cash");
+        names.intern_in(crate::Namespace::Kind, "bank");
+        for (source, word, ambiguous, reads) in [
+            ("total(selector,year,cash)", "cash", true, false),
+            ("total(selector,year,accrual)", "accrual", true, true),
+            ("total(selector,year,bank)", "bank", true, true),
+            ("total(selector,year,policy)", "policy", false, true),
+            (
+                "total(selector,year,if condition then cash else bank)",
+                "cash",
+                true,
+                true,
+            ),
+        ] {
+            let program = Program::compile(source).unwrap();
+            let mut found = false;
+            program.view().visit_name_uses(|usage| {
+                if usage.text() == word {
+                    found = true;
+                    assert_eq!(usage.ambiguous(&names), ambiguous);
+                    assert_eq!(usage.reads_value(&names), reads);
+                }
+            });
+            assert!(found);
+        }
+        assert_eq!(
+            size_of::<NameUseKind<'_>>(),
+            if cfg!(target_pointer_width = "64") {
+                24
+            } else {
+                12
+            }
+        );
+        assert_eq!(size_of::<crate::InputBinding>(), 12);
     }
     #[test]
     fn conditional_kind_arguments_evaluate_each_selected_operand_once() {

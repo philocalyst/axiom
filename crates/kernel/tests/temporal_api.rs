@@ -60,6 +60,9 @@ impl Environment for Bound<'_> {
     ) -> Result<Value, Error> {
         self.inner.temporal(read, current)
     }
+    fn symbol_name(&self, symbol: Sym) -> Option<&str> {
+        self.inner.symbol_name(symbol)
+    }
     fn symbol(&self, text: &str) -> Option<Sym> {
         self.inner.symbol(text)
     }

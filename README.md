@@ -65,6 +65,8 @@ let balances = book.query(&Query::default());
 
 Compiled expressions borrow one Book-owned arena and original source ranges. `Book::expression` returns an ExpressionView value; `Book::expressions` yields views. Retaining temporal reads from a standalone Program requires a named `program.view()` binding. Public Unknown/Unavailable error payloads are immutable `Box<str>`; [the arena report](docs/spikes/expression-arena.md) records the API migration and measured limits.
 
+`Book::scope_at(Location)` exposes borrowed active declarations and role-aware lookup for embedding editor services. Builtin `Signature` parameters carry expectations and required/optional/rest cardinality; checking, signature help and completion ranking share this metadata. Source bindings explicitly defer an overload-dependent identity instead of guessing it.
+
 `axiom_input::import_statement(&snapshot, text, "csv", Some("checking"))` returns typed observations and a compile-checked source proposal without executing or persisting it. It needs no filesystem or Git dependency and runs in native hosts and WASM. `read_statement` returns compact `Records`; `records.get(index)` and `records.iter()` yield borrowed row views. `into_owned` detaches the input owner once. Import account bindings use the same dated resolver as the kernel, including partial account addresses.
 
 ## Structure and evidence

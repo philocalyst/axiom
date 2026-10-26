@@ -118,9 +118,8 @@ impl Graph<'_, '_> {
                         occurrence.map(|o| (o.holding, o.supplied.start, o.supplied.end));
                     occurrence.map(|_| ())
                 }
-                expr::NameUseKind::Value { key, .. }
-                    if usage.reads_value(&self.context.book.names) =>
-                {
+                _ if usage.reads_value(&self.context.book.names) => {
+                    let (_, key) = usage.value_kind(Some(&self.context.book.names)).unwrap();
                     self.name(usage.text(), key, visible, receiver).map(|_| ())
                 }
                 expr::NameUseKind::Value {

@@ -153,14 +153,10 @@ fn word_collision(book: &Book, name: Sym) -> bool {
         expression.program().is_ok_and(|program| {
             let mut collision = false;
             program.visit_name_uses(|use_| {
-                collision |= match use_.kind {
-                    crate::expr::NameUseKind::Value {
-                        key: Some(callee), ..
-                    } => parameters.contains(callee),
-                    crate::expr::NameUseKind::Value { .. } => {
-                        fields.contains(use_.text().rsplit('.').next().unwrap())
-                    }
-                    _ => false,
+                collision |= match use_.value_kind(Some(&book.names)) {
+                    Some((_, Some(callee))) => parameters.contains(callee),
+                    Some((_, None)) => fields.contains(use_.text().rsplit('.').next().unwrap()),
+                    None => false,
                 };
             });
             collision
@@ -205,6 +201,11 @@ impl Snapshot {
             Binding::Input(id) => {
                 if book.input(id).location.file as usize >= book.sources.len() {
                     return Err(RenameError("shipped-system inputs cannot be renamed"));
+                }
+                if caller_dependent(book, placeholder) {
+                    return Err(RenameError(
+                        "input rename may affect a caller-dependent expression",
+                    ));
                 }
             }
             Binding::Local(origin) => {
