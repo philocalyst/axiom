@@ -130,6 +130,10 @@ try {
     ['ownership-core/returned-reward', '2027-01-21'],
     ['ownership-core/precision', '2026-01-31'],
     ['ownership-core/self-derived', '2026-01-06'],
+    ['source-programs/acquisition-and-coverage', '2026-02-02'],
+    ['source-programs/acquisition-and-coverage', '2026-02-03'],
+    ['source-programs/acquisition-and-coverage', '2026-02-06'],
+    ['source-programs/acquisition-and-coverage', '2026-02-20'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
@@ -220,6 +224,7 @@ try {
     ['ownership-core/mixed', '2026-02-04', '2026-03-31'],
     ['ownership-core/self-derived', '2026-01-03', '2026-02-28'],
     ['outside-pending-void', '2026-01-24', '2026-02-28'],
+    ['source-programs/acquisition-and-coverage', '2026-02-02', '2026-03-31'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;

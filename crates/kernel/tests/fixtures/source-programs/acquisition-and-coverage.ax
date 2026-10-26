@@ -1,0 +1,18 @@
+use std
+base USD
+entity ann
+entity buyer
+account checking : bank
+asset house : thing
+asset equipment : thing
+purpose covered-receipt : income
+  law received
+    on flow
+    count value(amount, USD) as received
+opening 2026-01-01
+  checking 1000 USD
+  house basis 10% of checking.balance since 2020-01-01
+2026-02-03 -> checking 59 USD #covered-receipt for 2026-01..2026-02
+  ann 59 USD
+2026-02-04 equipment basis 10% of checking.balance since 2025-01-01
+2026-02-05 buyer -> checking 150 USD #sale of equipment

@@ -135,6 +135,58 @@ test('computed source operands use the same live fold in real WASM', async () =>
     ledger.free();
   }
 });
+test('acquisition basis, incoming split and covered recognition share one dated execution', async () => {
+  const text = await readFile(
+    new URL(
+      '../../crates/kernel/tests/fixtures/source-programs/acquisition-and-coverage.ax',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-02-02');
+  const rows = (view) => {
+    const table = JSON.parse(ledger.query(JSON.stringify({ view })));
+    return table.rows.map(({ cells }) =>
+      table.cells.slice(cells.start, cells.end).map((cell) => cell.value),
+    );
+  };
+  const usd = (value) => ({ value, unit: 'USD' });
+  try {
+    const revision = ledger.load(JSON.stringify([{ path: 'book.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    assert.deepEqual(rows('lots'), [
+      ['house', { value: '1', unit: 'house' }, usd('100'), '2020-01-01', ''],
+    ]);
+    assert.deepEqual(rows('flow'), []);
+    ledger.set_date('2026-02-04');
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    assert.deepEqual(rows('lots'), [
+      ['equipment', { value: '1', unit: 'equipment' }, usd('105.9'), '2025-01-01', ''],
+      ['house', { value: '1', unit: 'house' }, usd('100'), '2020-01-01', ''],
+    ]);
+    ledger.set_date('2026-02-20');
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    assert.deepEqual(rows('gains'), [
+      [
+        '2026-02-05',
+        'equipment',
+        { value: '1', unit: 'equipment' },
+        '2025-01-01',
+        usd('105.9'),
+        usd('150'),
+        usd('44.1'),
+      ],
+    ]);
+    assert.deepEqual(rows('flow'), [
+      ['sale', usd('150')],
+      ['covered-receipt', usd('51')],
+    ]);
+    assert.deepEqual(rows('tax'), [[2026, 'me', 'project', 'received', usd('59')]]);
+    assert.equal(ledger.revision(), revision);
+  } finally {
+    ledger.free();
+  }
+});
 test('draft formatting shares syntax without changing revision or source', () => {
   const ledger = new Ledger('2026-01-31');
   const text = 'use std\naccount checking : bank\n2026-01-05   checking ->   market 5 USD\n';
