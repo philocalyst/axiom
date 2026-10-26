@@ -461,7 +461,8 @@ enum Operator {
 }
 #[derive(Clone, Debug)]
 enum TextLiteral {
-    Parsed(Box<str>),
+    Source(Span),
+    Decoded(Box<str>),
     Bound(Sym),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1229,11 +1230,16 @@ impl ProgramView<'_> {
                 env.lookup(if *b { "true" } else { "false" }, NameRole::Expression)
                     .map(|value| value.unwrap_or(Value::Bool(*b)))
             }),
-            Node::Text(TextLiteral::Bound(name)) => Ok(Value::Text(*name)),
-            Node::Text(TextLiteral::Parsed(text)) => env
-                .symbol(text)
-                .map(Value::Text)
-                .ok_or_else(|| Error::Unknown(text.as_ref().into())),
+            Node::Text(literal) => {
+                let value = match literal {
+                    TextLiteral::Source(span) => text(*span),
+                    TextLiteral::Decoded(value) => value,
+                    TextLiteral::Bound(name) => return Ok(Value::Text(*name)),
+                };
+                env.symbol(value)
+                    .map(Value::Text)
+                    .ok_or_else(|| Error::Unknown(value.into()))
+            }
             Node::Date(day) => Ok(Value::Date(*day)),
             Node::Duration(span) => Ok(Value::Duration(*span)),
             Node::If { condition, yes, no } => {
@@ -1389,9 +1395,11 @@ impl ProgramView<'_> {
 fn bind_literals(source: &str, nodes: &mut [Node], root: u32, names: &mut crate::Names) {
     for node in &mut *nodes {
         match node {
-            Node::Text(text @ TextLiteral::Parsed(_)) => {
-                let TextLiteral::Parsed(value) = text else {
-                    unreachable!()
+            Node::Text(text) => {
+                let value = match text {
+                    TextLiteral::Source(span) => &source[span.range()],
+                    TextLiteral::Decoded(value) => value,
+                    TextLiteral::Bound(_) => continue,
                 };
                 *text = TextLiteral::Bound(names.intern(value));
             }
@@ -1610,9 +1618,16 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
             return Ok(self.push(Node::Name(span)));
         }
         if token.kind == axiom_syntax::Kind::String {
-            let text = serde_json::from_str::<String>(token.text)
-                .map_err(|_| Error::Syntax("invalid text literal"))?;
-            return Ok(self.push(Node::Text(TextLiteral::Parsed(text.into_boxed_str()))));
+            let text = match axiom_syntax::decode_string(token.text)
+                .map_err(|_| Error::Syntax("invalid text literal"))?
+            {
+                std::borrow::Cow::Borrowed(_) => TextLiteral::Source(Span {
+                    start: token.span.start + 1,
+                    end: token.span.end - 1,
+                }),
+                std::borrow::Cow::Owned(text) => TextLiteral::Decoded(text.into_boxed_str()),
+            };
+            return Ok(self.push(Node::Text(text)));
         }
         match token.text {
             "[" => {
@@ -2315,3 +2330,6 @@ mod source_tokens_tests;
 
 #[cfg(test)]
 mod call_target_tests;
+
+#[cfg(test)]
+mod text_literal_tests;
