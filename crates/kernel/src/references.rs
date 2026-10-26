@@ -82,7 +82,7 @@ pub(crate) fn resolve(
     let mut rejected = BTreeSet::new();
     let mut analysis = Analysis {
         nodes: Vec::new(),
-        locals: std::collections::BTreeMap::new(),
+        locals: Vec::new(),
         control,
     };
     let local_names: BTreeSet<_> = book
@@ -113,11 +113,12 @@ pub(crate) fn resolve(
         local_names: &local_names,
         counters: &counters,
     };
-    for SourceUse {
+    let mut uses = uses.into_iter();
+    while let Some(SourceUse {
         kind,
         location,
         mut context,
-    } in uses
+    }) = uses.next()
     {
         control.checkpoint()?;
         if let Some(receiver) = context
@@ -177,13 +178,34 @@ pub(crate) fn resolve(
                     &mut analysis,
                 )?;
                 if let SourceKind::LocalInitializer(_, declaration) = kind {
-                    analysis.locals.insert(
-                        LocalOrigin {
-                            file: location.file,
-                            declaration,
-                        },
-                        fact,
-                    );
+                    let origin = LocalOrigin {
+                        file: location.file,
+                        declaration,
+                    };
+                    if analysis.locals.is_empty() {
+                        analysis.locals.push((origin, Fact::Deferred));
+                        for usage in uses.as_slice() {
+                            control.checkpoint()?;
+                            if let SourceKind::LocalInitializer(_, declaration) = usage.kind {
+                                analysis.locals.push((
+                                    LocalOrigin {
+                                        file: usage.location.file,
+                                        declaration,
+                                    },
+                                    Fact::Deferred,
+                                ));
+                            }
+                        }
+                        control.checkpoint()?;
+                        analysis.locals.sort_unstable_by_key(|entry| entry.0);
+                        control.checkpoint()?;
+                        analysis.locals.dedup_by_key(|entry| entry.0);
+                    }
+                    let index = analysis
+                        .locals
+                        .binary_search_by_key(&origin, |entry| entry.0)
+                        .expect("local initializer key was collected from this source-use tape");
+                    analysis.locals[index].1 = fact;
                 }
                 if !valid && let Some(at) = context.origin.law() {
                     rejected.insert((at.file, at.span.start));
@@ -270,6 +292,7 @@ pub(crate) fn resolve(
             }
         }
     }
+    drop(uses);
     book.references = refs;
     book.diagnostics.extend(diagnostics);
     let rules = book.rules.len();
@@ -388,7 +411,7 @@ fn parameter(
 }
 struct Analysis<'a, C> {
     nodes: Vec<Fact>,
-    locals: std::collections::BTreeMap<LocalOrigin, Fact>,
+    locals: Vec<(LocalOrigin, Fact)>,
     control: &'a C,
 }
 struct Resolver<'a> {
@@ -614,17 +637,19 @@ impl Resolver<'_> {
         reference: &Reference,
         at: Location,
         context: &Context,
-        locals: &std::collections::BTreeMap<LocalOrigin, Fact>,
+        locals: &[(LocalOrigin, Fact)],
     ) -> Fact {
         let book = self.book;
         let fact = match reference.target {
             ReferenceTarget::LocalUse(declaration) => locals
-                .get(&LocalOrigin {
-                    file: at.file,
-                    declaration,
-                })
-                .copied()
-                .unwrap_or(Fact::Deferred),
+                .binary_search_by_key(
+                    &LocalOrigin {
+                        file: at.file,
+                        declaration,
+                    },
+                    |entry| entry.0,
+                )
+                .map_or(Fact::Deferred, |index| locals[index].1),
             ReferenceTarget::ParameterUse(name) => book
                 .parameters
                 .get(&name)
