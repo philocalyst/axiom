@@ -84,21 +84,17 @@ impl Graph<'_, '_> {
         self.seen.push((id, visible, receiver));
         let program = self.context.book.expression(id).program().ok()?;
         if program.calls().any(|call| {
-            !call.indexed()
-                && matches!(
-                    expr::Builtin::lookup(call.name()),
-                    Some(expr::Builtin::Total | expr::Builtin::Tally)
-                )
+            matches!(
+                call.builtin(),
+                Some(expr::Builtin::Total | expr::Builtin::Tally)
+            )
         }) {
             let period = program.read_period();
             self.inputs.period = Some(finest(self.inputs.period, period));
         }
         for call in program.calls() {
             use expr::Builtin::*;
-            match (!call.indexed())
-                .then(|| expr::Builtin::lookup(call.name()))
-                .flatten()
-            {
+            match call.builtin() {
                 Some(
                     Abs | Floor | Ceil | Min | Max | Date | Value | Total | Tally | Progressive
                     | StraightLine,

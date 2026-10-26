@@ -66,14 +66,14 @@ impl<'source> ProgramView<'source> {
         call: u32,
     ) -> Option<TemporalRead<'view, 'source>> {
         let Node::Call {
-            name,
+            target: CallTarget::Builtin(builtin),
             args,
-            index: false,
+            ..
         } = &self.nodes[call as usize]
         else {
             return None;
         };
-        let function = match Builtin::lookup(&self.source[name.range()])? {
+        let function = match builtin {
             Builtin::Peak => TemporalFunction::Peak,
             Builtin::Low => TemporalFunction::Low,
             Builtin::Days => TemporalFunction::Days,

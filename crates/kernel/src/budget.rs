@@ -55,7 +55,7 @@ impl Plan {
                 closed = false;
                 break;
             }
-            match Builtin::lookup(call.name()) {
+            match call.builtin() {
                 Some(
                     Builtin::Abs
                     | Builtin::Floor

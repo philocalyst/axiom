@@ -1,0 +1,9 @@
+# Bind call identity during parsing
+
+Expression calls now retain `Indexed | Named | Builtin(Builtin)` alongside their original name span and argument IDs. Evaluation, name-use binding, inference, temporal discovery and dependency readers reuse that identity. Unknown functions remain contextual Named calls; indexed builtin spellings remain parameter calls. This removes repeated classification without another IR, cache or public callback layer.
+
+Actual native/WASM codegen keeps Node at 40/32 bytes; the target itself occupies one byte. Ten paired controls preserve complete callback traces, values/errors, facts, name-use spans and temporal identities. For a simple parenthesized call, spelling lookups fall from two to one during parsing, two to zero during standalone evaluation, and one to zero in each name-use, temporal and inference pass. Context callbacks and incomplete editor parsing retain their own lookups. These are work counts, with no timing or whole-product allocation claim.
+
+The isolated source passes 229 unit/integration tests, strict kernel/all-target Clippy, formatting and actual WASM codegen. Root composition with scopes, typed signatures and shared name roles passes 239 controls and strict workspace checks. The source change is one additional physical line, zero additional nonblank lines and 199 fewer bytes across the changed shipping files; its test-module separator accounts for the physical line. The full product count follows the composed checkpoint.
+
+[The compact proof](call-targets-proof.tar.gz), 1,422,079 bytes, SHA-256 `ac3c81ba5e0c4423556949e74faf130ae1de20341d7788dc6bb9ea17ea4a0f9f`, preserves source, exact patch, independent instrumentation, raw counters and codegen evidence. Public Program/Environment spelling, indexed-call and builtin-override callbacks remain unchanged by this optimization.

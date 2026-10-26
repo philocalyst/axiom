@@ -454,6 +454,20 @@ enum TextLiteral {
     Parsed(Box<str>),
     Bound(Sym),
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CallTarget {
+    Indexed,
+    Named,
+    Builtin(Builtin),
+}
+impl CallTarget {
+    fn builtin(self) -> Option<Builtin> {
+        match self {
+            Self::Builtin(builtin) => Some(builtin),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Debug)]
 enum Node {
     Zero,
@@ -483,7 +497,7 @@ enum Node {
     Call {
         name: Span,
         args: smallvec::SmallVec<[u32; 4]>,
-        index: bool,
+        target: CallTarget,
     },
 }
 #[derive(Clone, Copy)]
@@ -642,20 +656,20 @@ pub(crate) struct CallUse<'source> {
     call: &'source Node,
 }
 impl<'source> CallUse<'source> {
-    fn data(self) -> (&'source Span, &'source [u32], bool) {
-        let Node::Call { name, args, index } = self.call else {
+    fn data(self) -> (&'source [u32], CallTarget) {
+        let Node::Call { args, target, .. } = self.call else {
             unreachable!()
         };
-        (name, args, *index)
-    }
-    pub fn name(self) -> &'source str {
-        &self.source[self.data().0.range()]
+        (args, *target)
     }
     pub fn indexed(self) -> bool {
-        self.data().2
+        self.data().1 == CallTarget::Indexed
+    }
+    pub fn builtin(self) -> Option<Builtin> {
+        self.data().1.builtin()
     }
     pub fn word(self, index: usize) -> Option<&'source str> {
-        let node = &self.nodes[*self.data().1.get(index)? as usize];
+        let node = &self.nodes[*self.data().0.get(index)? as usize];
         let (Node::Name(span) | Node::Bool(_, span)) = node else {
             return None;
         };
@@ -809,15 +823,11 @@ impl<'source> ProgramView<'source> {
                         },
                     ));
                 }
-                Node::Call {
-                    name,
-                    args,
-                    index: indexed,
-                } => {
+                Node::Call { name, args, target } => {
                     let function = &self.source[name.range()];
-                    let builtin = (!indexed).then(|| Builtin::lookup(function)).flatten();
+                    let builtin = target.builtin();
                     let plan = builtin.map(|builtin| self.call_plan(builtin, args));
-                    if *indexed || builtin.is_none() {
+                    if builtin.is_none() {
                         emit(NameUseKind::ParameterLookup);
                     }
                     for (at, &child) in args.iter().enumerate().rev() {
@@ -828,7 +838,7 @@ impl<'source> ProgramView<'source> {
                                 key: None,
                             },
                             Some(ArgumentRole::Literal(lookup)) => NameUseKind::Lookup(lookup),
-                            _ if (*indexed || builtin.is_none()) && at > 0 && word.is_some() => {
+                            _ if builtin.is_none() && at > 0 && word.is_some() => {
                                 NameUseKind::Value {
                                     role: NameRole::Expression,
                                     key: Some(function),
@@ -897,11 +907,11 @@ impl<'source> ProgramView<'source> {
     }
     pub(crate) fn reads_total(&self) -> bool {
         self.calls()
-            .any(|call| !call.indexed() && call.name() == "total")
+            .any(|call| call.builtin() == Some(Builtin::Total))
     }
     pub(crate) fn tally_reads(self) -> impl Iterator<Item = &'source str> + 'source {
         self.calls()
-            .filter(|call| !call.indexed() && call.name() == "tally")
+            .filter(|call| call.builtin() == Some(Builtin::Tally))
             .filter_map(|call| call.word(0))
     }
 }
@@ -1018,16 +1028,16 @@ impl ProgramView<'_> {
     pub(crate) fn read_period(&self) -> ReadPeriod {
         let periods = self.nodes.iter().filter_map(|node| {
             let Node::Call {
-                name,
+                target: CallTarget::Builtin(builtin),
                 args,
-                index: false,
+                ..
             } = node
             else {
                 return None;
             };
-            match &self.source[name.range()] {
-                "tally" if args.len() < 2 => Some(ReadPeriod::Tally),
-                "total" => Some(
+            match builtin {
+                Builtin::Tally if args.len() < 2 => Some(ReadPeriod::Tally),
+                Builtin::Total => Some(
                     args.iter()
                         .find_map(|&arg| match &self.nodes[arg as usize] {
                             Node::Name(name) => match &self.source[name.range()] {
@@ -1064,16 +1074,15 @@ impl ProgramView<'_> {
             return None;
         };
         let Node::Call {
-            name,
+            target: CallTarget::Builtin(Builtin::Total),
             args,
-            index: false,
+            ..
         } = &self.nodes[left as usize]
         else {
             return None;
         };
         if args.len() > 2
             || !matches!(self.nodes[right as usize], Node::Number(..))
-            || &self.source[name.range()] != "total"
             || !matches!(period, ReadPeriod::Month | ReadPeriod::Year)
         {
             return None;
@@ -1223,15 +1232,11 @@ impl ProgramView<'_> {
                 }
                 binary(*op, left, self.node(*b, env, depth + 1)?, env)
             }
-            Node::Call {
-                name,
-                args,
-                index: indexed,
-            } => {
+            Node::Call { name, args, target } => {
                 let function = text(*name);
-                let plan = (!indexed)
-                    .then(|| Builtin::lookup(function))
-                    .flatten()
+                let indexed = *target == CallTarget::Indexed;
+                let plan = target
+                    .builtin()
                     .map(|builtin| self.call_plan(builtin, args));
                 if let Some(plan) = plan {
                     plan.check_arity(args.len())?;
@@ -1277,15 +1282,13 @@ impl ProgramView<'_> {
                                     Node::Bool(value, _) => Some(Value::Bool(value)),
                                     _ => None,
                                 })
-                                .or_else(|| {
-                                    env.literal_argument(function, *indexed, argument, name)
-                                })
+                                .or_else(|| env.literal_argument(function, indexed, argument, name))
                                 .ok_or_else(|| Error::Unknown(name.into()));
                         }
                         self.node(a, env, depth + 1)
                     })
                     .collect::<Result<_, _>>()?;
-                if *indexed {
+                if indexed {
                     env.index(text(*name), &values)
                 } else {
                     env.call(text(*name), &values)
@@ -1642,7 +1645,12 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
             if self.next().map(|t| t.text) != Some(closing) {
                 return Err(Error::Syntax("expected closing delimiter"));
             }
-            if !index && Builtin::lookup(token.text) == Some(Builtin::Open) {
+            let target = if index {
+                CallTarget::Indexed
+            } else {
+                Builtin::lookup(token.text).map_or(CallTarget::Named, CallTarget::Builtin)
+            };
+            if target == CallTarget::Builtin(Builtin::Open) {
                 Builtin::Open.plan(None).check_arity(args.len())?;
                 if !matches!(*self.node(args[0]), Node::Name(span)
                     if self.tokens_text(span).starts_with('^') && !self.tokens_text(span).contains(['*', '?']))
@@ -1652,9 +1660,8 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
                     ));
                 }
             }
-            if !index
-                && let Some(builtin @ (Builtin::Peak | Builtin::Low | Builtin::Days)) =
-                    Builtin::lookup(token.text)
+            if let CallTarget::Builtin(builtin @ (Builtin::Peak | Builtin::Low | Builtin::Days)) =
+                target
             {
                 builtin.plan(None).check_arity(args.len())?;
                 if !matches!(*self.node(args[1]), Node::Name(span) if TemporalWindow::parse(self.tokens_text(span)).is_some())
@@ -1667,7 +1674,7 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
             return Ok(self.push(Node::Call {
                 name: token.span,
                 args,
-                index,
+                target,
             }));
         }
         Ok(self.push(Node::Name(token.span)))
@@ -2181,3 +2188,6 @@ mod kind_plan_tests {
 
 #[cfg(test)]
 mod source_tokens_tests;
+
+#[cfg(test)]
+mod call_target_tests;

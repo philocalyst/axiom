@@ -223,11 +223,8 @@ impl ProgramView<'_> {
                 }
             }
             Node::IsAny { .. } | Node::Resides { .. } => Ok(Fact::Bool),
-            Node::Call { name, args, index } => {
-                let builtin = (!index)
-                    .then(|| Builtin::lookup(&self.source[name.range()]))
-                    .flatten();
-                if let Some(builtin) = builtin {
+            Node::Call { args, target, .. } => {
+                if let Some(builtin) = target.builtin() {
                     let plan = self.call_plan(builtin, args);
                     plan.check_arity(args.len()).and_then(|()| {
                         for (index, &arg) in args.iter().enumerate() {
@@ -340,7 +337,7 @@ mod tests {
                 Node::Call {
                     name: Span { start: 0, end: 3 },
                     args: smallvec::SmallVec::new(),
-                    index: false,
+                    target: CallTarget::Builtin(Builtin::Abs),
                 },
             ],
             root: 0,
