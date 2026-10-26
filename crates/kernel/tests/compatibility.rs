@@ -300,13 +300,30 @@ fn local_modules_override_shipped_sources_and_parameters_are_scoped() {
 
 #[test]
 fn a_generic_flow_amount_cannot_compare_with_a_concrete_commodity() {
-    let book = snapshot(
-        "kind bounded : bank\n  law check\n    on in\n    when self.balance > 50 USD\n    when amount > 10 USD\n    warn self.balance <= 100 USD \"account limit reached\"\naccount one : bounded\naccount two : bounded\n2026-01-01 one <- client 40 USD\n2026-01-02 two <- client 120 USD\n2026-01-03 one <- client 5 USD\n",
+    let source = "kind bounded : bank\n  law check\n    on in\n    when self.balance > 50 USD\n    when amount > 10 USD\n    warn self.balance <= 100 USD \"account limit reached\"\naccount one : bounded\naccount two : bounded\n2026-01-01 one <- client 40 USD\n2026-01-02 two <- client 120 USD\n2026-01-03 one <- client 5 USD\n";
+    let book = snapshot(source);
+    assert!(
+        book.book()
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == Code::WrongKind
+                && d.severity == Severity::Error
+                && d.message.contains("units differ"))
     );
-    assert!(book.run().diagnostics.iter().any(|d| d.code == Code::Law
-        && d.severity == Severity::Error
-        && d.message.contains("units differ")));
+    assert!(book.book().rules().is_empty());
     assert_eq!(balance(&book, "two"), money("120"));
+    let converted = snapshot(
+        &source
+            .replace("amount >", "value(amount, USD) >")
+            .replace("self.balance", "value(self.balance, USD)"),
+    );
+    clean(&converted);
+    assert_eq!(balance(&converted, "two"), money("120"));
+    assert!(converted.run().diagnostics.iter().any(|d| {
+        d.code == Code::Law
+            && d.severity == Severity::Warning
+            && d.message == "account limit reached"
+    }));
 }
 
 #[test]
