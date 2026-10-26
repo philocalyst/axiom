@@ -1,0 +1,9 @@
+base USD
+param first USD
+  2026 1 USD
+param second EUR
+  2026 2 EUR
+account checking
+  law inspect
+    on out
+    count first[year] + second[year] as observed

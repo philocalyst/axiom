@@ -1,0 +1,10 @@
+use std
+base USD
+kind cashbox : bank
+  has direction one of in | out
+account checking : cashbox
+  direction in
+  law inspect
+    on in
+    count total(self.direction, year, bank, cash) as observed
+2026-01-05 checking <- client 1 USD

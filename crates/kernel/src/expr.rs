@@ -14,6 +14,8 @@ mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
 mod number;
+mod semantics;
+pub(crate) use semantics::Fact;
 mod temporal;
 pub(crate) use builtin::{ArgumentLookup, ArgumentRole};
 pub use builtin::{Builtin, Signature};
@@ -278,14 +280,8 @@ impl Value {
     }
     pub fn truth(self) -> Result<bool, Error> {
         self.require_known()?;
-        if self == Self::Empty {
-            return Ok(false);
-        }
-        if let Self::Bool(b) = self {
-            Ok(b)
-        } else {
-            Err(Error::Type("expected a condition"))
-        }
+        Fact::value(self).condition()?;
+        Ok(matches!(self, Self::Bool(true)))
     }
     fn money_in(self, target: Self, env: &impl Environment) -> Result<Money, Error> {
         if self.unit() == target.unit() {
@@ -875,11 +871,13 @@ impl<'source> ProgramView<'source> {
         next
     }
     fn call_plan(&self, builtin: Builtin, args: &[u32]) -> builtin::CallPlan {
-        builtin.plan(
-            args.first()
-                .and_then(|&node| self.word_span(node))
-                .map(|span| &self.source[span.range()]),
-        )
+        builtin
+            .plan(
+                args.first()
+                    .and_then(|&node| self.word_span(node))
+                    .map(|span| &self.source[span.range()]),
+            )
+            .authored()
     }
     fn word_span(&self, node: u32) -> Option<Span> {
         match self.nodes[node as usize] {
@@ -1232,6 +1230,14 @@ impl ProgramView<'_> {
                 args,
                 index: indexed,
             } => {
+                let function = text(*name);
+                let plan = (!indexed)
+                    .then(|| Builtin::lookup(function))
+                    .flatten()
+                    .map(|builtin| self.call_plan(builtin, args));
+                if let Some(plan) = plan {
+                    plan.check_arity(args.len())?;
+                }
                 if let Some(read) = self.temporal_read(index) {
                     if read.function() == TemporalFunction::Days
                         && let Node::Resides { entity, systems } = &self.nodes[read.root() as usize]
@@ -1247,11 +1253,6 @@ impl ProgramView<'_> {
                     let current = read.evaluate(env);
                     return env.temporal(read, current);
                 }
-                let function = text(*name);
-                let plan = (!indexed)
-                    .then(|| Builtin::lookup(function))
-                    .flatten()
-                    .map(|builtin| self.call_plan(builtin, args));
                 let values: smallvec::SmallVec<[Value; 4]> = args
                     .iter()
                     .enumerate()
@@ -1642,9 +1643,7 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
                 return Err(Error::Syntax("expected closing delimiter"));
             }
             if !index && Builtin::lookup(token.text) == Some(Builtin::Open) {
-                if args.len() != 1 {
-                    return Err(Error::Syntax("open needs exactly one source code"));
-                }
+                Builtin::Open.plan(None).check_arity(args.len())?;
                 if !matches!(*self.node(args[0]), Node::Name(span)
                     if self.tokens_text(span).starts_with('^') && !self.tokens_text(span).contains(['*', '?']))
                 {
@@ -1654,16 +1653,10 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
                 }
             }
             if !index
-                && matches!(
-                    Builtin::lookup(token.text),
-                    Some(Builtin::Peak | Builtin::Low | Builtin::Days)
-                )
+                && let Some(builtin @ (Builtin::Peak | Builtin::Low | Builtin::Days)) =
+                    Builtin::lookup(token.text)
             {
-                if args.len() != 2 {
-                    return Err(Error::Syntax(
-                        "a temporal function needs a value and a window",
-                    ));
-                }
+                builtin.plan(None).check_arity(args.len())?;
                 if !matches!(*self.node(args[1]), Node::Name(span) if TemporalWindow::parse(self.tokens_text(span)).is_some())
                 {
                     return Err(Error::Type(
@@ -1877,12 +1870,7 @@ fn numeric(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<V
         }
         _ => {}
     }
-    let dim = match op {
-        Mul => ad.times(bd),
-        Div => ad.over(bd),
-        _ => ad.plus(bd),
-    }
-    .ok_or(Error::Type("units differ; convert explicitly"))?;
+    let dim = op.numeric_plan(ad, bd)?;
     if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | UpTo) {
         let (a, b) = if matches!(op, UpTo) {
             (a, b)
@@ -2010,10 +1998,7 @@ pub(crate) fn minimum(
         return Ok(Value::Zero);
     }
     let (left, right) = neutral(left, right)?;
-    if left.dimension().is_none() || right.dimension().is_none() {
-        return Err(Error::Type("min/max needs numeric arguments"));
-    }
-    let Value::Bool(less) = numeric(Operator::Lt, left, right, env)? else {
+    let Value::Bool(less) = binary(Operator::Lt, left, right, env)? else {
         unreachable!()
     };
     Ok(if less == maximum { right } else { left })

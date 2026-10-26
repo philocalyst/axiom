@@ -2,7 +2,7 @@
 //! tree. Linking resolves forward names; it never reparses statement grammar.
 use crate::{
     Day, Span,
-    expr::{Availability, ContextName, EvaluationSite, NameRole, NameUse, NameUseKind},
+    expr::{Availability, ContextName, EvaluationSite, Fact, NameRole, NameUse, NameUseKind},
     model::*,
     schema::Range,
 };
@@ -56,6 +56,8 @@ impl Default for Context {
 pub(crate) enum SourceKind {
     Endpoint(PartyRole),
     Expression(ExprId),
+    Condition(ExprId),
+    LocalInitializer(ExprId, u32),
     Property(ExprId, Sym),
     Term(Sym, Sym),
     ParameterUse,
@@ -71,10 +73,16 @@ pub(crate) fn resolve(
     docs: &[Document<'_>],
     authored: usize,
     uses: Vec<SourceUse>,
-) {
+    control: &impl axiom_syntax::Control,
+) -> Result<(), axiom_syntax::Cancelled> {
     let mut refs = std::mem::take(&mut book.references);
     let mut diagnostics = Vec::new();
     let mut rejected = BTreeSet::new();
+    let mut analysis = Analysis {
+        nodes: Vec::new(),
+        locals: std::collections::BTreeMap::new(),
+        control,
+    };
     let local_names: BTreeSet<_> = book
         .steps
         .iter()
@@ -110,6 +118,7 @@ pub(crate) fn resolve(
         mut context,
     } in uses
     {
+        control.checkpoint()?;
         if let Some(receiver) = context
             .receiver
             .filter(|s| s.namespace() == Namespace::Value)
@@ -155,9 +164,26 @@ pub(crate) fn resolve(
                 }
             }
             SourceKind::Endpoint(_) => endpoint(book, docs, &mut refs, location, &context),
-            SourceKind::Expression(id) => {
-                let valid =
-                    resolver.expression(&mut refs, id, location, &context, &mut diagnostics);
+            kind @ (SourceKind::Expression(_)
+            | SourceKind::Condition(_)
+            | SourceKind::LocalInitializer(_, _)) => {
+                let (valid, fact) = resolver.expression(
+                    &mut refs,
+                    kind,
+                    location,
+                    &context,
+                    &mut diagnostics,
+                    &mut analysis,
+                )?;
+                if let SourceKind::LocalInitializer(_, declaration) = kind {
+                    analysis.locals.insert(
+                        LocalOrigin {
+                            file: location.file,
+                            declaration,
+                        },
+                        fact,
+                    );
+                }
                 if !valid && let Some(at) = context.origin.law() {
                     rejected.insert((at.file, at.span.start));
                 }
@@ -231,7 +257,14 @@ pub(crate) fn resolve(
                         }
                     }
                 } else {
-                    resolver.expression(&mut refs, id, location, &context, &mut diagnostics);
+                    resolver.expression(
+                        &mut refs,
+                        SourceKind::Property(id, key),
+                        location,
+                        &context,
+                        &mut diagnostics,
+                        &mut analysis,
+                    )?;
                 }
             }
         }
@@ -255,6 +288,7 @@ pub(crate) fn resolve(
         }
         book.steps.truncate(next);
     }
+    Ok(())
 }
 
 fn local(
@@ -352,6 +386,11 @@ fn parameter(
             })
     }
 }
+struct Analysis<'a, C> {
+    nodes: Vec<Fact>,
+    locals: std::collections::BTreeMap<LocalOrigin, Fact>,
+    control: &'a C,
+}
 struct Resolver<'a, 's> {
     book: &'a Book,
     docs: &'a [Document<'s>],
@@ -360,19 +399,39 @@ struct Resolver<'a, 's> {
     counters: &'a BTreeSet<Sym>,
 }
 impl Resolver<'_, '_> {
-    fn expression(
+    fn expression<C: axiom_syntax::Control>(
         &self,
         refs: &mut Vec<Reference>,
-        id: ExprId,
+        kind: SourceKind,
         location: Location,
         context: &Context,
         diagnostics: &mut Vec<Diagnostic>,
-    ) -> bool {
+        analysis: &mut Analysis<'_, C>,
+    ) -> Result<(bool, Fact), axiom_syntax::Cancelled> {
+        let (id, condition) = match kind {
+            SourceKind::Expression(id)
+            | SourceKind::LocalInitializer(id, _)
+            | SourceKind::Property(id, _) => (id, false),
+            SourceKind::Condition(id) => (id, true),
+            _ => unreachable!("only expression uses are analyzed"),
+        };
+        let facts = &mut analysis.nodes;
+        let locals = &analysis.locals;
+        let control = analysis.control;
         let book = self.book;
         let authored = self.authored;
-        let Ok(program) = book.expression(id).program() else {
-            return false;
+        let program = match book.expression(id).program() {
+            Ok(program) => program,
+            Err(crate::expr::Error::Cancelled) => return Err(axiom_syntax::Cancelled),
+            Err(error) => {
+                // Opaque static/dated properties retain their own interpretation.
+                if !matches!(kind, SourceKind::Property(..)) && context.origin != Origin::Term {
+                    diagnostics.push(Diagnostic::error(Code::Syntax, location, error.to_string()));
+                }
+                return Ok((false, Fact::Invalid));
+            }
         };
+        program.fact_storage(facts);
         let mut valid = true;
         let scope = book.scopes[location.file as usize];
         let bindings = context
@@ -387,10 +446,15 @@ impl Resolver<'_, '_> {
             })
             .unwrap_or(&[]);
         program.visit_name_uses(|use_| {
-            if bindings
-                .binary_search_by_key(&use_.node, |binding| binding.node)
-                .is_ok()
-            {
+            if let Ok(i) = bindings.binary_search_by_key(&use_.node, |binding| binding.node) {
+                let binding = bindings[i];
+                let unit = book.input(binding.input).unit;
+                facts[use_.node as usize] = match binding.access {
+                    InputAccess::Unit => Fact::Unit(unit.unwrap_or(Sym(0))),
+                    InputAccess::Amount => unit.map_or(Fact::Deferred, |u| {
+                        Fact::Numeric(crate::dimension::Dim::Of(u))
+                    }),
+                };
                 return; // The input compiler already emitted this exact scoped binding.
             }
             let span = use_.span();
@@ -527,13 +591,97 @@ impl Resolver<'_, '_> {
                 target,
                 location: selected,
             };
+            facts[use_.node as usize] = self.fact(use_, &reference, at, context, locals);
             let symbol = reference.symbol().filter(|_| reference.kind().is_symbol());
             refs.push(reference);
             if let Some(name) = symbol {
                 qualifiers(book, refs, name, whole, text);
             }
         });
-        valid
+        let fact = program.analyze(facts, condition, control, |_, error| {
+            let code = if matches!(error, crate::expr::Error::Syntax(_)) {
+                Code::Syntax
+            } else {
+                Code::WrongKind
+            };
+            diagnostics.push(Diagnostic::error(code, location, error.to_string()));
+            valid = false;
+        })?;
+        Ok((valid, fact))
+    }
+    fn fact(
+        &self,
+        usage: NameUse<'_, '_>,
+        reference: &Reference,
+        at: Location,
+        context: &Context,
+        locals: &std::collections::BTreeMap<LocalOrigin, Fact>,
+    ) -> Fact {
+        let book = self.book;
+        let fact = match reference.target {
+            ReferenceTarget::LocalUse(declaration) => locals
+                .get(&LocalOrigin {
+                    file: at.file,
+                    declaration,
+                })
+                .copied()
+                .unwrap_or(Fact::Deferred),
+            ReferenceTarget::ParameterUse(name) => book
+                .parameters
+                .get(&name)
+                .filter(|parameter| {
+                    !parameter.rows.is_empty()
+                        && parameter
+                            .rows
+                            .iter()
+                            .all(|row| matches!(row, ParameterValue::Scalar(Term::Value(_))))
+                })
+                .and_then(|p| p.dimension)
+                .map_or(Fact::Deferred, Fact::Numeric),
+            ReferenceTarget::Use(name) if book.commodities.contains_key(&name) => {
+                if matches!(
+                    usage.kind,
+                    NameUseKind::Value {
+                        role: NameRole::Unit,
+                        ..
+                    }
+                ) {
+                    Fact::Numeric(crate::dimension::Dim::Of(name))
+                } else {
+                    Fact::Unit(name)
+                }
+            }
+            ReferenceTarget::Use(_) => Fact::Other,
+            ReferenceTarget::Literal => match usage.text() {
+                "true" | "false"
+                    if property_binding(book, context.receiver, usage.text()).is_none() =>
+                {
+                    Fact::Bool
+                }
+                "date" | "day" | "today" => Fact::Date,
+                "year" | "month" => Fact::Numeric(crate::dimension::Dim::Number),
+                "amount"
+                    if context
+                        .receiver
+                        .and_then(|name| book.definitions.get(&name))
+                        .is_some_and(|definition| definition.sort == Sort::Kind) =>
+                {
+                    Fact::Numeric(crate::dimension::Dim::Any)
+                }
+                _ => Fact::Deferred,
+            },
+            _ => Fact::Deferred,
+        };
+        if reference.location.span.end < at.span.end {
+            match (usage.text().rsplit_once('.'), fact) {
+                (Some((_, "unit")), Fact::Numeric(crate::dimension::Dim::Of(unit))) => {
+                    Fact::Unit(unit)
+                }
+                _ => Fact::Deferred,
+            }
+        } else {
+            fact
+        }
     }
     fn value(
         &self,
@@ -716,5 +864,46 @@ pub(crate) fn qualifiers(
             );
         }
         start += word.len() as u32 + 1;
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    #[test]
+    fn stored_cancelled_program_is_administrative_even_with_a_never_token() {
+        let text = "account checking\n  law inspect\n    on out\n    count 1 USD as seen\n";
+        let source = Source::new("book.ax", text);
+        let mut book = crate::compile(vec![source.clone()]);
+        assert!(book.diagnostics.is_empty());
+        let start = text.find("1 USD").unwrap();
+        let location = Location {
+            file: 0,
+            span: Span::new(start, start + 5),
+        };
+        let id = book.store_expression(
+            crate::expr::ExpressionSource::File(location),
+            "1 USD",
+            Err(crate::expr::Error::Cancelled),
+        );
+        let usage = SourceUse {
+            location: Location {
+                file: 0,
+                span: Span::new(start, start + 5),
+            },
+            context: Context::default(),
+            kind: SourceKind::Expression(id),
+        };
+        assert_eq!(
+            resolve(
+                &mut book,
+                &[source.document()],
+                1,
+                vec![usage],
+                &axiom_syntax::Never
+            ),
+            Err(axiom_syntax::Cancelled)
+        );
+        assert!(book.diagnostics.is_empty());
     }
 }

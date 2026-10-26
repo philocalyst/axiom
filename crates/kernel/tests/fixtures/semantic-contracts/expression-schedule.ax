@@ -1,0 +1,15 @@
+base USD
+param table USD
+  2026 0 USD 10% | 1000 USD 20%
+param first USD
+  2026 (table[year])
+param second EUR
+  2026 0 EUR 20% | 1000 EUR 30%
+account checking
+  law inspect
+    on out
+    count progressive(if 1 == 1 then first[year] else second[year], 100 USD) as observed
+entity vendor
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 checking -> vendor 1 USD

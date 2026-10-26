@@ -111,6 +111,7 @@ pub(crate) struct CallPlan {
     pub kind: Option<usize>,
     pub recognition: usize,
     pub shorthand: bool,
+    dynamic: bool,
 }
 #[derive(Clone, Copy)]
 pub(crate) enum ArgumentRole {
@@ -119,6 +120,38 @@ pub(crate) enum ArgumentRole {
     Literal(ArgumentLookup),
 }
 impl CallPlan {
+    pub(crate) fn check_arity(self, count: usize) -> Result<(), super::Error> {
+        use Builtin::*;
+        let (min, max) = match self.builtin {
+            Min | Max => (1, usize::MAX),
+            Abs | Floor | Ceil | Open => (1, 1),
+            Date => (3, 3),
+            Value | Progressive | Peak | Low | Days => (2, 2),
+            Tally => (1, 2),
+            StraightLine => (4, 5),
+            Total => (
+                usize::from(self.kind.is_some()),
+                if self.kind.is_some() || self.dynamic {
+                    4
+                } else if self.shorthand {
+                    2
+                } else {
+                    3
+                },
+            ),
+        };
+        if (min..=max).contains(&count) {
+            Ok(())
+        } else {
+            Err(super::Error::Syntax("wrong number of builtin arguments"))
+        }
+    }
+    /// A source name can evaluate to a direction selector; only evaluated values
+    /// establish that the ordinary total overload has at most three operands.
+    pub(crate) fn authored(mut self) -> Self {
+        self.dynamic |= self.builtin == Builtin::Total && self.kind.is_none() && !self.shorthand;
+        self
+    }
     pub fn role(self, index: usize, name: Option<&str>) -> ArgumentRole {
         if self.kind == Some(index) {
             return ArgumentRole::Kind;
@@ -150,6 +183,7 @@ impl Builtin {
             self == Self::Total && matches!(first, Some("week" | "month" | "year" | "ever"));
         CallPlan {
             builtin: self,
+            dynamic: first.is_none(),
             kind: physical.then_some(2),
             recognition: if physical {
                 3

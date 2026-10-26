@@ -194,7 +194,7 @@ pub(crate) fn compile_controlled<C: Control>(
     control.checkpoint()?;
     c.loan_indexes();
     control.checkpoint()?;
-    c.link(&docs);
+    c.link(&docs)?;
     control.checkpoint()?;
     c.finish_budgets();
     control.checkpoint()?;
@@ -369,6 +369,13 @@ impl<'a, C: Control> Compiler<'a, C> {
         let id = self.expression_tokens(tokens, file);
         self.expression_use(id, tokens, file);
         id
+    }
+    fn expression_kind(&mut self, id: ExprId, kind: SourceKind) {
+        if let Some(usage) = self.source_uses.last_mut()
+            && matches!(usage.kind, SourceKind::Expression(expression) if expression == id)
+        {
+            usage.kind = kind;
+        }
     }
     fn parsed_expression(
         &mut self,
@@ -4237,7 +4244,9 @@ impl<'a, C: Control> Compiler<'a, C> {
                     } else {
                         let expression = self.source_expression(words.slice(1..), file);
                         if let Err(error) = self.book.expression(expression).program() {
-                            self.error(Code::Syntax, location, error.to_string());
+                            if words.len() == 1 && !matches!(error, crate::expr::Error::Cancelled) {
+                                self.error(Code::Syntax, location, error.to_string());
+                            }
                             self.book.steps.truncate(first);
                             return;
                         }
@@ -4338,6 +4347,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 return;
             }
             let test = self.parsed_expression(parsed, words.slice(1..end), location.file);
+            self.expression_kind(test, SourceKind::Condition(test));
             let message_at = tail
                 .iter()
                 .position(|word| word.kind == Kind::String)
@@ -4447,10 +4457,14 @@ impl<'a, C: Control> Compiler<'a, C> {
     fn instruction(&mut self, words: Tokens<'_, '_>, location: Location) -> Option<Instruction> {
         let parsed = (|| {
             Some(match words.get(0)?.text {
-                "when" | "unless" => Instruction::When {
-                    test: self.source_expression(words.slice(1..), location.file),
-                    unless: words.at(0).text == "unless",
-                },
+                "when" | "unless" => {
+                    let test = self.source_expression(words.slice(1..), location.file);
+                    self.expression_kind(test, SourceKind::Condition(test));
+                    Instruction::When {
+                        test,
+                        unless: words.at(0).text == "unless",
+                    }
+                }
                 "let" if words.get(2)?.text == "=" => {
                     if is_unit(words.get(1)?.text) {
                         self.error(
@@ -4463,6 +4477,10 @@ impl<'a, C: Control> Compiler<'a, C> {
                     let name = self.sym(words.get(1)?.text);
                     let expression = self.source_expression(words.slice(3..), location.file);
                     let token = words.get(1)?;
+                    self.expression_kind(
+                        expression,
+                        SourceKind::LocalInitializer(expression, token.span.start),
+                    );
                     self.book.references.push(Reference {
                         target: ReferenceTarget::LocalDeclaration(token.span.start),
                         location: Location {
@@ -4612,47 +4630,32 @@ impl<'a, C: Control> Compiler<'a, C> {
             location,
         })
     }
-    fn link(&mut self, docs: &[Document<'_>]) {
-        let mut expressions = Vec::new();
+    fn link(&mut self, docs: &[Document<'_>]) -> Result<(), Cancelled> {
         for rule in &self.book.rules {
-            if self.control.cancelled() {
-                return;
-            }
-            if let Trigger::By(expression) = rule.trigger {
-                expressions.push((expression, rule.location));
-            }
-            for step in rule.steps(&self.book) {
-                if self.control.cancelled() {
-                    return;
-                }
-                expressions.extend(step.kind.expressions().map(|text| (text, step.location)));
-            }
-        }
-        for (id, location) in expressions {
-            if self.control.cancelled() {
-                return;
-            }
-            if self.book.expression_text(id).is_empty() {
-                continue;
-            }
-            match self.book.expression(id).program() {
-                Ok(_) => {
+            self.control.checkpoint()?;
+            let deadline = if let Trigger::By(expression) = rule.trigger {
+                Some(expression)
+            } else {
+                None
+            };
+            for id in deadline.into_iter().chain(
+                rule.steps(&self.book)
+                    .iter()
+                    .flat_map(|step| step.kind.expressions()),
+            ) {
+                self.control.checkpoint()?;
+                if self.book.expression(id).program().is_ok() {
                     self.linked_expressions.insert(id);
                 }
-                Err(error) => self.book.diagnostics.push(Diagnostic::error(
-                    Code::Syntax,
-                    location,
-                    error.to_string(),
-                )),
             }
         }
         for parameter in self.book.parameters.values() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             for row in &parameter.rows {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 if let ParameterValue::Scalar(Term::Expression(id)) = row
                     && self.book.expression(*id).program().is_ok()
@@ -4663,11 +4666,11 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for definition in self.book.definitions.values() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             for property in definition.properties.values() {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 if self.book.expression(property.value).program().is_ok() {
                     self.linked_expressions.insert(property.value);
@@ -4709,12 +4712,12 @@ impl<'a, C: Control> Compiler<'a, C> {
         let mut clock = 0_u32;
         for root in roots {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             let mut stack = vec![(root, false)];
             while let Some((name, finish)) = stack.pop() {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 if finish {
                     if let Some(range) = self.book.taxonomy.get_mut(&name) {
@@ -4732,7 +4735,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 let end = edges.partition_point(|definition| definition.kind <= name);
                 for definition in edges[start..end].iter().rev() {
                     if self.control.cancelled() {
-                        return;
+                        return Err(Cancelled);
                     }
                     stack.push((definition.name, false));
                 }
@@ -4745,7 +4748,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         {
             for node in doc.roots() {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 let words = doc.words(node);
                 if words.at(0).text == "account"
@@ -4783,7 +4786,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         let mut refs = std::mem::take(&mut self.book.references);
         for index in 0..refs.len() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             let Reference {
                 target: ReferenceTarget::Declaration(name),
@@ -4832,7 +4835,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             .collect();
         for (s, measure) in measures {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             self.book.commodities.get_mut(&s).unwrap().measure = measure;
         }
@@ -4971,7 +4974,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         };
         for event in &mut self.book.events {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             let counter = match &mut event.gap {
                 Gap::Via(counter) => Some(counter),
@@ -5011,7 +5014,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         };
         for event in &self.book.events {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             if let Action::Compound(flow) = event.action {
                 link_parts(
@@ -5023,12 +5026,12 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for contract in self.book.promises.iter() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             let party = resolve(contract.party, None).unwrap_or(contract.party);
             for (_, stream) in self.book.promises.streams(contract) {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 if let Some(body) = stream.body {
                     link_parts(
@@ -5041,7 +5044,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for event in &self.book.events {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             if event.action == Action::Keep
                 && let Some(body) = self
@@ -5065,11 +5068,11 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for (holding, object, location) in self.book.promises.headers_mut() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             for name in [holding, object] {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 match resolve(*name, None) {
                     Ok(canonical) => *name = canonical,
@@ -5086,7 +5089,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for (party, location) in self.book.promises.parties_mut() {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             match resolve(*party, None) {
                 Ok(canonical) => *party = canonical,
@@ -5113,11 +5116,11 @@ impl<'a, C: Control> Compiler<'a, C> {
         if !aliases.is_empty() {
             for key in aliases {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 for layer in self.terms.remove(&key).unwrap() {
                     if self.control.cancelled() {
-                        return;
+                        return Err(Cancelled);
                     }
                     let subject = resolve(key.0, Some(layer.from)).unwrap_or(key.0);
                     self.terms.entry((subject, key.1)).or_default().push(layer);
@@ -5125,7 +5128,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
             for layers in self.terms.values_mut() {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 layers.sort_by_key(|layer| {
                     (
@@ -5138,13 +5141,13 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
         for &name in &declared {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             let mut seen = Vec::new();
             let mut current = name;
             while let Some(def) = self.book.definitions.get(&current) {
                 if self.control.cancelled() {
-                    return;
+                    return Err(Cancelled);
                 }
                 if seen.contains(&current) {
                     self.book.diagnostics.push(Diagnostic::error(
@@ -5184,7 +5187,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             .collect();
         for (event, owner) in self.book.events.iter_mut().zip(owners) {
             if self.control.cancelled() {
-                return;
+                return Err(Cancelled);
             }
             event.attribution.owner = owner;
         }
@@ -5193,7 +5196,8 @@ impl<'a, C: Control> Compiler<'a, C> {
             docs,
             self.sources.len(),
             std::mem::take(&mut self.source_uses),
-        );
+            self.control,
+        )
     }
 }
 fn address_mentions(book: &Book) -> impl Iterator<Item = &str> {

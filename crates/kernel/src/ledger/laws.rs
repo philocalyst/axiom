@@ -3156,9 +3156,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             }
         }));
         let shorthand = plan.shorthand;
-        if args.len() > plan.recognition + 1 {
-            return Err(expr::Error::Type("too many total arguments"));
-        }
+        plan.check_arity(args.len())?;
         let kind = match plan.kind.and_then(|index| args.get(index)) {
             None | Some(Value::Zero) => None,
             Some(Value::Name(kind)) if kind.namespace() == Namespace::Kind => Some(*kind),
@@ -3654,9 +3652,7 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
                 let mut out = *args
                     .first()
                     .ok_or(expr::Error::Syntax("min/max needs arguments"))?;
-                if out.dimension().is_none() && !matches!(out, Value::Zero | Value::Empty) {
-                    return Err(expr::Error::Type("min/max needs numeric arguments"));
-                }
+                expr::Fact::value(out).ordered()?;
                 for &arg in &args[1..] {
                     out = expr::minimum(out, arg, name == "max", self)?;
                 }
