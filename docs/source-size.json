@@ -1,6 +1,7 @@
 {
-  "source_commit": "f0d2916ec59404aff694952191f3a0f39e953b78",
-  "counter": "Unchanged Python classification with parser v3 correcting Unicode byte ranges; complete streamed authored git archive; all four preceding corpus summaries replay identically; exact old/new tools and inputs preserved",
+  "source_commit": "5f73fca00a8da412d79b8440da005d531c1d8b52",
+  "production_commit": "a5cf1ac81dc62d7809930e0083bc7fe0c1740ba5",
+  "counter": "Unchanged classification and parser v3, streamed complete committed git archive; source inputs/tool and reference replay preserved in checkpoint proof",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -8,12 +9,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 52914,
-        "nonblank": 52325
+        "physical": 53840,
+        "nonblank": 53244
       },
       "ratios": {
-        "physical": 0.7373232076917717,
-        "nonblank": 0.7957448749923961
+        "physical": 0.7502264334982234,
+        "nonblank": 0.8097207859358841
       }
     },
     "implementation_plus_example_consumers": {
@@ -22,12 +23,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 53339,
-        "nonblank": 52750
+        "physical": 54321,
+        "nonblank": 53724
       },
       "ratios": {
-        "physical": 0.7190094899169632,
-        "nonblank": 0.7767519253140139
+        "physical": 0.7322468456810094,
+        "nonblank": 0.7910942262667314
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -36,10 +37,10 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 57489,
-        "nonblank": 56990
+        "physical": 58822,
+        "nonblank": 58305
       }
     }
   },
-  "test_only_followup": "c07614cdad9349e1e1061cbe0fb4bb6c66c1ffe8; shipping sources unchanged"
+  "test_only_followup": "Cross-host JS harness and four .ax fixtures; shipping implementation unchanged"
 }

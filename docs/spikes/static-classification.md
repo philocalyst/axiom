@@ -1,0 +1,11 @@
+# Completed static classifications
+
+Compiled Definition records now retain claim/debt booleans and four independent purpose-root bits in existing padding. Definition remains 72 bytes on the measured native target. The completed declaration-validation pass derives these values after raw properties, inferred roles/kinds, implied definitions, taxonomy and loan metadata are ready. General `is_a`, dated legal membership, ownership and raw property reads retain their separate meanings. Missing definitions retain spelling/loan fallbacks; arbitrary overlapping Kind roots preserve transfer-sign priority.
+
+This adds 64 shipping lines and no container, allocation, phase fallback or public predicate API. It is a deliberate repeated-read optimization rather than a source-size win. The isolated prototype matches 75 complete observable cases and 600 table views. Five ordinary semantic tests and one separate single-test StatsAlloc binary pass on both baseline and candidate; repeated static/property/sign reads allocate zero times on both.
+
+Nine alternating matched ThinLTO pairs per workload show median retained-Book folds 5–19% faster and holdings/counting projections 33–40% faster. Two small warm compile+fold cases are 16–20% slower, about 50–75 microseconds in representative component medians. These reused-source embedding samples exclude file I/O and are not universal performance guarantees. All exact commands, dependencies, per-pair times and source/artifact hashes remain in the [source proof](source-semantics-proof.tar.gz).
+
+Luna inspected the exact pinned drivers without rebuilding. Defined-name paths read cached bytes; the inlined sign decision tests transfer and spending/capital bits. Tree lookup, checked arithmetic and missing-name fallbacks remain. The recorded loads are node-relative addresses, not proven Rust field offsets. ThinLTO symbol absence does not prove an operation vanished. No SIMD classification was observed. This is assembly evidence for the isolated profile at `0c0b774`, not the final composed executable.
+
+The composed production commit is `a5cf1ac`; its full native/serial checks are recorded in [source semantics](source-semantics.md). The subsequent [complete checkpoint](../VALIDATION.md) also validates browser/threaded-WASM behavior on that composition; the timing and assembly evidence above remains profile-alone.
