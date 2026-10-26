@@ -672,11 +672,11 @@ fn validate(
         if book
             .computed_amounts(event.anchor)
             .iter()
-            .map(|value| value.slot)
+            .map(|value| value.target)
             .ne(next
                 .computed_amounts(candidate.anchor)
                 .iter()
-                .map(|value| value.slot))
+                .map(|value| value.target))
         {
             return Err(RenameError("rename changes a computed amount's binding"));
         }

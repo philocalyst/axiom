@@ -2038,7 +2038,7 @@ fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
 pub(crate) const fn event_phase(action: Action, mode: Mode, from: Sym) -> u8 {
     match (action, mode) {
         (Action::Split(_), _) => 0,
-        (Action::Opening | Action::Price, _) => 1,
+        (Action::Opening | Action::Price, _) | (Action::Acquire, Mode::Opening) => 1,
         // A deferred source and its controls precede ordinary same-day flows.
         (Action::Transfer | Action::Exchange | Action::Compound(_), Mode::Pending) => 2,
         (Action::Settle | Action::Void | Action::Returned, _) => 3,
@@ -3093,6 +3093,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                     None => self.opening(e, HistoryOrigin::Source(e.anchor)),
                 }
             }
+            Action::Acquire => self.opening(e, HistoryOrigin::Source(e.anchor)),
             Action::Compound(id) | Action::ClaimItems(id) => self.compound(e, id),
             Action::Transfer | Action::Exchange => {
                 if e.mode == Mode::Pending {
@@ -3155,9 +3156,10 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         for operand in self.book.computed_amounts(event.anchor) {
             let quantity = self.expression_quantity(operand.expression, bound.as_ref())?;
             let event = bound.to_mut();
-            match operand.slot {
-                QuantitySlot::Main => event.quantity = Some(quantity),
-                QuantitySlot::Received => event.received = Some(quantity),
+            match operand.target {
+                AmountTarget::Quantity(QuantitySlot::Main) => event.quantity = Some(quantity),
+                AmountTarget::Quantity(QuantitySlot::Received) => event.received = Some(quantity),
+                AmountTarget::Basis => event.basis = Some(quantity),
             }
         }
         Ok(bound)
@@ -3396,7 +3398,11 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         } else {
             self.observed_value(quantity, e)
         };
-        self.opening_with_basis(e, origin, basis)
+        if self.book.is_asset(e.to) {
+            self.acquire_asset(e, origin, basis)
+        } else {
+            self.opening_with_basis(e, origin, basis)
+        }
     }
     fn opening_with_basis(
         &mut self,
@@ -3526,21 +3532,6 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             )?;
         }
         self.state.record(position, e.day, origin);
-        if self.book.is_asset(e.to) {
-            if quantity.unit != e.to || quantity.value != Money::ONE {
-                return Err(Fault::new(
-                    Code::InvalidAmount,
-                    "an asset opening holds one unit in its own commodity",
-                ));
-            }
-            self.add_asset_part(
-                e.to,
-                e,
-                basis_known.then_some(basis),
-                acquired,
-                PartKind::Acquisition,
-            )?;
-        }
         Ok(())
     }
     fn relief(

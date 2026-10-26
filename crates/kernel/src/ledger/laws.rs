@@ -2382,15 +2382,23 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
     fn rule(&self) -> Option<&Rule> {
         self.frame.map(|frame| &self.book.rules[frame.binding.rule])
     }
+    fn event_subject(&self) -> Sym {
+        if self.event.action == Action::Acquire {
+            self.event.to
+        } else {
+            self.event.from
+        }
+    }
     fn subject(&self) -> Sym {
         if let Some(read) = self.read {
             return read.owner;
         }
         self.frame
-            .map_or(self.event.from, |frame| frame.binding.subject)
+            .map_or(self.event_subject(), |frame| frame.binding.subject)
     }
     fn declared_subject(&self) -> Sym {
-        self.rule().map_or(self.event.from, |rule| rule.subject)
+        self.rule()
+            .map_or(self.event_subject(), |rule| rule.subject)
     }
     fn scope(&self) -> Sym {
         if let Some(read) = self.read {

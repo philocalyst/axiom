@@ -534,7 +534,8 @@ impl<'a> AuthoredSource<'a> {
             | crate::Action::Claim
             | crate::Action::ClaimItems(_)
             | crate::Action::Compound(_)
-            | crate::Action::Opening => true,
+            | crate::Action::Opening
+            | crate::Action::Acquire => true,
             _ => false,
         }
     }

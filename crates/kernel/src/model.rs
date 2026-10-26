@@ -365,6 +365,8 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub enum Action {
     Opening,
+    /// One whole physical asset, with its own acquisition clock and cost.
+    Acquire,
     Transfer,
     Compound(u32),
     Exchange,
@@ -493,10 +495,15 @@ impl Unknown {
         self.0.swap(0, 1);
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AmountTarget {
+    Quantity(QuantitySlot),
+    Basis,
+}
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ComputedAmount {
     pub anchor: Anchor,
-    pub slot: QuantitySlot,
+    pub target: AmountTarget,
     pub expression: ExprId,
 }
 /// Codes are built by the compiler and shared by every occurrence. The usual
@@ -550,6 +557,7 @@ impl Event {
         matches!(
             self.action,
             Action::Opening
+                | Action::Acquire
                 | Action::Transfer
                 | Action::Compound(_)
                 | Action::Exchange

@@ -1591,7 +1591,10 @@ fn register<'a, P: Projection>(
                     })
                 })
                 .unwrap_or_default();
-            let from = if event.is_some_and(|e| e.action == Action::Opening) {
+            let from = if event.is_some_and(|e| {
+                e.action == Action::Opening
+                    || e.action == Action::Acquire && e.mode == Mode::Opening
+            }) {
                 "opening".into()
             } else {
                 text(book, from)

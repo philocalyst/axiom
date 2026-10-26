@@ -284,6 +284,7 @@ enum TailPolicy {
     Ordinary,
     Component,
     Split,
+    Acquisition,
 }
 struct Compiler<'a, C: Control = Never> {
     control: &'a C,
@@ -1377,9 +1378,9 @@ impl<'a, C: Control> Compiler<'a, C> {
             event.to = self.endpoint(words.at(0), file);
             if self.book.is_asset(event.to) && words.get(1).is_some_and(|word| word.text == "basis")
             {
-                event.quantity = Some(Quantity::new(Money::ONE, event.to));
-                self.tail(&mut event, words.slice(1..), TailPolicy::Ordinary);
-                self.book.events.push(event);
+                event.mode = Mode::Opening;
+                let asset = event.to;
+                self.acquisition(event, asset, words.slice(2..));
                 continue;
             }
             let Some((quantity, consumed)) = self.amount(words.slice(1..), location) else {
@@ -1387,11 +1388,63 @@ impl<'a, C: Control> Compiler<'a, C> {
                 continue;
             };
             event.quantity = Some(quantity);
+            if self.book.is_asset(event.to) {
+                event.action = Action::Acquire;
+                event.mode = Mode::Opening;
+            }
             self.tail(
                 &mut event,
                 words.slice(consumed + 1..),
                 TailPolicy::Ordinary,
             );
+            self.book.events.push(event);
+        }
+    }
+    fn acquisition(&mut self, mut event: Event, asset: Sym, tokens: Tokens<'_, '_>) {
+        if !self.book.is_asset(asset) {
+            self.error(
+                Code::WrongKind,
+                event.location,
+                "basis needs a physical asset",
+            );
+            return;
+        }
+        event.action = Action::Acquire;
+        event.to = asset;
+        event.from = if event.mode == Mode::Opening {
+            Sym(0)
+        } else {
+            self.sym("?")
+        };
+        event.quantity = Some(Quantity::new(Money::ONE, asset));
+        let context = self.reference_context.clone();
+        self.reference_context.receiver = Some(asset);
+        self.reference_context.site = crate::expr::EvaluationSite::OrdinarySource;
+        let amount = self.flow_amount(tokens, event.location);
+        self.reference_context = context;
+        let Some((amount, used)) = amount else {
+            self.error(Code::InvalidAmount, event.location, "basis needs an amount");
+            return;
+        };
+        match amount {
+            crate::flow::Amount::Exact(quantity) => event.basis = Some(quantity),
+            crate::flow::Amount::Expression(expression) => {
+                self.book.computed_amounts.push(ComputedAmount {
+                    anchor: event.anchor,
+                    target: AmountTarget::Basis,
+                    expression,
+                })
+            }
+            _ => {
+                self.error(
+                    Code::InvalidAmount,
+                    event.location,
+                    "basis needs a known amount",
+                );
+                return;
+            }
+        }
+        if self.tail(&mut event, tokens.slice(used..), TailPolicy::Acquisition) {
             self.book.events.push(event);
         }
     }
@@ -1573,7 +1626,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             crate::flow::Amount::Expression(expression) => {
                 self.book.computed_amounts.push(ComputedAmount {
                     anchor: event.anchor,
-                    slot,
+                    target: AmountTarget::Quantity(slot),
                     expression,
                 })
             }
@@ -1608,6 +1661,20 @@ impl<'a, C: Control> Compiler<'a, C> {
         let anchor = self.anchor(file, t);
         let mut e = Event::at(day, from, Action::Keep, location, anchor);
         e.covers = covers;
+        if t.get(subject + 1)
+            .is_some_and(|token| token.text == "basis")
+        {
+            if covers.is_some() || doc.children(node).next().is_some() {
+                self.error(
+                    Code::Unsupported,
+                    location,
+                    "an acquisition needs one date and no child lines",
+                );
+            } else {
+                self.acquisition(e, from, t.slice(subject + 2..));
+            }
+            return;
+        }
         if opening {
             e.mode = Mode::Opening;
         }
@@ -1730,10 +1797,12 @@ impl<'a, C: Control> Compiler<'a, C> {
                             .rev()
                             .take_while(|value| value.anchor == anchor)
                         {
-                            operand.slot = match operand.slot {
-                                QuantitySlot::Main => QuantitySlot::Received,
-                                QuantitySlot::Received => QuantitySlot::Main,
-                            };
+                            if let AmountTarget::Quantity(slot) = &mut operand.target {
+                                *slot = match *slot {
+                                    QuantitySlot::Main => QuantitySlot::Received,
+                                    QuantitySlot::Received => QuantitySlot::Main,
+                                };
+                            }
                         }
                     }
                 }
@@ -2364,6 +2433,18 @@ impl<'a, C: Control> Compiler<'a, C> {
         let mut words = t.iter().enumerate().peekable();
         while let Some((i, token)) = words.next() {
             let text = token.text;
+            if policy == TailPolicy::Acquisition
+                && !matches!(text, "since" | "!")
+                && !text.starts_with('^')
+                && token.kind != Kind::String
+            {
+                self.error(
+                    Code::Unsupported,
+                    e.location,
+                    "unsupported acquisition suffix",
+                );
+                return false;
+            }
             if policy != TailPolicy::Ordinary
                 && matches!(text, "of" | "due" | "for" | "since" | "via")
                 && words.peek().is_none()

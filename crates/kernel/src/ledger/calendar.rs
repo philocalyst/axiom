@@ -129,7 +129,10 @@ impl Agenda {
         let from = selected
             .iter()
             .chain(additional)
-            .filter(|event| !matches!(event.action, Action::Opening | Action::Price))
+            .filter(|event| {
+                !matches!(event.action, Action::Opening | Action::Price)
+                    && !(event.action == Action::Acquire && event.mode == Mode::Opening)
+            })
             .map(|event| event.day)
             .chain(
                 book.residences
@@ -170,7 +173,8 @@ impl Agenda {
                     .iter()
                     .chain(additional)
                     .filter(|event| {
-                        event.action == Action::Opening && event.to == binding.subject
+                        matches!(event.action, Action::Opening | Action::Acquire)
+                            && event.to == binding.subject
                             || event.attribution.object == binding.subject
                     })
                     .map(|event| event.day)

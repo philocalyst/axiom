@@ -569,7 +569,7 @@ fn solve_unit(
             continue;
         }
         match event.action {
-            Action::Opening => {
+            Action::Opening | Action::Acquire => {
                 if let Some(q) = event.quantity.filter(|q| q.unit == unit) {
                     let sign = if book.is_debt(event.to) { -1 } else { 1 };
                     positions.entry(event.to).or_default().equation.value +=

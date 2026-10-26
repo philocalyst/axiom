@@ -107,6 +107,34 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         });
         Ok(())
     }
+    pub(super) fn acquire_asset(
+        &mut self,
+        event: &Event,
+        origin: HistoryOrigin,
+        basis: Option<Money>,
+    ) -> Result<(), Fault> {
+        if !self.book.is_asset(event.to) || !self.book.owned(event.to) {
+            return Err(Fault::new(
+                Code::WrongKind,
+                "an acquisition needs an owned physical asset",
+            ));
+        }
+        if event.quantity != Some(Quantity::new(Money::ONE, event.to)) {
+            return Err(Fault::new(
+                Code::InvalidAmount,
+                "an asset acquisition holds one unit in its own commodity",
+            ));
+        }
+        let acquired = event.acquired.unwrap_or(event.day);
+        if acquired > event.day {
+            return Err(Fault::new(
+                Code::InvalidDate,
+                "asset acquisition date is after its recording",
+            ));
+        }
+        self.add_asset_part(event.to, event, basis, acquired, PartKind::Acquisition)?;
+        self.opening_with_basis(event, origin, basis)
+    }
     pub(super) fn capitalize_asset(
         &mut self,
         asset: Sym,
@@ -141,12 +169,12 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 ParcelStatus::from_known(basis.is_some());
         } else {
             let mut opening = event.clone();
-            opening.action = Action::Opening;
+            opening.action = Action::Acquire;
             opening.to = asset;
             opening.quantity = Some(Quantity::new(Money::ONE, asset));
             opening.basis = cost.map(|cost| Quantity::new(cost, self.book.base));
             opening.acquired = Some(event.day);
-            self.opening_with_basis(&opening, HistoryOrigin::Posting(posting), cost)?;
+            self.acquire_asset(&opening, HistoryOrigin::Posting(posting), cost)?;
         }
         Ok(())
     }
@@ -290,3 +318,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "acquisitions_tests.rs"]
+mod tests;

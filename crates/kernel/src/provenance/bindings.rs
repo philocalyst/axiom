@@ -360,6 +360,7 @@ impl SourceIndex {
                         | Action::ClaimItems(_)
                         | Action::Compound(_)
                         | Action::Opening
+                        | Action::Acquire
                         | Action::Keep
                         | Action::Installment(_)
                 ) {
