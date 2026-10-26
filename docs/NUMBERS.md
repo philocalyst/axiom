@@ -20,7 +20,7 @@ The reference engine uses the same bounded rational domain, but its written deci
 
 Amount scaling and proportional allocation share one checked quantization primitive. It does not round the input before multiplication: `0.005 * 2` at precision 2 yields `0.01`.
 
-The ordinary evaluator uses the existing num-rational checked operations without allocating. A checked i128 reduction handles intermediate overflow before narrowing back to i64. Scaling a full-capacity Decimal amount can need a wider integer intermediate even though the quantized result fits; that exceptional conversion uses a cold BigInt path. Posted quantities, balances, histories and public Quantity storage remain Decimal.
+The ordinary evaluator uses the existing num-rational checked operations without allocating. A checked i128 reduction handles intermediate overflow before narrowing back to i64. Scaling and allocation retain native i64/i128 fast paths; full-capacity intermediates use the shared bounded I512 primitive with no heap allocation in the audited controls. Posted quantities, balances, histories and public Quantity storage remain Decimal. [The width and rounding proof](spikes/bounded-decimal.md) states the supported pipeline; genuinely unbounded inference still uses BigInt/BigRational.
 
 ## Embedding
 

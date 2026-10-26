@@ -1,0 +1,7 @@
+base USD
+commodity ZZZ : security
+  precision 0
+account broker : brokerage
+opening 2026-01-01
+  broker 3 ZZZ basis 30 USD
+2026-01-10 ZZZ split 1 for 6

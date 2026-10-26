@@ -112,7 +112,7 @@ Available captures an open prefix before today's closings. Baseline and withdraw
 
 ## Numeric and host boundaries
 
-`Scalar` stores checked exact rationals; posted quantities use Decimal's bounded 96-bit coefficient. One quantizer and cumulative `Shares` allocator serve money, relief, basis, proceeds and wash-sale matching. Fitted cases use checked native arithmetic; extreme cases use exact BigInt fallbacks. The dimensional algebra preserves commodity identity through prices, rates and contextual units. [NUMBERS.md](NUMBERS.md) specifies rounding and constructor guarantees.
+`Scalar` stores checked exact rationals; posted quantities use Decimal's bounded 96-bit coefficient. One quantizer and cumulative `Shares` allocator serve money, relief, basis, proceeds and wash-sale matching. Fitted cases use checked native arithmetic; bounded extreme intermediates share a transient I512 coefficient and narrow only at the output boundary. Unbounded inference retains BigInt/BigRational. Splits preserve both authored counts in a sparse primary pool and quantize canonical components without update vectors. The dimensional algebra preserves commodity identity through prices, rates and contextual units. [NUMBERS.md](NUMBERS.md) specifies rounding and constructor guarantees.
 
 Typed flat tables borrow names and revision metadata from a snapshot. Named cells carry their namespace alongside the displayed full name; exact typed Why queries power browser Lens traversal without guessing identity from text. `into_owned` explicitly detaches a report. Native money serializes as decimal strings; Rust report dates remain typed and serialize as ISO dates. JavaScript renders these results and does not implement financial arithmetic.
 

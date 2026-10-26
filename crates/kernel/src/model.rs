@@ -303,7 +303,7 @@ pub enum Action {
     Settle,
     Void,
     Returned,
-    Split,
+    Split(u32),
     Keep,
     /// Generated occurrence intent; it can never become a loan advance.
     Installment(StreamId),
@@ -317,6 +317,36 @@ pub enum ExchangeKind {
     Sell,
     Buy,
     Direct,
+}
+/// Authored split counts stay exact; the quotient scale is presentation only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SplitRatio {
+    pub(crate) numerator: Money,
+    pub(crate) denominator: Money,
+    pub(crate) presentation_scale: u8,
+}
+impl SplitRatio {
+    pub(crate) fn new(numerator: Money, denominator: Money) -> Option<Self> {
+        if numerator <= Money::ZERO || denominator <= Money::ZERO {
+            return None;
+        }
+        Some(Self {
+            numerator,
+            denominator,
+            presentation_scale: numerator
+                .checked_div(denominator)
+                .map_or(28, |ratio| ratio.scale() as u8),
+        })
+    }
+    pub const fn numerator(&self) -> Money {
+        self.numerator
+    }
+    pub const fn denominator(&self) -> Money {
+        self.denominator
+    }
+    pub const fn presentation_scale(&self) -> u8 {
+        self.presentation_scale
+    }
 }
 /// What a statement authorizes when the observed balance differs from the book.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -1247,6 +1277,7 @@ pub struct Book {
     pub(crate) definitions: BTreeMap<Sym, Definition>,
     pub(crate) commodities: BTreeMap<Sym, Commodity>,
     pub(crate) events: Vec<Event>,
+    pub(crate) split_ratios: Vec<SplitRatio>,
     pub(crate) source_parts: std::ops::Range<u32>,
     pub(crate) source_index: std::sync::OnceLock<crate::provenance::SourceIndex>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
@@ -1314,6 +1345,9 @@ impl Book {
     }
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+    pub fn split_ratios(&self) -> &[SplitRatio] {
+        &self.split_ratios
     }
     pub fn flows(&self) -> &[crate::flow::Flow] {
         &self.flows

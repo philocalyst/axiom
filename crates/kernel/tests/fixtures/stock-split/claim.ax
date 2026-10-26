@@ -1,0 +1,8 @@
+use std
+base USD
+commodity ZZZ : security
+  precision 0
+entity ann
+2026-01-01 ZZZ = 10 USD
+2026-01-05 ann owes me 3 ZZZ ^invoice
+2026-01-10 ZZZ split 2 for 1

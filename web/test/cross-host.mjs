@@ -107,6 +107,9 @@ try {
     ['semantic-contracts/tagged-purpose', '2026-01-31'],
     ['semantic-contracts/dated-selector', '2026-02-28'],
     ['capital-boundary/current', '2026-01-31'],
+    ['stock-split/disposal', '2026-01-31'],
+    ['stock-split/claim', '2026-01-31'],
+    ['stock-split/sixth', '2026-01-31'],
     ['member-projection/member', '2026-01-31'],
     ['member-projection/transitive', '2026-01-31'],
     ['member-projection/dated', '2026-02-28'],
@@ -177,6 +180,8 @@ try {
   for (const [fixture, date, until] of [
     ['available-tax', '2026-12-31', '2027-04-15'],
     ['overdue/invoice', '2026-02-02', '2026-03-31'],
+    ['stock-split/disposal', '2026-01-09', '2026-01-31'],
+    ['stock-split/claim', '2026-01-09', '2026-01-31'],
     ['forecast-category-order', '2026-04-01', '2026-05-31'],
     ['future-checks/unknown-covered-motion', '2026-01-31', '2026-02-28'],
     ['watch-subscriptions/captured-switch-property/axiom', '2026-01-02', '2026-04-30'],

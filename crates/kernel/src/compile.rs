@@ -100,6 +100,7 @@ pub(crate) fn compile_controlled<C: Control>(
             definitions: BTreeMap::new(),
             commodities: BTreeMap::new(),
             events: Vec::with_capacity(nodes),
+            split_ratios: Vec::new(),
             source_parts: 0..0,
             source_index: Default::default(),
             computed_amounts: Vec::new(),
@@ -279,6 +280,7 @@ pub(crate) fn compile_controlled<C: Control>(
 enum TailPolicy {
     Ordinary,
     Component,
+    Split,
 }
 struct Compiler<'a, C: Control = Never> {
     control: &'a C,
@@ -1836,15 +1838,45 @@ impl<'a, C: Control> Compiler<'a, C> {
                 }
             }
             "split" => {
-                e.action = Action::Split;
                 at += 1;
-                if let Some(q) = t.get(at).and_then(|t| decimal(t.text).ok()) {
-                    let divisor = t
-                        .get(at + 2)
-                        .and_then(|t| decimal(t.text).ok())
-                        .unwrap_or(Money::ONE);
-                    e.quantity = q.checked_div(divisor).map(|v| Quantity::new(v, from));
-                }
+                let Some(numerator) = t.get(at).and_then(|token| decimal(token.text).ok()) else {
+                    self.error(Code::Syntax, location, "split needs a positive numerator");
+                    return;
+                };
+                at += 1;
+                let denominator = if t.get(at).is_some_and(|token| token.text == "for") {
+                    at += 1;
+                    let Some(value) = t.get(at).and_then(|token| decimal(token.text).ok()) else {
+                        self.error(
+                            Code::Syntax,
+                            location,
+                            "split `for` needs a positive denominator",
+                        );
+                        return;
+                    };
+                    at += 1;
+                    value
+                } else {
+                    Money::ONE
+                };
+                let Some(ratio) = SplitRatio::new(numerator, denominator) else {
+                    self.error(
+                        Code::InvalidAmount,
+                        location,
+                        "split counts must be positive",
+                    );
+                    return;
+                };
+                let Ok(index) = u32::try_from(self.book.split_ratios.len()) else {
+                    self.error(
+                        Code::Overflow,
+                        location,
+                        "split ratio pool exceeds compact domain",
+                    );
+                    return;
+                };
+                self.book.split_ratios.push(ratio);
+                e.action = Action::Split(index);
             }
             "now" => {
                 if t.get(at + 1).is_some_and(|word| word.text == "budget") {
@@ -1928,6 +1960,11 @@ impl<'a, C: Control> Compiler<'a, C> {
                 return;
             }
             if !self.tail(&mut e, t.slice(at..), TailPolicy::Component) {
+                return;
+            }
+        } else if matches!(e.action, Action::Split(_)) {
+            if !self.tail(&mut e, t.slice(at..), TailPolicy::Split) {
+                self.book.split_ratios.pop();
                 return;
             }
         } else {
@@ -2300,17 +2337,22 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
     }
     fn tail(&mut self, e: &mut Event, t: Tokens<'_, '_>, policy: TailPolicy) -> bool {
+        let (unknown_code, context) = if policy == TailPolicy::Split {
+            (Code::Syntax, "split")
+        } else {
+            (Code::Unsupported, "compound component")
+        };
         let mut words = t.iter().enumerate().peekable();
         while let Some((i, token)) = words.next() {
             let text = token.text;
-            if policy == TailPolicy::Component
+            if policy != TailPolicy::Ordinary
                 && matches!(text, "of" | "due" | "for" | "since" | "via")
                 && words.peek().is_none()
             {
                 self.error(
-                    Code::Unsupported,
+                    unknown_code,
                     e.location,
-                    format!("unsupported compound component suffix `{text}`"),
+                    format!("unsupported {context} suffix `{text}`"),
                 );
                 return false;
             }
@@ -2395,11 +2437,11 @@ impl<'a, C: Control> Compiler<'a, C> {
                 } else {
                     self.error(Code::Syntax, e.location, "via needs a counterparty");
                 }
-            } else if policy == TailPolicy::Component {
+            } else if policy != TailPolicy::Ordinary {
                 self.error(
-                    Code::Unsupported,
+                    unknown_code,
                     e.location,
-                    format!("unsupported compound component suffix `{text}`"),
+                    format!("unsupported {context} suffix `{text}`"),
                 );
                 return false;
             }

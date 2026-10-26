@@ -136,6 +136,7 @@ version = "0.6.0"
 dependencies = [
  "axiom-syntax",
  "blake3",
+ "bnum",
  "hashbrown 0.17.1",
  "memchr",
  "num-bigint",
@@ -222,6 +223,12 @@ dependencies = [
  "constant_time_eq",
  "cpufeatures",
 ]
+
+[[package]]
+name = "bnum"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "119771309b95163ec7aaf79810da82f7cd0599c19722d48b9c03894dca833966"
 
 [[package]]
 name = "borsh"

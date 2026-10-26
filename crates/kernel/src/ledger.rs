@@ -77,6 +77,8 @@ mod selection_tests;
 mod source_leaf_tests;
 #[cfg(test)]
 mod source_proof;
+#[cfg(test)]
+mod split_tests;
 mod transition;
 pub use reconciliation::{Disposition, Statement};
 
@@ -572,6 +574,16 @@ impl Parcels {
         self.next.truncate(len);
         self.prev.truncate(len);
         self.claim.truncate(len);
+    }
+    fn linked_quantities(&self, mut next: u32) -> impl Iterator<Item = Money> + '_ {
+        std::iter::from_fn(move || {
+            if next == NONE {
+                return None;
+            }
+            let at = next as usize;
+            next = self.next[at];
+            Some(self.quantity[at])
+        })
     }
     pub fn live(&self) -> impl Iterator<Item = usize> + '_ {
         self.quantity
@@ -1980,7 +1992,7 @@ fn oriented(event: &Event) -> Result<std::borrow::Cow<'_, Event>, Fault> {
 
 pub(crate) const fn event_phase(action: Action, mode: Mode, from: Sym) -> u8 {
     match (action, mode) {
-        (Action::Split, _) => 0,
+        (Action::Split(_), _) => 0,
         (Action::Opening | Action::Price, _) => 1,
         // A deferred source and its controls precede ordinary same-day flows.
         (Action::Transfer | Action::Exchange | Action::Compound(_), Mode::Pending) => 2,
@@ -3091,7 +3103,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             }
             Action::Settle | Action::Void | Action::Returned => self.lifecycle(e),
             Action::Keep | Action::Installment(_) => self.keep(e),
-            Action::Split => self.split(e),
+            Action::Split(index) => self.split(e, index),
             Action::Waive if self.book.text(e.from).starts_with('^') => self.write_off(e),
             Action::Change | Action::End | Action::Waive => Ok(()),
         }
@@ -4631,73 +4643,117 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         self.contract_rules(p, stream, &event, supplied_from)?;
         Ok(())
     }
-    fn split(&mut self, e: &Event) -> Result<(), Fault> {
+    fn split(&mut self, e: &Event, index: u32) -> Result<(), Fault> {
         if self.book.is_asset(e.from) {
             return Err(Fault::new(
                 Code::WrongKind,
                 "a unique physical asset cannot undergo a stock split",
             ));
         }
-        let ratio = e
-            .quantity
-            .ok_or_else(|| Fault::new(Code::InvalidAmount, "split needs a ratio"))?
-            .value;
-        if ratio <= Money::ZERO {
-            return Err(Fault::new(
-                Code::InvalidAmount,
-                "split ratio must be positive",
-            ));
-        }
-        let mut updates = Vec::new();
-        for i in self.state.run.parcels.live().filter(|&i| {
-            self.state.run.positions[self.state.run.parcels.position[i] as usize]
-                .key
-                .unit
-                == e.from
-        }) {
-            updates.push((
-                i,
-                self.state.run.parcels.quantity[i]
-                    .checked_mul(ratio)
-                    .ok_or_else(Fault::overflow)?,
-            ));
-        }
-        let mut balances = Vec::new();
-        for (i, p) in self
-            .state
-            .run
-            .positions
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.key.unit == e.from)
-        {
-            balances.push((i, p.balance.checked_mul(ratio).ok_or_else(Fault::overflow)?));
-        }
-        for (i, q) in updates {
-            self.state
-                .memory
-                .undo
-                .push(Undo::Parcel(i, self.state.run.parcels.state(i)));
-            self.state.run.parcels.quantity[i] = q;
-            let p = &self.state.run.positions[self.state.run.parcels.position[i] as usize];
-            if p.plain() == i as u32 && p.key.unit == self.book.base {
-                self.state.run.parcels.basis[i] = q;
+        let ratio = *self
+            .book
+            .split_ratios()
+            .get(index as usize)
+            .ok_or_else(|| Fault::new(Code::InvalidAmount, "split ratio is not in this book"))?;
+        let precision = self.book.precision(e.from);
+        let supported = |was_zero: bool, is_zero: bool| -> Result<(), Fault> {
+            if !was_zero && is_zero {
+                Err(Fault::new(
+                    Code::Unsupported,
+                    "split needs finer commodity precision or an explicit fractional disposition",
+                ))
+            } else {
+                Ok(())
             }
-        }
-        for (i, q) in balances {
+        };
+        let present = |value: Money, original_scale: u32| {
+            let mut value = value.normalize();
+            let preferred = (original_scale + u32::from(ratio.presentation_scale)).min(28);
+            value.rescale(preferred.max(value.scale()));
+            value
+        };
+        let scale = |quantity: Money| -> Result<Money, Fault> {
+            let scaled = present(
+                crate::allocation::cut(quantity, ratio.numerator, ratio.denominator, precision)?,
+                quantity.scale(),
+            );
+            supported(quantity.is_zero(), scaled.is_zero())?;
+            Ok(scaled)
+        };
+        for i in 0..self.state.run.positions.len() {
+            if self.control.cancelled() {
+                return Ok(());
+            }
+            let p = &self.state.run.positions[i];
+            if p.key.unit != e.from {
+                continue;
+            }
+            let balance_scale = p.balance.scale();
+            let head = p.head();
+            let cash = match p.contents {
+                Contents::Cash(cash) => cash,
+                _ => None,
+            };
+            let scalar = scale(cash.map_or(Money::ZERO, |cash| cash.quantity))?;
+            let mut residual = crate::allocation::Exact::new(p.balance);
+            residual
+                .add(-cash.map_or(Money::ZERO, |cash| cash.quantity))
+                .ok_or_else(Fault::overflow)?;
+            for quantity in self.state.run.parcels.linked_quantities(head) {
+                if self.control.cancelled() {
+                    return Ok(());
+                }
+                residual.add(-quantity).ok_or_else(Fault::overflow)?;
+            }
+            let was_zero = residual.is_zero();
+            let mut total = residual
+                .quantized_ratio(
+                    ratio.numerator,
+                    ratio.denominator,
+                    precision,
+                    ratio.presentation_scale,
+                )
+                .ok_or_else(Fault::overflow)?;
+            supported(was_zero, total.is_zero())?;
+            total.add(scalar).ok_or_else(Fault::overflow)?;
+            let mut next = head;
+            while next != NONE {
+                if self.control.cancelled() {
+                    return Ok(());
+                }
+                let at = next as usize;
+                next = self.state.run.parcels.next[at];
+                let scaled = scale(self.state.run.parcels.quantity[at])?;
+                total.add(scaled).ok_or_else(Fault::overflow)?;
+                self.state
+                    .memory
+                    .undo
+                    .push(Undo::Parcel(at, self.state.run.parcels.state(at)));
+                self.state.run.parcels.quantity[at] = scaled;
+                if self.state.run.positions[i].plain() == at as u32 && e.from == self.book.base {
+                    self.state.run.parcels.basis[at] = scaled;
+                }
+                if let Some(claim) = self.state.run.parcels.claim(at) {
+                    self.state
+                        .record_claim(claim.0, e.day, HistoryOrigin::Source(e.anchor));
+                }
+            }
+            if self.control.cancelled() {
+                return Ok(());
+            }
+            let balance = present(
+                total.into_money().ok_or_else(Fault::overflow)?,
+                balance_scale,
+            );
             self.state.save_position(i);
-            self.state.run.positions[i].balance = q;
-            if let Contents::Cash(Some(cash)) = self.state.run.positions[i].contents
+            self.state.run.positions[i].balance = balance;
+            if let Some(cash) = cash
                 && !cash.quantity.is_zero()
             {
-                let quantity = cash
-                    .quantity
-                    .checked_mul(ratio)
-                    .ok_or_else(Fault::overflow)?;
                 self.state.run.positions[i].contents = Contents::Cash(Some(Cash::new(
-                    quantity,
+                    scalar,
                     match cash.basis {
-                        PlainBasis::Face(_) => quantity,
+                        PlainBasis::Face(_) => scalar,
                         PlainBasis::Zero(_) => cash.basis(),
                     },
                 )));
@@ -4960,6 +5016,76 @@ pub(crate) mod continuation_tests {
     }
     fn day(text: &str) -> Day {
         text.parse().unwrap()
+    }
+    #[test]
+    fn quantized_splits_rewind_after_success_zero_quantity_and_overflow_faults() {
+        let mut source = String::from(
+            "commodity ZZZ : security\n  precision 0\naccount broker : brokerage\naccount other : brokerage\nentity ann\n2025-12-31 ZZZ = 1 USD\nopening 2026-01-01\n",
+        );
+        for _ in 0..64 {
+            source.push_str("  broker 3 ZZZ basis 30 USD since 2025-01-01\n");
+        }
+        source.push_str(&format!("  other {} ZZZ basis 0 USD\n", Money::MAX));
+        source.push_str("2026-01-02 ann owes me 3 ZZZ ^invoice\n2026-01-10 ZZZ split 1 for 2\n2026-01-10 ZZZ split 2 for 1\n2026-01-10 ZZZ split 1 for 10\n2026-01-10 ZZZ split 1 for 1\n");
+        let book = crate::compile(vec![Source::new("split.ax", source)]);
+        assert!(book.diagnostics.is_empty(), "{:?}", book.diagnostics);
+        let split = book
+            .events
+            .partition_point(|event| event.day <= day("2026-01-09"));
+        let alternatives = book.events[split..].to_vec();
+        let mut future = vec![alternatives[0].clone()];
+        let selected = Selection::all(&book).prefix(split);
+        let mut branch =
+            Continuation::selected(selected, day("2026-01-09"), day("2026-01-31"), &future);
+        for choice in [0, 1, 2, 3, 0] {
+            future[0] = alternatives[choice].clone();
+            let expected = evaluate_selected(selected, day("2026-01-31"), &future, true);
+            assert_eq!(
+                branch.with_events(&future, |run| {
+                    assert_eq!(
+                        run.claims[0].remaining(run),
+                        run.claim_remaining(0, day("2026-01-31"))
+                    );
+                    checked(&book, run)
+                }),
+                checked(&book, &expected)
+            );
+        }
+    }
+    #[test]
+    fn split_public_claim_dates_and_scalar_components() {
+        let claim = crate::Snapshot::new(
+            vec![Source::new(
+                "claim.ax",
+                "commodity ZZZ : security\n  precision 0\nentity ann\n2026-01-01 ZZZ = 10 USD\n2026-01-05 ann owes me 3 ZZZ ^invoice\n2026-01-10 ZZZ split 2 for 1\n",
+            )],
+            day("2026-01-31"),
+        );
+        assert!(!claim.run().has_errors(), "{:?}", claim.run().diagnostics);
+        let live = claim.run().claims[0].remaining(claim.run());
+        let dated = claim.run().claim_remaining(0, day("2026-01-31"));
+        println!(
+            "claim live={live}, public dated={dated}, history={}",
+            claim.run().histories.claim_at(0, day("2026-01-31"))
+        );
+        assert_eq!(live, Money::from(6));
+        assert_eq!(dated, Money::from(6));
+        let source = "base USD\ncommodity EUR\n  precision 0\naccount broker : bank\nentity vendor\n2025-12-31 EUR = 1 USD\nopening 2026-01-01\n  broker -3 EUR\n2026-01-02 broker -> vendor 2 EUR\n";
+        let cash = crate::Snapshot::new(vec![Source::new("cash.ax", source)], day("2026-01-09"));
+        let p = &cash.run().positions[0];
+        let Contents::Cash(Some(component)) = p.contents else {
+            panic!("scalar cash");
+        };
+        println!(
+            "scalar cash={}, position={}, diagnostics={:?}",
+            component.quantity,
+            p.balance,
+            cash.run().diagnostics
+        );
+        assert_eq!(component.quantity, -Money::from(2));
+        assert_eq!(p.balance, -Money::from(5));
+        assert_eq!(cash.run().diagnostics.len(), 1);
+        assert_eq!(cash.run().diagnostics[0].code, Code::Insufficient);
     }
     #[test]
     fn appended_positions_cannot_alias_a_parents_claim_rows() {

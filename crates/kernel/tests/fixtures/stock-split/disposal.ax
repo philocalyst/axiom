@@ -1,0 +1,12 @@
+base USD
+commodity ZZZ : security
+  precision 0
+account broker : brokerage
+account checking : bank
+2025-12-31 ZZZ = 10 USD
+opening 2026-01-01
+  broker 3 ZZZ basis 30 USD since 2025-01-01
+  broker 3 ZZZ basis 60 USD since 2025-02-01
+2026-01-10 ZZZ split 1 for 2
+2026-01-10 ZZZ = 20 USD
+2026-01-12 broker 2 ZZZ -> checking @ 25 USD
