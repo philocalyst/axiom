@@ -47,6 +47,7 @@ pub use assets::{AssetPart, Consumption, PartKind};
 mod carry;
 pub use carry::{BasisAdjustment, PendingCarry};
 mod claim_metadata;
+mod fulfillment;
 mod holdings;
 mod inventory;
 mod motion_history;
@@ -1901,7 +1902,37 @@ struct StreamProgress {
 struct PaymentMatch {
     header: Anchor,
     party: Sym,
-    remaining: Quantity,
+    remaining: Option<Money>,
+    unit: Sym,
+    owner: Option<Sym>,
+}
+struct PaymentLeg {
+    group: SourceRef,
+    party: Sym,
+    target: Sym,
+    quantity: Quantity,
+    realized: bool,
+    order: usize,
+}
+struct RecipientSupport {
+    group: SourceRef,
+    party: Sym,
+    owner: Sym,
+    order: usize,
+}
+#[derive(Clone, Copy)]
+struct PaymentRemainder {
+    group: SourceRef,
+    party: Sym,
+    unit: Sym,
+    owner: Option<Sym>,
+    recipient: Option<Sym>,
+    amount: crate::allocation::Exact,
+}
+impl PaymentRemainder {
+    fn key(&self) -> (SourceRef, Sym, Sym, Option<Sym>) {
+        (self.group, self.party, self.unit, self.owner)
+    }
 }
 #[derive(Clone, Copy)]
 struct OccurrenceReading<'a> {
@@ -3304,32 +3335,20 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             }
         }
         let previous = self.state.memory.payment_match;
-        if !matches!(header.action, Action::ClaimItems(_)) && !book.owned(header.from) {
-            let mut total: Option<Quantity> = None;
+        let mut legs = SmallVec::<[PaymentLeg; 8]>::new();
+        let mut recipients = SmallVec::<[RecipientSupport; 4]>::new();
+        if !matches!(header.action, Action::ClaimItems(_))
+            && bound.iter().any(|value| !book.owned(value.from))
+        {
             for value in &bound {
-                if value.from == header.from {
-                    total = Some(match total {
-                        None => value.quantity,
-                        Some(quantity) => {
-                            if quantity.unit != value.quantity.unit {
-                                total = None;
-                                break;
-                            }
-                            quantity
-                                .checked_add(value.quantity)
-                                .ok_or_else(Fault::overflow)?
-                        }
-                    });
-                }
+                let event = value.event(header);
+                legs.push(self.payment_leg(&event, false)?);
             }
-            self.state.memory.payment_match = total.map(|remaining| PaymentMatch {
-                header: header.anchor,
-                party: header.from,
-                remaining,
-            });
+            self.source_recipient_support(header, &mut recipients)?;
         }
+        let mut payments = self.payment_groups(&legs, &mut recipients)?;
         let result = (|| {
-            for (index, value) in bound.into_iter().enumerate() {
+            for (index, value) in bound.iter().copied().enumerate() {
                 let mut event = value.event(header);
                 if matches!(header.action, Action::ClaimItems(_)) {
                     event.action = Action::Claim;
@@ -3337,7 +3356,15 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                     continue;
                 }
                 let (physical, _) = self.motion(&event)?;
-                if !book.owned(physical.from) && !book.owned(physical.to) {
+                self.state.memory.payment_match = if let Some(leg) = legs.get(index) {
+                    let matching = self.match_payment(header.anchor, leg, &payments)?;
+                    self.reduce_payment(&mut payments, leg)?;
+                    matching
+                } else {
+                    None
+                };
+                let outside = !book.owned(physical.from) && !book.owned(physical.to);
+                if outside {
                     // A party-to-party leg passes through this transaction's owner.
                     // Cash at its holding changes only by the net leg.
                     let owner = if header.attribution.owner != Sym(0) {
@@ -3685,9 +3712,9 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             .filter(|payment| {
                 e.cause == Some(payment.header)
                     && e.from == payment.party
-                    && self.state.run.positions[p].key.unit == payment.remaining.unit
+                    && self.state.run.positions[p].key.unit == payment.unit
             })
-            .map_or(amount, |payment| payment.remaining.value);
+            .map_or(Some(amount), |payment| payment.remaining);
         self.state.memory.candidates.sort_unstable_by(|&a, &b| {
             let (a, b) = (a as usize, b as usize);
             let whole = |index: usize| {
@@ -3699,7 +3726,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             let exact = |index: usize| {
                 policy == Relief::Exact
                     && self.state.run.positions[p].plain() != index as u32
-                    && whole(index) == exact
+                    && Some(whole(index)) == exact
             };
             let order = match policy {
                 Relief::Fifo | Relief::Exact | Relief::ProRata => {
@@ -4288,22 +4315,24 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         if matches!(e.action, Action::Exchange | Action::Claim) {
             return Ok(());
         }
-        let matching = self.state.memory.payment_match.filter(|payment| {
-            e.cause == Some(payment.header)
-                && e.from == payment.party
-                && q.unit == payment.remaining.unit
-        });
+        let compound = self
+            .state
+            .memory
+            .payment_match
+            .filter(|payment| e.cause == Some(payment.header));
+        if compound.is_some_and(|payment| payment.owner.is_none() || e.from != payment.party) {
+            return Ok(());
+        }
+        let matching = compound.filter(|payment| q.unit == payment.unit);
         let from_owned = self.book.owned(e.from);
         let to_owned = self.book.owned(e.to);
         if from_owned == to_owned {
             return Ok(());
         }
         let party = if from_owned { e.to } else { e.from };
-        let owner = if e.attribution.owner == Sym(0) {
-            self.book.owner(if from_owned { e.from } else { e.to })
-        } else {
-            e.attribution.owner
-        };
+        let owner = matching
+            .and_then(|payment| payment.owner)
+            .unwrap_or_else(|| self.book.owner(if from_owned { e.from } else { e.to }));
         let place = Place::Claim {
             owner,
             party,
@@ -4335,19 +4364,22 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 .ok_or_else(Fault::overflow)?;
             self.state.record(position, e.day, origin);
         }
-        if matching.is_some()
-            && let Some(payment) = &mut self.state.memory.payment_match
-        {
-            payment.remaining.value = payment
-                .remaining
-                .value
-                .checked_sub(q.value)
-                .ok_or_else(Fault::overflow)?;
-        }
         Ok(())
     }
-    fn post_payment(&mut self, id: PaymentId, posted: Option<Event>) -> Result<(), Fault> {
+    fn post_payment(
+        &mut self,
+        id: PaymentId,
+        posted: Option<Event>,
+        payments: &mut [PaymentRemainder],
+    ) -> Result<(), Fault> {
         if let Some(posted) = posted {
+            let previous_match = self.state.memory.payment_match;
+            let leg = self.payment_leg(&posted, true)?;
+            self.state.memory.payment_match =
+                self.match_payment(posted.cause.unwrap_or(posted.anchor), &leg, payments)?;
+            if posted.from == leg.party {
+                self.reduce_payment(payments, &leg)?;
+            }
             let previous = self
                 .state
                 .memory
@@ -4355,6 +4387,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 .replace((id, posted.source.reference()));
             let result = self.post(&posted, Money::ZERO);
             self.state.memory.payment = previous;
+            self.state.memory.payment_match = previous_match;
             result?;
             if posted.reversal {
                 self.return_derivations(id, &posted)?;
@@ -4365,6 +4398,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     fn lifecycle(&mut self, e: &Event) -> Result<(), Fault> {
         let book = self.book;
         let existing = self.state.run.payments.len();
+        let mut payments = self.controlled_payment_groups(e)?;
         let mut found = false;
         let mut invalid = None;
         for source in self.state.memory.controls.early(e) {
@@ -4402,7 +4436,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 self.state.run.payments[index].checkpoint(),
             ));
             match self.state.run.payments[index].apply(e, |unit| book.precision(unit)) {
-                Ok(posted) => self.post_payment(PaymentId::new(index)?, posted)?,
+                Ok(posted) => self.post_payment(PaymentId::new(index)?, posted, &mut payments)?,
                 Err(error) => {
                     invalid.get_or_insert(error);
                 }
@@ -5500,6 +5534,28 @@ pub(crate) mod continuation_tests {
                 branch.with_events(events, observable),
                 observable(&expected)
             );
+        }
+    }
+    #[test]
+    fn outside_fulfillment_rewinds_deferred_controls_and_returns() {
+        for receipt in ["vendor", "checking"] {
+            let source = format!(
+                "account checking : bank\nentity client\nentity vendor\nentity stripe\n2026-01-02 client owes me 300 USD ^invoice\n2026-01-20 me <- client 200 USD ^pay\n  -> {receipt} 80 USD\n  -> stripe (120 USD) ^fee\n2026-01-25 ^fee settled\n2026-01-27 ^pay returned\n"
+            );
+            let book = crate::compile(vec![Source::new("book.ax", source)]);
+            let split = book.events.partition_point(|e| e.day <= day("2026-01-21"));
+            let program: Vec<_> = book.events[split..].to_vec();
+            let selected = Selection::all(&book).prefix(split);
+            let observable = |run: &Run| continuation_tests::checked(&book, run);
+            let mut branch =
+                Continuation::selected(selected, day("2026-01-21"), day("2026-01-31"), &program);
+            for events in [&program[..], &program[..1], &[][..], &program[..]] {
+                let expected = evaluate_selected(selected, day("2026-01-31"), events, true);
+                assert_eq!(
+                    branch.with_events(events, observable),
+                    observable(&expected)
+                );
+            }
         }
     }
     #[test]

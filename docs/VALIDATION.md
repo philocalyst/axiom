@@ -54,6 +54,8 @@ The integrated [derived-return correction](spikes/derived-returns.md) has a sepa
 
 The integrated [property-store and precision correction](spikes/property-storage.md) has 272 focused native tests, 30 LSP protocol tests, three serial property regressions, strict Clippy/format/WASM checks and independent allocation/reference evidence. Its source is also outside the complete cross-host checkpoint above.
 
+The integrated [compound fulfillment correction](spikes/claim-fulfillment.md) has 301 focused native / 230 serial tests and strict Clippy/format/WASM checks. Its isolated actual-WASM/reference campaign and known synthetic-bridge limitation are recorded separately. This source is also outside the earlier complete cross-host checkpoint.
+
 The unchanged example audit has eight clean projects here and seven in the reference, with all seven reference-clean projects shared. Equal check counts are not output parity. The broader source-only reference corpus catalogs original assertions without claiming to have replayed them. The actual CLI comparison preserves complete outputs and failures rather than treating accepted syntax as semantic parity.
 
 Earlier proofs under [spikes/](spikes/) retain their own source versions and measurements: source-owned syntax, expression arenas, lexical scopes, typed contracts, borrowed rule invocations, contiguous facts, canonical financial places, temporal budgets, shared journals, lazy forecasts, threaded WASM and Luna's optimized-code audits. Their isolated allocations and timings are not measurements of this complete product. This checkpoint repeats idle worker teardown; earlier active-teardown latency belongs to its separate browser spike. No universal memory reduction or speedup is claimed.

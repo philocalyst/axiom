@@ -139,7 +139,9 @@ impl Exact {
         }
     }
     pub(crate) fn add(&mut self, value: Money) -> Option<()> {
-        let other = Self::new(value);
+        self.add_exact(Self::new(value))
+    }
+    pub(crate) fn add_exact(&mut self, other: Self) -> Option<()> {
         let scale = self.scale.max(other.scale);
         let coefficient = self.at_scale(scale)?.checked_add(other.at_scale(scale)?)?;
         self.coefficient = coefficient;
