@@ -13,6 +13,7 @@
     "test:date-browser": "node test/browser-date.mjs",
     "test:lens-browser": "node test/browser-lens.mjs",
     "test:parity": "node test/cross-host.mjs",
+    "test:threads": "node test/threads-browser.mjs",
     "test:git-browser": "node test/browser-git.mjs"
   },
   "dependencies": {

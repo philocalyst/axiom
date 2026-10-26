@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { initSync, Ledger } from '../pkg/axiom_web.js';
+import { initSync, Ledger as EngineLedger } from '../pkg/axiom_web.js';
 import { dayNumber } from '../src/model.js';
+const Ledger = process.env.AXIOM_TRACE_PATH
+  ? (await import('./trace-ledger.mjs')).traceLedger(EngineLedger, process.env.AXIOM_TRACE_PATH)
+  : EngineLedger;
 const root = new URL('../../', import.meta.url);
 const binary = process.env.AXIOM_NATIVE_BIN || fileURLToPath(new URL('target/release/axiom', root));
 let project = fileURLToPath(new URL('examples/household.ax', root));
