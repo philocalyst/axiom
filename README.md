@@ -67,6 +67,10 @@ Compiled expressions borrow one Book-owned arena and original source ranges. `Bo
 
 `Book::scope_at(Location)` exposes borrowed active declarations and role-aware lookup for embedding editor services. Builtin `Signature` parameters carry expectations and required/optional/rest cardinality; checking, signature help and completion ranking share this metadata. Source bindings explicitly defer an overload-dependent identity instead of guessing it.
 
+Parameter tables share one exact-key/as-of lookup. Dated rows take a year/date first; undated rows take named keys directly, including text-valued expressions. The same validated temporal shape guides evaluation, binding, dependencies, rename and editor hints. [Keyed tables and draft analysis](docs/spikes/keyed-parameters-editor.md) records the reference controls and storage costs.
+
+WASM consumers can call `ledger.analyze(JSON.stringify(drafts))` to capture all unapplied authored drafts together. The returned `Analysis` owns its base and draft snapshots and exposes `at()`, `revision()`, `documents()`, `preview()`, `definition(path, byteOffset)` and `signature_help(path, byteOffset)`. Call `free()` when finished. Browser preview, F12/Definition navigation and signature hints reuse that capture; source revision and financial date jointly identify it. Navigation preserves drafts, including when inspecting read-only system modules.
+
 `axiom_input::import_statement(&snapshot, text, "csv", Some("checking"))` returns typed observations and a compile-checked source proposal without executing or persisting it. It needs no filesystem or Git dependency and runs in native hosts and WASM. `read_statement` returns compact `Records`; `records.get(index)` and `records.iter()` yield borrowed row views. `into_owned` detaches the input owner once. Import account bindings use the same dated resolver as the kernel, including partial account addresses.
 
 ## Structure and evidence

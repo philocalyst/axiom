@@ -1,0 +1,45 @@
+
+> axiom-folio@0.6.0 test
+> node --test --test-isolation=none test/*.test.js
+
+✔ textarea carets and source bytes round trip across Unicode and CRLF (1.970717ms)
+✔ positions reject split surrogates, split UTF-8, and out of bounds (0.706947ms)
+✔ textarea positions account for preserved CRLF source bytes (0.345892ms)
+✔ real WASM exposes declared import options and equals every pure/native preview field (567.708265ms)
+✔ zoom is monotonic and continuously spans weeks (0.803499ms)
+✔ dates round trip across leap and epoch boundaries (0.490376ms)
+✔ money never passes through floating point for display (0.265794ms)
+✔ flat table rows reconstruct the correct cells (0.24998ms)
+✔ import destinations stay inside the source book (1.039748ms)
+✔ statement additions preserve existing content and line endings (0.273956ms)
+✔ calendar duration cells preserve zero and leap-month remainders (0.298883ms)
+✔ keyed parameter tables retain the reference amounts in real WASM (37.267278ms)
+✔ open claims allocate and round each canonical parcel (3.849018ms)
+✔ claims borrow first-clause terms and allocate the current financial title (4.416067ms)
+✔ inherited template flows keep occurrence codes and parse shared code glob lists (4.399171ms)
+✔ real WASM parses, folds, queries and versions the same economic source (4.034852ms)
+✔ system documents can be inspected while exports and edits stay authored (1.356858ms)
+✔ computed source operands use the same live fold in real WASM (2.808017ms)
+✔ acquisition basis, incoming split and covered recognition share one dated execution (4.962235ms)
+✔ coarse calendar landings post one forecast payment per due day (8.371251ms)
+✔ computed adjustment intent and commodity lot policy survive real WASM (3.068112ms)
+✔ draft formatting shares syntax without changing revision or source (1.556784ms)
+✔ financial preview returns both snapshots without applying a draft (1.241488ms)
+✔ one immutable analysis shares all authored drafts across preview and navigation (4.482535ms)
+✔ draft analysis uses shared incomplete-call signatures and shipped definitions (3.090034ms)
+✔ analysis validates authored drafts and byte boundaries without changing the session (1.399031ms)
+✔ daily observations do not become a calendar spending habit (11.548314ms)
+✔ claim recognition shares source facts across laws, flow and budgets (5.029535ms)
+✔ filed provenance and limit readings share the kernel query surface (3.927854ms)
+✔ dynamic limit readings retain the actual same-day comparison (1.389948ms)
+✔ nested require reparations share ordered locals and the normal effect path (0.907883ms)
+✔ temporal budgets retain legal ownership and restore dated allowances (1.855506ms)
+✔ date views preserve source revision and edit history through dated properties and future checks (4.115822ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 744.73417

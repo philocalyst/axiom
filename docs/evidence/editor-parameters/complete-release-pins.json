@@ -1,0 +1,140 @@
+[
+  {
+    "path": "native/axiom",
+    "bytes": 12896016,
+    "mode": "0o700",
+    "sha256": "f48283f3c4e7b67b9448187cf3c2758a94b582a9c27d1a3d3db20d636c8f6906"
+  },
+  {
+    "path": "native/preview",
+    "bytes": 5282560,
+    "mode": "0o700",
+    "sha256": "c0acec9918bc2ecc0239c5389685630fec8e96ff79853ca36f42c13c1216d078"
+  },
+  {
+    "path": "production/assets/axiom_web_bg-DD9slBPJ.wasm",
+    "bytes": 5554847,
+    "mode": "0o600",
+    "sha256": "b5347304dcfbf66500c74c379dd6d652e679797474e29be2a35a03b33553d96c"
+  },
+  {
+    "path": "production/assets/index-BIXoDmiq.js",
+    "bytes": 330864,
+    "mode": "0o600",
+    "sha256": "1ea45556428a4bd0f1897a8bdb0e9dd25949f5e19bcf86859250532ce2208e50"
+  },
+  {
+    "path": "production/assets/index-CfeGj6Ca.css",
+    "bytes": 6393,
+    "mode": "0o600",
+    "sha256": "476a96bd8c8c33f36db5614734b565c33a6500b90bc0b3c482ae24d8ea6d7acf"
+  },
+  {
+    "path": "production/assets/worker-CngM22KR.js",
+    "bytes": 9922,
+    "mode": "0o600",
+    "sha256": "56217ec7c52b8ab9de94086f63289068fd595972f676c0923367fbf59ffde9db"
+  },
+  {
+    "path": "production/index.html",
+    "bytes": 7409,
+    "mode": "0o600",
+    "sha256": "899a83febeddaa69fde7e42d7073d305a102660956cb566594a047385b629694"
+  },
+  {
+    "path": "production/pkg-threads/axiom_web.d.ts",
+    "bytes": 7243,
+    "mode": "0o600",
+    "sha256": "66d80913a94680fcf45cde42d2820cbbac78ba98570a68c7d87defb48b21fa90"
+  },
+  {
+    "path": "production/pkg-threads/axiom_web.js",
+    "bytes": 30159,
+    "mode": "0o600",
+    "sha256": "0b73e8fbc115e68c4732169cd90a45f38861c815e4912041bbb38a5ef068bd65"
+  },
+  {
+    "path": "production/pkg-threads/axiom_web_bg.wasm",
+    "bytes": 5738811,
+    "mode": "0o600",
+    "sha256": "22e2e085fa661efd1344175b7ee6b85fd23a74687cacf5f7f920b110c5567fac"
+  },
+  {
+    "path": "production/pkg-threads/axiom_web_bg.wasm.d.ts",
+    "bytes": 3597,
+    "mode": "0o600",
+    "sha256": "f42769ba7fad8ef6c60d06e49efc626349e2df706d292da83571e502de322fb3"
+  },
+  {
+    "path": "production/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+    "bytes": 2947,
+    "mode": "0o600",
+    "sha256": "9801503f464f848c6c7405462fca9a5c721556904c5fee5ee0afcb0887ea1b7f"
+  },
+  {
+    "path": "serial/pkg/axiom_web.d.ts",
+    "bytes": 5917,
+    "mode": "0o600",
+    "sha256": "da852081e56acae83af23dcbb31fb475bfe7417b8cf6d8e5deb9f4fac5f5c3b6"
+  },
+  {
+    "path": "serial/pkg/axiom_web.js",
+    "bytes": 25563,
+    "mode": "0o600",
+    "sha256": "e6bf00fb8aa035a417664d5f5bc9690c17b65120173164b3a47e63b8becae62f"
+  },
+  {
+    "path": "serial/pkg/axiom_web_bg.wasm",
+    "bytes": 5554847,
+    "mode": "0o600",
+    "sha256": "b5347304dcfbf66500c74c379dd6d652e679797474e29be2a35a03b33553d96c"
+  },
+  {
+    "path": "serial/pkg/axiom_web_bg.wasm.d.ts",
+    "bytes": 3000,
+    "mode": "0o600",
+    "sha256": "dda1ff4ec675dac72fd2d40b362b6c2075ae1d8cdf4909c8eef9e9018a05e762"
+  },
+  {
+    "path": "serial/raw.wasm",
+    "bytes": 5557989,
+    "mode": "0o600",
+    "sha256": "287912a9fb776b1ca0f17cfde68d43f37e22a2eedfe5238e0ff54b75de651e18"
+  },
+  {
+    "path": "threaded/pkg/axiom_web.d.ts",
+    "bytes": 7243,
+    "mode": "0o600",
+    "sha256": "66d80913a94680fcf45cde42d2820cbbac78ba98570a68c7d87defb48b21fa90"
+  },
+  {
+    "path": "threaded/pkg/axiom_web.js",
+    "bytes": 30159,
+    "mode": "0o600",
+    "sha256": "0b73e8fbc115e68c4732169cd90a45f38861c815e4912041bbb38a5ef068bd65"
+  },
+  {
+    "path": "threaded/pkg/axiom_web_bg.wasm",
+    "bytes": 5738811,
+    "mode": "0o600",
+    "sha256": "22e2e085fa661efd1344175b7ee6b85fd23a74687cacf5f7f920b110c5567fac"
+  },
+  {
+    "path": "threaded/pkg/axiom_web_bg.wasm.d.ts",
+    "bytes": 3597,
+    "mode": "0o600",
+    "sha256": "f42769ba7fad8ef6c60d06e49efc626349e2df706d292da83571e502de322fb3"
+  },
+  {
+    "path": "threaded/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+    "bytes": 2947,
+    "mode": "0o600",
+    "sha256": "9801503f464f848c6c7405462fca9a5c721556904c5fee5ee0afcb0887ea1b7f"
+  },
+  {
+    "path": "threaded/raw.wasm",
+    "bytes": 6219937,
+    "mode": "0o600",
+    "sha256": "e846aec05edf69987de1a9dcdc4a84ed0a0e489d81fc7b924d91c03a7dbbf0bb"
+  }
+]

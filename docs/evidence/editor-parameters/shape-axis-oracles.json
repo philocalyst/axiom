@@ -1,0 +1,62 @@
+[
+  {
+    "case": "constant-empty",
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/constant-empty",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "check"
+    ],
+    "exit": 1,
+    "stdout": "{\"code\":\"missing-key\",\"severity\":\"error\",\"headline\":\"this row has no key\",\"message\":\"this row has no key\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":5,\"column\":3,\"file_id\":0,\"start_byte\":47,\"end_byte\":52,\"text\":\"a row is `KEY VALUE`, and this has only a value\",\"primary\":true}],\"notes\":[],\"helps\":[\"start the row with a year, date or name to look it up by: `2026 single 24_500 USD`\"],\"fixes\":[]}\n{\"code\":\"expected-expression\",\"severity\":\"error\",\"headline\":\"expected an expression, found `]`\",\"message\":\"expected an expression, found `]`\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":9,\"column\":15,\"file_id\":0,\"start_byte\":115,\"end_byte\":116,\"text\":\"expected an expression\",\"primary\":true}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "constant-call",
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/constant-call",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "check"
+    ],
+    "exit": 1,
+    "stdout": "{\"code\":\"missing-key\",\"severity\":\"error\",\"headline\":\"this row has no key\",\"message\":\"this row has no key\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":5,\"column\":3,\"file_id\":0,\"start_byte\":47,\"end_byte\":52,\"text\":\"a row is `KEY VALUE`, and this has only a value\",\"primary\":true}],\"notes\":[],\"helps\":[\"start the row with a year, date or name to look it up by: `2026 single 24_500 USD`\"],\"fixes\":[]}\n{\"code\":\"unknown-function\",\"severity\":\"error\",\"headline\":\"there is no function `fee`\",\"message\":\"there is no function `fee`\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":9,\"column\":11,\"file_id\":0,\"start_byte\":111,\"end_byte\":114,\"text\":\"not a function\",\"primary\":true}],\"notes\":[\"the functions are `abs`, `date`, `days`, `low`, `max`, `min`, `open`, `peak`, `progressive`, `straight-line`, `tally`, `total` or `value`\"],\"helps\":[],\"fixes\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "quoted-row",
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/quoted-row",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "check"
+    ],
+    "exit": 1,
+    "stdout": "{\"code\":\"missing-key\",\"severity\":\"error\",\"headline\":\"this row has no key\",\"message\":\"this row has no key\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":5,\"column\":3,\"file_id\":0,\"start_byte\":47,\"end_byte\":61,\"text\":\"a row is `KEY VALUE`, and this has only a value\",\"primary\":true}],\"notes\":[],\"helps\":[\"start the row with a year, date or name to look it up by: `2026 single 24_500 USD`\"],\"fixes\":[]}\n{\"code\":\"unknown-param\",\"severity\":\"error\",\"headline\":\"there is no param `fee`\",\"message\":\"there is no param `fee`\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":9,\"column\":11,\"file_id\":0,\"start_byte\":120,\"end_byte\":123,\"text\":\"not a known param\",\"primary\":true}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "year-only",
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/year-only",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+]

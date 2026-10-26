@@ -1,7 +1,7 @@
 {
-  "source_commit": "46648bab58527747053d44221995aa9e3c7ea7c7",
-  "production_commit": "98433ea4c8e4591ccfd2a44b85db82fe96619ac3",
-  "counter": "Unchanged fair source-counter v3 and classification, complete committed git archive; reference inventory replayed. Tests and generated outputs classified independently.",
+  "source_commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+  "production_commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+  "counter": "Unchanged fair source-counter v3 and classification; complete committed git archive; reference inventory replayed. Tests and generated outputs classified independently.",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -9,12 +9,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 54282,
-        "nonblank": 53665
+        "physical": 54975,
+        "nonblank": 54339
       },
       "ratios": {
-        "physical": 0.756385424649899,
-        "nonblank": 0.8161232435062961
+        "physical": 0.7660419424510555,
+        "nonblank": 0.8263732587140337
       }
     },
     "implementation_plus_example_consumers": {
@@ -23,12 +23,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 54763,
-        "nonblank": 54145
+        "physical": 55456,
+        "nonblank": 54819
       },
       "ratios": {
-        "physical": 0.7382050037743988,
-        "nonblank": 0.7972935165142613
+        "physical": 0.7475466407850749,
+        "nonblank": 0.807218270972302
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -37,10 +37,10 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 59254,
-        "nonblank": 58731
+        "physical": 60046,
+        "nonblank": 59497
       }
     }
   },
-  "followup": "Documentation does not add shipping implementation; no archived evidence payloads are counted as a code reduction."
+  "followup": "Documentation adds no shipping implementation; evidence deletion is not a code reduction."
 }

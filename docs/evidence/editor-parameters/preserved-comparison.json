@@ -1,0 +1,78 @@
+{
+  "cases": 123,
+  "tablesPerCase": 17,
+  "completeTablesCompared": 2091,
+  "differences": [],
+  "decoder": {
+    "borrowedAllocations": 0,
+    "borrowedBytes": 0,
+    "defaultCowAllocations": 1000,
+    "defaultCowBytes": 13000
+  },
+  "allocations": [
+    {
+      "kind": "literal-control",
+      "before": {
+        "allocations": 137,
+        "bytesAllocated": 809189,
+        "bytesReallocated": 97852,
+        "reallocations": 52
+      },
+      "after": {
+        "allocations": 137,
+        "bytesAllocated": 809189,
+        "bytesReallocated": 97852,
+        "reallocations": 52
+      },
+      "fingerprint": "71a7c114babcdf6992b6d8b537c48acbc14e75beebd4fe439cc5fc2986ea3cdb"
+    },
+    {
+      "kind": "unescaped",
+      "before": {
+        "allocations": 7321,
+        "bytesAllocated": 2383373,
+        "bytesReallocated": 666300,
+        "reallocations": 1084
+      },
+      "after": {
+        "allocations": 5321,
+        "bytesAllocated": 2353593,
+        "bytesReallocated": 666300,
+        "reallocations": 1084
+      },
+      "fingerprint": "bc5ebfe073d9907e0d193a05536611b275ff349f5b381b2b6edb0810ec2222a4"
+    },
+    {
+      "kind": "escaped-mix",
+      "before": {
+        "allocations": 8321,
+        "bytesAllocated": 2410373,
+        "bytesReallocated": 677300,
+        "reallocations": 2084
+      },
+      "after": {
+        "allocations": 7321,
+        "bytesAllocated": 2395483,
+        "bytesReallocated": 677300,
+        "reallocations": 2084
+      },
+      "fingerprint": "61d63a1102256fa892631daad75232d0e524f8fa2a328d5b49d05079b3410a7e"
+    },
+    {
+      "kind": "escaped",
+      "before": {
+        "allocations": 9321,
+        "bytesAllocated": 2437373,
+        "bytesReallocated": 688300,
+        "reallocations": 3084
+      },
+      "after": {
+        "allocations": 9321,
+        "bytesAllocated": 2437373,
+        "bytesReallocated": 688300,
+        "reallocations": 3084
+      },
+      "fingerprint": "d6f91e011fab01bb819aa2dc4ab35a51aab1a7a84b0c6d730c6d14440d4d2868"
+    }
+  ]
+}

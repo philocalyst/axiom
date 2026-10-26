@@ -1,0 +1,30 @@
+[
+  {
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/undated-schedule",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/workspace/axiom-reference/claude/target/release/axiom",
+      "-C",
+      "/workspace/axiom-remaining-language-structure/probes/undated-schedule",
+      "--today",
+      "2026-01-31",
+      "--json",
+      "tax"
+    ],
+    "exit": 0,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"50.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":10,\"column\":1,\"file_id\":0,\"start_byte\":176,\"end_byte\":212}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": ""
+  }
+]

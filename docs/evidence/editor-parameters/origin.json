@@ -1,0 +1,16 @@
+{
+  "baseline": "cecb5a6cd5847952ac6d357de713f0c55d86a0b5",
+  "patches": [
+    "/workspace/axiom-portable-editor-core/evidence/editor-core.patch",
+    "/workspace/axiom-remaining-language-structure/candidate.patch",
+    "/workspace/axiom-browser-draft-owner/browser-editor.patch",
+    "/workspace/axiom-browser-draft-owner/browser-editor-date-v2.patch"
+  ],
+  "root_changes": [
+    "WASM Analysis owner and worker capture routing",
+    "Date-aware captured Analysis metadata",
+    "Shared undated signature projection",
+    "Inline scanner stack and spill/allocation tests",
+    "Real WASM snapshot and navigation tests"
+  ]
+}

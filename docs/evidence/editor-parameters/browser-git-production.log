@@ -1,0 +1,14 @@
+vite v7.3.7 building client environment for production...
+transforming...
+✓ 137 modules transformed.
+rendering chunks...
+computing gzip size...
+../../../tmp/axiom-git-bPMV6L/app/index.html                                  7.49 kB │ gzip:     2.25 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/worker-CngM22KR.js                   9.92 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/axiom_web_bg-DD9slBPJ.wasm       5,554.85 kB │ gzip: 1,756.50 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/app-CfeGj6Ca.css                     6.39 kB │ gzip:     2.06 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/inspect.js                           0.10 kB │ gzip:     0.11 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/app.js                              31.42 kB │ gzip:    13.11 kB
+../../../tmp/axiom-git-bPMV6L/app/assets/_axiom-git-observer-C48l7ofr.js    299.02 kB │ gzip:    92.33 kB
+✓ built in 1.69s
+Real browser Git passed: clone, worker-only edit protection, undo/redo, commit/push, fast-forward and divergence preservation.

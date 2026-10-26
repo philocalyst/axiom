@@ -1,0 +1,72 @@
+[
+  {
+    "case": "named",
+    "command": "check",
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "case": "named",
+    "command": "tax",
+    "exit": 0,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"5.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":11,\"column\":1,\"file_id\":0,\"start_byte\":160,\"end_byte\":196}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "two-names",
+    "command": "check",
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "case": "two-names",
+    "command": "tax",
+    "exit": 0,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"7.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":11,\"column\":1,\"file_id\":0,\"start_byte\":186,\"end_byte\":222}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "dated-names",
+    "command": "check",
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "case": "dated-names",
+    "command": "tax",
+    "exit": 0,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"4.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":11,\"column\":1,\"file_id\":0,\"start_byte\":185,\"end_byte\":221}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "dated-before-change",
+    "command": "check",
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "case": "dated-before-change",
+    "command": "tax",
+    "exit": 0,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"3.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":11,\"column\":1,\"file_id\":0,\"start_byte\":185,\"end_byte\":221}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "mixed-shape",
+    "command": "check",
+    "exit": 1,
+    "stdout": "{\"code\":\"param-shape\",\"severity\":\"error\",\"headline\":\"this row has 2 keys, but the first has 1\",\"message\":\"this row has 2 keys, but the first has 1\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":6,\"column\":3,\"file_id\":0,\"start_byte\":62,\"end_byte\":79,\"text\":\"a different shape\",\"primary\":true},{\"file\":\"axiom.ax\",\"line\":5,\"column\":3,\"file_id\":0,\"start_byte\":47,\"end_byte\":59,\"text\":\"the first row\",\"primary\":false}],\"notes\":[],\"helps\":[\"give every row the same keys, so that `param[key]` means one thing\"],\"fixes\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "case": "mixed-shape",
+    "command": "tax",
+    "exit": 1,
+    "stdout": "{\"title\":\"Taxes 2026 for me\",\"sections\":[{\"heading\":\"Counted\",\"columns\":[{\"title\":\"Tally\",\"align\":\"left\"},{\"title\":\"Amount\",\"align\":\"right\"},{\"title\":\"From\",\"align\":\"left\"}],\"rows\":[{\"depth\":0,\"style\":\"total\",\"cells\":[{\"type\":\"text\",\"value\":\"project\"},{\"type\":\"blank\"},{\"type\":\"blank\"}]},{\"depth\":1,\"style\":\"normal\",\"cells\":[{\"type\":\"text\",\"value\":\"fees\"},{\"type\":\"amount\",\"value\":\"5.00 USD\",\"unit\":\"USD\"},{\"type\":\"source\",\"file\":\"axiom.ax\",\"line\":11,\"column\":1,\"file_id\":0,\"start_byte\":162,\"end_byte\":198}]}],\"notes\":[\"Trace any line with `axiom why NAME`, or `axiom why FILE:LINE` from its source.\"]}],\"facts\":[]}\n",
+    "stderr": "{\"code\":\"param-shape\",\"severity\":\"error\",\"headline\":\"this row has 2 keys, but the first has 1\",\"message\":\"this row has 2 keys, but the first has 1\",\"labels\":[{\"file\":\"axiom.ax\",\"line\":6,\"column\":3,\"file_id\":0,\"start_byte\":62,\"end_byte\":79,\"text\":\"a different shape\",\"primary\":true},{\"file\":\"axiom.ax\",\"line\":5,\"column\":3,\"file_id\":0,\"start_byte\":47,\"end_byte\":59,\"text\":\"the first row\",\"primary\":false}],\"notes\":[],\"helps\":[\"give every row the same keys, so that `param[key]` means one thing\"],\"fixes\":[]}\n"
+  }
+]

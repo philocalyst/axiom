@@ -1,0 +1,76 @@
+{
+  "source_commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+  "production_commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+  "native": {
+    "commands": 141,
+    "tests": 1270,
+    "doctests": 9
+  },
+  "serial": {
+    "commands": 128,
+    "tests": 1136,
+    "doctests": 9
+  },
+  "strict_clippy": "passed",
+  "formatting": "passed",
+  "node_tests": 33,
+  "complete_native_wasm_tables": 870,
+  "query_order_workflows": 45,
+  "thread_replay": {
+    "operations": 1256,
+    "returned_values": 1064,
+    "workers": [
+      2,
+      4
+    ]
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "worker_targets": {
+    "isolated": 5,
+    "fallback": 1,
+    "idle": 0
+  },
+  "browser": [
+    "development",
+    "production",
+    "date-production",
+    "Lens",
+    "Git-development",
+    "Git-production"
+  ],
+  "original_source_admission": {
+    "clean_inputs": 119,
+    "passed": 119,
+    "original_assertions_replayed": false
+  },
+  "preserved_probe": {
+    "cases": 123,
+    "tables": 2091,
+    "differences": 0,
+    "baseline": "actual42d8 binary; candidate includes separately verified literal optimization"
+  },
+  "source_counter": "unchangedv3; committedgitarchive and reference replay",
+  "shipping_source": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 54975,
+      "nonblank": 54339
+    },
+    "ratios": {
+      "physical": 0.7660419424510555,
+      "nonblank": 0.8263732587140337
+    }
+  },
+  "historical_assembly_boundary": "419a58b; not current artifact assembly",
+  "known_goals_unfinished": [
+    "fullreferencecompatibility",
+    "halfshippinglines",
+    "completedemointeractions"
+  ]
+}
