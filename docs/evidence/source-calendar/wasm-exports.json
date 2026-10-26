@@ -1,0 +1,284 @@
+{
+  "serial": {
+    "path": "/workspace/axiom-scheduler-root-integration/bin/axiom_web_bg.wasm",
+    "bytes": 5485134,
+    "sha256": "897bba6907ea7b45a8d63ff0ea1f33638fe80d28845c7302e6f846e12e5b2899",
+    "exports": [
+      {
+        "name": "memory",
+        "kind": "memory"
+      },
+      {
+        "name": "__wbg_ledger_free",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_apply",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_diagnostics",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_documents",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_forecast",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_format",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_import_options",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_import_preview",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_load",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_new",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_preview",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_query",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_redo",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_replace",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_replace_checked",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_revision",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_set_date",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_sources",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_undo",
+        "kind": "function"
+      },
+      {
+        "name": "__abort_handler",
+        "kind": "global"
+      },
+      {
+        "name": "__instance_terminated",
+        "kind": "global"
+      },
+      {
+        "name": "__wbindgen_externrefs",
+        "kind": "table"
+      },
+      {
+        "name": "__wbindgen_malloc",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_realloc",
+        "kind": "function"
+      },
+      {
+        "name": "__externref_table_dealloc",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_free",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_start",
+        "kind": "function"
+      }
+    ]
+  },
+  "threads": {
+    "path": "/workspace/axiom-scheduler-root-integration/bin/threads/axiom_web_bg.wasm",
+    "bytes": 5671857,
+    "sha256": "d193a3981160e13a8bdf326509035876120f27d3cf8be6f4da01c427f1cc5c50",
+    "exports": [
+      {
+        "name": "__tls_base",
+        "kind": "global"
+      },
+      {
+        "name": "__wbg_ledger_free",
+        "kind": "function"
+      },
+      {
+        "name": "__wbg_wbg_rayon_poolbuilder_free",
+        "kind": "function"
+      },
+      {
+        "name": "initThreadPool",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_apply",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_diagnostics",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_documents",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_forecast",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_format",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_import_options",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_import_preview",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_load",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_new",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_preview",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_query",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_redo",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_replace",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_replace_checked",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_revision",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_set_date",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_sources",
+        "kind": "function"
+      },
+      {
+        "name": "ledger_undo",
+        "kind": "function"
+      },
+      {
+        "name": "wbg_rayon_poolbuilder_build",
+        "kind": "function"
+      },
+      {
+        "name": "wbg_rayon_poolbuilder_mainJS",
+        "kind": "function"
+      },
+      {
+        "name": "wbg_rayon_poolbuilder_numThreads",
+        "kind": "function"
+      },
+      {
+        "name": "wbg_rayon_poolbuilder_receiver",
+        "kind": "function"
+      },
+      {
+        "name": "wbg_rayon_start_worker",
+        "kind": "function"
+      },
+      {
+        "name": "__abort_handler",
+        "kind": "global"
+      },
+      {
+        "name": "__instance_terminated",
+        "kind": "global"
+      },
+      {
+        "name": "__stack_alloc",
+        "kind": "global"
+      },
+      {
+        "name": "memory",
+        "kind": "memory"
+      },
+      {
+        "name": "__externref_table_alloc",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_externrefs",
+        "kind": "table"
+      },
+      {
+        "name": "__wbindgen_malloc",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_realloc",
+        "kind": "function"
+      },
+      {
+        "name": "__externref_table_dealloc",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_free",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_thread_destroy",
+        "kind": "function"
+      },
+      {
+        "name": "__wbindgen_start",
+        "kind": "function"
+      }
+    ]
+  }
+}

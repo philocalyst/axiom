@@ -1,7 +1,7 @@
 {
-  "source_commit": "5f73fca00a8da412d79b8440da005d531c1d8b52",
-  "production_commit": "a5cf1ac81dc62d7809930e0083bc7fe0c1740ba5",
-  "counter": "Unchanged classification and parser v3, streamed complete committed git archive; source inputs/tool and reference replay preserved in checkpoint proof",
+  "source_commit": "d52dcb728647f2717f0a13e05398f936eb259fdf",
+  "production_commit": "419a58b922754e57e3133d540956708d5b794ade",
+  "counter": "Unchanged fair source-counter v3 and classification, complete committed git archive; reference inventory replayed. Tests and generated outputs classified independently.",
   "summary": {
     "shipping_implementation": {
       "reference": {
@@ -9,12 +9,12 @@
         "nonblank": 65756
       },
       "rewrite": {
-        "physical": 53840,
-        "nonblank": 53244
+        "physical": 54180,
+        "nonblank": 53566
       },
       "ratios": {
-        "physical": 0.7502264334982234,
-        "nonblank": 0.8097207859358841
+        "physical": 0.7549641189995123,
+        "nonblank": 0.8146176774742989
       }
     },
     "implementation_plus_example_consumers": {
@@ -23,12 +23,12 @@
         "nonblank": 67911
       },
       "rewrite": {
-        "physical": 54321,
-        "nonblank": 53724
+        "physical": 54661,
+        "nonblank": 54046
       },
       "ratios": {
-        "physical": 0.7322468456810094,
-        "nonblank": 0.7910942262667314
+        "physical": 0.7368300442143858,
+        "nonblank": 0.7958357261710179
       }
     },
     "raw_crate_src_rust_including_tests": {
@@ -37,10 +37,10 @@
         "nonblank": 94737
       },
       "rewrite": {
-        "physical": 58822,
-        "nonblank": 58305
+        "physical": 59164,
+        "nonblank": 58644
       }
     }
   },
-  "test_only_followup": "Cross-host JS harness and four .ax fixtures; shipping implementation unchanged"
+  "followup": "Portable embedding and calendar-allocation tests add no shipping implementation; later documentation is outside the counted commit."
 }

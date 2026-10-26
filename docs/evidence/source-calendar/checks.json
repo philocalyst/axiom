@@ -1,0 +1,79 @@
+{
+  "production_commit": "419a58b922754e57e3133d540956708d5b794ade",
+  "test_commit": "db6f4868ce6b7006b8bd3966e4aa41147261e87b",
+  "source_inventory_commit": "d52dcb728647f2717f0a13e05398f936eb259fdf",
+  "native_matrix": {
+    "commands": 136,
+    "tests": 1225,
+    "doctests": 9
+  },
+  "serial_matrix": {
+    "commands": 123,
+    "tests": 1091,
+    "doctests": 9
+  },
+  "subsequent_calendar_allocation_tests": {
+    "native": 1,
+    "serial": 1,
+    "observed_allocations": 0,
+    "observed_reallocations": 0,
+    "observed_deallocations": 0,
+    "daily_dates": 3652059,
+    "annual_dates": 9999
+  },
+  "node_tests": 24,
+  "complete_native_wasm_tables": 696,
+  "query_order_workflows": 36,
+  "replayed_operations_per_pool": 1010,
+  "replayed_return_values_per_pool": 854,
+  "pool_sizes": [
+    2,
+    4
+  ],
+  "production_base_paths": [
+    "/",
+    "/ledger/"
+  ],
+  "production_workers": {
+    "isolated": 5,
+    "fallback": 1,
+    "after_idle_termination": 0
+  },
+  "artifacts": {
+    "axiom": {
+      "bytes": 12856184,
+      "sha256": "4060730609a4c31be7f3d5dd384aded3887fca7e1c2554aaecb7024cb8dd19c8"
+    },
+    "preview": {
+      "bytes": 5273760,
+      "sha256": "0157cf56438a7b830361a9bf0962acee6132f0cd90018b02cb4c8f3a4e3685c0"
+    },
+    "serial-raw.wasm": {
+      "bytes": 5486058,
+      "sha256": "64bd780d9d51ff15998fd9037a1643a5b1f0b01b4ce6dd8d2bba567443f0085d"
+    },
+    "serial.wasm": {
+      "bytes": 5485134,
+      "sha256": "897bba6907ea7b45a8d63ff0ea1f33638fe80d28845c7302e6f846e12e5b2899"
+    },
+    "serial.js": {
+      "bytes": 20122,
+      "sha256": "09e39daac998e3e79abd36908286fedf1234f0be5981ba1ff386a853bfad11b5"
+    },
+    "thread-raw.wasm": {
+      "bytes": 6150858,
+      "sha256": "7984ca6e3953975a8e635a0ac5ad5418beb71c9bd84b9beb3cf324d303f7bd90"
+    },
+    "thread.wasm": {
+      "bytes": 5671857,
+      "sha256": "d193a3981160e13a8bdf326509035876120f27d3cf8be6f4da01c427f1cc5c50"
+    },
+    "thread.js": {
+      "bytes": 24718,
+      "sha256": "054d04f0dca2646e00ffcf9e1720c988a0144c4ec4b99dc5b0cfc1923bde75de"
+    }
+  },
+  "counter_sha256": "8e2370f52ac480c3c4dd55b0fdb1bc04025836e5d7ee7d8ab535898fc66e708e",
+  "parser_sha256": "18132b40005ff857d5ecf4023dcbeec9e891be7100a145f4d5f2b8867938bf62",
+  "scope": "Complete composed source acquisition/period/header/calendar checkpoint. Later isolated Lots candidate is outside this checkpoint. Binaries are rebuildable artifacts outside the active repository; exact content hashes retained here."
+}

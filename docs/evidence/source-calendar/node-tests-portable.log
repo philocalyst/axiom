@@ -1,0 +1,36 @@
+
+> axiom-folio@0.6.0 test
+> node --test --test-isolation=none test/*.test.js
+
+✔ real WASM exposes declared import options and equals every pure/native preview field (481.550101ms)
+✔ zoom is monotonic and continuously spans weeks (0.569022ms)
+✔ dates round trip across leap and epoch boundaries (0.447523ms)
+✔ money never passes through floating point for display (0.224732ms)
+✔ flat table rows reconstruct the correct cells (0.232394ms)
+✔ import destinations stay inside the source book (0.299984ms)
+✔ statement additions preserve existing content and line endings (0.164163ms)
+✔ open claims allocate and round each canonical parcel (17.024843ms)
+✔ claims borrow first-clause terms and allocate the current financial title (3.428345ms)
+✔ inherited template flows keep occurrence codes and parse shared code glob lists (6.406013ms)
+✔ real WASM parses, folds, queries and versions the same economic source (3.986031ms)
+✔ system documents can be inspected while exports and edits stay authored (2.939682ms)
+✔ computed source operands use the same live fold in real WASM (4.299014ms)
+✔ acquisition basis, incoming split and covered recognition share one dated execution (4.196392ms)
+✔ coarse calendar landings post one forecast payment per due day (7.889469ms)
+✔ draft formatting shares syntax without changing revision or source (1.623844ms)
+✔ financial preview returns both snapshots without applying a draft (1.279674ms)
+✔ daily observations do not become a calendar spending habit (7.154501ms)
+✔ claim recognition shares source facts across laws, flow and budgets (4.560281ms)
+✔ filed provenance and limit readings share the kernel query surface (4.503407ms)
+✔ dynamic limit readings retain the actual same-day comparison (1.252865ms)
+✔ nested require reparations share ordered locals and the normal effect path (0.80399ms)
+✔ temporal budgets retain legal ownership and restore dated allowances (1.469987ms)
+✔ date views preserve source revision and edit history through dated properties and future checks (3.933142ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 606.130835

@@ -1,0 +1,14 @@
+[
+  {
+    "threads": 2,
+    "checked": 854,
+    "operations": 1010,
+    "exact": true
+  },
+  {
+    "threads": 4,
+    "checked": 854,
+    "operations": 1010,
+    "exact": true
+  }
+]

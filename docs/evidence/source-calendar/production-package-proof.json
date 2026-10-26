@@ -1,0 +1,48 @@
+[
+  {
+    "isolated": true,
+    "base_path": "/ledger/",
+    "worker_url_path": "/ledger/assets/worker-DWRH0Tbd.js",
+    "worker_targets_during_completed_forecast": 5,
+    "complete_native_exact": true,
+    "worker_targets_after_idle_termination": 0,
+    "requests": [
+      "/ledger/",
+      "/ledger/assets/index-DeD1_NBO.js",
+      "/ledger/assets/index-k8GwZ29G.css",
+      "/ledger/assets/worker-DWRH0Tbd.js",
+      "/favicon.ico",
+      "/ledger/pkg-threads/axiom_web.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/axiom_web_bg.wasm",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/axiom_web.js",
+      "/ledger/pkg-threads/axiom_web.js",
+      "/ledger/pkg-threads/axiom_web.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/axiom_web.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "/ledger/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js"
+    ]
+  },
+  {
+    "isolated": false,
+    "base_path": "/ledger/",
+    "worker_url_path": "/ledger/assets/worker-DWRH0Tbd.js",
+    "worker_targets_during_completed_forecast": 1,
+    "complete_native_exact": true,
+    "worker_targets_after_idle_termination": 0,
+    "requests": [
+      "/ledger/",
+      "/ledger/assets/index-DeD1_NBO.js",
+      "/ledger/assets/index-k8GwZ29G.css",
+      "/ledger/assets/worker-DWRH0Tbd.js",
+      "/favicon.ico",
+      "/ledger/assets/axiom_web_bg-CsULUfRc.wasm"
+    ]
+  }
+]

@@ -1,0 +1,106 @@
+warning: unused field `rust-version` in `workspace.package`
+ --> Cargo.toml:9:1
+  |
+9 | rust-version = "1.90"
+  | ^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.rust-version`
+warning: workspace (manifest) generated 1 warning
+   Compiling compiler_builtins v0.1.160 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.191
+   Compiling object v0.39.1
+   Compiling std v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std)
+   Compiling unicode-ident v1.0.27
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling syn v3.0.9
+   Compiling wasm-bindgen-shared v0.2.129
+   Compiling serde_core v1.0.229
+   Compiling rustversion v1.0.23
+   Compiling bumpalo v3.20.3
+   Compiling wasm-bindgen-macro-support v0.2.129
+   Compiling wasm-bindgen v0.2.129
+   Compiling crossbeam-utils v0.8.23
+   Compiling wasm-bindgen-macro v0.2.129
+   Compiling autocfg v1.5.1
+   Compiling num-traits v0.2.19
+   Compiling crossbeam-epoch v0.9.21
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling crossbeam-deque v0.8.8
+   Compiling shlex v2.0.1
+   Compiling rayon-core v1.13.0
+   Compiling find-msvc-tools v0.1.15
+   Compiling zmij v1.0.23
+   Compiling cc v1.10.0
+   Compiling rustc-std-workspace-core v1.99.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc)
+   Compiling unwind v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/unwind)
+   Compiling memchr v2.8.3
+   Compiling adler2 v2.0.1
+   Compiling cfg-if v1.0.4
+   Compiling dlmalloc v0.2.14
+   Compiling rustc-demangle v0.1.28
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling serde_json v1.0.154
+   Compiling thiserror v2.0.21
+   Compiling blake3 v1.8.7
+   Compiling thiserror-impl v2.0.21
+   Compiling rustc-std-workspace-alloc v1.99.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling gimli v0.34.0
+   Compiling hashbrown v0.17.1
+   Compiling miniz_oxide v0.9.1
+   Compiling std_detect v0.1.5 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std_detect)
+   Compiling addr2line v0.27.1
+   Compiling panic_abort v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_abort)
+   Compiling panic_unwind v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling time-core v0.1.9
+   Compiling rust_decimal v1.43.0
+   Compiling num-conv v0.2.2
+   Compiling time-macros v0.2.32
+   Compiling anyhow v1.0.104
+   Compiling proc_macro v0.0.0 (/tmp/axiom-threaded-rustup/toolchains/nightly-2026-10-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/proc_macro)
+   Compiling cfg-if v1.0.5
+   Compiling slab v0.4.12
+   Compiling pin-project-lite v0.2.17
+   Compiling futures-task v0.3.34
+   Compiling futures-core v0.3.34
+   Compiling once_cell v1.21.4
+   Compiling futures-util v0.3.34
+   Compiling js-sys v0.3.106
+   Compiling itoa v1.0.18
+   Compiling num-integer v0.1.47
+   Compiling either v1.19.0
+   Compiling arrayvec v0.7.8
+   Compiling foldhash v0.1.5
+   Compiling bytemuck v1.25.2
+   Compiling safe_arch v0.7.4
+   Compiling hashbrown v0.15.5
+   Compiling num-bigint v0.4.8
+   Compiling deranged v0.5.9
+   Compiling constant_time_eq v0.4.2
+   Compiling winnow v0.7.15
+   Compiling web-sys v0.3.106
+   Compiling powerfmt v0.2.1
+   Compiling time v0.3.55
+   Compiling wasm_sync v0.1.2
+   Compiling rayon v1.12.0
+   Compiling axiom-syntax v0.6.0 (/workspace/axiom/crates/syntax)
+   Compiling num-rational v0.4.2
+   Compiling string-interner v0.19.0
+   Compiling wide v0.7.33
+   Compiling smallvec v1.16.4
+   Compiling csv-core v0.1.13
+   Compiling bnum v0.13.0
+   Compiling ryu v1.0.23
+   Compiling csv v1.4.0
+   Compiling aho-corasick v1.1.5
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+   Compiling crossbeam-channel v0.5.17
+   Compiling xmlparser v0.13.6
+   Compiling wasm-bindgen-rayon v1.3.0
+   Compiling axiom-input v0.6.0 (/workspace/axiom/crates/input)
+   Compiling axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Finished `release` profile [optimized] target(s) in 2m 13s

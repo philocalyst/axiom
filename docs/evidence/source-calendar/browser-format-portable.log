@@ -1,0 +1,6 @@
+
+> axiom-folio@0.6.0 format:check
+> prettier --check src test index.html vite.config.js package.json
+
+Checking formatting...
+All matched files use Prettier code style!

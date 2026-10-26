@@ -1,0 +1,9 @@
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+    Finished `test` profile [unoptimized] target(s) in 13.29s
+     Running tests/calendar_allocations.rs (/tmp/axiom-main-target/debug/deps/calendar_allocations-4a6c7f8561aebc29)
+
+running 1 test
+test seeking_cloning_and_consuming_calendars_need_no_heap_storage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
