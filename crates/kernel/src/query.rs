@@ -1461,6 +1461,14 @@ fn register<'a, P: Projection>(
             debt: p.key.place.is_debt(book),
         })
         .collect();
+    let self_amount = |origin| {
+        let HistoryOrigin::Posting(index) = origin else {
+            return None;
+        };
+        let post = &run.postings[index];
+        let (out, incoming) = post.amounts(run).complete()?;
+        (post.from == post.to && out == incoming).then_some(out)
+    };
     let visible = |c: &crate::ledger::HistoryChange<'_>| {
         let HistorySubject::Position(i) = c.subject else {
             return false;
@@ -1468,6 +1476,7 @@ fn register<'a, P: Projection>(
         c.step.day >= range.0
             && c.step.day <= range.1
             && (c.step.value != c.before
+                || self_amount(c.step.origin).is_some()
                 || matches!(c.step.origin, HistoryOrigin::Posting(index) if run.postings[index].known_amount().value.is_zero()))
             && positions[i].selected
             && projection.owns(run.positions[i].key.place.title())
@@ -1515,93 +1524,107 @@ fn register<'a, P: Projection>(
             unreachable!()
         };
         let key = run.positions[index].key;
-        let shown = projection.change(
-            key.place.title(),
-            key.unit,
-            change.before,
-            change.step.value,
-        );
-        let Ok((delta, balance)) = shown else {
-            table.diagnostics.push(Diagnostic::error(
-                Code::Overflow,
-                Location::default(),
-                "register change exceeds decimal capacity",
-            ));
-            continue;
+        // Register legs describe the posting; canonical history retains the net state.
+        let legs = if let Some(quantity) = self_amount(change.step.origin) {
+            let Some(debit) = change.before.checked_sub(quantity.value) else {
+                table.diagnostics.push(Diagnostic::error(
+                    Code::Overflow,
+                    Location::default(),
+                    "register self-transfer exceeds decimal capacity",
+                ));
+                continue;
+            };
+            [
+                Some((change.before, debit)),
+                Some((debit, change.step.value)),
+            ]
+        } else {
+            [Some((change.before, change.step.value)), None]
         };
-        let post = match change.step.origin {
-            HistoryOrigin::Posting(index) => Some(&run.postings[index]),
-            _ => None,
-        };
-        let anchor = run
-            .history_anchor(change.step.origin)
-            .expect("history origin is retained by its Run");
-        let source = post
-            .is_none()
-            .then(|| {
-                sources
-                    .binary_search_by_key(&anchor, |source| source.anchor())
-                    .ok()
-                    .map(|index| sources[index])
-            })
-            .flatten();
-        let event = source.and_then(RegisterSource::event);
-        let location = post
-            .map(|p| p.location)
-            .or_else(|| source.map(RegisterSource::location));
-        let (from, to, purpose, note) = post
-            .map(|p| {
-                (
-                    p.from.label(),
-                    p.to.label(),
-                    p.attribution.purpose,
-                    p.attribution.description,
-                )
-            })
-            .or_else(|| {
-                event.map(|e| {
+        for (before, after) in legs.into_iter().flatten() {
+            let shown = projection.change(key.place.title(), key.unit, before, after);
+            let Ok((delta, balance)) = shown else {
+                table.diagnostics.push(Diagnostic::error(
+                    Code::Overflow,
+                    Location::default(),
+                    "register change exceeds decimal capacity",
+                ));
+                continue;
+            };
+            let post = match change.step.origin {
+                HistoryOrigin::Posting(index) => Some(&run.postings[index]),
+                _ => None,
+            };
+            let anchor = run
+                .history_anchor(change.step.origin)
+                .expect("history origin is retained by its Run");
+            let source = post
+                .is_none()
+                .then(|| {
+                    sources
+                        .binary_search_by_key(&anchor, |source| source.anchor())
+                        .ok()
+                        .map(|index| sources[index])
+                })
+                .flatten();
+            let event = source.and_then(RegisterSource::event);
+            let location = post
+                .map(|p| p.location)
+                .or_else(|| source.map(RegisterSource::location));
+            let (from, to, purpose, note) = post
+                .map(|p| {
                     (
-                        e.from,
-                        e.to,
-                        e.attribution.purpose,
-                        e.attribution.description,
+                        p.from.label(),
+                        p.to.label(),
+                        p.attribution.purpose,
+                        p.attribution.description,
                     )
                 })
-            })
-            .unwrap_or_default();
-        let from = if event.is_some_and(|e| e.action == Action::Opening) {
-            "opening".into()
-        } else {
-            text(book, from)
-        };
-        let gain = post
-            .filter(|p| {
-                p.from == key.place
-                    || p.attribution.object == key.place.label() && delta < Money::ZERO
-            })
-            .map_or(Some(Money::ZERO), |p| p.gain(run));
-        let (delta, balance) = if positions[index].debt {
-            (-delta, -balance)
-        } else {
-            (delta, balance)
-        };
-        table.push(
-            [
-                date(change.step.day),
-                from,
-                text(book, to),
-                amount(book, Quantity::new(delta, key.unit)),
-                amount(book, Quantity::new(balance, key.unit)),
-                text(book, key.place.label()),
-                text(book, purpose),
-                gain.map_or(Cell::Empty, |gain| {
-                    amount(book, Quantity::new(gain, book.base))
-                }),
-                book.text(note).into(),
-            ],
-            Some(anchor),
-            location,
-        );
+                .or_else(|| {
+                    event.map(|e| {
+                        (
+                            e.from,
+                            e.to,
+                            e.attribution.purpose,
+                            e.attribution.description,
+                        )
+                    })
+                })
+                .unwrap_or_default();
+            let from = if event.is_some_and(|e| e.action == Action::Opening) {
+                "opening".into()
+            } else {
+                text(book, from)
+            };
+            let gain = post
+                .filter(|p| {
+                    p.from == key.place
+                        || p.attribution.object == key.place.label() && delta < Money::ZERO
+                })
+                .map_or(Some(Money::ZERO), |p| p.gain(run));
+            let (delta, balance) = if positions[index].debt {
+                (-delta, -balance)
+            } else {
+                (delta, balance)
+            };
+            table.push(
+                [
+                    date(change.step.day),
+                    from,
+                    text(book, to),
+                    amount(book, Quantity::new(delta, key.unit)),
+                    amount(book, Quantity::new(balance, key.unit)),
+                    text(book, key.place.label()),
+                    text(book, purpose),
+                    gain.map_or(Cell::Empty, |gain| {
+                        amount(book, Quantity::new(gain, book.base))
+                    }),
+                    book.text(note).into(),
+                ],
+                Some(anchor),
+                location,
+            );
+        }
     }
     table
 }

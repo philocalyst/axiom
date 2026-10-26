@@ -319,3 +319,51 @@ fn a_wide_exact_preference_does_not_reject_finite_physical_receipts() {
         Money::MAX
     );
 }
+
+#[test]
+fn nonsettling_controls_preserve_claims_and_partial_payment_cycles() {
+    for (lines, remaining_amount, cash) in [
+        (
+            "2026-01-20 checking <- ann (100 USD) ^pay\n2026-01-25 ^pay void\n",
+            500,
+            0,
+        ),
+        (
+            "2026-01-20 checking <- ann 100 USD ^pay\n2026-01-25 ^pay returned\n",
+            500,
+            0,
+        ),
+        (
+            "2026-01-20 checking <- ann (100 USD) ^pay\n2026-01-21 ^pay settled 40 USD\n2026-01-22 ^pay returned\n2026-01-23 ^pay settled 20 USD\n",
+            480,
+            20,
+        ),
+        (
+            "2026-01-20 me <- ann 100 USD ^pay\n  -> checking 40 USD\n  -> ann 60 USD\n2026-01-25 ^pay returned\n",
+            500,
+            0,
+        ),
+        (
+            "2026-01-01 EUR = 1.2 USD\n2026-01-20 ann 100 EUR -> checking 120 USD ^pay\n2026-01-25 ^pay returned\n",
+            500,
+            0,
+        ),
+    ] {
+        let snapshot = make_snapshot(lines);
+        assert_eq!(
+            remaining(&snapshot),
+            Money::from(remaining_amount),
+            "{lines}"
+        );
+        let book = snapshot.book();
+        assert_eq!(
+            snapshot.run().balance(
+                book.names().get("checking").unwrap(),
+                book.base(),
+                snapshot.at()
+            ),
+            Money::from(cash),
+            "{lines}"
+        );
+    }
+}

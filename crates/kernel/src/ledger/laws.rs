@@ -2411,9 +2411,14 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             .and_then(|frame| frame.input.realized)
             .and_then(|index| self.run.realizations.get(index))
     }
-    fn endpoint(&self, name: Option<Sym>) -> Result<Sym, expr::Error> {
+    fn endpoint(&self, end: DerivedEnd) -> Result<Sym, expr::Error> {
+        let name = match end {
+            DerivedEnd::ParentFrom => return Ok(self.event.from),
+            DerivedEnd::ParentTo => return Ok(self.event.to),
+            DerivedEnd::Named(name) => name,
+        };
         let mut role = false;
-        let endpoint = if let Some(name) = name {
+        let endpoint = {
             let text = self.book.text(name);
             let value = match text {
                 "self" => Value::Name(self.subject()),
@@ -2443,9 +2448,6 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                     ));
                 }
             }
-        } else {
-            self.occurrence()
-                .map_or(self.subject(), |occurrence| occurrence.holding)
         };
         if let Some(occurrence) = self.occurrence()
             && (endpoint == self.owner()

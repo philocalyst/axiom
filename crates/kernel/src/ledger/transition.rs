@@ -45,16 +45,35 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 ));
             }
         }
-        if event.from == event.to
-            && amounts.complete().is_some()
-            && amounts.outgoing.unit() == amounts.incoming.unit()
-        {
-            return Ok(None);
-        }
         let exchange = event.action == Action::Exchange;
         let (from_place, to_place) = self.financial_places(event);
         let from_owned = from_place.owned(self.book);
         let to_owned = to_place.owned(self.book);
+        if from_place == to_place
+            && let Some((out, incoming)) = amounts.complete()
+            && out == incoming
+        {
+            // Value stayed in place, but its authored cause and purpose still post.
+            // No parcel was selected, so this motion states no transferred basis.
+            let row = self.posting(
+                event,
+                (from_place, to_place),
+                amounts,
+                [BasisKnowledge::Unknown; 2],
+                true,
+            )?;
+            self.append_posting(row);
+            if from_owned {
+                let position = self.place_position(from_place, out.unit);
+                self.state
+                    .record(position, event.day, HistoryOrigin::Posting(posting));
+            }
+            return Ok(Some(Movement::with_amounts(
+                amounts,
+                self.state.run.realizations.len(),
+                crate::recognition::Fact::Posted(PostId(posting)),
+            )));
+        }
         if from_owned && !self.book.active_at(event.from, event.day)
             || to_owned && !self.book.active_at(event.to, event.day)
         {

@@ -974,12 +974,19 @@ impl Instruction {
 }
 #[derive(Clone, Debug)]
 pub struct DerivedFlow {
-    pub from: Option<Sym>,
-    pub to: Option<Sym>,
+    pub from: DerivedEnd,
+    pub to: DerivedEnd,
     pub amount: ExprId,
     pub purpose: Sym,
     pub object: Sym,
     pub location: Location,
+}
+/// A derived movement inherits canonical parent ends or resolves an authored name.
+#[derive(Clone, Copy, Debug)]
+pub enum DerivedEnd {
+    ParentFrom,
+    ParentTo,
+    Named(Sym),
 }
 #[derive(Clone, Debug)]
 pub struct Parameter {

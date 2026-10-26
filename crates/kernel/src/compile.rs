@@ -4671,26 +4671,84 @@ impl<'a, C: Control> Compiler<'a, C> {
         });
     }
     fn derived(&mut self, words: Tokens<'_, '_>, location: Location) -> Option<DerivedFlow> {
-        let arrow = words
-            .iter()
-            .position(|token| matches!(token.text, "->" | "<-"));
-        let Some(arrow) = arrow.filter(|&at| at <= 1 && words.len() > at + 2) else {
-            self.error(
-                Code::Syntax,
-                location,
-                "a derived flow needs [FROM] -> TO AMOUNT",
-            );
-            return None;
-        };
-        let mut from = (arrow == 1).then(|| self.endpoint(words.at(0), location.file));
-        let mut to = Some(self.endpoint(words.at(arrow + 1), location.file));
-        if words.at(arrow).text == "<-" {
-            std::mem::swap(&mut from, &mut to);
-        }
         let end = words
             .iter()
             .position(|token| token.text.starts_with('#') || token.kind == Kind::String)
             .unwrap_or(words.len());
+        let line = words.slice(..end);
+        let arrow = line
+            .iter()
+            .position(|token| matches!(token.text, "->" | "<-"));
+        let (from, to, amount) = if let Some(arrow) = arrow {
+            if arrow > 1 || line.len() <= arrow + 1 {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "a derived flow needs endpoints and an amount",
+                );
+                return None;
+            }
+            // A complete amount after the arrow leaves that endpoint unwritten.
+            // Keep that parsed expression; a named endpoint leaves a prefix to discard.
+            let tail = line.slice(arrow + 1..);
+            let parsed = match self.book.code.parse_source(
+                &self.source(location.file).document(),
+                tail,
+                crate::expr::ParseMode::JournalAmount,
+                self.control,
+            ) {
+                Ok((parsed, used, _)) if used == tail.len() => Some(parsed),
+                Ok((parsed, _, _)) => {
+                    self.book.code.rollback(parsed.nodes.start as usize);
+                    None
+                }
+                Err(crate::expr::Error::Cancelled) => return None,
+                Err(_) => None,
+            };
+            let omitted = parsed.is_some();
+            let left = (arrow == 1).then(|| self.endpoint(line.at(0), location.file));
+            let right = (!omitted).then(|| self.endpoint(tail.at(0), location.file));
+            let (from, to) = if line.at(arrow).text == "->" {
+                (
+                    left.map_or(DerivedEnd::ParentFrom, DerivedEnd::Named),
+                    right.map_or(DerivedEnd::ParentTo, DerivedEnd::Named),
+                )
+            } else {
+                (
+                    right.map_or(DerivedEnd::ParentFrom, DerivedEnd::Named),
+                    left.map_or(DerivedEnd::ParentTo, DerivedEnd::Named),
+                )
+            };
+            let amount = match parsed {
+                Some(parsed) => self.parsed_expression(parsed, tail, location.file),
+                None => self.source_expression(tail.slice(1..), location.file),
+            };
+            (from, to, amount)
+        } else {
+            let sign = line.get(0)?.text;
+            if !matches!(sign, "+" | "-")
+                || !words
+                    .get(end)
+                    .is_some_and(|token| token.text.starts_with('#'))
+            {
+                self.error(
+                    Code::Syntax,
+                    location,
+                    "a shorthand derived flow needs + or - and a purpose",
+                );
+                return None;
+            }
+            let (from, to) = if sign == "-" {
+                (DerivedEnd::ParentTo, DerivedEnd::ParentFrom)
+            } else {
+                (DerivedEnd::ParentFrom, DerivedEnd::ParentTo)
+            };
+            (
+                from,
+                to,
+                self.source_expression(line.slice(1..), location.file),
+            )
+        };
         let purpose = words
             .get(end)
             .and_then(|token| token.text.strip_prefix('#'))
@@ -4705,7 +4763,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         Some(DerivedFlow {
             from,
             to,
-            amount: self.source_expression(words.slice(arrow + 2..end), location.file),
+            amount,
             purpose,
             object,
             location,

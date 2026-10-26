@@ -218,6 +218,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         &self,
         control: &Event,
     ) -> Result<SmallVec<[PaymentRemainder; 8]>, Fault> {
+        if control.action != Action::Settle {
+            return Ok(SmallVec::new());
+        }
         let run = &self.state.run;
         let mut groups = SmallVec::<[SourceRef; 4]>::new();
         for payment in &run.payments {
@@ -317,6 +320,32 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_forward_settlement_builds_controlled_fulfillment_groups() {
+        let book = crate::compile(vec![Source::new(
+            "control.ax",
+            "base USD\nentity ann\naccount checking\n2026-01-02 ann owes me 300 USD ^invoice\n2026-01-20 checking <- ann (100 USD) ^payment\n2026-01-25 ^payment settled 40 USD\n",
+        )]);
+        let at = "2026-01-24".parse().unwrap();
+        let mut fold = initialize(&book, Selection::all(&book), at, &[], None, true);
+        let split = book.events.partition_point(|event| event.day <= at);
+        fold.advance(book.events[..split].iter(), at, false, true);
+        assert!(
+            !fold.state.run.has_errors(),
+            "{:?}",
+            fold.state.run.diagnostics
+        );
+        assert_eq!(fold.state.run.payments.len(), 1);
+        let mut control = book.events[split].clone();
+        let before = format!("{:?}", fold.state.run);
+        assert!(!fold.controlled_payment_groups(&control).unwrap().is_empty());
+        for action in [Action::Void, Action::Returned] {
+            control.action = action;
+            assert!(fold.controlled_payment_groups(&control).unwrap().is_empty());
+        }
+        assert_eq!(format!("{:?}", fold.state.run), before);
+    }
 
     #[test]
     fn a_wide_preference_keeps_eligibility_and_a_finite_suffix() {

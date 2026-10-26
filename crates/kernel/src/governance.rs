@@ -232,7 +232,12 @@ impl Index {
         for rule in &book.rules {
             for consequence in rule.steps(book) {
                 if let Instruction::Derive(flow) = &consequence.kind {
-                    endpoints.extend(flow.from.into_iter().chain(flow.to));
+                    endpoints.extend([flow.from, flow.to].into_iter().filter_map(
+                        |end| match end {
+                            DerivedEnd::Named(name) => Some(name),
+                            DerivedEnd::ParentFrom | DerivedEnd::ParentTo => None,
+                        },
+                    ));
                     endpoints.extend([flow.purpose, flow.object]);
                 }
             }
