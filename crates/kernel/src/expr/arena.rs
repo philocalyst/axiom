@@ -1,11 +1,11 @@
 //! The Book owns code and generated source once; views borrow the same evaluator.
 use super::*;
 use crate::Location;
-use std::ops::Range;
+use std::{num::NonZeroU32, ops::Range};
 
 #[derive(Clone, Debug)]
 pub(crate) enum ExpressionSource {
-    File(Location),
+    File { file: NonZeroU32, span: Span },
     Generated(Range<u32>),
 }
 #[derive(Clone, Debug)]
@@ -52,6 +52,17 @@ impl<'source> ExpressionView<'source> {
     }
 }
 impl ExpressionSource {
+    pub fn file(at: Location) -> Option<Self> {
+        let file = NonZeroU32::new(at.file.checked_add(1)?)?;
+        Some(Self::File {
+            file,
+            span: at.span,
+        })
+    }
+    fn file_index(file: NonZeroU32) -> usize {
+        (file.get() - 1) as usize
+    }
+
     pub fn text<'source>(
         &self,
         code: &'source Arena,
@@ -59,10 +70,13 @@ impl ExpressionSource {
         libraries: &'source [&'static crate::Source],
     ) -> &'source str {
         match self {
-            Self::File(at) => &sources
-                .get(at.file as usize)
-                .unwrap_or_else(|| libraries[at.file as usize - sources.len()])
-                .text()[at.span.range()],
+            Self::File { file, span } => {
+                let index = Self::file_index(*file);
+                &sources
+                    .get(index)
+                    .unwrap_or_else(|| libraries[index - sources.len()])
+                    .text()[span.range()]
+            }
             Self::Generated(range) => code.text(range),
         }
     }
@@ -156,5 +170,73 @@ impl Arena {
             self.rollback(mark);
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn file_sources_preserve_project_and_library_indices() {
+        let code = Arena::default();
+        let sources = [
+            crate::Source::new("a.ax", "0123456789"),
+            crate::Source::new("b.ax", "abcdefghij"),
+        ];
+        let libraries = [
+            crate::modules::LIBRARIES[0].source(),
+            crate::modules::LIBRARIES[1].source(),
+        ];
+        for (file, text) in [
+            "234",
+            "cde",
+            &libraries[0].text()[2..5],
+            &libraries[1].text()[2..5],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let source = ExpressionSource::file(Location {
+                file: file as u32,
+                span: Span { start: 2, end: 5 },
+            })
+            .unwrap();
+            assert_eq!(source.text(&code, &sources, &libraries), text);
+        }
+        assert_eq!(size_of::<ExpressionSource>(), 12);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(size_of::<Record>(), 40);
+        #[cfg(target_pointer_width = "32")]
+        assert_eq!(size_of::<Record>(), 28);
+    }
+
+    #[test]
+    fn checked_file_boundaries_do_not_alias_generated_source() {
+        for index in [0, 1, u32::MAX - 1] {
+            let source = ExpressionSource::file(Location {
+                file: index,
+                span: Span { start: 3, end: 8 },
+            })
+            .unwrap();
+            let ExpressionSource::File { file, span } = source else {
+                panic!("file constructor returned generated source")
+            };
+            assert_eq!(ExpressionSource::file_index(file), index as usize);
+            assert_eq!(span, Span { start: 3, end: 8 });
+        }
+        assert!(
+            ExpressionSource::file(Location {
+                file: u32::MAX,
+                span: Span::default()
+            })
+            .is_none()
+        );
+        let mut code = Arena::default();
+        let first = code.generated("generated");
+        let second = code.generated(" tail");
+        assert!(matches!(first, ExpressionSource::Generated(_)));
+        assert_eq!(first.text(&code, &[], &[]), "generated");
+        assert_eq!(second.text(&code, &[], &[]), " tail");
     }
 }

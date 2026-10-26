@@ -882,7 +882,7 @@ mod cancellation_tests {
             span: Span::new(start, start + 5),
         };
         let id = book.store_expression(
-            crate::expr::ExpressionSource::File(location),
+            crate::expr::ExpressionSource::file(location).unwrap(),
             "1 USD",
             Err(crate::expr::Error::Cancelled),
         );

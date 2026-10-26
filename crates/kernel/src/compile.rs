@@ -355,12 +355,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                         self.control,
                     )
                     .map(|(parsed, _, _)| parsed);
-                let source = crate::expr::ExpressionSource::File(
+                let source = crate::expr::ExpressionSource::file(
                     Self::expression_location(tokens, file).unwrap_or(Location {
                         file,
                         span: axiom_syntax::Span::default(),
                     }),
-                );
+                )
+                .expect("expression source file arena exhausted");
                 self.book.store_expression(source, text, code)
             })
             .get()
@@ -390,12 +391,13 @@ impl<'a, C: Control> Compiler<'a, C> {
                 *entry.get()
             }
             Entry::Vacant(entry) => {
-                let source = crate::expr::ExpressionSource::File(
+                let source = crate::expr::ExpressionSource::file(
                     Self::expression_location(tokens, file).unwrap_or(Location {
                         file,
                         span: axiom_syntax::Span::default(),
                     }),
-                );
+                )
+                .expect("expression source file arena exhausted");
                 let id = self.book.store_expression(source, text, Ok(parsed));
                 entry.insert(id);
                 id
