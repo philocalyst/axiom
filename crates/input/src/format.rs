@@ -73,16 +73,24 @@ pub(super) enum Multiplicity {
 #[derive(Clone, Debug)]
 pub(super) enum Rule {
     Plain,
+    Date(DateLayout),
     Flipped,
     Sign(Selector, String),
     Equals(String),
+}
+impl Rule {
+    fn date_layout(&self) -> Option<&DateLayout> {
+        match self {
+            Self::Date(layout) => Some(layout),
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub(super) struct Spec {
     pub field: Field,
     pub places: Vec<Selector>,
     pub multiplicity: Multiplicity,
-    pub layout: Option<DateLayout>,
     pub rule: Rule,
 }
 #[derive(Clone, Debug)]
@@ -121,7 +129,7 @@ impl StatementFormat {
         self.specs
             .iter()
             .find(|s| s.field == Field::Date)
-            .and_then(|s| s.layout.as_ref().map(DateLayout::written))
+            .and_then(|s| s.rule.date_layout().map(DateLayout::written))
     }
 
     pub fn named(snapshot: &Snapshot, name: &str) -> Result<Self> {
@@ -328,7 +336,6 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
     let tokens: Vec<_> = doc.words(0).iter().filter(|t| t.text != ",").collect();
     let mut at = 0;
     let mut places = vec![selector(&tokens, &mut at, tagged)?];
-    let mut layout = None;
     // One exact production chooses the rule. No modifier can overwrite another.
     let rule = match field {
         Field::Memo => {
@@ -341,9 +348,9 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
             let token = tokens[at];
             ensure!(token.kind == Kind::String, "date layout must be quoted");
             let text = token_text(token)?;
-            layout = Some(DateLayout::compile(text)?);
+            let layout = DateLayout::compile(text)?;
             at += 1;
-            Rule::Plain
+            Rule::Date(layout)
         }
         Field::Amount if at < tokens.len() => {
             let keyword = tokens[at];
@@ -383,7 +390,6 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
         } else {
             Multiplicity::One
         },
-        layout,
         rule,
     })
 }
@@ -526,7 +532,7 @@ impl<'f> Plan<'f> {
         let date = text(Field::Date).context("record is missing its date")?;
         let date = read_date(
             &date,
-            self.of(Field::Date).and_then(|b| b.spec.layout.as_ref()),
+            self.of(Field::Date).and_then(|b| b.spec.rule.date_layout()),
         )?;
         let gross = money(Field::Gross)?;
         let fee = money(Field::Fee)?;
@@ -748,7 +754,7 @@ mod calendar_tests {
     fn explicit_native_layouts_cover_advanced_iso_forms() {
         let spec = parse_spec(Field::Date, r#""Date" "strptime:%Y-%j""#, false).unwrap();
         assert_eq!(
-            read_date("2026-002", spec.layout.as_ref())
+            read_date("2026-002", spec.rule.date_layout())
                 .unwrap()
                 .to_string(),
             "2026-01-02"
