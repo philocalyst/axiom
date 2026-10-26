@@ -78,6 +78,8 @@ The generic measure retains support even when its Amount is unknown. Window clip
 
 The canonical fact cursor visits standalone claims, actual postings and write-offs. A claim issued by a posting is represented once. Full reports and incremental purpose windows use this same enumeration. `Origin` preserves the actual relationship among claim creation, settlement, reversal and write-off. Financial counting can undo an original operand while a legal law observes the actual reverse movement.
 
+Purpose roots retain their nominal identity when reopened; their declarations can add laws, properties and slots. The shared recognition projection counts capital acquisitions as outgoing-positive value, including between places of the same owner. Marked returns reverse that recognition. Transfer-volume and explicit-owner policies remain separate choices in this same projection.
+
 Budget terms are temporal values: literal, shared-purpose or computed allowances can change, expire and carry over dated windows. Compiled temporal segments reveal the previous term after expiry. Incremental totals memoize projections and cursors, with a common-scale absolute bound proving that reordered accumulation stays exact. When that proof fails, the canonical ordered reader supplies the answer. Cache updates rewind with the transaction and share a sealed prefix across forecast branches; ordinary books do not initialize this cache.
 
 Completed carry allowances reuse dated sequential prefixes only when parsed dependency analysis proves them closed. The existing totals cache owns the recurrence and undo. Finite support and FX reach conservatively invalidate earlier cells; live or opaque dependencies keep ordered evaluation.

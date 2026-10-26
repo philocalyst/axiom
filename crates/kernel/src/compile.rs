@@ -12,6 +12,8 @@ use smallvec::{SmallVec, smallvec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 
+const PURPOSE_ROOTS: [&str; 4] = ["income", "spending", "capital", "transfer"];
+
 /// A transient index of canonical expression IDs. Source bytes belong only to
 /// the Book; equality and resize hashing borrow them for the lookup operation.
 #[derive(Default)]
@@ -780,7 +782,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         self.builtin("market", "entity", Sort::Entity);
         self.builtin("opening", "entity", Sort::Entity);
         self.builtin("?", "entity", Sort::Entity);
-        for p in ["income", "spending", "capital", "transfer"] {
+        for p in PURPOSE_ROOTS {
             self.builtin(p, "purpose", Sort::Purpose);
         }
         for (p, parent) in [
@@ -944,6 +946,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
             return;
         }
+        let root = namespace == Namespace::Purpose && PURPOSE_ROOTS.contains(&self.book.text(name));
         let kind_text = t
             .iter()
             .position(|t| t.text == ":")
@@ -964,25 +967,29 @@ impl<'a, C: Control> Compiler<'a, C> {
         } else {
             Namespace::Kind
         };
-        let kind = if kind_text.is_empty() {
+        let kind = if root {
+            self.book.definitions[&name].kind
+        } else if kind_text.is_empty() {
             Sym(0)
         } else {
             self.in_space(parent_space, kind_text)
         };
         self.declaration_use(name, name_token, file);
-        if let Some(at) = t
-            .iter()
-            .position(|t| t.text == ":")
-            .and_then(|at| t.get(at + 1))
+        if !root
+            && let Some(at) = t
+                .iter()
+                .position(|t| t.text == ":")
+                .and_then(|at| t.get(at + 1))
         {
             self.reference(parent_space, at, file);
         }
         let anchor = self.anchor(file, t);
-        if self
-            .book
-            .definitions
-            .get(&name)
-            .is_some_and(|d| d.anchor != Anchor::default())
+        if !root
+            && self
+                .book
+                .definitions
+                .get(&name)
+                .is_some_and(|d| d.anchor != Anchor::default())
         {
             self.error(
                 Code::Duplicate,
@@ -1121,18 +1128,26 @@ impl<'a, C: Control> Compiler<'a, C> {
                 },
             );
         }
-        self.book.definitions.insert(
-            name,
-            Definition {
+        if root {
+            let definition = self.book.definitions.get_mut(&name).unwrap();
+            definition.location = location;
+            definition.anchor = anchor;
+            definition.properties.extend(properties);
+            definition.slots.extend(slots);
+        } else {
+            self.book.definitions.insert(
                 name,
-                kind,
-                sort,
-                location,
-                anchor,
-                properties,
-                slots,
-            },
-        );
+                Definition {
+                    name,
+                    kind,
+                    sort,
+                    location,
+                    anchor,
+                    properties,
+                    slots,
+                },
+            );
+        }
         if matches!(sort, Sort::Commodity | Sort::Asset) {
             let precision = if sort == Sort::Asset {
                 0

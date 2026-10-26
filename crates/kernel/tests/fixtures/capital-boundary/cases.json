@@ -1,0 +1,972 @@
+[
+  {
+    "label": "income-receipt",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "income-outflow",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "spending-receipt",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "spending-outflow",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-receipt",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-outflow",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-receipt",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-outflow",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "default-receipt",
+    "source": "use std\nbase USD\npurpose chosen\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "default-outflow",
+    "source": "use std\nbase USD\npurpose chosen\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "derived-income-receipt",
+    "source": "use std\nbase USD\npurpose parent : income\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-income-outflow",
+    "source": "use std\nbase USD\npurpose parent : income\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "derived-spending-receipt",
+    "source": "use std\nbase USD\npurpose parent : spending\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "derived-spending-outflow",
+    "source": "use std\nbase USD\npurpose parent : spending\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-capital-receipt",
+    "source": "use std\nbase USD\npurpose parent : capital\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "derived-capital-outflow",
+    "source": "use std\nbase USD\npurpose parent : capital\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-transfer-receipt",
+    "source": "use std\nbase USD\npurpose parent : transfer\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-transfer-outflow",
+    "source": "use std\nbase USD\npurpose parent : transfer\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-default-receipt",
+    "source": "use std\nbase USD\npurpose parent\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "derived-default-outflow",
+    "source": "use std\nbase USD\npurpose parent\npurpose chosen : parent\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "income-returned-receipt",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "income-returned-outflow",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "income-claim-issued-cash",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "income-claim-settled-cash",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "income-claim-waived-cash",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "4"
+      }
+    ]
+  },
+  {
+    "label": "income-claim-issued-accrual",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "income-claim-settled-accrual",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "income-claim-waived-accrual",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "4"
+      }
+    ]
+  },
+  {
+    "label": "spending-returned-receipt",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "spending-returned-outflow",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "spending-claim-issued-cash",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "spending-claim-settled-cash",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "spending-claim-waived-cash",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-4"
+      }
+    ]
+  },
+  {
+    "label": "spending-claim-issued-accrual",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "spending-claim-settled-accrual",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "spending-claim-waived-accrual",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-4"
+      }
+    ]
+  },
+  {
+    "label": "capital-returned-receipt",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-returned-outflow",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-claim-issued-cash",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-claim-settled-cash",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-claim-waived-cash",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-4"
+      }
+    ]
+  },
+  {
+    "label": "capital-claim-settlement-returned-cash",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice ^payment\n2026-01-15 ^payment returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-claim-issued-accrual",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-claim-settled-accrual",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-claim-waived-accrual",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-4"
+      }
+    ]
+  },
+  {
+    "label": "capital-claim-settlement-returned-accrual",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice ^payment\n2026-01-15 ^payment returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-returned-receipt",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "transfer-returned-outflow",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "transfer-claim-issued-cash",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "transfer-claim-settled-cash",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-claim-waived-cash",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "4"
+      }
+    ]
+  },
+  {
+    "label": "transfer-claim-settlement-returned-cash",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice ^payment\n2026-01-15 ^payment returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "transfer-claim-issued-accrual",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-claim-settled-accrual",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-claim-waived-accrual",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 4 USD ^invoice\n2026-01-15 ^invoice waived \"uncollected\"\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "4"
+      }
+    ]
+  },
+  {
+    "label": "transfer-claim-settlement-returned-accrual",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books accrual\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-02 client owes me 10 USD #chosen ^invoice due 2026-02-01\n2026-01-10 client -> checking 10 USD ^invoice ^payment\n2026-01-15 ^payment returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "income-internal",
+    "source": "use std\nbase USD\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "spending-internal",
+    "source": "use std\nbase USD\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-internal",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-internal",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "default-internal",
+    "source": "use std\nbase USD\npurpose chosen\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "multi-0-receipt",
+    "source": "use std\nbase USD\npurpose chosen : income capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "multi-1-receipt",
+    "source": "use std\nbase USD\npurpose chosen : capital income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "multi-2-receipt",
+    "source": "use std\nbase USD\npurpose chosen : income, capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "multi-3-receipt",
+    "source": "use std\nbase USD\npurpose chosen : income | capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-internal-returned",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-internal-fresh-reverse",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-10 savings -> checking 10 USD #chosen ^reverse\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "20"
+      }
+    ]
+  },
+  {
+    "label": "capital-internal-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : capital\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-receipt-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : capital\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-outflow-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : capital\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-internal-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : transfer\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-receipt-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : transfer\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-outflow-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : transfer\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "default-internal-movement-law",
+    "source": "use std\nbase USD\npurpose chosen\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "default-receipt-movement-law",
+    "source": "use std\nbase USD\npurpose chosen\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "default-outflow-movement-law",
+    "source": "use std\nbase USD\npurpose chosen\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "10"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-capital-to-income-receipt",
+    "source": "use std\nbase USD\npurpose capital : income\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-capital-to-income-outflow",
+    "source": "use std\nbase USD\npurpose capital : income\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-income-to-capital-receipt",
+    "source": "use std\nbase USD\npurpose income : capital\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-income-to-capital-outflow",
+    "source": "use std\nbase USD\npurpose income : capital\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-capital-to-spending-receipt",
+    "source": "use std\nbase USD\npurpose capital : spending\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-capital-to-spending-outflow",
+    "source": "use std\nbase USD\npurpose capital : spending\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-spending-to-capital-receipt",
+    "source": "use std\nbase USD\npurpose spending : capital\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "reparent-spending-to-capital-outflow",
+    "source": "use std\nbase USD\npurpose spending : capital\npurpose chosen : spending\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-different-owner-out",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "alice",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-different-owner-in",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 destination <- source 10 USD #chosen ^move\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "alice",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "capital-different-owner-explicit-bob",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move for bob\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "bob",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-different-owner-out",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "alice",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-different-owner-in",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 destination <- source 10 USD #chosen ^move\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "alice",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "transfer-different-owner-explicit-bob",
+    "source": "use std\nbase USD\npurpose chosen : transfer\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move for bob\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "bob",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "root-cycle-chosen-income",
+    "source": "use std\nbase USD\npurpose income : capital\npurpose capital : income\npurpose chosen : income\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "10"
+      }
+    ]
+  },
+  {
+    "label": "root-cycle-chosen-capital",
+    "source": "use std\nbase USD\npurpose income : capital\npurpose capital : income\npurpose chosen : capital\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking <- client 10 USD #chosen ^move\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "-10"
+      }
+    ]
+  },
+  {
+    "label": "capital-different-owner-out-returned",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-different-owner-explicit-bob-returned",
+    "source": "use std\nbase USD\npurpose chosen : capital\npurpose observation : income\nentity alice : person\nentity bob : person\nentity watcher\naccount source : bank\n  owner alice\naccount destination : bank\n  owner bob\naccount alice-observer : bank\n  owner alice\n  law inspect-alice\n    on in\n    count total(#chosen, ever) as observed\naccount bob-observer : bank\n  owner bob\n  law inspect-bob\n    on in\n    count total(#chosen, ever) as observed\nopening 2026-01-01\n  source 100 USD\n  destination 100 USD\n2026-01-05 source -> destination 10 USD #chosen ^move for bob\n2026-01-10 ^move returned\n2026-01-20 alice-observer <- watcher 1 USD #observation\n2026-01-20 bob-observer <- watcher 1 USD #observation\n",
+    "expected": []
+  },
+  {
+    "label": "capital-internal-returned-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : capital\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-10 ^move returned\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "20"
+      }
+    ]
+  },
+  {
+    "label": "capital-internal-fresh-reverse-movement-law",
+    "source": "use std\nbase USD\npurpose chosen : capital\n  law movement\n    on flow\n    count amount as moved\npurpose observation : income\naccount checking : bank\naccount savings : bank\naccount owed : receivable\naccount observer : bank\n  law inspect\n    on in\n    count total(#chosen, ever) as observed\nentity me\n  books cash\nentity client\nentity watcher\nopening 2026-01-01\n  checking 100 USD\n2026-01-05 checking -> savings 10 USD #chosen ^move\n2026-01-10 savings -> checking 10 USD #chosen ^reverse\n2026-01-20 observer <- watcher 1 USD #observation\n",
+    "expected": [
+      {
+        "owner": "me",
+        "name": "moved",
+        "value": "20"
+      },
+      {
+        "owner": "me",
+        "name": "observed",
+        "value": "20"
+      }
+    ]
+  }
+]

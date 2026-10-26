@@ -382,7 +382,9 @@ impl Piece {
                 }
             }
             Some(direction) => {
-                if (direction == Direction::Out) == book.is_a(self.purpose, "spending") {
+                if (direction == Direction::Out)
+                    == (book.is_a(self.purpose, "spending") || book.is_a(self.purpose, "capital"))
+                {
                     1
                 } else {
                     -1
@@ -504,6 +506,13 @@ pub fn project(
             let direction = match (from, to) {
                 (true, false) => Some(Direction::Out),
                 (false, true) => Some(Direction::In),
+                (true, true) if book.is_a(post.attribution.purpose, "capital") => {
+                    Some(if post.is_return() {
+                        Direction::In
+                    } else {
+                        Direction::Out
+                    })
+                }
                 _ => None,
             };
             let change = if post.is_return() {

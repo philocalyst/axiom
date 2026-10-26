@@ -72,7 +72,11 @@ fn current_alias_and_explicit_policy_extensions_keep_purpose_identity() {
                 clean(&s);
                 assert_eq!(
                     counted(&s, "observed"),
-                    Money::ONE,
+                    if name == "gain" {
+                        -Money::ONE
+                    } else {
+                        Money::ONE
+                    },
                     "{name} {alias} {policy}"
                 );
             }
@@ -219,9 +223,9 @@ fn a_missing_input_still_wins_before_final_purpose_arity() {
 }
 
 #[test]
-fn tagged_gain_uses_current_capital_purpose_policy_not_the_gain_selector() {
-    // Current capital-purpose polarity is an independent v5 difference. This
-    // boundary must agree with an ordinary current capital purpose, not alter it.
+fn tagged_gain_uses_capital_purpose_policy_not_the_gain_selector() {
+    // Capital receipts use the same outgoing-positive convention for an
+    // ordinary purpose and the keyword-named purpose.
     let plain = source("custom-capital", "total(#custom-capital, month)", "", false)
         .replace("custom-capital : income", "custom-capital : capital");
     let capital = snapshot(plain, "2026-01-31");
@@ -231,7 +235,7 @@ fn tagged_gain_uses_current_capital_purpose_policy_not_the_gain_selector() {
     );
     clean(&capital);
     clean(&gain);
-    assert_eq!(counted(&gain, "observed"), Money::ONE);
+    assert_eq!(counted(&gain, "observed"), -Money::ONE);
     assert_eq!(counted(&gain, "observed"), counted(&capital, "observed"));
 }
 

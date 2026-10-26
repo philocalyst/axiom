@@ -1,0 +1,18 @@
+use std
+base USD
+purpose capital : income
+  law acquisitions
+    on flow
+    count total(#purchase, month) as acquired-capital
+purpose capital : spending
+account checking : bank
+account broker : brokerage
+entity client
+entity vendor
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 checking -> broker 100 USD #purchase ^move
+2026-01-03 ^move returned
+2026-01-04 checking -> broker 50 USD #purchase
+2026-01-05 checking -> vendor 20 USD #purchase
+2026-01-06 checking <- client 10 USD #purchase
