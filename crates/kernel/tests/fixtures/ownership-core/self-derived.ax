@@ -1,0 +1,18 @@
+use std
+base USD
+entity vendor
+account checking : bank
+purpose tagged : spending
+  law fee
+    on flow
+    derive + 10% of amount #fee
+purpose fee : spending
+  law occasions
+    on flow
+    count 1 USD as occasions
+opening 2026-01-01
+  checking 1000 USD
+2026-01-02 checking -> checking 100 USD #tagged ^self
+2026-01-03 ^self returned
+2026-01-04 checking -> vendor 100 USD #tagged ^purchase
+2026-01-05 ^purchase returned

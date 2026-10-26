@@ -17,8 +17,12 @@ let ledger = new Ledger(at);
 try {
   ledger.load(JSON.stringify([{ path: 'household.ax', text: await readFile(project, 'utf8') }]));
   function native(command, ...args) {
+    return nativeWithOwner(undefined, command, ...args);
+  }
+  function nativeWithOwner(owner, command, ...args) {
     const context = ['-C', project, '--today', at, '--json'];
-    const key = `${project}:${at}`;
+    if (owner) context.push('--for', owner);
+    const key = `${project}:${at}:${owner ?? ''}`;
     if (command !== 'forecast' && !observedStatuses.has(key)) {
       const checked = spawnSync(binary, [...context, 'check'], { encoding: 'utf8' });
       assert.ok([0, 1].includes(checked.status), checked.error || checked.stderr);
@@ -26,6 +30,7 @@ try {
       observedStatuses.set(key, checked.status);
     }
     const result = spawnSync(binary, [...context, command, ...args], { encoding: 'utf8' });
+    assert.ok([0, 1].includes(result.status), `${command}: ${result.error || result.stderr}`);
     const value = JSON.parse(result.stdout);
     const expectedExit =
       (command !== 'forecast' && observedStatuses.get(key) === 1) ||
@@ -115,6 +120,16 @@ try {
     ['member-projection/dated', '2026-02-28'],
     ['overdue/invoice', '2026-02-02'],
     ['overdue/return', '2026-02-02'],
+    ['measure-laws', '2026-02-02'],
+    ['outside-pending-void', '2026-01-24'],
+    ['outside-pending-void', '2026-01-26'],
+    ['contract-post-flow-outside', '2026-01-31'],
+    ['ownership-core/mixed', '2026-02-04'],
+    ['ownership-core/mixed', '2026-02-06'],
+    ['ownership-core/returned-reward', '2027-01-19'],
+    ['ownership-core/returned-reward', '2027-01-21'],
+    ['ownership-core/precision', '2026-01-31'],
+    ['ownership-core/self-derived', '2026-01-06'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
@@ -128,6 +143,7 @@ try {
     for (const view of [
       'balance',
       'register',
+      'flow',
       'lots',
       'parts',
       'gains',
@@ -135,6 +151,10 @@ try {
       'claims',
       'timeline',
       'available',
+      'contracts',
+      'agenda',
+      'budget',
+      'streams',
     ]) {
       assert.deepEqual(
         JSON.parse(ledger.query(JSON.stringify({ view }))),
@@ -142,6 +162,18 @@ try {
         `${fixture}: ${view}`,
       );
       tables += 1;
+    }
+    if (fixture === 'ownership-core/mixed') {
+      for (const owner of ['me', 'jordan']) {
+        for (const view of ['balance', 'register', 'flow', 'claims', 'tax', 'available']) {
+          assert.deepEqual(
+            JSON.parse(ledger.query(JSON.stringify({ view, owner }))),
+            nativeWithOwner(owner, view),
+            `${fixture} at ${at}: ${owner} ${view}`,
+          );
+          tables += 1;
+        }
+      }
     }
   }
   for (const fixture of [
@@ -185,6 +217,9 @@ try {
     ['forecast-category-order', '2026-04-01', '2026-05-31'],
     ['future-checks/unknown-covered-motion', '2026-01-31', '2026-02-28'],
     ['watch-subscriptions/captured-switch-property/axiom', '2026-01-02', '2026-04-30'],
+    ['ownership-core/mixed', '2026-02-04', '2026-03-31'],
+    ['ownership-core/self-derived', '2026-01-03', '2026-02-28'],
+    ['outside-pending-void', '2026-01-24', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;

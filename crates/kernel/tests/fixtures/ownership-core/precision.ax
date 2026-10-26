@@ -1,0 +1,12 @@
+base USD
+commodity FOO : fractional
+kind fractional : security
+  precision 7
+account broker : brokerage
+account checking : bank
+opening 2026-01-01
+  broker 3 FOO basis 30 USD since 2025-01-01
+2026-01-01 FOO = 10 USD
+2026-01-10 FOO split 1 for 2
+2026-01-10 FOO = 20 USD
+2026-01-12 broker 1 FOO -> checking @ 30 USD

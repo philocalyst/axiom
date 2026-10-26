@@ -1,0 +1,12 @@
+use std
+base USD
+entity issuer
+entity shop
+param rebate
+  2026 2%
+  2027 9%
+kind rewards : credit-card
+  also issuer -> self rebate[year] of amount
+account visa : rewards
+2026-01-05 visa -> shop 100 USD ^purchase
+2027-01-20 ^purchase returned

@@ -1,0 +1,32 @@
+use std
+base USD
+entity me : person
+  born 1960-01-01
+entity jordan : person
+  born 2000-01-01
+entity ann : org
+entity vendor : org
+account checking : bank
+account other : bank
+  owner jordan
+purpose tagged : spending
+  law parent
+    on flow
+    count value(amount, USD) as parent
+  law older
+    on flow
+    when owner.age >= 50y
+    count value(amount, USD) as older
+opening 2026-01-01
+  checking 1000 USD
+  other 1000 USD
+2026-01-02 ann owes me 500 USD ^mine
+2026-01-02 ann owes jordan 500 USD ^theirs
+contract later with ann
+  50 USD monthly on 10 into other #tagged
+  from 2026-02-01
+2026-02-03 me <- ann 300 USD #tagged for vendor
+  -> checking 80 USD
+  -> vendor 120 USD
+  -> other (100 USD) ^pending
+2026-02-05 ^pending settled
