@@ -103,12 +103,20 @@ try {
     ['field-projections', '2026-02-03'],
     ['debt-fields', '2026-01-02'],
     ['loan-funding', '2026-01-01'],
+    ['semantic-contracts/dynamic-kind-shadow', '2026-01-31'],
+    ['member-projection/member', '2026-01-31'],
+    ['member-projection/transitive', '2026-01-31'],
+    ['member-projection/dated', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
     ledger.free();
     ledger = new Ledger(at);
-    ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
+    ledger.load(
+      JSON.stringify([
+        { path: `${fixture.split('/').at(-1)}.ax`, text: await readFile(project, 'utf8') },
+      ]),
+    );
     for (const view of [
       'balance',
       'register',
@@ -140,7 +148,11 @@ try {
     at = '2026-01-15';
     ledger.free();
     ledger = new Ledger(at);
-    ledger.load(JSON.stringify([{ path: `${fixture}.ax`, text: await readFile(project, 'utf8') }]));
+    ledger.load(
+      JSON.stringify([
+        { path: `${fixture.split('/').at(-1)}.ax`, text: await readFile(project, 'utf8') },
+      ]),
+    );
     for (const view of ['balance', 'register', 'contracts', 'agenda']) {
       assert.deepEqual(
         JSON.parse(ledger.query(JSON.stringify({ view }))),

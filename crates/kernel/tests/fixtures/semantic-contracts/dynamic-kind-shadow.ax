@@ -1,0 +1,12 @@
+use std
+base USD
+kind cashbox : bank
+  has direction one of in | out
+account checking : cashbox
+  direction in
+  law inspect
+    on in
+    let choose = 1 == 1
+    let bank = 1 USD
+    count total(self.direction, year, if choose then bank else cash) as observed
+2026-01-05 checking <- client 1 USD
