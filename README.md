@@ -65,6 +65,8 @@ let balances = book.query(&Query::default());
 
 Compiled expressions borrow one Book-owned arena and original source ranges. `Book::expression` returns an ExpressionView value; `Book::expressions` yields views. Retaining temporal reads from a standalone Program requires a named `program.view()` binding. Public Unknown/Unavailable error payloads are immutable `Box<str>`; [the arena report](docs/spikes/expression-arena.md) records the API migration and measured limits.
 
+`Day` stores a checked native Jiff civil date. `date()` exports it infallibly; `from_date()` checks years 0001 through 9999. Calendar arithmetic uses Jiff, while the small financial `Span` preserves sequential month/day rules. [The calendar migration](docs/spikes/jiff-calendar.md) records wire compatibility, explicit import formats and allocation measurements.
+
 `Book::scope_at(Location)` exposes borrowed active declarations and role-aware lookup for embedding editor services. Builtin `Signature` parameters carry expectations and required/optional/rest cardinality; checking, signature help and completion ranking share this metadata. Source bindings explicitly defer an overload-dependent identity instead of guessing it.
 
 Parameter tables share one exact-key/as-of lookup. Dated rows take a year/date first; undated rows take named keys directly, including text-valued expressions. The same validated temporal shape guides evaluation, binding, dependencies, rename and editor hints. [Keyed tables and draft analysis](docs/spikes/keyed-parameters-editor.md) records the reference controls and storage costs.

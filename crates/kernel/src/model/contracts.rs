@@ -432,9 +432,9 @@ impl Book {
                     day.add_days(-reach).unwrap_or(Day::MIN),
                     day.add_days(reach).unwrap_or(Day::MAX),
                 )
-                .min_by_key(|d| ((i64::from(d.0) - i64::from(day.0)).abs(), *d));
+                .min_by_key(|d| (i64::from(d.days_since(day)).abs(), *d));
             if let Some(due) = due {
-                let distance = (i64::from(due.0) - i64::from(day.0)).abs();
+                let distance = i64::from(due.days_since(day)).abs();
                 match nearest {
                     None => {
                         nearest = Some((distance, id, due));
@@ -563,8 +563,8 @@ impl Book {
                 return Err(Code::InvalidDate);
             }
             let alive =
-                (i64::from(b.min(contract.end).0) - i64::from(a.max(contract.start).0) + 1).max(0);
-            let whole = i64::from(b.0) - i64::from(a.0) + 1;
+                (i64::from(b.min(contract.end).days_since(a.max(contract.start))) + 1).max(0);
+            let whole = i64::from(b.days_since(a)) + 1;
             factor = factor
                 .checked_mul(Scalar::new(alive, whole).ok_or(Code::Overflow)?)
                 .ok_or(Code::Overflow)?;

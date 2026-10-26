@@ -612,7 +612,7 @@ impl Cadence {
         let months = match self {
             Self::Days(0) => return None,
             Self::Days(step) => {
-                let elapsed = i64::from(from.epoch_days() - anchor.epoch_days());
+                let elapsed = i64::from(from.days_since(anchor));
                 let step = i64::from(step);
                 return anchor.add_days((elapsed + step - 1) / step * step);
             }

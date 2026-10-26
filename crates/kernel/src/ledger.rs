@@ -2430,7 +2430,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .map_err(|code| Fault::new(code, "source instance table exceeds compact domain"))?;
         let mut hash = blake3::Hasher::new();
         hash.update(&event.anchor.0);
-        hash.update(&day.0.to_le_bytes());
+        hash.update(&day.epoch_days().to_le_bytes());
         let mut anchor = Anchor::default();
         anchor.0.copy_from_slice(&hash.finalize().as_bytes()[..16]);
         let instance = SourceInstance {

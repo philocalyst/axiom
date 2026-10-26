@@ -389,6 +389,10 @@ fn parse_spec(field: Field, value: &str, tagged: bool) -> Result<Spec> {
     })
 }
 fn validate_layout(mut layout: &str) -> Result<()> {
+    if layout.contains('%') {
+        // Native directives and values are checked together by Jiff at row parsing.
+        return Ok(());
+    }
     let mut seen = [false; 3];
     while !layout.is_empty() {
         if let Some((slot, part)) = ["YYYY", "MM", "DD"]
@@ -555,20 +559,16 @@ pub(super) fn join<'a>(values: impl Iterator<Item = Cow<'a, str>>) -> Cow<'a, st
 }
 pub(super) fn read_date(text: &str, layout: Option<&str>) -> Result<Day> {
     let Some(layout) = layout else {
-        if let Ok(day) = text.parse() {
-            return Ok(day);
-        }
-        let datetime = time::PrimitiveDateTime::parse(
-            text,
-            &time::format_description::well_known::Iso8601::DEFAULT,
-        )
-        .context("invalid ISO booking date or datetime")?;
-        return datetime
-            .date()
-            .to_string()
-            .parse()
-            .map_err(anyhow::Error::msg);
+        // Keep the written civil booking date; offsets do not request a UTC shift.
+        let pieces = jiff::fmt::temporal::Pieces::parse(text.trim())
+            .context("invalid ISO booking date or datetime")?;
+        return Day::from_date(pieces.date()).context("date must be in years 0001 through 9999");
     };
+    if layout.contains('%') {
+        let date =
+            jiff::civil::Date::strptime(layout, text).context("invalid booking date or layout")?;
+        return Day::from_date(date).context("date must be in years 0001 through 9999");
+    }
     let mut year = None;
     let mut month = None;
     let mut day = None;
@@ -686,4 +686,94 @@ pub(super) fn amount(text: &str) -> Result<Money> {
     };
     let n = Money::from_str_exact(&digits).context("unrepresentable bank amount")?;
     Ok(if negative { -n } else { n })
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn native_default_dates_cover_reference_forms_and_keep_written_local_dates() {
+        for text in [
+            "2026-01-02",
+            "20260102",
+            " 20260102 \t",
+            "2026-01-02T12:30:00",
+            "2026-01-02T12:30Z",
+            "2026-01-02T00:30+14:00",
+            "2026-01-02T23:30-12:00",
+            "2026-01-02 12:30:00",
+            "2026-01-02t12:30:00z",
+            "2026-01-02T12:30:00[Europe/Paris]",
+        ] {
+            assert_eq!(
+                read_date(text, None).unwrap().to_string(),
+                "2026-01-02",
+                "{text}"
+            );
+        }
+        assert_eq!(read_date("00010101", None).unwrap(), Day::MIN);
+        assert_eq!(read_date("99991231", None).unwrap(), Day::MAX);
+        // Native Time's auto-guessed ordinal/week/fractional-minute dialect was
+        // broader than the reference importer. These formats are now explicit.
+        for text in [
+            "2026-002T12:30Z",
+            "2026-W01-5T12:30Z",
+            "2026-01-02T12:30.5Z",
+        ] {
+            assert!(read_date(text, None).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn explicit_native_layouts_cover_advanced_iso_forms() {
+        let spec = parse_spec(Field::Date, r#""Date" "%Y-%j""#, false).unwrap();
+        assert_eq!(
+            read_date("2026-002", spec.layout.as_deref())
+                .unwrap()
+                .to_string(),
+            "2026-01-02"
+        );
+        for (text, layout) in [
+            ("2026-002T12:30:00Z", "%Y-%jT%H:%M:%SZ"),
+            ("2026-W01-5T12:30:00Z", "%G-W%V-%uT%H:%M:%SZ"),
+            ("2026W015T123000Z", "%GW%V%uT%H%M%SZ"),
+            ("+002026-002T12:30:00Z", "%06Y-%jT%H:%M:%SZ"),
+            ("2026-01-02T12:30.5+14:00", "%Y-%m-%dT%H:%M%.f%:z"),
+        ] {
+            validate_layout(layout).unwrap();
+            assert_eq!(
+                read_date(text, Some(layout)).unwrap().to_string(),
+                "2026-01-02",
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_and_legacy_layouts_keep_bounds_and_ofx_contracts() {
+        for text in [
+            "0000-01-02",
+            "0000-01-02T12:30Z",
+            "-000001-01-02T12:30Z",
+            "2026-02-30",
+            "20260230",
+            "2026-13-01T12:30Z",
+        ] {
+            assert!(read_date(text, None).is_err(), "{text}");
+        }
+        assert!(read_date("2026-02-30", Some("%Y-%m-%d")).is_err());
+        assert_eq!(
+            read_date("02/01/2026", Some("DD/MM/YYYY"))
+                .unwrap()
+                .to_string(),
+            "2026-01-02"
+        );
+        assert_eq!(
+            read_date("20260102123000.000[-5:EST]", Some("YYYYMMDD"))
+                .unwrap()
+                .to_string(),
+            "2026-01-02"
+        );
+    }
 }

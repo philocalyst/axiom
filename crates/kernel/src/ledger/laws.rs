@@ -292,7 +292,7 @@ impl Subscription {
         self.reads
             .iter()
             .map(|read| read.period.window(day))
-            .min_by_key(|(from, until)| until.epoch_days() - from.epoch_days())
+            .min_by_key(|(from, until)| until.days_since(*from))
             .unwrap_or((day, day))
     }
     pub(super) fn location(&self) -> Location {
@@ -1254,9 +1254,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                             .borrow()
                             .windows
                             .iter()
-                            .min_by_key(|read| {
-                                read.window.until.epoch_days() - read.window.from.epoch_days()
-                            })
+                            .min_by_key(|read| read.window.until.days_since(read.window.from))
                             .map_or(read_period, |read| read.period);
                         let native_budget = matches!(test, Predicate::Budget(_));
                         let (reporting, resumed_reported) =
@@ -1559,7 +1557,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         hash.update(book.text(subject).as_bytes());
                         hash.update(&[subject.namespace() as u8]);
                         hash.update(&(step as u64).to_le_bytes());
-                        hash.update(&event.day.0.to_le_bytes());
+                        hash.update(&event.day.epoch_days().to_le_bytes());
                         let mut id = [0; 16];
                         id.copy_from_slice(&hash.finalize().as_bytes()[..16]);
                         let anchor = Anchor(id);

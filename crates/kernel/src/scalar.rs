@@ -1,9 +1,9 @@
 //! Stack-resident decimals and calendar arithmetic, with checked public operations.
 use crate::model::Sym;
+use jiff::{Span as DateSpan, civil::Date};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
-use time::{Date, Month, macros::format_description};
 
 pub type Money = Decimal;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -71,63 +71,81 @@ pub fn decimal(text: &str) -> Result<Money, &'static str> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
-#[serde(transparent)]
-pub struct Day(pub(crate) i32);
+/// A Gregorian civil date in years 0001 through 9999.
+/// Jiff owns calendar validation and arithmetic; the private wrapper enforces the book's domain.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[repr(transparent)]
+pub struct Day(Date);
 impl Day {
-    pub const EPOCH: Self = Self(0);
-    pub const fn from_epoch_days(days: i32) -> Option<Self> {
-        if days >= Self::MIN.0 && days <= Self::MAX.0 {
-            Some(Self(days))
-        } else {
-            None
-        }
+    pub const EPOCH: Self = Self(Date::constant(1970, 1, 1));
+    pub const MIN: Self = Self(Date::constant(1, 1, 1));
+    pub const MAX: Self = Self(Date::constant(9999, 12, 31));
+    /// Construct from an epoch-day integer, checking the supported book calendar.
+    pub fn from_epoch_days(days: i32) -> Option<Self> {
+        Self::EPOCH.add_days(i64::from(days))
     }
-    pub const fn epoch_days(self) -> i32 {
+    pub fn epoch_days(self) -> i32 {
+        self.days_since(Self::EPOCH)
+    }
+    /// Signed whole civil days since an earlier date, independent of time zones.
+    /// The supported calendar's entire difference fits in an i32.
+    pub fn days_since(self, earlier: Self) -> i32 {
+        (self.0.duration_since(earlier.0).as_secs() / 86_400) as i32
+    }
+    /// Import a native civil date, rejecting year zero and negative years.
+    pub fn from_date(date: Date) -> Option<Self> {
+        (1..=9999).contains(&date.year()).then_some(Self(date))
+    }
+    /// Export the validated civil date without a fallible conversion.
+    pub fn date(self) -> Date {
         self.0
     }
-    pub const MIN: Self = Self(-719_162);
-    pub const MAX: Self = Self(2_932_896);
-    pub(crate) const fn from_date(date: Date) -> Self {
-        Self(date.to_julian_day() - 2_440_588)
-    }
-    pub fn date(self) -> Option<Date> {
-        Date::from_julian_day(self.0.checked_add(2_440_588)?).ok()
-    }
     pub fn ymd(year: i32, month: u8, day: u8) -> Option<Self> {
-        if !(1..=9999).contains(&year) {
-            return None;
-        }
-        Date::from_calendar_date(year, Month::try_from(month).ok()?, day)
-            .ok()
-            .map(Self::from_date)
+        Self::from_date(
+            Date::new(
+                i16::try_from(year).ok()?,
+                i8::try_from(month).ok()?,
+                i8::try_from(day).ok()?,
+            )
+            .ok()?,
+        )
     }
     pub fn year(self) -> i32 {
-        self.date().map_or(1970, |d| d.year())
+        i32::from(self.0.year())
     }
     pub fn month(self) -> u8 {
-        self.date().map_or(1, |d| d.month() as u8)
+        self.0.month() as u8
     }
     pub fn day(self) -> u8 {
-        self.date().map_or(1, |d| d.day())
+        self.0.day() as u8
     }
     pub fn add_days(self, days: i64) -> Option<Self> {
-        let days = i32::try_from(days).ok()?;
-        Self::from_epoch_days(self.0.checked_add(days)?)
+        // Domain exhaustion is ordinary calendar termination, not a Jiff error.
+        let target = i64::from(self.days_since(Self::MIN)).checked_add(days)?;
+        if !(0..=i64::from(Self::MAX.days_since(Self::MIN))).contains(&target) {
+            return None;
+        }
+        Self::from_date(
+            self.0
+                .checked_add(DateSpan::new().try_days(days).ok()?)
+                .ok()?,
+        )
     }
     pub fn add_months(self, months: i32) -> Option<Self> {
-        let month = self
-            .year()
-            .checked_mul(12)?
-            .checked_add(self.month() as i32 - 1)?
-            .checked_add(months)?;
-        let year = month.div_euclid(12);
-        let month = (month.rem_euclid(12) + 1) as u8;
-        (1..=self.day())
-            .rev()
-            .find_map(|d| Self::ymd(year, month, d))
+        let target = (self.year() * 12 + i32::from(self.month())).checked_add(months)?;
+        let first = Self::MIN.year() * 12 + i32::from(Self::MIN.month());
+        let last = Self::MAX.year() * 12 + i32::from(Self::MAX.month());
+        if !(first..=last).contains(&target) {
+            return None;
+        }
+        Self::from_date(
+            self.0
+                .checked_add(DateSpan::new().try_months(months).ok()?)
+                .ok()?,
+        )
     }
     /// Whole calendar months, then remaining days, for holding-period rules.
+    /// Preserve the financial decomposition, including mixed signs for reverse periods.
     pub fn since(self, earlier: Self) -> Option<Span> {
         let months = (self.year() - earlier.year()) * 12 + self.month() as i32
             - earlier.month() as i32
@@ -135,20 +153,42 @@ impl Day {
         let boundary = earlier.add_months(months)?;
         Some(Span {
             months,
-            days: self.0 - boundary.0,
+            days: self.days_since(boundary),
         })
     }
     pub fn month_start(self) -> Self {
-        Self::ymd(self.year(), self.month(), 1).unwrap_or(self)
+        Self(self.0.first_of_month())
     }
     pub fn year_start(self) -> Self {
-        Self::ymd(self.year(), 1, 1).unwrap_or(self)
+        Self(self.0.first_of_year())
     }
     pub(crate) fn weekday(self) -> u8 {
-        (self.0 + 3).rem_euclid(7) as u8
+        self.0.weekday().to_monday_zero_offset() as u8
     }
     pub fn week_start(self) -> Self {
-        Self(self.0 - i32::from(self.weekday()))
+        // MIN is Monday, so every supported week's Monday is also supported.
+        self.add_days(-i64::from(self.weekday()))
+            .expect("Monday falls within the supported calendar")
+    }
+}
+impl std::hash::Hash for Day {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.epoch_days(), state);
+    }
+}
+impl Default for Day {
+    fn default() -> Self {
+        Self::EPOCH
+    }
+}
+impl fmt::Debug for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Day").field(&self.epoch_days()).finish()
+    }
+}
+impl Serialize for Day {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.epoch_days().serialize(serializer)
     }
 }
 impl<'de> Deserialize<'de> for Day {
@@ -161,17 +201,21 @@ impl<'de> Deserialize<'de> for Day {
 impl FromStr for Day {
     type Err = &'static str;
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        Date::parse(text, format_description!("[year]-[month]-[day]"))
+        let expected = "expected a valid YYYY-MM-DD in years 0001 through 9999";
+        let bytes = text.as_bytes();
+        // The financial language accepts a date token, not Jiff's broader datetime syntax.
+        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+            return Err(expected);
+        }
+        text.parse::<Date>()
             .ok()
-            .map(Self::from_date)
-            .filter(|d| Self::from_epoch_days(d.0).is_some())
-            .ok_or("expected a valid YYYY-MM-DD in years 0001 through 9999")
+            .and_then(Self::from_date)
+            .ok_or(expected)
     }
 }
 impl fmt::Display for Day {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let d = self.date().ok_or(fmt::Error)?;
-        write!(f, "{:04}-{:02}-{:02}", d.year(), d.month() as u8, d.day())
+        self.0.fmt(f)
     }
 }
 
@@ -193,17 +237,10 @@ impl DayRange {
         Self(day.add_days(-6).unwrap_or(Day::MIN), day)
     }
     pub fn month(day: Day) -> Self {
-        let first = day.month_start();
-        Self(
-            first,
-            first
-                .add_months(1)
-                .and_then(|next| next.add_days(-1))
-                .unwrap_or(Day::MAX),
-        )
+        Self(day.month_start(), Day(day.0.last_of_month()))
     }
     pub fn year(day: Day) -> Self {
-        Self(day.year_start(), Day::ymd(day.year(), 12, 31).unwrap())
+        Self(day.year_start(), Day(day.0.last_of_year()))
     }
     pub fn bounds(self) -> (Day, Day) {
         (self.0, self.1)

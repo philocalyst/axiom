@@ -95,7 +95,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                         "{} still owes {value:.precision$} {}, {} days past its due day {due}",
                         self.book.text(party),
                         self.book.text(unit),
-                        i64::from(run.at.epoch_days()) - i64::from(due.epoch_days()),
+                        i64::from(run.at.days_since(due)),
                         precision = self.book.precision(unit) as usize,
                     );
                     Diagnostic::error(Code::Overdue, group.terms.location, message).warning()

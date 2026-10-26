@@ -81,8 +81,9 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
         let mut gaps: Vec<_> = ids
             .windows(2)
             .map(|pair| {
-                history.get(pair[1]).unwrap().source.authored_day.0
-                    - history.get(pair[0]).unwrap().source.authored_day.0
+                let later = history.get(pair[1]).unwrap().source.authored_day;
+                let earlier = history.get(pair[0]).unwrap().source.authored_day;
+                later.days_since(earlier)
             })
             .collect();
         let gap = middle(&mut gaps);
@@ -99,7 +100,7 @@ pub fn streams(book: &Book, run: &Run) -> Result<Vec<Stream>, Code> {
         };
         let mut deviations: Vec<_> = gaps.iter().map(|value| (value - gap).abs()).collect();
         if middle(&mut deviations) > (interval / 10).max(1)
-            || i64::from(run.at.0 - last.source.authored_day.0) * 2 > i64::from(interval) * 3
+            || i64::from(run.at.days_since(last.source.authored_day)) * 2 > i64::from(interval) * 3
         {
             continue;
         }
@@ -495,7 +496,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                 variable.subtract(
                     &mut states,
                     &mut spent,
-                    i64::from(day.0 - dates[index - 1].0),
+                    i64::from(day.days_since(dates[index - 1])),
                     month_days,
                     book.precision(book.base),
                 )?;
@@ -598,7 +599,7 @@ impl crate::ledger::ScheduledEvents for Habits<'_> {
             return Ok(None);
         }
         let mut event = stream.template.clone();
-        let shift = i64::from(day.0 - event.day.0);
+        let shift = i64::from(day.days_since(event.day));
         event.day = day;
         event.quantity = Some(Quantity::new(stream.median, stream.unit));
         event.mode = Mode::Planned;

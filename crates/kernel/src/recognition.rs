@@ -106,9 +106,9 @@ impl<Q> Measure<Q> {
             return Ok(Money::ZERO);
         }
         let total = value(self.quantity, self.occurred)?;
-        let count = last.epoch_days() as i64 - first.epoch_days() as i64 + 1;
-        let before = lo.epoch_days() as i64 - first.epoch_days() as i64;
-        let through = hi.epoch_days() as i64 - first.epoch_days() as i64 + 1;
+        let count = i64::from(last.days_since(first)) + 1;
+        let before = i64::from(lo.days_since(first));
+        let through = i64::from(hi.days_since(first)) + 1;
         if policy == Recognition::AccrualRounded {
             allocated(total, before, through, count, precision)
         } else if before == 0 && through == count {

@@ -19,7 +19,7 @@ fn installment_anchor(contract: Anchor, standing: bool, day: Day) -> Anchor {
         message[len..len + 8].copy_from_slice(b"standing");
         len += 8;
     }
-    message[len..len + 4].copy_from_slice(&day.0.to_le_bytes());
+    message[len..len + 4].copy_from_slice(&day.epoch_days().to_le_bytes());
     let digest = blake3::hash(&message[..len + 4]);
     let mut anchor = Anchor::default();
     anchor.0.copy_from_slice(&digest.as_bytes()[..16]);
@@ -147,13 +147,26 @@ mod tests {
     use crate::ledger::{Continuation, Projection, evaluate_events};
     #[test]
     fn fixed_message_hash_matches_incremental_oracle() {
+        // These raw integers are no longer inhabitants of the checked Day type.
+        for invalid in [
+            i32::MIN,
+            Day::MIN.epoch_days() - 1,
+            Day::MAX.epoch_days() + 1,
+            i32::MAX,
+        ] {
+            assert!(Day::from_epoch_days(invalid).is_none());
+        }
         let days = [
-            Day(i32::MIN),
-            Day(-1),
+            Day::MIN,
+            Day::MIN.add_days(1).unwrap(),
+            Day::EPOCH.add_days(-1).unwrap(),
+            Day::EPOCH,
+            Day::EPOCH.add_days(1).unwrap(),
             "0001-01-01".parse().unwrap(),
             "2026-02-28".parse().unwrap(),
             "9999-12-31".parse().unwrap(),
-            Day(i32::MAX),
+            Day::MAX.add_days(-1).unwrap(),
+            Day::MAX,
         ];
         let contracts = [Anchor::default(), Anchor([0xa5; 16]), Anchor([0xff; 16])];
         for contract in contracts {
@@ -164,7 +177,7 @@ mod tests {
                     if standing {
                         old.update(b"standing");
                     }
-                    old.update(&day.0.to_le_bytes());
+                    old.update(&day.epoch_days().to_le_bytes());
                     let mut expected = Anchor::default();
                     expected.0.copy_from_slice(&old.finalize().as_bytes()[..16]);
                     assert_eq!(installment_anchor(contract, standing, day), expected);

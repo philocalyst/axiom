@@ -13,7 +13,7 @@ axiom-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rust_decimal.workspace = true
-time.workspace = true
+jiff.workspace = true
 memchr.workspace = true
 winnow.workspace = true
 rayon = { workspace = true, optional = true }
@@ -26,5 +26,6 @@ num-rational = "0.4"
 num-bigint = "0.4"
 num-traits = "0.2"
 [dev-dependencies]
+time.workspace = true
 proptest = "1.9"
 stats_alloc = "0.1"

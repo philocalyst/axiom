@@ -26,6 +26,6 @@ The full composition passes 1,270 native tests plus nine doctests, 1,136 serial 
 
 Ordinary nested argument-expectation scanning allocates zero times across 2,000 measured requests; a separate deep-call test exercises stack spill. This does not make signature outputs, compilation or JSON serialization allocation-free. The borrowed-literal experiment removes one temporary allocation per unescaped literal; it establishes neither throughput nor peak-memory improvement.
 
-The native Parameter remains 80 bytes, and name-use records retain their prior 24/40-byte layouts. Optional effective dates increase each version entry from eight to twelve bytes at this checkpoint. The checked compact-calendar representation is a separate, unintegrated candidate. No savings from it are booked here.
+The native Parameter remains 80 bytes, and name-use records retain their prior 24/40-byte layouts. Optional effective dates increase each version entry from eight to twelve bytes at this checkpoint. The subsequent [Jiff calendar migration](jiff-calendar.md) replaces the date representation; this checkpoint's measurements retain their original source boundary.
 
 The fair source inventory is 54,975 physical / 54,339 nonblank shipping lines versus 71,765 / 65,756 reference lines (76.6% / 82.6%). Closing these features increased source size. Full compatibility and the half-size goal remain unfinished.

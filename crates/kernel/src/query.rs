@@ -656,9 +656,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
                         amount(book, original),
                         amount(book, remaining),
                         date(c.acquired(run)),
-                        Cell::Number(
-                            i64::from(at.epoch_days()) - i64::from(c.acquired(run).epoch_days()),
-                        ),
+                        Cell::Number(i64::from(at.days_since(c.acquired(run)))),
                         if due.is_some_and(|due| due < at) {
                             "overdue"
                         } else {
@@ -1184,7 +1182,7 @@ fn timeline<'a>(snapshot: &'a Snapshot, run: &Run, q: &Query, owner: Option<Sym>
         return table;
     }
     let count = (q.pixels.unwrap_or(1000) / 100).clamp(1, 100) as i64;
-    let width = (until.0 as i64 - from.0 as i64 + 1) / count;
+    let width = (i64::from(until.days_since(from)) + 1) / count;
     let step = match width {
         ..=1 => 1,
         2..=7 => 7,
