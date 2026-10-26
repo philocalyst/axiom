@@ -2392,6 +2392,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             .and_then(|index| self.run.realizations.get(index))
     }
     fn endpoint(&self, name: Option<Sym>) -> Result<Sym, expr::Error> {
+        let mut role = false;
         let endpoint = if let Some(name) = name {
             let text = self.book.text(name);
             let value = match text {
@@ -2404,6 +2405,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                     .property_at(self.subject(), text, self.day())
                     .is_some() =>
                 {
+                    role = true;
                     self.property(self.subject(), text)?
                 }
                 _ => Value::Name(
@@ -2426,7 +2428,13 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                 .map_or(self.subject(), |occurrence| occurrence.holding)
         };
         if let Some(occurrence) = self.occurrence()
-            && (endpoint == self.owner() || endpoint == self.subject())
+            && (endpoint == self.owner()
+                || endpoint == self.subject()
+                || role
+                    && self
+                        .book
+                        .governance
+                        .is_member_of(endpoint, self.owner(), self.day()))
         {
             return Ok(occurrence.holding);
         }

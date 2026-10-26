@@ -1,0 +1,10 @@
+use std
+entity family : household
+entity other : household
+entity branch : household
+  member family
+entity jo : person
+  member branch
+account checking
+  owner jo
+2026-01-20 jo now member other

@@ -1,0 +1,23 @@
+use std
+use us
+base USD
+purpose payroll-tax : spending
+kind employment : contract
+  has employee person
+  has employer employer
+  also employer -> irs 7.65% of amount #payroll-tax
+  also employee -> irs 1% of amount #payroll-tax
+entity acme : employer
+entity alex : person
+entity me : person
+entity family : household
+entity jo : person
+  member family
+account joint
+  owner family
+contract pay : employment with acme
+  employee jo
+  employer acme
+  5_000 USD monthly on 15 into joint
+  from 2026-01-01
+2026-01-15 pay

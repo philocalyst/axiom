@@ -50,6 +50,19 @@ impl Index {
     pub fn member(&self, person: Sym, day: Day) -> Option<Sym> {
         self.members.get(&person)?.at(day).map(|layer| layer.value)
     }
+    /// Reflexive membership reachability on this day, bounded even for rejected cycles.
+    pub fn is_member_of(&self, mut member: Sym, owner: Sym, day: Day) -> bool {
+        for _ in 0..=self.members.len() {
+            if member == owner {
+                return true;
+            }
+            let Some(parent) = self.member(member, day) else {
+                return false;
+            };
+            member = parent;
+        }
+        false
+    }
     pub fn household(&self, person: Sym, day: Day) -> Sym {
         let mut root = person;
         for _ in 0..=self.members.len() {
@@ -427,17 +440,8 @@ impl Book {
             if !self.owned(account) {
                 return false;
             }
-            let mut owner = self.owner(account);
-            for _ in 0..=self.definitions.len() {
-                if owner == subject {
-                    return true;
-                }
-                let Some(parent) = self.governance.member(owner, day) else {
-                    break;
-                };
-                owner = parent;
-            }
-            false
+            self.governance
+                .is_member_of(self.owner(account), subject, day)
         } else {
             self.text(account)
                 .strip_prefix(self.text(subject))
