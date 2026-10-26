@@ -1,6 +1,6 @@
 # Prove explicit purpose roles without changing execution
 
-The full native matrix exposed an overly broad source uncertainty: `total(#kind-meals, month, cash)` marked its policy literal caller-dependent and prevented an unrelated ordinary local `cash` rename. The correction carries borrowed selector provenance in the existing transient name-use marker. With Book names, the shared source projection can prove an explicit known purpose ordinary. Dynamic selectors and keyword-named purposes remain conservative under the existing financial dispatch.
+The full native matrix exposed an overly broad source uncertainty: `total(#kind-meals, month, cash)` marked its policy literal caller-dependent and prevented an unrelated ordinary local `cash` rename. This checkpoint's correction carries borrowed selector provenance in the existing transient name-use marker. With Book names, the shared source projection can prove an explicit known purpose ordinary. Dynamic selectors and keyword-named purposes remained conservative at this stage; the later [tagged-selector change](tagged-selectors.md) resolves known keyword-purpose identity through the shared plan.
 
 The unchanged protocol test again returns exactly the declaration and ordinary-use edits. Runtime argument roles, provisional arity, callbacks and error priority are unchanged; a custom Environment may still map a hash-prefixed spelling to a physical selector. The isolated gate passes 276 kernel controls and 29 actual protocol tests. Root repeats 218 kernel controls and all 29 protocol tests after composition.
 
