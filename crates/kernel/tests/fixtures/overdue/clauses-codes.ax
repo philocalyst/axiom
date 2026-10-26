@@ -1,0 +1,8 @@
+use std
+base USD
+entity me : person
+entity ann : org
+account checking : bank
+2026-01-02 ann owes me ^invoice
+  10 USD due 2026-02-01 ^first
+  20 USD due 2026-03-01 ^second

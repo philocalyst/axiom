@@ -1,0 +1,10 @@
+use std
+base USD
+entity me : person
+entity ann : org
+account checking : bank
+account owed : receivable
+account other : receivable
+2026-01-02 ann -> owed 300 USD due 2026-02-01 ^invoice
+2026-01-20 owed -> other 40 USD
+2026-01-21 other -> owed 40 USD

@@ -1,0 +1,12 @@
+use std
+base USD
+entity me : person
+entity ann : org
+account checking : bank
+contract fee with ann
+  10 USD monthly on 1 into checking
+  from 2026-01-01
+  due 5d
+opening 2026-01-01
+  checking 0 USD
+2026-01-20 ann -> checking 10 USD

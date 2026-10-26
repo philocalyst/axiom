@@ -65,6 +65,10 @@ pub(crate) use payment::Controls;
 use program::Observations;
 pub use program::Selection as EventSelection;
 pub(crate) use program::{EventProgram, Projection, ScheduledEvents, Selection};
+#[cfg(test)]
+mod overdue_probe;
+#[cfg(test)]
+mod overdue_tests;
 mod realization;
 mod reconciliation;
 #[cfg(test)]
@@ -155,7 +159,7 @@ impl Position {
 }
 /// Structure of arrays: relief reads quantity, basis and date without touching
 /// provenance or ties unless the selected policy needs them. Empty slots recycle.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 pub enum Carriage {
     /// Rematerialized plain value has neither a source part nor carried codes.
     #[default]
@@ -2083,6 +2087,7 @@ fn evaluate_selected_controlled<'a, C: axiom_syntax::Control + Copy>(
     }
     fold.control.checkpoint()?;
     fold.monitor();
+    fold.report_overdue();
     fold.control.checkpoint()?;
     fold.freeze();
     fold.control.checkpoint()?;
@@ -4823,7 +4828,23 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
     fn monitor(&mut self) {
         let at = self.state.run.at;
         self.state.expire_carries(at);
+        if self.book.promises.streams.is_empty() {
+            return;
+        }
         let start = self.state.memory.agenda.observation_start.unwrap_or(at);
+        // Generated issuance is the conversion proof, even after full relief.
+        let mut claimed = SmallVec::<[(StreamId, Day); 4]>::new();
+        for claim in &self.state.run.claims {
+            if self.control.cancelled() {
+                return;
+            }
+            if let ClaimOrigin::Generated { stream, recognized } = claim.source.origin {
+                claimed.push((stream, recognized));
+            }
+        }
+        claimed.sort_unstable();
+        claimed.dedup();
+        let mut kept = None;
         for (index, stream) in self.book.promises.streams.iter().enumerate() {
             if self.control.cancelled() {
                 return;
@@ -4837,6 +4858,40 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 .max(p.start);
             let mut missed = progress.missed;
             let mut since = progress.first;
+            let id = StreamId(index as u32);
+            if let Some(through) = progress.through.filter(|day| *day >= start.max(p.start)) {
+                let from = claimed.partition_point(|entry| *entry < (id, start.max(p.start)));
+                let until = claimed.partition_point(|entry| *entry <= (id, through));
+                let converted = until - from;
+                missed -= converted;
+                if missed == 0 {
+                    since = None;
+                } else if since.is_some_and(|due| claimed.binary_search(&(id, due)).is_ok()) {
+                    let kept = kept.get_or_insert_with(|| {
+                        let mut kept: SmallVec<[(StreamId, Day); 4]> = self
+                            .state
+                            .run
+                            .kept
+                            .iter()
+                            .map(|k| (k.stream, k.due))
+                            .collect();
+                        kept.sort_unstable();
+                        kept.dedup();
+                        kept
+                    });
+                    since = self
+                        .book
+                        .occurrence_days(stream, since.unwrap(), through)
+                        .take_while(|_| !self.control.cancelled())
+                        .find(|due| {
+                            claimed.binary_search(&(id, *due)).is_err()
+                                && kept.binary_search(&(id, *due)).is_err()
+                        });
+                }
+            }
+            if self.control.cancelled() {
+                return;
+            }
             for due in self.book.occurrence_days(stream, from, at) {
                 if self.control.cancelled() {
                     return;

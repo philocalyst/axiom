@@ -1,0 +1,11 @@
+use std
+base USD
+entity me : person
+entity ann : org
+account checking : bank
+account watched : bank
+  law cap
+    on in
+    require value(amount, USD) <= 10 USD
+2026-01-02 ann owes me 300 USD due 2026-02-01 ^invoice
+2026-01-03 ann -> watched 20 USD

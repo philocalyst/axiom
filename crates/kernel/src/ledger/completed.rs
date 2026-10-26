@@ -183,6 +183,7 @@ impl Completed {
         control.checkpoint()?;
         let closed = capture.fold.checkpoint();
         capture.fold.monitor();
+        capture.fold.report_overdue();
         control.checkpoint()?;
         capture.fold.freeze();
         control.checkpoint()?;

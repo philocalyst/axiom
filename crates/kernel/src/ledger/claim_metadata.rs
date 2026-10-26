@@ -13,6 +13,104 @@ pub struct ClaimTerms {
     pub location: Location,
 }
 
+struct Overdue {
+    first: usize,
+    terms: ClaimTerms,
+    remaining: Result<Money, Code>,
+}
+
+impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
+    /// Historical terminal output only; continuations discard it at their checkpoint.
+    pub(super) fn report_overdue(&mut self) {
+        let run = &self.state.run;
+        let mut indices = SmallVec::<[usize; 4]>::new();
+        for (index, claim) in run.claims.iter().enumerate() {
+            if self.control.cancelled() {
+                return;
+            }
+            if run.parcels.quantity[claim.parcel.index()] <= Money::ZERO
+                || !claim.is_receivable(self.book, run)
+            {
+                continue;
+            }
+            if !claim
+                .terms(self.book, run)
+                .is_some_and(|terms| terms.due.is_some_and(|due| due <= run.at))
+            {
+                continue;
+            }
+            indices.push(index);
+        }
+        let key = |index: usize| {
+            let claim = &run.claims[index];
+            let parcel = claim.parcel.index();
+            // Full acquisition piece, not its transaction group or latest landing.
+            (
+                run.parcels.position[parcel],
+                claim.provenance(run),
+                run.parcels.origin[parcel],
+                claim.acquired(run),
+                run.parcels.held_since[parcel],
+                run.parcels.tie[parcel],
+                run.parcels.metadata[parcel].status.wash_matched(),
+                run.parcels.metadata[parcel].carriage,
+            )
+        };
+        indices.sort_unstable_by_key(|&index| (key(index), index));
+        if self.control.cancelled() {
+            return;
+        }
+        let mut groups = SmallVec::<[Overdue; 4]>::new();
+        for chunk in indices.chunk_by(|a, b| key(*a) == key(*b)) {
+            let remaining = chunk
+                .iter()
+                .take_while(|_| !self.control.cancelled())
+                .try_fold(Money::ZERO, |sum, &index| {
+                    sum.checked_add(run.claims[index].remaining(run))
+                        .ok_or(Code::Overflow)
+                });
+            if self.control.cancelled() {
+                return;
+            }
+            let first = chunk[0];
+            groups.push(Overdue {
+                first,
+                terms: run.claims[first].terms(self.book, run).unwrap(),
+                remaining,
+            });
+        }
+        groups.sort_unstable_by_key(|group| group.first);
+        for group in groups {
+            if self.control.cancelled() {
+                return;
+            }
+            let claim = &self.state.run.claims[group.first];
+            let diagnostic = match group.remaining {
+                Ok(value) => {
+                    let run = &self.state.run;
+                    let due = group.terms.due.unwrap();
+                    let unit = claim.quantity(run).unit;
+                    let party = group.terms.payee.unwrap_or(claim.place(run).label());
+                    let message = format!(
+                        "{} still owes {value:.precision$} {}, {} days past its due day {due}",
+                        self.book.text(party),
+                        self.book.text(unit),
+                        i64::from(run.at.epoch_days()) - i64::from(due.epoch_days()),
+                        precision = self.book.precision(unit) as usize,
+                    );
+                    Diagnostic::error(Code::Overdue, group.terms.location, message).warning()
+                }
+                Err(code) => Diagnostic::error(
+                    code,
+                    group.terms.location,
+                    "open claim amount exceeds decimal capacity",
+                ),
+            };
+            self.state.run.diagnostics.push(diagnostic);
+        }
+    }
+}
+
 impl ClaimSource {
     fn metadata(&self) -> SourceMetadata<'_> {
         SourceMetadata {

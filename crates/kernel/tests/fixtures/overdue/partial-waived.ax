@@ -1,0 +1,8 @@
+use std
+base USD
+entity me : person
+entity ann : org
+account checking : bank
+2026-01-02 ann owes me 300 USD due 2026-02-01 ^invoice
+2026-01-20 ann -> checking 100 USD ^invoice
+2026-01-20 ^invoice waived "not collected"
