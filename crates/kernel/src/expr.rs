@@ -1436,6 +1436,8 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
     }
     fn push(&mut self, node: Node) -> u32 {
         let index = (self.nodes.len() - self.start) as u32;
+        #[cfg(debug_assertions)]
+        node.children(|child| debug_assert!(child < index));
         self.nodes.push(node);
         index
     }

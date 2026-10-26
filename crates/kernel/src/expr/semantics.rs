@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Fact {
     Unseeded,
+    Pending,
     Deferred,
     Invalid,
     Numeric(Dim<Sym>),
@@ -144,14 +145,28 @@ impl ProgramView<'_> {
         control: &impl Control,
         mut issue: impl FnMut(u32, Error),
     ) -> Result<Fact, axiom_syntax::Cancelled> {
-        let mut pending: smallvec::SmallVec<[(u32, bool); 16]> =
-            smallvec::smallvec![(self.root, false)];
-        while let Some((node, ready)) = pending.pop() {
+        if facts[self.root as usize] == Fact::Unseeded {
+            facts[self.root as usize] = Fact::Pending;
+        }
+        // Parsing appends each parent after its children; seeded facts belong
+        // to reachable name uses. Erased storage remains Unseeded.
+        for node in (0..=self.root).rev() {
             control.checkpoint()?;
-            if !ready {
-                pending.push((node, true));
-                self.nodes[node as usize].children(|child| pending.push((child, false)));
+            if facts[node as usize] != Fact::Unseeded {
+                self.nodes[node as usize].children(|child| {
+                    if facts[child as usize] == Fact::Unseeded {
+                        facts[child as usize] = Fact::Pending;
+                    }
+                });
+            }
+        }
+        for node in 0..=self.root {
+            control.checkpoint()?;
+            if facts[node as usize] == Fact::Unseeded {
                 continue;
+            }
+            if facts[node as usize] == Fact::Pending {
+                facts[node as usize] = Fact::Unseeded;
             }
             facts[node as usize] = self.infer(node, facts).unwrap_or_else(|error| {
                 issue(node, error);
@@ -254,7 +269,7 @@ impl ProgramView<'_> {
     }
 }
 impl Node {
-    fn children(&self, mut child: impl FnMut(u32)) {
+    pub(super) fn children(&self, mut child: impl FnMut(u32)) {
         match self {
             Self::Unary(_, a) => child(*a),
             Self::Binary(_, a, b) => {

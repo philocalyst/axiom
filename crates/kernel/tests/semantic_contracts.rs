@@ -46,6 +46,26 @@ fn inactive_and_dead_operands_receive_the_same_semantic_checks() {
     }
 }
 #[test]
+fn independent_static_errors_follow_source_construction_order() {
+    let s = snapshot("let broken = (true + 1) + (not 1)", false);
+    let errors: Vec<_> = s
+        .book()
+        .diagnostics()
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 2);
+    assert_eq!(errors[0].code, Code::WrongKind);
+    assert_eq!(errors[1].code, Code::WrongKind);
+    assert_eq!(errors[0].location, errors[1].location);
+    assert_eq!(
+        errors[0].message,
+        "operator does not accept these operand types"
+    );
+    assert_eq!(errors[1].message, "expected a condition");
+    assert!(s.book().rules().is_empty());
+}
+#[test]
 fn checking_shapes_preserves_lazy_runtime_and_contextual_output_policies() {
     for step in [
         "count (if 1 == 1 then 1 USD else 1 USD / 0) as observed",
