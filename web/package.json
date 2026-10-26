@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-isolation=none test/*.test.js",
     "format": "prettier --write src test index.html vite.config.js package.json",
     "format:check": "prettier --check src test index.html vite.config.js package.json",
     "test:browser": "node test/browser.mjs",

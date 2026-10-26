@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
+import { dayNumber } from '../src/model.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
 test('open claims allocate and round each canonical parcel', async () => {
   const ledger = new Ledger('2026-12-31');
@@ -183,6 +184,24 @@ test('acquisition basis, incoming split and covered recognition share one dated 
     ]);
     assert.deepEqual(rows('tax'), [[2026, 'me', 'project', 'received', usd('59')]]);
     assert.equal(ledger.revision(), revision);
+  } finally {
+    ledger.free();
+  }
+});
+test('coarse calendar landings post one forecast payment per due day', async () => {
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/calendar-coarse.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2026-01-01');
+  try {
+    ledger.load(JSON.stringify([{ path: 'calendar.ax', text }]));
+    assert.deepEqual(JSON.parse(ledger.diagnostics()), []);
+    const spec = JSON.stringify({ until: dayNumber('2026-02-20'), paths: 1, infer: false });
+    const forecast = JSON.parse(ledger.forecast(spec));
+    assert.equal(forecast.bands.at(-1).committed, '19840');
+    ledger.query(JSON.stringify({ view: 'available' }));
+    assert.deepEqual(JSON.parse(ledger.forecast(spec)), forecast);
   } finally {
     ledger.free();
   }
