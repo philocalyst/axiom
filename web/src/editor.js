@@ -157,12 +157,34 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
   async function open(file = 0, start = 0) {
     await refresh();
     // Overview locations belong to the committed document list.
-    const source = [...committed.values()][file];
+    const source = typeof file === 'string' ? committed.get(file) : [...committed.values()][file];
+    if (!source) throw new Error('The source document is no longer available.');
     options(source?.path);
     if (!dialog.open) dialog.showModal();
     // A committed offset can only select the matching committed text exactly.
     selectDocument(drafts.has(source?.path) ? 0 : start);
     input.focus();
+  }
+  // Product actions stage ordinary source in the same all-draft editor capture.
+  async function propose(path, transform) {
+    await refresh();
+    const source = committed.get(path);
+    if (!source || source.readOnly) throw new Error('Choose an authored source file.');
+    const text = transform(textFor(source));
+    drafts.set(path, text);
+    invalidate();
+    options(path);
+    if (!dialog.open) dialog.showModal();
+    selectDocument(encoder.encode(text).length);
+    input.focus();
+    await admitted(await analysis());
+  }
+  async function admitted(snapshot) {
+    const preview = JSON.parse(await snapshot.preview());
+    const errors = preview.source_diagnostics.filter(
+      (diagnostic) => diagnostic.severity === 'error',
+    );
+    if (errors.length) throw new Error(errors.map((diagnostic) => diagnostic.message).join('\n'));
   }
   async function analysis() {
     const expected = revision();
@@ -306,27 +328,39 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
       if (method === 'apply') {
         const source = current();
         if (!source || source.readOnly) return;
-        const base = committed.get(source.path);
-        const submitted = input.value;
-        const file = [...committed.keys()].indexOf(source.path);
+        const submitted = [...drafts];
+        if (!submitted.length) return;
+        await admitted(await analysis());
+        if (
+          project !== expectedProject ||
+          version !== request.version ||
+          revision() !== request.revision ||
+          date() !== request.date ||
+          current()?.path !== request.path
+        )
+          throw new Error('The draft changed. Review it before applying.');
+        const paths = [...committed.keys()];
         await call(
           'apply',
           revision(),
-          JSON.stringify([
-            {
-              file,
-              span: { start: 0, end: encoder.encode(base.text).length },
-              text: submitted,
-            },
-          ]),
+          JSON.stringify(
+            submitted.map(([path, text]) => ({
+              file: paths.indexOf(path),
+              span: { start: 0, end: encoder.encode(committed.get(path).text).length },
+              text,
+            })),
+          ),
         );
         if (project !== expectedProject) return;
         // Applying commits the submitted version. Typing may have continued
         // while the worker answered, including reverting to the old base text.
-        const latest = drafts.get(source.path) ?? committed.get(source.path).text;
-        committed.set(source.path, { ...base, text: submitted });
-        if (latest === submitted) drafts.delete(source.path);
-        else drafts.set(source.path, latest);
+        for (const [path, text] of submitted) {
+          const base = committed.get(path);
+          const latest = drafts.get(path) ?? base.text;
+          committed.set(path, { ...base, text });
+          if (latest === text) drafts.delete(path);
+          else drafts.set(path, latest);
+        }
       } else if (!(await call(method))) return;
       if (project !== expectedProject) return;
       await changed(method === 'apply' ? 'Edit applied. Save or export to persist it.' : '');
@@ -370,5 +404,5 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
     }
   };
   for (const method of ['apply', 'undo', 'redo']) $(`#${method}`).onclick = () => mutation(method);
-  return { open, refresh, reset };
+  return { open, propose, refresh, reset, invalidate };
 }

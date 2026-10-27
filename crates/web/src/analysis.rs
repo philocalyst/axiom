@@ -61,6 +61,7 @@ impl Analysis {
             base_revision: self.base.revision(),
             revision: self.snapshot.revision(),
             diagnostics: &self.snapshot.run().diagnostics,
+            source_diagnostics: self.snapshot.book().diagnostics(),
             before: self.base.query(&Default::default()),
             balance: self.snapshot.query(&Default::default()),
         })

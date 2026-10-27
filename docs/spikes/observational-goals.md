@@ -73,7 +73,30 @@ each Liquid goal retains one byte per actual sample lane in Rust's Vec<bool>.
 Observation work is proportional to goals, lanes and checkpoints. There is no
 zero-allocation or throughput claim, and this feature is not a source-size win.
 
-This checkpoint supplies the core/source/result contract. Browser and CLI caller
-integration is subsequent work. Spend/Keep, sampled Worth, arbitrary-account
-sampled goals, allocations, dynamic intent episodes and full demo parity remain
-unfinished.
+The following caller integration adds 239 production lines, making 741 for the
+core and callers together. CLI failure status includes attributed Goal errors;
+an unmet threshold itself is an ordinary result. The existing WASM method carries
+the shared result without another transport or export. Browser cards and deadline
+markers use the same continuous span, including weeks; out-of-span goals remain
+discoverable. Machine names stay in source, with captions in normal cards.
+
+Generic editor proposals stage ordinary source. Preview and Apply use the same
+all-draft capture, and Apply submits one existing multi-file Session edit. One
+undo restores the whole project change; newer text typed during the request is
+rebased per submitted file. Worker cancellation invalidates analysis handles while
+preserving unapplied drafts. Source diagnostics are borrowed separately from the
+same compiled Book, so browser admission does not mistake an unmet financial
+requirement for a source error. Invalid buffers remain editable. This strengthens
+browser Apply admission; the underlying Session still supports semantic-invalid
+source for tooling.
+
+Root's composed native matrix passes 1,335 tests plus nine doctests; serial passes
+1,184 plus nine. Strict workspace Clippy, formatting and four evidence-tool tests
+pass. Fresh serial/threaded WASM builds and six direct Goal Node/WASM tests pass.
+Full browser and cross-host release checks are still in progress at this source
+checkpoint. The first Node run caught an invalid `unit EUR` line in the new test
+fixture; the corrected fixture uses EUR already declared by std. Production was
+unchanged by that correction.
+
+Spend/Keep, sampled Worth, arbitrary-account sampled goals, allocations, dynamic
+intent episodes and full demo parity remain unfinished.

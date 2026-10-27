@@ -13,6 +13,7 @@ import {
 } from './model.js';
 import * as repository from './git.js';
 import { createEditor } from './editor.js';
+import { appendGoal, archiveSource, goalMarkup, goalMarkers } from './goals.js';
 const $ = (selector) => document.querySelector(selector);
 let worker,
   sequence = 0,
@@ -26,6 +27,7 @@ let worker,
   revision = '',
   editTimer,
   bank = null,
+  horizon = null,
   refreshGeneration = 0,
   lensGeneration = 0;
 const today = new Date().toLocaleDateString('en-CA');
@@ -75,8 +77,10 @@ const editor = createEditor({
   },
   tableMarkup,
 });
-async function load(next) {
-  editor.reset();
+async function load(next, preserveDrafts = false) {
+  horizon = null;
+  if (preserveDrafts) editor.invalidate();
+  else editor.reset();
   sources = next;
   revision = await call('initialize', $('#today').value, sources);
   $('#identity').textContent =
@@ -97,6 +101,8 @@ async function refresh() {
   lensGeneration++;
   $('#lens').close();
   const generation = ++refreshGeneration;
+  if (horizon && (horizon.result.revision !== revision || horizon.at !== $('#today').value))
+    horizon = null;
   $('#revision').textContent = `Revision ${revision.slice(0, 12)}`;
   const { from, until } = range();
   $('#range-label').textContent = `${dateText(from)} — ${dateText(until)}`;
@@ -151,6 +157,33 @@ async function refresh() {
     )
     .join('');
   draw(timeline);
+  $('#goal-markers').innerHTML = '';
+  if (view === 'forecast') {
+    if (horizon) renderForecast(horizon.result);
+    else {
+      $('#view-title').textContent = 'Horizon';
+      $('#results').innerHTML =
+        '<p>Sources or date changed. Project again.</p><button id="forecast-reopen">Project again</button>';
+    }
+  }
+}
+function openForecast() {
+  if (!$('#forecast-until').value)
+    $('#forecast-until').value = dateText(dayNumber($('#today').value) + 365);
+  $('#forecast-dialog').showModal();
+}
+function renderForecast(result) {
+  const span = range();
+  $('#view-title').textContent = 'Horizon';
+  $('#results').innerHTML =
+    `<button id="goal-open">Add goal</button><h3>Financial targets (${result.goals?.rows.length || 0})</h3>${goalMarkup(result, span) || '<p>No active financial targets.</p>'}${(result.goals?.diagnostics || []).map((item) => `<button class="diagnostic error" data-source-path="${esc(item.path)}" data-start="${item.location.span.start}"><strong>${esc(item.code)}</strong><span>${esc(item.message)}</span></button>`).join('')}<table><thead><tr><th>Through</th><th>10th percentile</th><th>Median</th><th>90th percentile</th></tr></thead><tbody>${result.bands
+      .filter((band) => band.day >= span.from && band.day <= span.until)
+      .map(
+        (b) =>
+          `<tr><td>${dateText(b.day)}</td><td>${esc(b.low)} ${esc(result.unit)}</td><td>${esc(b.median)} ${esc(result.unit)}</td><td>${esc(b.high)} ${esc(result.unit)}</td></tr>`,
+      )
+      .join('')}</tbody></table>`;
+  $('#goal-markers').innerHTML = goalMarkers(result, span);
 }
 function renderTable(table) {
   $('#results').innerHTML = tableMarkup(table);
@@ -284,8 +317,7 @@ $('#views').onclick = action(async (event) => {
   view = next;
   updateNavigation();
   if (view === 'forecast') {
-    $('#forecast-until').value = dateText(dayNumber($('#today').value) + 365);
-    $('#forecast-dialog').showModal();
+    openForecast();
   } else await refresh();
 });
 $('#zoom').oninput = action(refresh);
@@ -466,9 +498,36 @@ $('#save').onclick = action(save);
 $('#theme').onclick = () => document.documentElement.classList.toggle('dark');
 $('#edit-open').onclick = action(() => editor.open());
 $('#results').onclick =
+  $('#goal-markers').onclick =
   $('#attention').onclick =
   $('#lens-results').onclick =
     action(async (event) => {
+      if (event.target.closest('#forecast-reopen')) {
+        openForecast();
+        return;
+      }
+      if (event.target.closest('#goal-open')) {
+        $('#goal-path').innerHTML = sources
+          .map((source) => `<option>${esc(source.path)}</option>`)
+          .join('');
+        $('#goal-unit').textContent = horizon.result.unit;
+        $('#goal-due').value = dateText(
+          horizon.result.bands.at(-1)?.day || dayNumber($('#today').value),
+        );
+        $('#goal-dialog').showModal();
+        return;
+      }
+      const goal = event.target.closest('[data-goal-inspect], [data-goal-archive]');
+      if (goal) {
+        const index = goal.dataset.goalInspect ?? goal.dataset.goalArchive;
+        const row = horizon.result.goals.rows[Number(index)];
+        if (goal.dataset.goalArchive !== undefined)
+          await editor.propose(row.path, (before) =>
+            appendSource(before, archiveSource(row, $('#today').value)),
+          );
+        else await editor.open(row.path, row.location.span.start);
+        return;
+      }
       const noun = event.target.closest('[data-noun]');
       if (noun) {
         await openLens(noun.dataset.namespace, noun.dataset.noun);
@@ -476,6 +535,8 @@ $('#results').onclick =
       }
       const row = event.target.closest('[data-file]');
       if (row) await editor.open(Number(row.dataset.file), Number(row.dataset.start));
+      const source = event.target.closest('[data-source-path]');
+      if (source) await editor.open(source.dataset.sourcePath, Number(source.dataset.start));
     });
 $('#git-open').onclick = () => $('#git-dialog').showModal();
 $('#git-close').onclick = () => $('#git-dialog').close();
@@ -511,10 +572,25 @@ $('#push').onclick = action(async () => {
   await repository.push();
   $('#git-state').textContent = 'Pushed commits.';
 });
+$('#goal-form').onsubmit = action(async (event) => {
+  event.preventDefault();
+  const fields = {
+    caption: $('#goal-caption').value,
+    target: $('#goal-target').value,
+    due: $('#goal-due').value,
+    metric: $('#goal-metric').value,
+    unit: horizon.result.unit,
+  };
+  const path = $('#goal-path').value;
+  $('#goal-dialog').close();
+  await editor.propose(path, (before) => appendGoal(before, fields, crypto.randomUUID()));
+});
 $('#forecast-form').onsubmit = action(async (event) => {
   event.preventDefault();
   notice('Projecting independent paths…');
   const submit = event.submitter;
+  const at = $('#today').value;
+  const expected = revision;
   submit.disabled = true;
   try {
     const result = JSON.parse(
@@ -529,15 +605,18 @@ $('#forecast-form').onsubmit = action(async (event) => {
         }),
       ),
     );
-    $('#view-title').textContent = 'Horizon';
-    $('#results').innerHTML =
-      `<table><thead><tr><th>Through</th><th>10th percentile</th><th>Median</th><th>90th percentile</th></tr></thead><tbody>${result.bands.map((b) => `<tr><td>${dateText(b.day)}</td><td>${esc(b.low)} ${esc(result.unit)}</td><td>${esc(b.median)} ${esc(result.unit)}</td><td>${esc(b.high)} ${esc(result.unit)}</td></tr>`).join('')}</tbody></table>`;
+    if (revision !== expected || $('#today').value !== at)
+      throw new Error('The book or financial date changed. Project again.');
+    horizon = { result, at };
+    renderForecast(result);
     $('#forecast-dialog').close();
-    const errors = result.diagnostics.filter((d) => d.severity === 'error');
+    const errors = [...result.diagnostics, ...(result.goals?.diagnostics || [])].filter(
+      (d) => d.severity === 'error',
+    );
     notice(
       errors.length
         ? errors.map((d) => d.message).join(' · ')
-        : `${result.paths} simulated paths · bootstrap ranges describe this model, not a guarantee.`,
+        : `Forecast path count: ${result.paths} · bootstrap ranges describe this model, not a guarantee.`,
       errors.length > 0,
     );
   } finally {
@@ -551,7 +630,7 @@ $('#cancel-forecast').onclick = action(async () => {
   for (const request of pending.values()) request.reject(new Error('Projection cancelled'));
   pending.clear();
   startWorker();
-  await load(sources);
+  await load(sources, true);
   notice('Projection cancelled.');
 });
 startWorker();

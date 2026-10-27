@@ -1,0 +1,9 @@
+use std
+use planning
+base USD
+account checking : bank
+entity goals/g-00000000-0000-4000-8000-000000000003 : forecast-goal
+  name "Wrong unit"
+  target 600 EUR
+  due 2026-03-31
+  metric liquid

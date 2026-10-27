@@ -38,6 +38,7 @@ struct Preview<'a> {
     base_revision: &'a str,
     revision: &'a str,
     diagnostics: &'a [axiom_kernel::Diagnostic],
+    source_diagnostics: &'a [axiom_kernel::Diagnostic],
     before: axiom_kernel::query::Table<'a>,
     balance: axiom_kernel::query::Table<'a>,
 }
@@ -116,6 +117,7 @@ impl Ledger {
             base_revision: current.revision(),
             revision: draft.revision(),
             diagnostics: &draft.run().diagnostics,
+            source_diagnostics: draft.book().diagnostics(),
             before: current.query(&Query::default()),
             balance: draft.query(&Query::default()),
         })

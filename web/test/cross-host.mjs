@@ -37,7 +37,8 @@ try {
     const value = JSON.parse(result.stdout);
     const expectedExit =
       (command !== 'forecast' && observedStatuses.get(key) === 1) ||
-      value.diagnostics?.some((diagnostic) => diagnostic.severity === 'error')
+      value.diagnostics?.some((diagnostic) => diagnostic.severity === 'error') ||
+      value.goals?.diagnostics.some((diagnostic) => diagnostic.severity === 'error')
         ? 1
         : 0;
     assert.equal(result.status, expectedExit, `${command}: ${result.error || result.stderr}`);
@@ -148,6 +149,10 @@ try {
     ['keyed-parameters/dated-before-change', '2026-01-31'],
     ['keyed-parameters/undated-schedule', '2026-01-31'],
     ['against/hsa-linked', '2025-12-31'],
+    ['planned-cashflow', '2026-01-31'],
+    ['forecast-goals', '2026-01-31'],
+    ['forecast-goals-invalid-unit', '2026-01-31'],
+    ['forecast-goals-sampled', '2026-05-15'],
     ['lots/valuation', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
@@ -181,6 +186,46 @@ try {
         `${fixture}: ${view}`,
       );
       tables += 1;
+    }
+    if (['planned-cashflow', 'forecast-goals', 'forecast-goals-invalid-unit'].includes(fixture)) {
+      const result = JSON.parse(
+        ledger.forecast(
+          JSON.stringify({ until: dayNumber('2026-03-31'), paths: 17, infer: false }),
+        ),
+      );
+      assert.deepEqual(
+        result,
+        native('forecast', '--until', '2026-03-31', '--paths', '17', '--no-infer'),
+        `${fixture}: complete forecast`,
+      );
+      if (fixture === 'planned-cashflow')
+        assert.deepEqual(
+          result.bands.map((band) => band.worth),
+          ['1000', '3100', '5200'],
+        );
+    }
+    if (fixture === 'forecast-goals-sampled') {
+      for (const [requested, evaluated] of [
+        [17, 24],
+        [4096, 4096],
+      ]) {
+        const result = JSON.parse(
+          ledger.forecast(
+            JSON.stringify({ until: dayNumber('2026-08-31'), paths: requested, seed: 42 }),
+          ),
+        );
+        assert.deepEqual(
+          result,
+          native('forecast', '--until', '2026-08-31', '--paths', String(requested), '--seed', '42'),
+          `sampled goals: ${requested} requested paths`,
+        );
+        assert.deepEqual(result.goals.rows.find((row) => row.metric === 'liquid').samples, {
+          attained: 0,
+          ever_observed: evaluated,
+          evaluated,
+        });
+        assert.equal(result.goals.rows.find((row) => row.metric === 'worth').samples, null);
+      }
     }
     if (fixture === 'lots/valuation') {
       for (const owner of ['me', 'jordan']) {

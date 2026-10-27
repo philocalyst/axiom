@@ -1,0 +1,22 @@
+use planning
+base USD
+account checking
+entity shop-a
+entity shop-b
+entity shop-c
+entity shop-d
+purpose consumables : spending
+opening 2026-01-01
+  checking 1000 USD
+2026-01-05 checking -> shop-a 10 USD #consumables
+2026-02-08 checking -> shop-b 20 USD #consumables
+2026-03-21 checking -> shop-c 30 USD #consumables
+2026-04-26 checking -> shop-d 40 USD #consumables
+entity goals/sampled-liquid : forecast-goal
+  target 900 USD
+  due 2026-08-31
+  metric liquid
+entity goals/committed-worth : forecast-goal
+  target 900 USD
+  due 2026-08-31
+  metric worth

@@ -7,6 +7,7 @@ export async function installEditorProbe(page) {
     const NativeWorker = window.Worker;
     const probe = (window.editorProbe = {
       analyses: 0,
+      applies: 0,
       previews: 0,
       dates: [],
       held: [],
@@ -38,6 +39,7 @@ export async function installEditorProbe(page) {
       postMessage(message, ...args) {
         this.requests.set(message.id, message.method);
         if (message.method === 'analyze') probe.analyses++;
+        if (message.method === 'apply') probe.applies++;
         if (message.method === 'preview') probe.previews++;
         super.postMessage(message, ...args);
       }
@@ -273,7 +275,7 @@ export async function checkEditor(page) {
     (value) => document.querySelector('#revision').textContent === value,
     revision,
   );
-  assert.equal(await input.inputValue(), otherDraft);
+  assert.equal(await input.inputValue(), other, 'one undo restores every submitted document');
   await page.locator('#redo').click();
   await page.waitForFunction(
     (value) => document.querySelector('#revision').textContent !== value,

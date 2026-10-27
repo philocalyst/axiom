@@ -4,6 +4,7 @@ import { createServer, preview } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { checkStatementImport } from './browser-import.mjs';
 import { checkEditor, installEditorProbe } from './browser-editor.mjs';
+import { checkGoals } from './browser-goals.mjs';
 let app;
 let address = process.env.AXIOM_TEST_URL;
 if (!address) {
@@ -70,7 +71,7 @@ try {
   await page.locator('#consequences').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#current-balance tbody').innerText(), currentBalances);
   assert.equal(await page.locator('#draft-balance tbody').innerText(), draftBalances);
-  await page.getByRole('button', { name: 'Apply edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply drafts', exact: true }).click();
   await page.locator('#notice').filter({ hasText: 'Edit applied' }).waitFor();
   await page.getByRole('button', { name: 'Close editor', exact: true }).click();
   await page.locator('#zoom').evaluate((input) => {
@@ -89,11 +90,12 @@ try {
   await page.locator('#paths').fill('8');
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   await page.locator('#forecast-dialog').waitFor({ state: 'hidden' });
-  assert.match(await page.locator('#notice').textContent(), /8 simulated paths/);
+  assert.match(await page.locator('#notice').textContent(), /Forecast path count: 8/);
   assert.ok((await page.locator('#results tbody tr').count()) > 0);
   assert.equal(await page.locator('#views button.active').textContent(), 'Horizon');
   await checkStatementImport(page);
   await checkEditor(page);
+  await checkGoals(page);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/tmp/axiom-web.png', fullPage: true });
   console.log(

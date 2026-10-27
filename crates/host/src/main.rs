@@ -274,7 +274,9 @@ fn run() -> Result<ExitCode> {
             &AtomicBool::new(false),
         );
         println!("{}", serde_json::to_string_pretty(&result)?);
-        return Ok(diagnostic_status(&result.diagnostics));
+        return Ok(diagnostic_status(result.diagnostics.iter().chain(
+            result.goals.diagnostics.iter().map(|goal| &goal.diagnostic),
+        )));
     }
     let mut query = Query {
         owner: cli.owner,

@@ -48,6 +48,7 @@
           ><button id="later" aria-label="Later">→</button>
         </section>
         <section id="chart" aria-label="Financial timeline"></section>
+        <div id="goal-markers" aria-label="Target deadlines in selected span"></div>
         <section id="notice" role="status" aria-live="polite"></section>
         <section class="paper">
           <div class="paper-title">
@@ -88,7 +89,7 @@
           <select id="source-file" aria-label="Source file"></select
           ><button id="undo">Undo</button><button id="redo">Redo</button
           ><button id="definition" title="Go to definition (F12)">Definition</button>
-          <button id="format-source">Format draft</button><button id="apply">Apply edit</button>
+          <button id="format-source">Format draft</button><button id="apply">Apply drafts</button>
         </div>
         <textarea id="source" spellcheck="false" aria-label="Axiom source"></textarea>
         <div id="signature" aria-label="Signature help" aria-live="polite"></div>
@@ -157,6 +158,26 @@
           <datalist id="bank-destinations"></datalist>
           <button id="bank-apply" disabled>Add entries</button>
         </div>
+      </dialog>
+      <dialog id="goal-dialog">
+        <form method="dialog"><button class="close" aria-label="Close target">×</button></form>
+        <form id="goal-form">
+          <h2>A financial target</h2>
+          <label>Caption<input id="goal-caption" required maxlength="160" /></label>
+          <label
+            >Target in <span id="goal-unit"></span
+            ><input id="goal-target" inputmode="decimal" required
+          /></label>
+          <label>Due<input id="goal-due" type="date" required /></label>
+          <label
+            >Observe<select id="goal-metric">
+              <option value="liquid">Liquid · cash available after obligations</option>
+              <option value="worth">Worth · committed only</option>
+            </select></label
+          >
+          <label>Source file<select id="goal-path"></select></label>
+          <button type="submit">Review source draft</button>
+        </form>
       </dialog>
       <dialog id="forecast-dialog">
         <form id="forecast-form">
