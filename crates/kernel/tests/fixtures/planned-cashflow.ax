@@ -1,0 +1,31 @@
+use std
+base USD
+account checking : bank
+account savings : bank
+account retirement : brokerage
+entity employer
+entity merchant
+purpose living : spending
+param plan-pay
+  2026 3000 USD
+param plan-spend
+  2026 1000 USD
+param plan-save
+  2026 500 USD
+param plan-match
+  2026 100 USD
+budget living (plan-spend[year]) monthly
+opening 2026-01-01
+  checking 1000 USD
+contract plan-salary with employer
+  (plan-pay[year]) monthly on 1 into checking
+  from 2026-02-01
+contract plan-consumption with merchant
+  (plan-spend[year]) monthly on 15 from checking #living
+  from 2026-02-01
+contract plan-saving with savings
+  (plan-save[year]) monthly on 20 from checking
+  from 2026-02-01
+contract plan-employer-match with employer
+  (plan-match[year]) monthly on 1 into retirement
+  from 2026-02-01
