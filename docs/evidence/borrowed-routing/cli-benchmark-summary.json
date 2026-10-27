@@ -1,0 +1,91 @@
+{
+  "metadata": {
+    "cpu": 0,
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "rayon_threads": 1,
+    "repetitions": 6,
+    "warmups": 1,
+    "load_before": [
+      0.06591796875,
+      0.1357421875,
+      0.369140625
+    ],
+    "artifacts": {
+      "baseline": {
+        "path": "/tmp/axiom-goal-axis-release-artifacts/native/axiom",
+        "sha256": "af85340315982e80b634cc0ca30f56e817f6ef667db63ccb73d431c805e1f743"
+      },
+      "candidate": {
+        "path": "/tmp/axiom-routing-release-artifacts/native/axiom",
+        "sha256": "a027ba05c4e29cbc790a8658e6f724004a16181e163602110039f0bc650dadca"
+      }
+    },
+    "load_after": [
+      0.62890625,
+      0.283203125,
+      0.40673828125
+    ]
+  },
+  "summary": [
+    {
+      "fixture": "global-1000",
+      "median_seconds": {
+        "baseline": 0.1043283165054163,
+        "candidate": 0.04136058350559324
+      },
+      "ratio_baseline_over_candidate": 2.522409203712222,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "scoped-1000",
+      "median_seconds": {
+        "baseline": 0.051887011009966955,
+        "candidate": 0.05182468700513709
+      },
+      "ratio_baseline_over_candidate": 1.0012025929809028,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "global-4000",
+      "median_seconds": {
+        "baseline": 1.160892176994821,
+        "candidate": 0.1580623085028492
+      },
+      "ratio_baseline_over_candidate": 7.344522473388367,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "scoped-4000",
+      "median_seconds": {
+        "baseline": 0.17855847200553399,
+        "candidate": 0.1711972945049638
+      },
+      "ratio_baseline_over_candidate": 1.0429982116356211,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "global-8000",
+      "median_seconds": {
+        "baseline": 5.442101069507771,
+        "candidate": 0.3075201789906714
+      },
+      "ratio_baseline_over_candidate": 17.69672834924064,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "scoped-8000",
+      "median_seconds": {
+        "baseline": 0.3567822614859324,
+        "candidate": 0.33966219250578433
+      },
+      "ratio_baseline_over_candidate": 1.0504032222539943,
+      "complete_stdout_equal": true
+    }
+  ]
+}

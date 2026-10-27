@@ -1,5 +1,7 @@
 # Research evidence
 
+The current [borrowed-routing checkpoint](evidence/borrowed-routing/checks.json) retains bounded text logs, source/artifact pins, actual CLI pairs and shipping assembly excerpts in the checkout. Its [checksum manifest](evidence/borrowed-routing/manifest.json) covers 47 files totaling 168,869 bytes. Earlier [Goal/member evidence](evidence/goal-members/checks.json) keeps its original source boundary.
+
 Historical proof archives are retained in Git history, outside the current checkout. The [manifest](evidence.json) records every original repository path, immutable blob ID, containing commit, exact byte count and SHA-256. This boundary removes 1,280,035,822 bytes (145 archives) from the checkout; a full clone still retains the historical Git objects. Removing evidence payloads is not a shipping-code reduction; the recovery script counts as shipping glue. Historical results retain their original scope.
 
 From the repository root, use Python 3.8 or newer and Git with `--no-lazy-fetch` support:

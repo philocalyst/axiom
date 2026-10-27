@@ -1,0 +1,165 @@
+{
+  "metadata": {
+    "cpu": 0,
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "load_before": [
+      0.54541015625,
+      0.59521484375,
+      0.521484375
+    ],
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "rayon_num_threads": "1",
+    "clock": "time.perf_counter and Rust Instant",
+    "repetitions": 6,
+    "warmups_per_fixture_variant": 1,
+    "artifacts": {
+      "baseline": {
+        "path": "/tmp/axiom-queue-build/release-v2-baseline",
+        "sha256": "bf35411c073517f5e38b1ff40f5d95c79936d4a8dcba31f9447097ca7bb37f03"
+      },
+      "candidate": {
+        "path": "/tmp/axiom-queue-build/release-v2-candidate",
+        "sha256": "ddfcdd2bf560fe072a537a6625499acf57106d8722d0bef2357e13882a37fb1b"
+      }
+    },
+    "load_after": [
+      0.970703125,
+      0.7451171875,
+      0.5869140625
+    ]
+  },
+  "summary": [
+    {
+      "fixture": "global-1000",
+      "output_equal": true,
+      "identity": {
+        "effects": 64000,
+        "observed": "64000",
+        "postings": 64,
+        "run_blake3": "5c0f5266dfe1dcb5d16da3fb6870e46b4275cff0ceef4266b7f75b28f338a8f0"
+      },
+      "baseline": {
+        "compile_seconds": 0.0027226765,
+        "evaluation_seconds": 0.09317127850000001,
+        "whole_process_seconds": 0.225607451502583
+      },
+      "candidate": {
+        "compile_seconds": 0.0028798104999999997,
+        "evaluation_seconds": 0.0331893685,
+        "whole_process_seconds": 0.17192501699901186
+      },
+      "fold_ratio_baseline_over_candidate": 2.8072627684976896
+    },
+    {
+      "fixture": "scoped-1000",
+      "output_equal": true,
+      "identity": {
+        "effects": 64000,
+        "observed": "64000",
+        "postings": 64,
+        "run_blake3": "7a77aca8e5155de5e0d4a5ef56d3e7efd0f851e941c5f999e7ea675da2f44ff6"
+      },
+      "baseline": {
+        "compile_seconds": 0.0035811355,
+        "evaluation_seconds": 0.038090578,
+        "whole_process_seconds": 0.17764128198905382
+      },
+      "candidate": {
+        "compile_seconds": 0.003382332,
+        "evaluation_seconds": 0.0375971745,
+        "whole_process_seconds": 0.17496853950433433
+      },
+      "fold_ratio_baseline_over_candidate": 1.013123419686764
+    },
+    {
+      "fixture": "global-4000",
+      "output_equal": true,
+      "identity": {
+        "effects": 256000,
+        "observed": "256000",
+        "postings": 64,
+        "run_blake3": "f7b4c05f5568d0e034026e398e89eff1eba1d0ba61717db042a9bf263637f02c"
+      },
+      "baseline": {
+        "compile_seconds": 0.009200746499999999,
+        "evaluation_seconds": 1.126283848,
+        "whole_process_seconds": 1.634160562985926
+      },
+      "candidate": {
+        "compile_seconds": 0.009095949999999998,
+        "evaluation_seconds": 0.1355742405,
+        "whole_process_seconds": 0.6689705059980042
+      },
+      "fold_ratio_baseline_over_candidate": 8.307506233088578
+    },
+    {
+      "fixture": "scoped-4000",
+      "output_equal": true,
+      "identity": {
+        "effects": 256000,
+        "observed": "256000",
+        "postings": 64,
+        "run_blake3": "d9d6048a16d71faca4c29930575af4b987ab4c89ff53fc5bde552ccf4d2adc17"
+      },
+      "baseline": {
+        "compile_seconds": 0.010970041,
+        "evaluation_seconds": 0.15332989149999998,
+        "whole_process_seconds": 0.6715846990118735
+      },
+      "candidate": {
+        "compile_seconds": 0.0109258265,
+        "evaluation_seconds": 0.14652515249999998,
+        "whole_process_seconds": 0.6637520600052085
+      },
+      "fold_ratio_baseline_over_candidate": 1.0464407569888043
+    },
+    {
+      "fixture": "global-8000",
+      "output_equal": true,
+      "identity": {
+        "effects": 512000,
+        "observed": "512000",
+        "postings": 64,
+        "run_blake3": "33500b48c94d960801566a5ec31f98ed62f40b4f084ef219cdc56d59461e2a36"
+      },
+      "baseline": {
+        "compile_seconds": 0.0178386275,
+        "evaluation_seconds": 5.6479075005,
+        "whole_process_seconds": 6.681479556515114
+      },
+      "candidate": {
+        "compile_seconds": 0.017784218999999997,
+        "evaluation_seconds": 0.2685433425,
+        "whole_process_seconds": 1.3100400484981947
+      },
+      "fold_ratio_baseline_over_candidate": 21.031642221776544
+    },
+    {
+      "fixture": "scoped-8000",
+      "output_equal": true,
+      "identity": {
+        "effects": 512000,
+        "observed": "512000",
+        "postings": 64,
+        "run_blake3": "89e019e91ffe2daa89b2d217e16202182c872a7587a7e7a2265b4d15126276eb"
+      },
+      "baseline": {
+        "compile_seconds": 0.0231723495,
+        "evaluation_seconds": 0.3140353255,
+        "whole_process_seconds": 1.3426710144995013
+      },
+      "candidate": {
+        "compile_seconds": 0.0241294915,
+        "evaluation_seconds": 0.31574858,
+        "whole_process_seconds": 1.365107273508329
+      },
+      "fold_ratio_baseline_over_candidate": 0.9945739914333107
+    }
+  ]
+}

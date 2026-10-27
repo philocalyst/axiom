@@ -1,0 +1,38 @@
+{
+  "source_commit": "afb4d6283269107cdfbfa50b850a307d38de6989",
+  "cases": 128,
+  "tables": 2176,
+  "normalization": false,
+  "records": [
+    {
+      "label": "probe",
+      "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+      "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+      "executable_sha256": "19455f3e1bc3e9d727025c781979b029bbdf6c92563f2ecab157cefd0f49425a",
+      "executable_bytes": 26343048,
+      "output_sha256": "629390dc149091a4b2f030d23bede4c0d6750240a68c259f909b91e870b521d5",
+      "output_bytes": 3339398,
+      "complete_output_equal": true
+    },
+    {
+      "label": "allocation",
+      "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+      "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+      "executable_sha256": "1a27a1253c47c40b2408a1cbeada1e8a47756b50cf4d450f9d5f58a03ca47a57",
+      "executable_bytes": 23040904,
+      "output_sha256": "1262b48119c7f30f0e1ac7e4e42c24394c89abb8a911dea81366e10eb84d719d",
+      "output_bytes": 1261,
+      "complete_output_equal": true
+    },
+    {
+      "label": "layouts",
+      "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+      "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+      "executable_sha256": "1925fd274f432c23397c608183b220fbbc8e2e0f6ab8b95b9257ca1fed3022f9",
+      "executable_bytes": 4540176,
+      "output_sha256": "42d1e45763447373c88dd380440191f9a0e10cc86ffd16c6b1da2ed6c930244e",
+      "output_bytes": 180,
+      "complete_output_equal": true
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+  5456e2:	0f 84 ea fe ff ff    	je     5455d2 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x302>
+  5456e8:	41 8b 5d 08          	mov    0x8(%r13),%ebx
+  5456ec:	4d 8b 66 30          	mov    0x30(%r14),%r12
+  5456f0:	41 83 3c 24 01       	cmpl   $0x1,(%r12)
+  5456f5:	75 12                	jne    545709 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x439>
+  5456f7:	4d 39 7c 24 08       	cmp    %r15,0x8(%r12)
+  5456fc:	75 0b                	jne    545709 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x439>
+  5456fe:	41 39 5c 24 10       	cmp    %ebx,0x10(%r12)
+  545703:	0f 84 c9 fe ff ff    	je     5455d2 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x302>
+  545709:	49 8b 4e 38          	mov    0x38(%r14),%rcx
+  54570d:	49 8b 46 40          	mov    0x40(%r14),%rax
+  545711:	48 8b 38             	mov    (%rax),%rdi
+  545714:	49 8b 46 48          	mov    0x48(%r14),%rax
+  545718:	48 8b 00             	mov    (%rax),%rax
+  54571b:	48 8b 51 10          	mov    0x10(%rcx),%rdx
+  54571f:	48 89 c6             	mov    %rax,%rsi
+  545722:	48 29 fe             	sub    %rdi,%rsi
+  545725:	72 4b                	jb     545772 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x4a2>
+  545727:	48 39 d0             	cmp    %rdx,%rax
+  54572a:	77 46                	ja     545772 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x4a2>
+  54572c:	48 69 ff c8 00 00 00 	imul   $0xc8,%rdi,%rdi
+  545733:	48 03 79 08          	add    0x8(%rcx),%rdi
+  545737:	4c 89 7c 24 20       	mov    %r15,0x20(%rsp)
+  54573c:	89 5c 24 28          	mov    %ebx,0x28(%rsp)
+  545740:	c6 44 24 2c 02       	movb   $0x2,0x2c(%rsp)
+  545745:	48 8d 54 24 20       	lea    0x20(%rsp),%rdx
+  54574a:	e8 21 46 e4 ff       	call   389d70 <<[axiom_kernel::ledger::laws::RuleTask]>::binary_search_by_key::<core::cmp::Reverse<(usize, axiom_kernel::model::Sym, core::option::Option<axiom_kernel::recognition::CountedAt>)>, axiom_kernel::ledger::laws::task_order>>
+  54574f:	48 85 c0             	test   %rax,%rax
+  545752:	0f 84 7a fe ff ff    	je     5455d2 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x302>
+  545758:	49 c7 04 24 01 00 00 	movq   $0x1,(%r12)
+  54575f:	00 
+  545760:	4d 89 7c 24 08       	mov    %r15,0x8(%r12)
+  545765:	41 89 5c 24 10       	mov    %ebx,0x10(%r12)
+  54576a:	4d 89 ea             	mov    %r13,%r10
+  54576d:	e9 fe fd ff ff       	jmp    545570 <<axiom_kernel::ledger::Fold>::queue_trigger::{closure#1}+0x2a0>
+  5e7df2:	48 8b 53 10          	mov    0x10(%rbx),%rdx
+  5e7df6:	66 41 bc 02 00       	mov    $0x2,%r12w
+  5e7dfb:	48 85 d2             	test   %rdx,%rdx
+  5e7dfe:	0f 84 ef fe ff ff    	je     5e7cf3 <<axiom_kernel::ledger::Fold>::queue_binding+0x1e3>
+  5e7e04:	48 8b 43 08          	mov    0x8(%rbx),%rax
+  5e7e08:	48 69 d2 c8 00 00 00 	imul   $0xc8,%rdx,%rdx
+  5e7e0f:	48 8b 71 40          	mov    0x40(%rcx),%rsi
+  5e7e13:	45 31 c0             	xor    %r8d,%r8d
+  5e7e16:	eb 18                	jmp    5e7e30 <<axiom_kernel::ledger::Fold>::queue_binding+0x320>
+  5e7e18:	0f 1f 84 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+  5e7e1f:	00 
+  5e7e20:	49 81 c0 c8 00 00 00 	add    $0xc8,%r8
+  5e7e27:	4c 39 c2             	cmp    %r8,%rdx
+  5e7e2a:	0f 84 c3 fe ff ff    	je     5e7cf3 <<axiom_kernel::ledger::Fold>::queue_binding+0x1e3>
+  5e7e30:	42 83 3c 00 01       	cmpl   $0x1,(%rax,%r8,1)
+  5e7e35:	77 e9                	ja     5e7e20 <<axiom_kernel::ledger::Fold>::queue_binding+0x310>
+  5e7e37:	4a 39 bc 00 a0 00 00 	cmp    %rdi,0xa0(%rax,%r8,1)
+  5e7e3e:	00 
+  5e7e3f:	75 df                	jne    5e7e20 <<axiom_kernel::ledger::Fold>::queue_binding+0x310>
+  5e7e41:	42 39 ac 00 a8 00 00 	cmp    %ebp,0xa8(%rax,%r8,1)
+  5e7e48:	00 
+  5e7e49:	75 d5                	jne    5e7e20 <<axiom_kernel::ledger::Fold>::queue_binding+0x310>
+  5e7e4b:	4a 39 74 00 40       	cmp    %rsi,0x40(%rax,%r8,1)
+  5e7e50:	75 ce                	jne    5e7e20 <<axiom_kernel::ledger::Fold>::queue_binding+0x310>
+  5e8685:	ff 15 05 cd 51 00    	call   *0x51cd05(%rip)        # b05390 <_DYNAMIC+0x2350>
+  5e868b:	49 69 fe c8 00 00 00 	imul   $0xc8,%r14,%rdi
+  5e8692:	48 03 7b 08          	add    0x8(%rbx),%rdi
+  5e8696:	48 8d 74 24 70       	lea    0x70(%rsp),%rsi
+  5e869b:	ba c8 00 00 00       	mov    $0xc8,%edx
+  5e86a0:	ff 15 d2 ab 51 00    	call   *0x51abd2(%rip)        # b03278 <memcpy@GLIBC_2.14>
+  5e86a6:	49 ff c6             	inc    %r14
+  5e86a9:	4c 89 73 10          	mov    %r14,0x10(%rbx)
+  5e86ad:	48 81 c4 38 01 00 00 	add    $0x138,%rsp
+  5e86b4:	5b                   	pop    %rbx
+  5e86b5:	41 5c                	pop    %r12
+  5e86b7:	41 5d                	pop    %r13
+  5e86b9:	41 5e                	pop    %r14
+  5e93ae:	48 83 fe 02          	cmp    $0x2,%rsi
+  5e93b2:	0f 83 16 04 00 00    	jae    5e97ce <<axiom_kernel::ledger::Fold>::queue_trigger+0xf0e>
+  5e93b8:	48 8b 44 24 20       	mov    0x20(%rsp),%rax
+  5e93bd:	48 8b 58 10          	mov    0x10(%rax),%rbx
+  5e93c1:	4c 8b b4 24 a0 00 00 	mov    0xa0(%rsp),%r14
+  5e93c8:	00 
+  5e93c9:	49 8d 46 01          	lea    0x1(%r14),%rax
+  5e93cd:	48 39 c3             	cmp    %rax,%rbx
+  5e93d0:	0f 86 9a f7 ff ff    	jbe    5e8b70 <<axiom_kernel::ledger::Fold>::queue_trigger+0x2b0>
+  5e93d6:	49 39 de             	cmp    %rbx,%r14
+  5e93d9:	48 8b 54 24 28       	mov    0x28(%rsp),%rdx
+  5e93de:	0f 87 61 04 00 00    	ja     5e9845 <<axiom_kernel::ledger::Fold>::queue_trigger+0xf85>
+  5e93e4:	48 8b 44 24 20       	mov    0x20(%rsp),%rax
+  5e93e9:	48 c7 40 10 00 00 00 	movq   $0x0,0x10(%rax)
+  5e93f0:	00 
+  5e93f1:	0f 83 b9 03 00 00    	jae    5e97b0 <<axiom_kernel::ledger::Fold>::queue_trigger+0xef0>
+  5e93f7:	41 b4 ff             	mov    $0xff,%r12b
+  5e93fa:	48 c7 84 24 88 00 00 	movq   $0x0,0x88(%rsp)
+  5e9401:	00 00 00 00 00 
+  5e9406:	45 31 ff             	xor    %r15d,%r15d
+  5e9409:	44 0f b6 44 24 0b    	movzbl 0xb(%rsp),%r8d
+  5e940f:	8b 4c 24 0c          	mov    0xc(%rsp),%ecx
+  5e9413:	8b 74 24 10          	mov    0x10(%rsp),%esi
+  5e9417:	4c 89 7c 24 58       	mov    %r15,0x58(%rsp)
+  5e941c:	4d 85 ff             	test   %r15,%r15
+  5e941f:	0f 84 4b 01 00 00    	je     5e9570 <<axiom_kernel::ledger::Fold>::queue_trigger+0xcb0>
+  5e9425:	48 89 5c 24 50       	mov    %rbx,0x50(%rsp)
+  5e942a:	49 69 ee c8 00 00 00 	imul   $0xc8,%r14,%rbp
+  5e9431:	44 8b 6c 24 14       	mov    0x14(%rsp),%r13d
+  5e9436:	48 8b 5c 24 40       	mov    0x40(%rsp),%rbx
+  5e943b:	eb 4c                	jmp    5e9489 <<axiom_kernel::ledger::Fold>::queue_trigger+0xbc9>
+  5e943d:	0f 1f 00             	nopl   (%rax)
+  5e9440:	44 89 e1             	mov    %r12d,%ecx
+  5e9443:	80 f1 02             	xor    $0x2,%cl
+  5e9446:	34 02                	xor    $0x2,%al
+  5e9448:	08 c8                	or     %cl,%al
+  5e944a:	0f 84 4b 02 00 00    	je     5e969b <<axiom_kernel::ledger::Fold>::queue_trigger+0xddb>
+  5e9450:	48 03 bc 24 88 00 00 	add    0x88(%rsp),%rdi
+  5e9457:	00 
+  5e9458:	48 01 ef             	add    %rbp,%rdi
+  5e945b:	ba c8 00 00 00       	mov    $0xc8,%edx
+  5e9460:	ff 15 12 9e 51 00    	call   *0x519e12(%rip)        # b03278 <memcpy@GLIBC_2.14>
+  5e9466:	49 ff c6             	inc    %r14
+  5e9469:	48 81 c5 c8 00 00 00 	add    $0xc8,%rbp
+  5e9470:	4c 39 74 24 50       	cmp    %r14,0x50(%rsp)
+  5e9475:	44 0f b6 44 24 0b    	movzbl 0xb(%rsp),%r8d
+  5e947b:	8b 4c 24 0c          	mov    0xc(%rsp),%ecx
+  5e947f:	8b 74 24 10          	mov    0x10(%rsp),%esi
+  5e9483:	0f 84 b1 02 00 00    	je     5e973a <<axiom_kernel::ledger::Fold>::queue_trigger+0xe7a>
+  5e9489:	48 89 5c 24 40       	mov    %rbx,0x40(%rsp)
+  5e948e:	44 89 6c 24 14       	mov    %r13d,0x14(%rsp)
+  5e9493:	89 ca                	mov    %ecx,%edx
+  5e9495:	89 f1                	mov    %esi,%ecx
+  5e9497:	48 8b 74 24 20       	mov    0x20(%rsp),%rsi
+  5e949c:	48 8b 7e 08          	mov    0x8(%rsi),%rdi
+  5e94a0:	4c 8b 3c 2f          	mov    (%rdi,%rbp,1),%r15
+  5e94a4:	49 83 ff 02          	cmp    $0x2,%r15
+  5e94a8:	0f 83 5d 03 00 00    	jae    5e980b <<axiom_kernel::ledger::Fold>::queue_trigger+0xf4b>
+  5e94ae:	44 89 e0             	mov    %r12d,%eax
+  5e94b1:	41 b4 02             	mov    $0x2,%r12b
+  5e94b4:	66 83 7c 2f 34 03    	cmpw   $0x3,0x34(%rdi,%rbp,1)
+  5e94ba:	75 20                	jne    5e94dc <<axiom_kernel::ledger::Fold>::queue_trigger+0xc1c>
+  5e94bc:	44 0f b6 64 2f 28    	movzbl 0x28(%rdi,%rbp,1),%r12d
+  5e94c2:	0f b6 74 2f 29       	movzbl 0x29(%rdi,%rbp,1),%esi
+  5e94c7:	40 88 74 24 0b       	mov    %sil,0xb(%rsp)
+  5e94cc:	8b 74 2f 2c          	mov    0x2c(%rdi,%rbp,1),%esi
+  5e97c9:	e9 a7 f3 ff ff       	jmp    5e8b75 <<axiom_kernel::ledger::Fold>::queue_trigger+0x2b5>
+  5e97ce:	48 69 ff c8 00 00 00 	imul   $0xc8,%rdi,%rdi
+  5e97d5:	48 8b 44 24 20       	mov    0x20(%rsp),%rax
+  5e97da:	48 03 78 08          	add    0x8(%rax),%rdi

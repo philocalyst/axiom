@@ -32,5 +32,22 @@ project laws over 64 receipts, and 5.10× for that complete driver process.
 All 84 large-workload runs retained identical complete result hashes. Scoped
 controls and smaller ordinary workloads are recorded separately, including
 small regressions and noise. These driver results are not shipping CLI
-measurements or a universal speed claim. Actual application measurements and
-release evidence belong in the current verification checkpoint.
+measurements or a universal speed claim.
+
+The actual shipping CLI was then rebuilt through Cargo and compared with the
+previous immutable CLI on the same six fixtures, pinned to one CPU with one
+Rayon thread. One warmup and six alternating pairs per fixture produce 84
+processes; complete Tax JSON bytes, including source revision, match exactly.
+The independently checked tallies are 64 times the number of laws.
+
+| Project laws ×64 receipts | Previous CLI, s | Current CLI, s | Speedup |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 0.1043 | 0.04136 | 2.52× |
+| 4,000 | 1.1609 | 0.15806 | 7.34× |
+| 8,000 | 5.4421 | 0.30752 | 17.70× |
+
+These whole-process medians include parsing, compilation, evaluation and Tax
+serialization. Scoped-law control ratios are 1.001×, 1.043× and 1.050× at the
+same sizes. This synthetic workload isolates a real scaling failure, rather
+than establishing a speedup for arbitrary books. Raw commands, hashes and
+observations are in the [release evidence](../evidence/borrowed-routing/cli-benchmark-raw.json).

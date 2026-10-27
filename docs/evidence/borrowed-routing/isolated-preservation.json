@@ -1,0 +1,181 @@
+{
+  "cases": 128,
+  "tables": 2176,
+  "differences": [],
+  "rawSourceOriginChanges": [],
+  "allocations": [
+    {
+      "kind": "literal-control",
+      "before": [
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        },
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        },
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        }
+      ],
+      "after": [
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        },
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        },
+        {
+          "allocations": 137,
+          "bytesAllocated": 809189,
+          "bytesReallocated": 97852,
+          "reallocations": 52
+        }
+      ]
+    },
+    {
+      "kind": "unescaped",
+      "before": [
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        },
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        },
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        }
+      ],
+      "after": [
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        },
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        },
+        {
+          "allocations": 5321,
+          "bytesAllocated": 2353593,
+          "bytesReallocated": 666300,
+          "reallocations": 1084
+        }
+      ]
+    },
+    {
+      "kind": "escaped-mix",
+      "before": [
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        },
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        },
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        }
+      ],
+      "after": [
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        },
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        },
+        {
+          "allocations": 7321,
+          "bytesAllocated": 2395483,
+          "bytesReallocated": 677300,
+          "reallocations": 2084
+        }
+      ]
+    },
+    {
+      "kind": "escaped",
+      "before": [
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        },
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        },
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        }
+      ],
+      "after": [
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        },
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        },
+        {
+          "allocations": 9321,
+          "bytesAllocated": 2437373,
+          "bytesReallocated": 688300,
+          "reallocations": 3084
+        }
+      ]
+    }
+  ],
+  "decoderEqual": true
+}

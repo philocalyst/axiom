@@ -1,0 +1,144 @@
+{
+  "source_commit": "afb4d6283269107cdfbfa50b850a307d38de6989",
+  "root": "/tmp/axiom-routing-release-artifacts",
+  "artifacts": [
+    {
+      "path": "native/axiom",
+      "bytes": 13391224,
+      "sha256": "a027ba05c4e29cbc790a8658e6f724004a16181e163602110039f0bc650dadca",
+      "mode": "0o700"
+    },
+    {
+      "path": "native/preview",
+      "bytes": 5682224,
+      "sha256": "0d53879e7bb275587b725a57340b2f0dbd8207b169f489cbbaf80afae6c2c0ca",
+      "mode": "0o700"
+    },
+    {
+      "path": "raw/serial.wasm",
+      "bytes": 6010814,
+      "sha256": "f9babe6ea64ba7e80d02bd9135bc232374a6b657184e7a19bffd04b462225618",
+      "mode": "0o700"
+    },
+    {
+      "path": "raw/threaded.wasm",
+      "bytes": 6660887,
+      "sha256": "34133bbf36b6776941a1cff00d7fc11d70a37102e280a68d2f3ca4b36e9df34d",
+      "mode": "0o700"
+    },
+    {
+      "path": "serial/axiom_web.d.ts",
+      "bytes": 5917,
+      "sha256": "da852081e56acae83af23dcbb31fb475bfe7417b8cf6d8e5deb9f4fac5f5c3b6",
+      "mode": "0o600"
+    },
+    {
+      "path": "serial/axiom_web.js",
+      "bytes": 25563,
+      "sha256": "e6bf00fb8aa035a417664d5f5bc9690c17b65120173164b3a47e63b8becae62f",
+      "mode": "0o600"
+    },
+    {
+      "path": "serial/axiom_web_bg.wasm",
+      "bytes": 5993760,
+      "sha256": "44c4442fc4beaf1ed50dfa95cb7856c1f9bd4dcbabc89b4276bf7e66ea63af05",
+      "mode": "0o600"
+    },
+    {
+      "path": "serial/axiom_web_bg.wasm.d.ts",
+      "bytes": 3000,
+      "sha256": "dda1ff4ec675dac72fd2d40b362b6c2075ae1d8cdf4909c8eef9e9018a05e762",
+      "mode": "0o600"
+    },
+    {
+      "path": "threaded/axiom_web.d.ts",
+      "bytes": 7243,
+      "sha256": "66d80913a94680fcf45cde42d2820cbbac78ba98570a68c7d87defb48b21fa90",
+      "mode": "0o600"
+    },
+    {
+      "path": "threaded/axiom_web.js",
+      "bytes": 30159,
+      "sha256": "0b73e8fbc115e68c4732169cd90a45f38861c815e4912041bbb38a5ef068bd65",
+      "mode": "0o600"
+    },
+    {
+      "path": "threaded/axiom_web_bg.wasm",
+      "bytes": 6165771,
+      "sha256": "4eea3a270979a632d6e8a3001b53a883d83402a3daebd002b37c4fcab6762a12",
+      "mode": "0o600"
+    },
+    {
+      "path": "threaded/axiom_web_bg.wasm.d.ts",
+      "bytes": 3597,
+      "sha256": "f42769ba7fad8ef6c60d06e49efc626349e2df706d292da83571e502de322fb3",
+      "mode": "0o600"
+    },
+    {
+      "path": "threaded/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "bytes": 2947,
+      "sha256": "9801503f464f848c6c7405462fca9a5c721556904c5fee5ee0afcb0887ea1b7f",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/assets/axiom_web_bg-Z5aHk48M.wasm",
+      "bytes": 5993760,
+      "sha256": "44c4442fc4beaf1ed50dfa95cb7856c1f9bd4dcbabc89b4276bf7e66ea63af05",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/assets/index-CaQw2MqS.js",
+      "bytes": 336517,
+      "sha256": "6e4904b46ed569ad822466de550d959fd413f533c8b7e9d94e0aa88fd7bfbacb",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/assets/index-D-qSvRs7.css",
+      "bytes": 6619,
+      "sha256": "aabc375ba91277a40032ec5687d206988c93b4ae1401bb662198dfd5fd4834fe",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/assets/worker-kHLKPKjQ.js",
+      "bytes": 9922,
+      "sha256": "2a802a0e19bd5df426597434983cddaadd4e9eacc675be777977cdb22afb006b",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/index.html",
+      "bytes": 8430,
+      "sha256": "9436575e5e27e909fe0ab5d61b1ed61f72b469b9ffef94ba3d42b043042d2c59",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/pkg-threads/axiom_web.d.ts",
+      "bytes": 7243,
+      "sha256": "66d80913a94680fcf45cde42d2820cbbac78ba98570a68c7d87defb48b21fa90",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/pkg-threads/axiom_web.js",
+      "bytes": 30159,
+      "sha256": "0b73e8fbc115e68c4732169cd90a45f38861c815e4912041bbb38a5ef068bd65",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/pkg-threads/axiom_web_bg.wasm",
+      "bytes": 6165771,
+      "sha256": "4eea3a270979a632d6e8a3001b53a883d83402a3daebd002b37c4fcab6762a12",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/pkg-threads/axiom_web_bg.wasm.d.ts",
+      "bytes": 3597,
+      "sha256": "f42769ba7fad8ef6c60d06e49efc626349e2df706d292da83571e502de322fb3",
+      "mode": "0o600"
+    },
+    {
+      "path": "dist/pkg-threads/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js",
+      "bytes": 2947,
+      "sha256": "9801503f464f848c6c7405462fca9a5c721556904c5fee5ee0afcb0887ea1b7f",
+      "mode": "0o600"
+    }
+  ]
+}

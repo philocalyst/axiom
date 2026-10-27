@@ -1,0 +1,26 @@
+{
+  "version": "v2 length guard",
+  "main_laws": {
+    "physical": 4530,
+    "nonblank": 4499
+  },
+  "candidate_laws": {
+    "physical": 4546,
+    "nonblank": 4515
+  },
+  "existing_file_delta_including_test_module_declaration": {
+    "physical": 16,
+    "nonblank": 16
+  },
+  "test_file": {
+    "physical": 458,
+    "nonblank": 453
+  },
+  "shipping_delta_excludes_two_cfg_module_lines": {
+    "physical": 14,
+    "nonblank": 14
+  },
+  "patch_sha256": "64da14d571b52acf2710017f66015e1df8f95819b801e3e53e698c3cfebf2351",
+  "candidate_laws_sha256": "bd4ad276595afb874276c06e320ebe3b08b55142a3d8f4f26bdec7c4b61a2934",
+  "candidate_queue_tests_sha256": "13af8bfbbd30350b87ad76df14342066ae25f1b065973e80199ed4cf1d2f942d"
+}

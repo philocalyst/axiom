@@ -1,0 +1,51 @@
+{
+  "selected_version": "V2 length guard, independent legacy test sorter",
+  "patch_sha256": "64da14d571b52acf2710017f66015e1df8f95819b801e3e53e698c3cfebf2351",
+  "production_delta": {
+    "physical": 14,
+    "nonblank": 14
+  },
+  "test_file": {
+    "physical": 458,
+    "nonblank": 453
+  },
+  "test_module_declaration_lines": 2,
+  "parallel_kernel_tests": 209,
+  "serial_kernel_tests": 209,
+  "independent_legacy_sorter": "exact copy of pinned old sort_tasks; all three legacy calls use it",
+  "full_run_cases_exact": 128,
+  "full_tables_exact": 2176,
+  "allocation_comparison": "exact equality for plain/scoped/global evaluation, three samples each",
+  "layout_comparison": "exact equality for all measured public types",
+  "format_check": {
+    "command": [
+      "/workspace/toolchains/rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--check",
+      "--edition",
+      "2024",
+      "/tmp/axiom-queue-candidate/crates/kernel/src/ledger/laws.rs"
+    ],
+    "exit": 0
+  },
+  "strict_clippy_production": {
+    "exit": 0
+  },
+  "strict_clippy_tests": {
+    "exit": 0
+  },
+  "selected_optimized_large_processes": 84,
+  "selected_batched_small_processes": 72,
+  "v1_optimized_large_processes": 168,
+  "v1_batched_small_processes": 144,
+  "v2_global8000_fold_speedup": 21.031642221776544,
+  "v2_global8000_whole_driver_speedup": 5.100210153250381,
+  "candidate_optimized_library": {
+    "path": "/tmp/axiom-queue-build/libaxiom_kernel_release_v2.rlib",
+    "bytes": 42559122,
+    "sha256": "e440f53495fba9cd5f077e3d448802d9d99967a937cf07ba6e87f344d1311add"
+  },
+  "baselines_rehashed_unchanged": true,
+  "root_full_matrix": "not rerun here; root will apply reviewed patch then run complete native/serial/WASM/browser gates once",
+  "head_at_seal": "c8ecce763e527b45f2b5cfc2dee09e34b50b0d2a",
+  "git_status_at_seal": ""
+}

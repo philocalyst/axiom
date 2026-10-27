@@ -1,0 +1,180 @@
+{
+  "baseline": [
+    {
+      "kind": "plain",
+      "samples": [
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        }
+      ]
+    },
+    {
+      "kind": "scoped",
+      "samples": [
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        }
+      ]
+    },
+    {
+      "kind": "global",
+      "samples": [
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        }
+      ]
+    }
+  ],
+  "candidate": [
+    {
+      "kind": "plain",
+      "samples": [
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        {
+          "allocations": 8,
+          "bytesAllocated": 10248,
+          "bytesDeallocated": 4896,
+          "bytesReallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        }
+      ]
+    },
+    {
+      "kind": "scoped",
+      "samples": [
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        }
+      ]
+    },
+    {
+      "kind": "global",
+      "samples": [
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        },
+        {
+          "allocations": 12,
+          "bytesAllocated": 2399064,
+          "bytesDeallocated": 361728,
+          "bytesReallocated": 2385904,
+          "deallocations": 4,
+          "reallocations": 25
+        }
+      ]
+    }
+  ]
+}

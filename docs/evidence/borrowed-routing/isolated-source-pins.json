@@ -1,0 +1,16 @@
+{
+  "root_head": "c8ecce763e527b45f2b5cfc2dee09e34b50b0d2a",
+  "git_status": "",
+  "candidate_source": {
+    "ledger/laws.rs": {
+      "bytes": 176430,
+      "sha256": "bd4ad276595afb874276c06e320ebe3b08b55142a3d8f4f26bdec7c4b61a2934"
+    },
+    "ledger/laws/queue_tests.rs": {
+      "bytes": 17864,
+      "sha256": "13af8bfbbd30350b87ad76df14342066ae25f1b065973e80199ed4cf1d2f942d"
+    }
+  },
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1\n",
+  "candidate_version": "v2 length guard"
+}

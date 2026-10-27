@@ -1,0 +1,88 @@
+{
+  "candidate": {
+    "source_commit": "afb4d62",
+    "changed_source": {
+      "path": "/workspace/axiom/crates/kernel/src/ledger/laws.rs",
+      "bytes": 176430,
+      "sha256": "bd4ad276595afb874276c06e320ebe3b08b55142a3d8f4f26bdec7c4b61a2934"
+    },
+    "elf": "/tmp/axiom-routing-release-artifacts/native/axiom",
+    "bytes": 13391224,
+    "sha256": "a027ba05c4e29cbc790a8658e6f724004a16181e163602110039f0bc650dadca",
+    "parent_source_commit": "c8ecce763e527b45f2b5cfc2dee09e34b50b0d2a"
+  },
+  "baseline": {
+    "source_commit": "dd263fc79ecfead72bd7bb3765fd71c409984c0a (plus browser-only ba0; no Rust source change)",
+    "elf": "/tmp/axiom-goal-axis-release-artifacts/native/axiom",
+    "bytes": 13388360,
+    "sha256": "af85340315982e80b634cc0ca30f56e817f6ef667db63ccb73d431c805e1f743"
+  },
+  "toolchain": "rustc 1.99.1; ordinary release; ThinLTO; codegen-units=1; opt-level=3; unwind",
+  "symbols": {
+    "Fold::queue_trigger": {
+      "candidate": {
+        "address": "0x5e88c0",
+        "bytes": 4109
+      },
+      "baseline": {
+        "address": "0x5e8050",
+        "bytes": 3634
+      }
+    },
+    "Fold<&Cancellation>::queue_trigger": {
+      "candidate": {
+        "address": "0x5d60d0",
+        "bytes": 4109
+      },
+      "baseline": {
+        "address": "0x5d59e0",
+        "bytes": 3634
+      }
+    },
+    "Fold::queue_trigger::closure_1": {
+      "candidate": {
+        "address": "0x5452d0",
+        "bytes": 1218
+      },
+      "baseline": {
+        "address": "0x544d40",
+        "bytes": 792
+      }
+    },
+    "Fold::queue_binding": {
+      "candidate": {
+        "address": "0x5e83d0",
+        "bytes": 1263
+      },
+      "baseline": {
+        "address": "0x5e7b10",
+        "bytes": 1341
+      }
+    },
+    "RuleTask::binary_search_by_key(task_order)": {
+      "candidate": {
+        "address": "0x389d70",
+        "bytes": 924
+      },
+      "baseline": null
+    },
+    "RawVec<RuleTask>::grow_one": {
+      "candidate": {
+        "address": "0x5bd100",
+        "bytes": 100
+      },
+      "baseline": null
+    }
+  },
+  "scope": "Read-only disassembly and symbol review; no builds, benchmarks, cache changes, or source edits.",
+  "verified_baseline_laws_source": {
+    "path": "crates/kernel/src/ledger/laws.rs",
+    "sha256": "1d223038e8f396aca707072bb407967b3462bd1d791714ff3f078d2db8e9b6e2",
+    "same_at_commits": [
+      "c8ecce763e527b45f2b5cfc2dee09e34b50b0d2a",
+      "dd263fc79ecfead72bd7bb3765fd71c409984c0a",
+      "8bed2b34c4f433d10cd82ff8b4a6f63e272df252"
+    ],
+    "last_changed_commit": "8bed2b34c4f433d10cd82ff8b4a6f63e272df252"
+  }
+}

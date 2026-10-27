@@ -1,0 +1,133 @@
+{
+  "source_commit": "afb4d6283269107cdfbfa50b850a307d38de6989",
+  "native": {
+    "commands": 147,
+    "tests": 1337,
+    "doctests": 9
+  },
+  "serial": {
+    "commands": 134,
+    "tests": 1186,
+    "doctests": 9
+  },
+  "strict_workspace_all_target_all_feature_clippy": "passed",
+  "rust_formatting": "passed",
+  "browser_formatting": "unchanged browser source from preceding formatted checkpoint",
+  "evidence_recovery_tests": 4,
+  "node_tests": 42,
+  "complete_native_wasm_query_tables": 940,
+  "query_order_workflows": 45,
+  "thread_replay": {
+    "workers": [
+      2,
+      4
+    ],
+    "operations": 1346,
+    "returned_values": 1144
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "workers": {
+    "isolated": 5,
+    "fallback": 1,
+    "idle": 0
+  },
+  "browser": [
+    "development",
+    "production",
+    "production dates/lot values",
+    "production Lens",
+    "development Git",
+    "production Git"
+  ],
+  "wasm_exports": {
+    "serial": 37,
+    "threaded": 48,
+    "names_unchanged": true
+  },
+  "source_admission": {
+    "reference_clean_inputs": 119,
+    "complete_tables_and_input_hashes_unchanged": true,
+    "original_rust_assertions_replayed": false
+  },
+  "isolated_router_preservation": {
+    "full_raw_cases": 128,
+    "complete_tables": 2176,
+    "baseline": "frozen dd263fc",
+    "normalization": false,
+    "allocations": "three pairs of plain/scoped/global counts and bytes equal",
+    "layouts": "all measured public layouts equal"
+  },
+  "root_exact_source_preservation": {
+    "source_commit": "afb4d6283269107cdfbfa50b850a307d38de6989",
+    "cases": 128,
+    "tables": 2176,
+    "normalization": false,
+    "records": [
+      {
+        "label": "probe",
+        "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+        "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+        "executable_sha256": "19455f3e1bc3e9d727025c781979b029bbdf6c92563f2ecab157cefd0f49425a",
+        "executable_bytes": 26343048,
+        "output_sha256": "629390dc149091a4b2f030d23bede4c0d6750240a68c259f909b91e870b521d5",
+        "output_bytes": 3339398,
+        "complete_output_equal": true
+      },
+      {
+        "label": "allocation",
+        "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+        "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+        "executable_sha256": "1a27a1253c47c40b2408a1cbeada1e8a47756b50cf4d450f9d5f58a03ca47a57",
+        "executable_bytes": 23040904,
+        "output_sha256": "1262b48119c7f30f0e1ac7e4e42c24394c89abb8a911dea81366e10eb84d719d",
+        "output_bytes": 1261,
+        "complete_output_equal": true
+      },
+      {
+        "label": "layouts",
+        "library": "/tmp/axiom-main-target/debug/deps/libaxiom_kernel-19706cfad78152f0.rlib",
+        "library_sha256": "0ecf603eeec97de05c654502e1fe0ce01b0d13c3bb8673a254a3d6c667182739",
+        "executable_sha256": "1925fd274f432c23397c608183b220fbbc8e2e0f6ab8b95b9257ca1fed3022f9",
+        "executable_bytes": 4540176,
+        "output_sha256": "42d1e45763447373c88dd380440191f9a0e10cc86ffd16c6b1da2ed6c930244e",
+        "output_bytes": 180,
+        "complete_output_equal": true
+      }
+    ]
+  },
+  "production_delta": {
+    "physical": 14,
+    "nonblank": 14
+  },
+  "actual_cli_benchmark": {
+    "processes": 84,
+    "complete_stdout_bytes_equal": true,
+    "method": "CPU-pinned; Rayon1; one warmup and six alternating pairs per fixture",
+    "global8000_speedup": 17.69672834924064
+  },
+  "source_size": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 56750,
+      "nonblank": 56091
+    },
+    "ratios": {
+      "physical": 0.790775447641608,
+      "nonblank": 0.8530172151590729
+    }
+  },
+  "artifact_files": 23,
+  "artifact_bytes": 56548071,
+  "known_unfinished": [
+    "full reference parity",
+    "half shipping lines",
+    "complete contextual checking",
+    "complete Spend/Keep and sampled investment interactions"
+  ]
+}
