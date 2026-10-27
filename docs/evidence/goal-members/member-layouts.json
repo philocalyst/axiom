@@ -1,0 +1,10 @@
+[
+  {
+    "variant": "baseline",
+    "output": "Day=4 OptionDay=6 Book=1912 Event=272 Part=192 PaymentHeader=60 Attribution=20 Posting=172 Realization=160 ClaimSource=136 Claim=144\n"
+  },
+  {
+    "variant": "candidate",
+    "output": "Day=4 OptionDay=6 Book=1912 Event=272 Part=192 PaymentHeader=60 Attribution=20 Posting=172 Realization=160 ClaimSource=136 Claim=144\nPurposeFrom=8 Purposed=16 Against=20 BankId=16\n"
+  }
+]

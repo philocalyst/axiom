@@ -1,0 +1,32 @@
+{
+  "candidate": {
+    "source_commit": "dd263fc79ecfead72bd7bb3765fd71c409984c0a",
+    "elf": "/tmp/axiom-goal-final-release-artifacts/native/axiom",
+    "bytes": 13388360,
+    "sha256": "af85340315982e80b634cc0ca30f56e817f6ef667db63ccb73d431c805e1f743",
+    "release": "rustc 1.99.1, ordinary release, ThinLTO, codegen-units=1, opt-level=3, debuginfo=0, unwind"
+  },
+  "baseline": {
+    "source_commit": "8f47 (provided baseline shipping artifact)",
+    "elf": "/tmp/axiom-against-final-release-artifacts/native/axiom",
+    "bytes": 13336080,
+    "sha256": "137386e1e12f8e99ade79b17b830ea4f056c941facb603d1ad4184bafed49408",
+    "release": "rustc 1.99.1, ordinary release, ThinLTO, codegen-units=1, opt-level=3, debuginfo=0, unwind"
+  },
+  "source_files": {
+    "crates/kernel/src/forecast/goals.rs": "2a125ad993d552c94d4d3b0337bfd0889d9496fd85a237d62fdf0f87b24a25a6",
+    "crates/kernel/src/forecast.rs": "950c8c60fe9a391df29a0850cf471729c59b7070d6c46c508d18805cab5c4478",
+    "crates/kernel/src/forecast/projection.rs": "2ca514d6e7b5ca1ebf2d5f29de09189d5b550d4a393c42d159fbcc47fb9d1444",
+    "crates/kernel/src/schema.rs": "741aab2917d34ef82ea8f6e47e5c7034d7d00cfe4c2e28e014a751c829e3c548",
+    "crates/kernel/src/ledger/laws.rs": "1d223038e8f396aca707072bb407967b3462bd1d791714ff3f078d2db8e9b6e2"
+  },
+  "candidate_symbols": {
+    "axiom_kernel::forecast::forecast": {"address": "0x7731b0", "bytes": 37399},
+    "<axiom_kernel::forecast::goals::Observations>::finish": {"address": "0x675480", "bytes": 672},
+    "axiom_kernel::schema::named_field": {"address": "0x765730", "bytes": 874},
+    "<axiom_kernel::ledger::laws::Context>::field": {"address": "0x68c650", "bytes": 22483},
+    "<axiom_kernel::ledger::laws::Context<&axiom_syntax::control::Cancellation>>::field": {"address": "0x67fe50", "bytes": 22531},
+    "<axiom_kernel::ledger::program::Observer<axiom_kernel::forecast::Habits, axiom_kernel::forecast::forecast::{closure#8}> as axiom_kernel::ledger::program::Observations>::observe": {"address": "0x7c6260", "bytes": 325}
+  },
+  "scope": "Read-only inspection of the actual pinned native release ELFs; no builds, benchmarks, edits to source, or caches."
+}

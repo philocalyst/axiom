@@ -1,0 +1,216 @@
+{
+  "recorded_at_utc": "2026-10-27T01:42:25.351294+00:00",
+  "initial_commit": "6e3e50d35e3cf07d6c5ab10cdcc439bef70beb68",
+  "final_commit": "8a4f077df05942ab787ddfc53bcc5ea7e75b7695",
+  "working_status": [
+    " M web/test/cross-host.mjs"
+  ],
+  "files": {
+    "crates/kernel/src/rename.rs": {
+      "sha256": "872a67786ae4ee0248bea8a4208711c15ea311f4f27c5c2b1908f155380fc5ff",
+      "bytes": 57480,
+      "physical_lines": 1466,
+      "nonblank_lines": 1462,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/model.rs": {
+      "sha256": "fd0005159157ad658f7b5d1da9fb39d10a5d3f0a157f1749909b4601cd33386f",
+      "bytes": 70085,
+      "physical_lines": 2128,
+      "nonblank_lines": 2119,
+      "same_as_initial_commit": false
+    },
+    "crates/kernel/src/schema.rs": {
+      "sha256": "977e3399954d452708f28b767af1db9ca48508e3ff024e24f635fd2603ef45c2",
+      "bytes": 12645,
+      "physical_lines": 333,
+      "nonblank_lines": 331,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/compile.rs": {
+      "sha256": "308f1aefbd3acc65071781c5f1c1d5bf2e81e617dc2ec03c7eedc411558efce7",
+      "bytes": 219426,
+      "physical_lines": 5643,
+      "nonblank_lines": 5633,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/compile/contracts.rs": {
+      "sha256": "3c24781ddd23155eccbc116715b20aa9bbf92e0802f1e52f73171f7b2e9e2825",
+      "bytes": 11790,
+      "physical_lines": 281,
+      "nonblank_lines": 281,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/model/contracts.rs": {
+      "sha256": "4257e10f250132361d8166bf0019b0a89280902667ca2b17cd0746a25c4e6ad7",
+      "bytes": 21394,
+      "physical_lines": 612,
+      "nonblank_lines": 605,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/provenance.rs": {
+      "sha256": "67287d35096b97ef29012d3c68096ff6576bb8ec44d6328c5f2107e16dee82f0",
+      "bytes": 24499,
+      "physical_lines": 686,
+      "nonblank_lines": 677,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/provenance/bindings.rs": {
+      "sha256": "07d0905f48bbba160079204aa664b739ff50b66c39b9be858a5088be8423c20c",
+      "bytes": 19508,
+      "physical_lines": 528,
+      "nonblank_lines": 519,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/against.rs": {
+      "sha256": "35ce356b02341a6019a202dc0d8f618c6f24b68799aefa9c58dc3347239b869f",
+      "bytes": 15136,
+      "physical_lines": 389,
+      "nonblank_lines": 383,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/flow.rs": {
+      "sha256": "e7a96c4595ede60d75f3d9232385f636490579bbaccab2f746c0fa81567e4c58",
+      "bytes": 31420,
+      "physical_lines": 842,
+      "nonblank_lines": 840,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/inference.rs": {
+      "sha256": "2e116cb73b551d6b86d9f28f3fad91036e780119997dd0ef6a19be54e3776c54",
+      "bytes": 31354,
+      "physical_lines": 819,
+      "nonblank_lines": 817,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/query.rs": {
+      "sha256": "7b2eed9699dd4f0ed97b1291605cf97719f468271b1136a1fc83dacf28eb3409",
+      "bytes": 57562,
+      "physical_lines": 1572,
+      "nonblank_lines": 1565,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/ledger/program.rs": {
+      "sha256": "81b5b0c39b610627423cf6c9b7356cc4284b74e23a3c3b981587d0d6694a6ec5",
+      "bytes": 11314,
+      "physical_lines": 323,
+      "nonblank_lines": 316,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/src/ledger/transition.rs": {
+      "sha256": "42dece628958e88dd23ab95ca896c29ff3e339db3e1dd12095310a1ff14b8775",
+      "bytes": 24414,
+      "physical_lines": 574,
+      "nonblank_lines": 572,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/tests/rename.rs": {
+      "sha256": "5cb4c82abfe9bd7b7700697b218d31bfe93ee4372bc455e0e6e426b0dd382c18",
+      "bytes": 17056,
+      "physical_lines": 418,
+      "nonblank_lines": 415,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/tests/parameter_bindings.rs": {
+      "sha256": "b570dd67c3f36888a6505022f1af662193da5aeb7e7f43f31069471938f3910c",
+      "bytes": 11164,
+      "physical_lines": 277,
+      "nonblank_lines": 276,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/tests/local_bindings.rs": {
+      "sha256": "5b8f7edbde8ebcfd4c279eb99ff8b0dc10236c6784886b4d54c171b84b3546e3",
+      "bytes": 9058,
+      "physical_lines": 233,
+      "nonblank_lines": 232,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/tests/against.rs": {
+      "sha256": "dfbb0b4fb9b43b1aedf9cbcb3826329a2e11516ea6289c1da57c7f72a1f63838",
+      "bytes": 23871,
+      "physical_lines": 611,
+      "nonblank_lines": 600,
+      "same_as_initial_commit": true
+    },
+    "crates/kernel/tests/source_bindings.rs": {
+      "sha256": "8bf5375b996b8ad9dc9a27175b49c900592947e12eb24a28cad1f4da31f4c651",
+      "bytes": 10580,
+      "physical_lines": 306,
+      "nonblank_lines": 298,
+      "same_as_initial_commit": true
+    }
+  },
+  "regions": {
+    "rename-quantity-and-amount-equality": {
+      "path": "crates/kernel/src/rename.rs",
+      "start": 673,
+      "end": 716,
+      "physical_lines": 44,
+      "nonblank_lines": 44,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "rename-validator": {
+      "path": "crates/kernel/src/rename.rs",
+      "start": 717,
+      "end": 1466,
+      "physical_lines": 750,
+      "nonblank_lines": 750,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "authored-source-context-and-physical-places": {
+      "path": "crates/kernel/src/provenance/bindings.rs",
+      "start": 174,
+      "end": 265,
+      "physical_lines": 92,
+      "nonblank_lines": 92,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "source-index-construction-and-visit": {
+      "path": "crates/kernel/src/provenance/bindings.rs",
+      "start": 279,
+      "end": 405,
+      "physical_lines": 127,
+      "nonblank_lines": 127,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "against-compaction": {
+      "path": "crates/kernel/src/against.rs",
+      "start": 207,
+      "end": 282,
+      "physical_lines": 76,
+      "nonblank_lines": 76,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "promise-lowering": {
+      "path": "crates/kernel/src/compile.rs",
+      "start": 2846,
+      "end": 3478,
+      "physical_lines": 633,
+      "nonblank_lines": 633,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "flow-bind-operands": {
+      "path": "crates/kernel/src/flow.rs",
+      "start": 402,
+      "end": 746,
+      "physical_lines": 345,
+      "nonblank_lines": 345,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    },
+    "inference-projection": {
+      "path": "crates/kernel/src/inference.rs",
+      "start": 280,
+      "end": 517,
+      "physical_lines": 238,
+      "nonblank_lines": 238,
+      "note": "Inclusive source-region size, not claimed removable lines."
+    }
+  },
+  "audit_actions": {
+    "builds": 0,
+    "main_edits": 0,
+    "shared_cache_changes": 0,
+    "production_delta": 0,
+    "test_delta": 0
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "goal_core_commit": "f62d993",
+  "explicit_plan_controls_commit": "8a4f077",
+  "member_commit": "8bed2b3",
+  "caller_commit": "dd263fc",
+  "axis_commit": "ba0a39a",
+  "goal_core_patch": "0c1efa68313157fa7a223fd0568518e8a17ff6d3305531fa6dea51d739d88846",
+  "member_patch": "509560cfd34f5ad08ade77dab815630f9aa574f88c096eacd735bbc932fb8a4f",
+  "caller_production_patch": "f17a8eb6b89ca1398da9b9d8f85fc97ba50949b38db5b5d430022a8c0efd1aae",
+  "source_cost": {
+    "goal_core": 502,
+    "caller": 239,
+    "member": 51,
+    "axis": 5,
+    "explicit_plan_controls_shipping": 0
+  },
+  "native_serial_matrix": "complete composed Rust source before browser-only axis correction",
+  "frozen_pre_axis": "/tmp/axiom-goal-final-release-artifacts",
+  "frozen_final": "/tmp/axiom-goal-axis-release-artifacts",
+  "artifact_sharing": "20 identical immutable files hard-linked between frozen sets; no mutable build output is linked"
+}

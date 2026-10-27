@@ -1,0 +1,132 @@
+{
+  "baseline": [
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    },
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    },
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    }
+  ],
+  "candidate": [
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    },
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    },
+    {
+      "compile": {
+        "allocations": 351,
+        "bytesAllocated": 1041607,
+        "bytesDeallocated": 388958,
+        "bytesReallocated": 139932,
+        "deallocations": 241,
+        "reallocations": 119
+      },
+      "effects": 1000,
+      "evaluation": {
+        "allocations": 13,
+        "bytesAllocated": 286352,
+        "bytesDeallocated": 157856,
+        "bytesReallocated": 277264,
+        "deallocations": 5,
+        "reallocations": 13
+      },
+      "references": 2258,
+      "total": "2000"
+    }
+  ]
+}

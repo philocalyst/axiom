@@ -1,0 +1,112 @@
+{
+  "source_commit": "ba0a39a77b385d9d9631017d8f2be135d9bbe5d0",
+  "rust_source_commit": "dd263fc79ecfead72bd7bb3765fd71c409984c0a",
+  "browser_axis_followup": "four browser files changed; Rust source byte-identical",
+  "native": {
+    "commands": 147,
+    "tests": 1335,
+    "doctests": 9
+  },
+  "serial": {
+    "commands": 134,
+    "tests": 1184,
+    "doctests": 9
+  },
+  "strict_workspace_all_target_all_feature_clippy": "passed",
+  "rust_browser_formatting": "passed",
+  "evidence_recovery_tests": 4,
+  "node_tests": 42,
+  "complete_native_wasm_query_tables": 940,
+  "query_order_workflows": 45,
+  "goal_sample_lane_controls": [
+    24,
+    4096
+  ],
+  "thread_replay": {
+    "workers": [
+      2,
+      4
+    ],
+    "operations": 1346,
+    "returned_values": 1144
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "workers": {
+    "isolated": 5,
+    "fallback": 1,
+    "idle": 0
+  },
+  "direct_embedding": "serial/threaded exact full-width seed",
+  "browser_final": [
+    "development",
+    "production",
+    "actual axis pixel coordinates",
+    "atomic cross-file apply/undo",
+    "newer drafts during apply",
+    "source admission vs unmet financial requirements",
+    "goal add/inspect/archive/undo",
+    "cancel preserving drafts"
+  ],
+  "browser_date_lens_git": {
+    "boundary": "dd263fc before browser-only date-axis follow-up",
+    "passed": [
+      "production date/history/valuation",
+      "production Lens",
+      "Git development",
+      "Git production"
+    ]
+  },
+  "wasm_export_counts": {
+    "serial": 37,
+    "threaded": 48,
+    "names_unchanged_from": "8f47bb0"
+  },
+  "source_admission": {
+    "reference_clean_inputs": 119,
+    "passed": 119,
+    "complete_check_tables_unchanged_from": "8f47bb0",
+    "original_rust_assertions_replayed": false
+  },
+  "member_isolated_preservation": {
+    "cases": 128,
+    "complete_tables": 2176,
+    "differences": 0,
+    "raw_source_payments_compared": true,
+    "baseline": "immutable8f47 SHA3e7a808f886029983847bbdee0c09780da6f21db5940c563bb831010878c1ca6"
+  },
+  "member_allocation_measurement": {
+    "paired_samples": 3,
+    "reads": 1000,
+    "all_count_byte_metrics_equal": true,
+    "timing_claim": false
+  },
+  "goal_isolated_preservation": {
+    "complete_forecasts": 14,
+    "only_new_goal_field_removed": true,
+    "financial_differences": 0
+  },
+  "intentional_admission_change": "Proven required singleton numeric member dimensions reject incompatible arithmetic before execution; dynamic/optional receivers defer.",
+  "source_size": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 56736,
+      "nonblank": 56077
+    },
+    "ratios": {
+      "physical": 0.790580366473908,
+      "nonblank": 0.8528043068313158
+    }
+  },
+  "known_unfinished": [
+    "full reference compatibility",
+    "half shipping lines",
+    "complete contextual vocabulary checking",
+    "complete demo Spend/Keep and sampled investment models"
+  ]
+}

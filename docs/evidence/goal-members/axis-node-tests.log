@@ -1,0 +1,22 @@
+✔ real WASM carries typed deadline/off-grid observations and adapter-only unit diagnostics (61.111923ms)
+✔ ordinary generated source previews all drafts, round-trips captions, archives at origin and undoes (35.554691ms)
+✔ full machine-name and suffix collisions are rejected by the same all-source preview (6.661461ms)
+✔ goals author normal source with independent machine identity and exact decimal text (0.772664ms)
+✔ last-checkpoint frequencies do not claim off-grid deadline success or first-passage probability (0.520461ms)
+✔ cards and exact deadline markers follow the same continuous span including weeks (0.741157ms)
+✔ zoom is monotonic and continuously spans weeks (0.622001ms)
+✔ dates round trip across leap and epoch boundaries (0.181328ms)
+✔ clipped history and future deadlines share the selected date axis (0.20308ms)
+✔ money never passes through floating point for display (0.306804ms)
+✔ flat table rows reconstruct the correct cells (0.307776ms)
+✔ import destinations stay inside the source book (0.35807ms)
+✔ statement additions preserve existing content and line endings (0.157213ms)
+✔ calendar duration cells preserve zero and leap-month remainders (0.319763ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 148.385114

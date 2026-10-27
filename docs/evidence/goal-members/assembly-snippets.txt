@@ -1,0 +1,304 @@
+
+/tmp/axiom-goal-final-release-artifacts/native/axiom:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000675480 <<axiom_kernel::forecast::goals::Observations>::finish>:
+  675480:	55                   	push   %rbp
+  675481:	41 57                	push   %r15
+  675483:	41 56                	push   %r14
+  675485:	41 55                	push   %r13
+  675487:	41 54                	push   %r12
+  675489:	53                   	push   %rbx
+  67548a:	48 83 ec 38          	sub    $0x38,%rsp
+  67548e:	48 8b 46 10          	mov    0x10(%rsi),%rax
+  675492:	48 85 c0             	test   %rax,%rax
+  675495:	0f 84 af 00 00 00    	je     67554a <<axiom_kernel::forecast::goals::Observations>::finish+0xca>
+  67549b:	4c 8b 7e 08          	mov    0x8(%rsi),%r15
+  67549f:	4c 69 e0 b0 00 00 00 	imul   $0xb0,%rax,%r12
+  6754a6:	80 c9 1a             	or     $0x1a,%cl
+  6754a9:	41 80 f8 ff          	cmp    $0xff,%r8b
+  6754ad:	41 0f b6 c0          	movzbl %r8b,%eax
+  6754b1:	0f b6 e9             	movzbl %cl,%ebp
+  6754b4:	0f 45 e8             	cmovne %eax,%ebp
+  6754b7:	f6 c2 01             	test   $0x1,%dl
+  6754ba:	74 30                	je     6754ec <<axiom_kernel::forecast::goals::Observations>::finish+0x6c>
+  6754bc:	41 89 d5             	mov    %edx,%r13d
+  6754bf:	41 c1 ed 10          	shr    $0x10,%r13d
+  6754d5:	49 83 ef 80          	sub    $0xffffffffffffff80,%r15
+  6754d9:	31 db                	xor    %ebx,%ebx
+  6754db:	4c 8d 54 24 20       	lea    0x20(%rsp),%r10
+  6754e0:	4c 8b 1d d9 e4 48 00 	mov    0x48e4d9(%rip),%r11        # b039c0 <_DYNAMIC+0x13c0>
+  6754e7:	e9 48 01 00 00       	jmp    675634 <<axiom_kernel::forecast::goals::Observations>::finish+0x1b4>
+  6754ec:	49 8d 8c 24 50 ff ff 	lea    -0xb0(%r12),%rcx
+  6754f3:	ff 
+  6754f4:	48 ba a3 8b 2e ba e8 	movabs $0x2e8ba2e8ba2e8ba3,%rdx
+  6754fb:	a2 8b 2e 
+  6754fe:	48 89 c8             	mov    %rcx,%rax
+  675501:	48 f7 e2             	mul    %rdx
+  675504:	c1 ea 05             	shr    $0x5,%edx
+  675507:	ff c2                	inc    %edx
+  675509:	4c 89 f8             	mov    %r15,%rax
+  67550c:	83 e2 03             	and    $0x3,%edx
+  67550f:	74 30                	je     675541 <<axiom_kernel::forecast::goals::Observations>::finish+0xc1>
+  675511:	48 69 d2 b0 00 00 00 	imul   $0xb0,%rdx,%rdx
+  675518:	4c 89 f8             	mov    %r15,%rax
+  67551b:	eb 12                	jmp    67552f <<axiom_kernel::forecast::goals::Observations>::finish+0xaf>
+  67551d:	0f 1f 00             	nopl   (%rax)
+  675520:	48 05 b0 00 00 00    	add    $0xb0,%rax
+  675526:	48 81 c2 50 ff ff ff 	add    $0xffffffffffffff50,%rdx
+  67552d:	74 12                	je     675541 <<axiom_kernel::forecast::goals::Observations>::finish+0xc1>
+  67552f:	80 b8 a8 00 00 00 18 	cmpb   $0x18,0xa8(%rax)
+  675536:	72 e8                	jb     675520 <<axiom_kernel::forecast::goals::Observations>::finish+0xa0>
+
+/tmp/axiom-goal-final-release-artifacts/native/axiom:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000765730 <axiom_kernel::schema::named_field>:
+  765730:	55                   	push   %rbp
+  765731:	41 57                	push   %r15
+  765733:	41 56                	push   %r14
+  765735:	41 55                	push   %r13
+  765737:	41 54                	push   %r12
+  765739:	53                   	push   %rbx
+  76573a:	50                   	push   %rax
+  76573b:	4c 8b 8f b0 06 00 00 	mov    0x6b0(%rdi),%r9
+  765742:	4c 8b 97 b8 06 00 00 	mov    0x6b8(%rdi),%r10
+  765749:	41 b3 ff             	mov    $0xff,%r11b
+  76574c:	40 b5 01             	mov    $0x1,%bpl
+  76574f:	4d 85 c9             	test   %r9,%r9
+  765752:	0f 84 bf 00 00 00    	je     765817 <axiom_kernel::schema::named_field+0xe7>
+  765758:	4d 89 d0             	mov    %r10,%r8
+  76575b:	4c 89 c8             	mov    %r9,%rax
+  76575e:	44 0f b7 b0 4e 03 00 	movzwl 0x34e(%rax),%r14d
+  765765:	00 
+  765766:	4d 85 f6             	test   %r14,%r14
+  765769:	75 27                	jne    765792 <axiom_kernel::schema::named_field+0x62>
+  76576b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+  765770:	4c 89 f3             	mov    %r14,%rbx
+  765773:	49 83 e8 01          	sub    $0x1,%r8
+  765777:	0f 82 f2 00 00 00    	jb     76586f <axiom_kernel::schema::named_field+0x13f>
+  76577d:	48 8b 84 d8 50 03 00 	mov    0x350(%rax,%rbx,8),%rax
+  765784:	00 
+  765785:	44 0f b7 b0 4e 03 00 	movzwl 0x34e(%rax),%r14d
+  76578c:	00 
+  76578d:	4d 85 f6             	test   %r14,%r14
+  765790:	74 de                	je     765770 <axiom_kernel::schema::named_field+0x40>
+  765792:	42 8d 1c f5 00 00 00 	lea    0x0(,%r14,8),%ebx
+  765799:	00 
+  76579a:	4c 8d 24 db          	lea    (%rbx,%rbx,8),%r12
+  76579e:	45 31 ff             	xor    %r15d,%r15d
+  76585f:	48 c1 e0 06          	shl    $0x6,%rax
+  765863:	49 83 7c 00 18 00    	cmpq   $0x0,0x18(%r8,%rax,1)
+  765869:	41 0f 95 c0          	setne  %r8b
+  76586d:	eb 14                	jmp    765883 <axiom_kernel::schema::named_field+0x153>
+  76586f:	45 31 f6             	xor    %r14d,%r14d
+  765872:	89 f0                	mov    %esi,%eax
+  765874:	25 00 00 00 e0       	and    $0xe0000000,%eax
+  765879:	3d 00 00 00 60       	cmp    $0x60000000,%eax
+  76587e:	74 a8                	je     765828 <axiom_kernel::schema::named_field+0xf8>
+  765880:	45 31 c0             	xor    %r8d,%r8d
+  765883:	bb 05 00 00 00       	mov    $0x5,%ebx
+  765888:	31 c0                	xor    %eax,%eax
+  76588a:	48 83 c1 fd          	add    $0xfffffffffffffffd,%rcx
+  76588e:	48 83 f9 04          	cmp    $0x4,%rcx
+  765892:	0f 87 94 01 00 00    	ja     765a2c <axiom_kernel::schema::named_field+0x2fc>
+  765898:	4c 8d 3d d5 95 8f ff 	lea    -0x706a2b(%rip),%r15        # 5ee74 <anon.9a84521bd58dce2886ded2bd46d7b60e.369.llvm.840585341964809062+0x70e4>
+  76589f:	49 63 0c 8f          	movslq (%r15,%rcx,4),%rcx
+  7658a3:	4c 01 f9             	add    %r15,%rcx
+  7658a6:	ff e1                	jmp    *%rcx
+  7658a8:	0f b7 02             	movzwl (%rdx),%eax
+  7658ab:	35 61 67 00 00       	xor    $0x6761,%eax
+  7658b0:	0f b6 4a 02          	movzbl 0x2(%rdx),%ecx
+  7658b4:	83 f1 65             	xor    $0x65,%ecx
+  7658b7:	66 09 c1             	or     %ax,%cx
+  7658ba:	0f 85 6a 01 00 00    	jne    765a2a <axiom_kernel::schema::named_field+0x2fa>
+  7658c0:	45 84 f6             	test   %r14b,%r14b
+  7658c3:	0f 84 5c 01 00 00    	je     765a25 <axiom_kernel::schema::named_field+0x2f5>
+
+/tmp/axiom-goal-final-release-artifacts/native/axiom:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000068c650 <<axiom_kernel::ledger::laws::Context>::field>:
+  68c650:	55                   	push   %rbp
+  68c651:	41 57                	push   %r15
+  68c653:	41 56                	push   %r14
+  68c655:	41 55                	push   %r13
+  68c657:	41 54                	push   %r12
+  68c659:	53                   	push   %rbx
+  68c65a:	48 81 ec d8 01 00 00 	sub    $0x1d8,%rsp
+  68c661:	49 89 f5             	mov    %rsi,%r13
+  68c664:	44 0f b6 0a          	movzbl (%rdx),%r9d
+  68c668:	41 83 f9 05          	cmp    $0x5,%r9d
+  68c66c:	0f 84 18 01 00 00    	je     68c78a <<axiom_kernel::ledger::laws::Context>::field+0x13a>
+  68c672:	41 83 f9 0a          	cmp    $0xa,%r9d
+  68c676:	74 29                	je     68c6a1 <<axiom_kernel::ledger::laws::Context>::field+0x51>
+  68c678:	41 83 f9 0b          	cmp    $0xb,%r9d
+  68c67c:	0f 85 be 01 00 00    	jne    68c840 <<axiom_kernel::ledger::laws::Context>::field+0x1f0>
+  68c682:	c7 47 08 02 00 00 00 	movl   $0x2,0x8(%rdi)
+  68c689:	48 8d 05 f7 87 9d ff 	lea    -0x627809(%rip),%rax        # 64e87 <anon.31130f1f2dda0fb1f43627c8aa92b8f5.1444.llvm.4866417161768366644+0x1fa9>
+  68c690:	48 89 47 10          	mov    %rax,0x10(%rdi)
+  68c694:	48 c7 47 18 14 00 00 	movq   $0x14,0x18(%rdi)
+  68c69b:	00 
+  68c69c:	e9 59 15 00 00       	jmp    68dbfa <<axiom_kernel::ledger::laws::Context>::field+0x15aa>
+  68c6a1:	0f b6 42 04          	movzbl 0x4(%rdx),%eax
+  68c6a5:	88 44 24 58          	mov    %al,0x58(%rsp)
+  68c6a9:	44 0f b6 4a 05       	movzbl 0x5(%rdx),%r9d
+  68c6ae:	8b 72 08             	mov    0x8(%rdx),%esi
+  68c6b1:	49 83 f8 04          	cmp    $0x4,%r8
+  68c6b5:	0f 84 4d 0c 00 00    	je     68d308 <<axiom_kernel::ledger::laws::Context>::field+0xcb8>
+  68c6bb:	44 8b 52 0c          	mov    0xc(%rdx),%r10d
+  68c6bf:	49 83 f8 05          	cmp    $0x5,%r8
+  68c6c3:	0f 84 8d 0b 00 00    	je     68d256 <<axiom_kernel::ledger::laws::Context>::field+0xc06>
+  68c6c9:	49 83 f8 07          	cmp    $0x7,%r8
+  68c6cd:	0f 85 41 0c 00 00    	jne    68d314 <<axiom_kernel::ledger::laws::Context>::field+0xcc4>
+  68c6d3:	b8 62 61 6c 61       	mov    $0x616c6162,%eax
+  68c6d8:	33 01                	xor    (%rcx),%eax
+  68c6da:	ba 61 6e 63 65       	mov    $0x65636e61,%edx
+  68c6df:	33 51 03             	xor    0x3(%rcx),%edx
+  68c6e2:	09 c2                	or     %eax,%edx
+  68c6e4:	0f 85 2a 0c 00 00    	jne    68d314 <<axiom_kernel::ledger::laws::Context>::field+0xcc4>
+  68c6ea:	4d 8d 65 50          	lea    0x50(%r13),%r12
+  68c6ee:	49 8b 45 50          	mov    0x50(%r13),%rax
+  68c6f2:	48 89 44 24 30       	mov    %rax,0x30(%rsp)
+  68c8af:	48 01 d1             	add    %rdx,%rcx
+  68c8b2:	ff e1                	jmp    *%rcx
+  68c8b4:	48 8b 9c 24 90 00 00 	mov    0x90(%rsp),%rbx
+  68c8bb:	00 
+  68c8bc:	48 89 df             	mov    %rbx,%rdi
+  68c8bf:	4c 89 ee             	mov    %r13,%rsi
+  68c8c2:	89 ea                	mov    %ebp,%edx
+  68c8c4:	4c 89 f9             	mov    %r15,%rcx
+  68c8c7:	4d 89 e0             	mov    %r12,%r8
+  68c8ca:	e8 e1 5f 00 00       	call   6928b0 <<axiom_kernel::ledger::laws::Context>::property>
+  68c8cf:	80 3b ff             	cmpb   $0xff,(%rbx)
+  68c8d2:	0f 84 25 13 00 00    	je     68dbfd <<axiom_kernel::ledger::laws::Context>::field+0x15ad>
+  68c8d8:	f3 0f 6f 03          	movdqu (%rbx),%xmm0
+  68c8dc:	f3 0f 6f 4b 10       	movdqu 0x10(%rbx),%xmm1
+  68c8e1:	66 0f 7f 8c 24 e0 00 	movdqa %xmm1,0xe0(%rsp)
+  779283:	45 0f b6 cd          	movzbl %r13b,%r9d
+  779287:	41 83 e1 03          	and    $0x3,%r9d
+  77928b:	66 0f 57 c0          	xorpd  %xmm0,%xmm0
+  77928f:	48 89 c7             	mov    %rax,%rdi
+  779292:	66 0f ef d2          	pxor   %xmm2,%xmm2
+  779296:	66 0f 10 1f          	movupd (%rdi),%xmm3
+  77929a:	66 0f 10 67 10       	movupd 0x10(%rdi),%xmm4
+  77929f:	48 83 c7 20          	add    $0x20,%rdi
+  7792a3:	66 0f 5c d9          	subpd  %xmm1,%xmm3
+  7792a7:	66 0f 58 d3          	addpd  %xmm3,%xmm2
+  7792ab:	66 0f 5c e1          	subpd  %xmm1,%xmm4
+  7792af:	66 0f 58 c4          	addpd  %xmm4,%xmm0
+  7792b3:	49 ff c9             	dec    %r9
+  7792b6:	75 de                	jne    779296 <axiom_kernel::forecast::forecast+0x60e6>
+  7792b8:	eb 46                	jmp    779300 <axiom_kernel::forecast::forecast+0x6150>
+  7792ba:	66 0f 57 c0          	xorpd  %xmm0,%xmm0
+  7792be:	f2 0f 11 44 24 50    	movsd  %xmm0,0x50(%rsp)
+  7792c4:	48 8b 6c 24 30       	mov    0x30(%rsp),%rbp
+  7792c9:	4c 8b 6c 24 68       	mov    0x68(%rsp),%r13
+  7792ce:	4c 8d b4 24 90 1b 00 	lea    0x1b90(%rsp),%r14
+  7792d5:	00 
+  7792d6:	48 8b bc 24 38 01 00 	mov    0x138(%rsp),%rdi
+  7792dd:	00 
+  7792de:	e9 6a 02 00 00       	jmp    77954d <axiom_kernel::forecast::forecast+0x639d>
+  7792e3:	66 0f ef d2          	pxor   %xmm2,%xmm2
+  7792e7:	66 0f 57 c0          	xorpd  %xmm0,%xmm0
+  7792eb:	4c 8b 6c 24 68       	mov    0x68(%rsp),%r13
+  7792f0:	e9 86 00 00 00       	jmp    77937b <axiom_kernel::forecast::forecast+0x61cb>
+  7792f5:	66 0f 57 c0          	xorpd  %xmm0,%xmm0
+  7792f9:	48 89 c7             	mov    %rax,%rdi
+  7792fc:	66 0f ef d2          	pxor   %xmm2,%xmm2
+  779300:	4c 8b 6c 24 68       	mov    0x68(%rsp),%r13
+  779305:	49 83 f8 60          	cmp    $0x60,%r8
+  779309:	72 70                	jb     77937b <axiom_kernel::forecast::forecast+0x61cb>
+  77930b:	66 0f 10 1f          	movupd (%rdi),%xmm3
+  77930f:	66 0f 10 67 10       	movupd 0x10(%rdi),%xmm4
+  779314:	66 0f 10 6f 20       	movupd 0x20(%rdi),%xmm5
+  779319:	66 0f 10 77 30       	movupd 0x30(%rdi),%xmm6
+  77931e:	66 0f 5c d9          	subpd  %xmm1,%xmm3
+  779322:	66 0f 58 d3          	addpd  %xmm3,%xmm2
+  779326:	66 0f 5c e1          	subpd  %xmm1,%xmm4
+  77932a:	66 0f 58 c4          	addpd  %xmm4,%xmm0
+  77932e:	66 0f 5c e9          	subpd  %xmm1,%xmm5
+  779332:	66 0f 58 ea          	addpd  %xmm2,%xmm5
+  779336:	66 0f 5c f1          	subpd  %xmm1,%xmm6
+  77933a:	66 0f 58 f0          	addpd  %xmm0,%xmm6
+  77933e:	66 0f 10 5f 40       	movupd 0x40(%rdi),%xmm3
+  779343:	66 0f 10 67 50       	movupd 0x50(%rdi),%xmm4
+  779348:	66 0f 5c d9          	subpd  %xmm1,%xmm3
+  77934c:	66 0f 58 dd          	addpd  %xmm5,%xmm3
+  779350:	66 0f 5c e1          	subpd  %xmm1,%xmm4
+  779354:	66 0f 58 e6          	addpd  %xmm6,%xmm4
+  779358:	66 0f 10 57 60       	movupd 0x60(%rdi),%xmm2
+  77935d:	66 0f 10 47 70       	movupd 0x70(%rdi),%xmm0
+  779362:	66 0f 5c d1          	subpd  %xmm1,%xmm2
+  779366:	66 0f 58 d3          	addpd  %xmm3,%xmm2
+  77936a:	66 0f 5c c1          	subpd  %xmm1,%xmm0
+  77936e:	66 0f 58 c4          	addpd  %xmm4,%xmm0
+  779372:	48 83 ef 80          	sub    $0xffffffffffffff80,%rdi
+  779376:	48 39 d7             	cmp    %rdx,%rdi
+  779379:	75 90                	jne    77930b <axiom_kernel::forecast::forecast+0x615b>
+  77937b:	66 0f 28 da          	movapd %xmm2,%xmm3
+  77937f:	66 0f 15 da          	unpckhpd %xmm2,%xmm3
+  779383:	f2 0f 58 da          	addsd  %xmm2,%xmm3
+  779387:	f2 0f 58 d8          	addsd  %xmm0,%xmm3
+  77938b:	66 0f 15 c0          	unpckhpd %xmm0,%xmm0
+  77938f:	f2 0f 58 c3          	addsd  %xmm3,%xmm0
+  779393:	f6 c1 18             	test   $0x18,%cl
+  779396:	74 49                	je     7793e1 <axiom_kernel::forecast::forecast+0x6231>
+  779398:	4c 89 ff             	mov    %r15,%rdi
+  77939b:	49 b8 fc ff ff ff ff 	movabs $0xffffffffffffffc,%r8
+  7793a2:	ff ff 0f 
+  7793a5:	4c 21 c7             	and    %r8,%rdi
+  7793a8:	48 8d 3c f8          	lea    (%rax,%rdi,8),%rdi
+  7793ac:	45 89 f0             	mov    %r14d,%r8d
+  7793af:	41 c1 e8 03          	shr    $0x3,%r8d
+  7793b3:	41 83 e0 03          	and    $0x3,%r8d
+  7793b7:	45 31 c9             	xor    %r9d,%r9d
+  7793ba:	f2 0f 10 15 1e 64 8d 	movsd  -0x729be2(%rip),%xmm2        # 4f7e0 <anon.03e3c299edd8ed60e5bcf892f439edff.11.llvm.4062433185899882442+0x68>
+  7793c1:	ff 
+  7793c2:	66 41 0f 28 e2       	movapd %xmm10,%xmm4
+  7793c7:	f2 42 0f 10 1c cf    	movsd  (%rdi,%r9,8),%xmm3
+  7793cd:	f2 0f 5c dc          	subsd  %xmm4,%xmm3
+  7793d1:	f2 0f 58 d3          	addsd  %xmm3,%xmm2
+  7793d5:	49 ff c1             	inc    %r9
+  7793d8:	4d 39 c8             	cmp    %r9,%r8
+  7793db:	75 ea                	jne    7793c7 <axiom_kernel::forecast::forecast+0x6217>
+  7793dd:	f2 0f 58 c2          	addsd  %xmm2,%xmm0
+  7793e1:	0f 57 d2             	xorps  %xmm2,%xmm2
+  7793e4:	f2 49 0f 2a d7       	cvtsi2sd %r15,%xmm2
+  7793e9:	f2 0f 5e c2          	divsd  %xmm2,%xmm0
+  7793ed:	48 85 f6             	test   %rsi,%rsi
+  7793f0:	0f 84 be 00 00 00    	je     7794b4 <axiom_kernel::forecast::forecast+0x6304>
+  7793f6:	66 0f 28 e0          	movapd %xmm0,%xmm4
+  7793fa:	66 0f 14 e0          	unpcklpd %xmm0,%xmm4
+  7793fe:	48 c7 c7 e0 ff ff ff 	mov    $0xffffffffffffffe0,%rdi
+  779405:	4c 29 e7             	sub    %r12,%rdi
+  779408:	66 0f 57 db          	xorpd  %xmm3,%xmm3
+  77940c:	66 0f 57 ed          	xorpd  %xmm5,%xmm5
+  779410:	48 89 c6             	mov    %rax,%rsi
+  779413:	40 f6 c7 20          	test   $0x20,%dil
+  779417:	75 25                	jne    77943e <axiom_kernel::forecast::forecast+0x628e>
+  779419:	48 8d 70 20          	lea    0x20(%rax),%rsi
+  77941d:	66 0f 10 28          	movupd (%rax),%xmm5
+  779421:	66 0f 10 58 10       	movupd 0x10(%rax),%xmm3
+  779426:	66 0f 5c e9          	subpd  %xmm1,%xmm5
+  77942a:	66 0f 5c d9          	subpd  %xmm1,%xmm3
+  77942e:	66 0f 5c ec          	subpd  %xmm4,%xmm5
+  779432:	66 0f 5c dc          	subpd  %xmm4,%xmm3
+  779436:	66 0f 59 ed          	mulpd  %xmm5,%xmm5
+  77943a:	66 0f 59 db          	mulpd  %xmm3,%xmm3
+  77943e:	48 83 ff 20          	cmp    $0x20,%rdi
+  779442:	48 8b bc 24 38 01 00 	mov    0x138(%rsp),%rdi
+  779449:	00 
+  77944a:	72 78                	jb     7794c4 <axiom_kernel::forecast::forecast+0x6314>
+  77944c:	66 0f 10 36          	movupd (%rsi),%xmm6
+  779450:	66 0f 10 7e 10       	movupd 0x10(%rsi),%xmm7
+  779455:	66 44 0f 10 46 20    	movupd 0x20(%rsi),%xmm8
+  77945b:	66 44 0f 10 4e 30    	movupd 0x30(%rsi),%xmm9
+  779461:	66 0f 5c f1          	subpd  %xmm1,%xmm6
+  779465:	66 0f 5c f9          	subpd  %xmm1,%xmm7
