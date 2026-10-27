@@ -45,6 +45,7 @@ pub struct Part {
     pub basis: Option<Quantity>,
     pub acquired: Option<Day>,
     pub attribution: Attribution,
+    pub purpose_from: crate::PurposeFrom,
     pub tie: Sym,
     pub codes: Codes,
     pub due: Option<Day>,
@@ -68,6 +69,7 @@ impl Part {
             basis: event.basis,
             acquired: event.acquired,
             attribution: event.attribution,
+            purpose_from: event.purpose_from,
             tie: event.tie,
             codes: event.codes,
             due: event.due,
@@ -121,6 +123,7 @@ impl Bound<'_> {
             event.basis = part.basis;
             event.acquired = part.acquired;
             event.attribution = part.attribution;
+            event.purpose_from = part.purpose_from;
             event.tie = if part.tie == Sym(0) && book.owners.contains(&header.tie) {
                 header.tie
             } else {

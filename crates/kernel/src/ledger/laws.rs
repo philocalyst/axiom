@@ -93,13 +93,27 @@ impl Occasion {
     fn covers(self, event: &Event) -> Option<(Day, Day)> {
         self.focus().map_or(event.covers, |focus| focus.covers)
     }
-    fn purpose(self, event: &Event) -> Sym {
-        self.focus()
-            .map_or(event.attribution.purpose, |focus| focus.purpose)
+    fn gain_purpose(self, book: &Book, run: &Run, event: &Event) -> Option<crate::Purposed> {
+        self.realized
+            .and_then(|_| run.reimbursed_purpose(book, event.source.reference()))
     }
-    fn object(self, event: &Event) -> Sym {
-        self.focus()
-            .map_or(event.attribution.object, |focus| focus.object)
+    fn purpose(self, book: &Book, run: &Run, event: &Event) -> Sym {
+        self.gain_purpose(book, run, event).map_or_else(
+            || {
+                self.focus()
+                    .map_or(event.attribution.purpose, |focus| focus.purpose)
+            },
+            |purpose| purpose.purpose,
+        )
+    }
+    fn object(self, book: &Book, run: &Run, event: &Event) -> Sym {
+        self.gain_purpose(book, run, event).map_or_else(
+            || {
+                self.focus()
+                    .map_or(event.attribution.object, |focus| focus.object)
+            },
+            |purpose| purpose.object,
+        )
     }
 }
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -1628,13 +1642,21 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                                     .quantity(unit, book.precision(unit) as u8)?
                                     .rounded(book.precision(unit)),
                             );
+                            derived.purpose_from = if flow.purpose == Sym(0) {
+                                frame
+                                    .input
+                                    .gain_purpose(self.book, &self.state.run, event)
+                                    .map_or(event.purpose_from, |purpose| purpose.provenance)
+                            } else {
+                                crate::PurposeFrom::Written
+                            };
                             derived.attribution.purpose = if flow.purpose == Sym(0) {
-                                frame.input.purpose(event)
+                                frame.input.purpose(self.book, &self.state.run, event)
                             } else {
                                 flow.purpose
                             };
                             derived.attribution.object = if flow.object == Sym(0) {
-                                frame.input.object(event)
+                                frame.input.object(self.book, &self.state.run, event)
                             } else {
                                 flow.object
                             };
@@ -2484,7 +2506,7 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
     }
     fn purpose(&self) -> Sym {
         self.frame.map_or(self.event.attribution.purpose, |frame| {
-            frame.input.purpose(self.event)
+            frame.input.purpose(self.book, self.run, self.event)
         })
     }
     fn owner(&self) -> Sym {

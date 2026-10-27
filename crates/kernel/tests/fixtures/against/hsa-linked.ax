@@ -1,0 +1,19 @@
+base USD
+use std
+use us/hsa
+kind clinic : org
+  purpose medical
+entity me : person
+  born 1988-02-10
+  lives us
+entity dentist : clinic
+account checking : bank
+  owner me
+account hsa : hsa
+  owner me
+  coverage self-only
+opening 2024-12-31
+  checking 1_240 USD
+2025-01-02 checking -> hsa 1_240 USD
+2025-05-09 checking -> dentist 620 USD ^bill #medical
+2025-11-05 hsa -> checking 620 USD against ^bill

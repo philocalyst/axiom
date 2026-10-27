@@ -2,6 +2,7 @@
 //! Hosts supply bytes and persist changes. No filesystem, clock, network or UI is
 //! reachable from this crate; the same book runs natively and in a browser.
 mod addresses;
+mod against;
 pub mod allocation;
 pub mod budget;
 pub mod compile;
@@ -22,6 +23,9 @@ pub mod modules;
 pub mod ownership;
 pub mod pattern;
 mod placement;
+mod purpose;
+pub use against::Against;
+pub use purpose::{PurposeFrom, Purposed};
 pub mod provenance;
 pub mod query;
 pub mod recognition;

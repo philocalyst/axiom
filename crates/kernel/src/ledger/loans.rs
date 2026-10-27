@@ -616,6 +616,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     event.attribution.payee = promise.party;
                 }
                 event.attribution.purpose = schedule_stream.header.attribution.purpose;
+                event.purpose_from = schedule_stream.header.purpose_from;
                 event.quantity = Some(Quantity::new(
                     loan.principal.value,
                     promise.loan.as_ref().unwrap().principal.unit,

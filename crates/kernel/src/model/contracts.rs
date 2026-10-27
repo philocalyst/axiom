@@ -52,6 +52,7 @@ pub struct PaymentHeader {
     pub holding: Sym,
     pub incoming: bool,
     pub attribution: Attribution,
+    pub purpose_from: crate::PurposeFrom,
 }
 #[derive(Clone, Debug)]
 pub struct Stream {

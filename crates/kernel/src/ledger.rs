@@ -4498,6 +4498,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         event.action = Action::Transfer;
         if event.attribution.purpose == Sym(0) {
             event.attribution.purpose = stream.header.attribution.purpose;
+            event.purpose_from = stream.header.purpose_from;
             event.attribution.object = stream.header.attribution.object;
         }
         event.attribution.owner = self.book.owner(stream.header.holding);
@@ -4635,6 +4636,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 interest,
                 p.loan.as_ref().unwrap().principal.unit,
             ));
+            charge.purpose_from = crate::PurposeFrom::Derived;
             charge.attribution.purpose = self
                 .book
                 .names
@@ -4645,6 +4647,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
                 principal,
                 p.loan.as_ref().unwrap().principal.unit,
             ));
+            event.purpose_from = crate::PurposeFrom::Derived;
             event.attribution.purpose = self
                 .book
                 .names
@@ -4660,6 +4663,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
             self.state.run.loans.insert(p.name, state);
             event.to = p.party;
             event.attribution.purpose = stream.header.attribution.purpose;
+            event.purpose_from = stream.header.purpose_from;
             event.attribution.object = stream.header.attribution.object;
             event.quantity = Some(Quantity::new(
                 principal
@@ -4903,6 +4907,7 @@ impl<'book, C: axiom_syntax::Control + Copy> Fold<'book, C> {
         event.attribution.owner = event.to;
         event.quantity = Some(amount);
         event.attribution.purpose = stream.header.attribution.purpose;
+        event.purpose_from = stream.header.purpose_from;
         event.attribution.object = stream.header.attribution.object;
         event.covers = Some((due, due));
         self.rules(

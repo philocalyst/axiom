@@ -140,6 +140,7 @@ impl<C: Control> Compiler<'_, C> {
                 contract.party
             };
             header.attribution = selected.header.attribution;
+            header.purpose_from = selected.header.purpose_from;
             let start = contract_offset(self.book.promises.values.len());
             let mut components = Vec::new();
             for child in doc.children(node) {

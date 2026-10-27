@@ -1,5 +1,6 @@
 mod inventory;
 use super::*;
+use axiom_kernel::provenance::BankId;
 use inventory::{Binding, Bound, Inventory, Plan};
 
 #[derive(serde::Serialize)]
@@ -18,35 +19,6 @@ pub struct Import {
     /// Normalized observations stay reviewable even when recognition is unknown.
     pub records: Records<'static>,
     pub inputs: Vec<InputMetadata>,
-}
-/// The existing writer's 96-bit digest prefix, without a rendered map key.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct BankId(u128);
-impl From<blake3::Hash> for BankId {
-    fn from(hash: blake3::Hash) -> Self {
-        let mut bytes = [0; 16];
-        bytes[4..].copy_from_slice(&hash.as_bytes()[..12]);
-        Self(u128::from_be_bytes(bytes))
-    }
-}
-impl std::fmt::Display for BankId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "^bank/{:024x}", self.0)
-    }
-}
-impl std::str::FromStr for BankId {
-    type Err = &'static str;
-    fn from_str(text: &str) -> std::result::Result<Self, Self::Err> {
-        let hex = text
-            .strip_prefix("^bank/")
-            .ok_or("not a generated bank ID")?;
-        if hex.len() != 24 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err("not a canonical 96-bit bank ID");
-        }
-        u128::from_str_radix(hex, 16)
-            .map(Self)
-            .map_err(|_| "invalid bank ID")
-    }
 }
 #[derive(Clone, Copy)]
 struct MoneyBasics {

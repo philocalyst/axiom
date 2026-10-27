@@ -23,6 +23,11 @@ pub fn definition(book: &Book, at: Location) -> Option<Definition> {
     if !source.text().is_char_boundary(at.span.start as usize) {
         return None;
     }
+    if let Some(link) = book.against_at(at) {
+        return Some(Definition::CodeEvents(vec![
+            book.events()[link.target.index()].location,
+        ]));
+    }
     let binding = book.reference_at(at.file, at.span.start)?.binding()?;
     if let Binding::Global(name) = binding {
         let mut locations: Vec<_> = book.code_events(name).map(|event| event.location).collect();

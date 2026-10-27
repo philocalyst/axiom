@@ -519,6 +519,15 @@ pub struct Attribution {
     pub description: Sym,
 }
 impl Attribution {
+    /// Borrow the meaning of this canonical source's purpose. The origin is
+    /// source metadata; ordinary postings/claims deliberately do not own it.
+    pub fn purposed(self, provenance: crate::PurposeFrom) -> Option<crate::Purposed> {
+        (self.purpose != Sym(0)).then_some(crate::Purposed {
+            purpose: self.purpose,
+            object: self.object,
+            provenance,
+        })
+    }
     pub fn with_owner(self, owner: Sym) -> Self {
         Self { owner, ..self }
     }
@@ -535,6 +544,7 @@ pub struct Event {
     pub basis: Option<Quantity>,
     pub acquired: Option<Day>,
     pub attribution: Attribution,
+    pub purpose_from: crate::PurposeFrom,
     pub tie: Sym,
     pub codes: Codes,
     pub mode: Mode,
@@ -580,6 +590,7 @@ impl Event {
             basis: None,
             acquired: None,
             attribution: Attribution::default(),
+            purpose_from: crate::PurposeFrom::Written,
             tie: Sym(0),
             codes: Codes::default(),
             mode: Mode::Posted,
@@ -1387,6 +1398,7 @@ pub struct Book {
     pub(crate) split_ratios: Vec<SplitRatio>,
     pub(crate) source_parts: std::ops::Range<u32>,
     pub(crate) source_index: std::sync::OnceLock<crate::provenance::SourceIndex>,
+    pub(crate) against: Vec<crate::against::Against>,
     pub(crate) computed_amounts: Vec<ComputedAmount>,
     pub(crate) flows: Vec<crate::flow::Flow>,
     pub(crate) parts: Vec<crate::flow::Part>,

@@ -66,6 +66,23 @@ fn mapped<'a>(book: &'a Book, names: &'a BTreeMap<Sym, String>, name: Sym) -> (u
         defined,
     )
 }
+fn same_purpose_from(
+    book: &Book,
+    names: &BTreeMap<Sym, String>,
+    old: crate::PurposeFrom,
+    next: &Book,
+    new: crate::PurposeFrom,
+) -> bool {
+    use crate::PurposeFrom::*;
+    match (old, new) {
+        (Written, Written) | (Derived, Derived) => true,
+        (Contract(a), Contract(b))
+        | (Entity(a), Entity(b))
+        | (PartyKind(a), PartyKind(b))
+        | (Definition(a), Definition(b)) => mapped(book, names, a) == key(next, b),
+        _ => false,
+    }
+}
 struct Relocation {
     cuts: Vec<((u32, u32, bool), i64)>,
 }
@@ -119,14 +136,16 @@ fn apply(book: &Book, edits: &[FileEdit]) -> Result<Vec<crate::Source>> {
         })
         .collect()
 }
-// Entity and enumeration labels share Value::Name. A comparison against a
-// dynamic entity can therefore depend on a spelling collision. Do not pretend
-// that preserving static references proves that comparison invariant.
+// Entities, codes and enumeration labels share Value::Name. Reads of a word
+// field can depend on a spelling collision. Preserving only static references
+// does not prove that comparison invariant.
 fn word_collision(book: &Book, name: Sym) -> bool {
-    if book
-        .definitions
-        .get(&name)
-        .is_none_or(|d| d.sort != Sort::Entity)
+    let code = name.namespace() == Namespace::Value && book.text(name).starts_with('^');
+    if !code
+        && book
+            .definitions
+            .get(&name)
+            .is_none_or(|d| d.sort != Sort::Entity)
     {
         return false;
     }
@@ -225,6 +244,42 @@ impl Snapshot {
                     ));
                 }
             }
+            Binding::Global(name)
+                if name.namespace() == Namespace::Value && book.text(name).starts_with('^') =>
+            {
+                if book.text(name).parse::<crate::provenance::BankId>().is_ok() {
+                    return Err(RenameError(
+                        "generated observation identities cannot be renamed",
+                    ));
+                }
+                // Open's parser requires an exact code. Incomplete source
+                // cannot prove selector identity, while deferred schema records
+                // may intentionally have no executable expression program.
+                if book
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == Severity::Error)
+                {
+                    return Err(RenameError("code selector or source has errors"));
+                }
+                if !book
+                    .authored_sources()
+                    .any(|source| source.codes().contains(&name))
+                {
+                    return Err(RenameError("code has no authored carrier"));
+                }
+                if book
+                    .references_to(binding)
+                    .any(|reference| reference.location.file as usize >= book.sources.len())
+                {
+                    return Err(RenameError("code rename would edit a shipped system"));
+                }
+                if word_collision(book, name) {
+                    return Err(RenameError(
+                        "code spelling participates in a dynamic enumeration comparison",
+                    ));
+                }
+            }
             Binding::Global(name) => {
                 let default_party = book.references.iter().any(|r| {
                     r.kind() == ReferenceKind::ImplicitParty
@@ -308,6 +363,9 @@ impl Snapshot {
             return rename_local(self, target, new_name, control);
         };
         let book = self.book();
+        if name.namespace() == Namespace::Value && book.text(name).starts_with('^') {
+            return rename_code(self, name, new_name, control);
+        }
         let old = book.text(name);
         let (prefix, old_leaf) = old
             .rsplit_once('/')
@@ -447,6 +505,55 @@ impl Snapshot {
         validate(book, next.book(), &names, &BTreeMap::new(), &edits, control)?;
         Ok(edits)
     }
+}
+fn rename_code(
+    snapshot: &Snapshot,
+    name: Sym,
+    requested: &str,
+    control: &impl Control,
+) -> Result<Vec<FileEdit>> {
+    let leaf = requested.strip_prefix('^').unwrap_or(requested);
+    let full = format!("^{leaf}");
+    if full.parse::<crate::provenance::BankId>().is_ok() {
+        return Err(RenameError(
+            "generated observation identities cannot be renamed",
+        ));
+    }
+    if leaf.split('/').any(|part| {
+        part.is_empty()
+            || !part
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_-".contains(c))
+    }) {
+        return Err(RenameError(
+            "code needs nonempty names of letters, digits, _ and - separated by /",
+        ));
+    }
+    let book = snapshot.book();
+    if full == book.text(name) {
+        return Ok(Vec::new());
+    }
+    if book
+        .names
+        .get_in(name.namespace(), &full)
+        .is_some_and(|other| other != name)
+    {
+        return Err(RenameError("code already has a binding or carrier"));
+    }
+    let edits: Vec<_> = book
+        .references_to(Binding::Global(name))
+        .map(|reference| FileEdit {
+            file: reference.location.file,
+            edit: Edit {
+                span: reference.location.span,
+                text: full.clone(),
+            },
+        })
+        .collect();
+    let next = candidate(book, &edits, snapshot.at(), control)?;
+    let names = BTreeMap::from([(name, full)]);
+    validate(book, next.book(), &names, &BTreeMap::new(), &edits, control)?;
+    Ok(edits)
 }
 fn rename_parameter(
     snapshot: &Snapshot,
@@ -687,7 +794,18 @@ fn validate(
         {
             return Err(RenameError("rename changes a computed amount's binding"));
         }
-        if event.action != candidate.action
+        if !same_purpose_from(
+            book,
+            names,
+            event.purpose_from,
+            next,
+            candidate.purpose_from,
+        ) || !event
+            .codes
+            .iter()
+            .map(|&code| mapped(book, names, code))
+            .eq(candidate.codes.iter().map(|&code| key(next, code)))
+            || event.action != candidate.action
             || event.day != candidate.day
             || event.mode != candidate.mode
             || event.exchange != candidate.exchange
@@ -741,6 +859,29 @@ fn validate(
             return Err(RenameError("rename changes a financial event's meaning"));
         }
     }
+    if book.against.len() != next.against.len() {
+        return Err(RenameError("rename changes transaction links"));
+    }
+    for link in &book.against {
+        control.checkpoint()?;
+        let location = Location {
+            file: link.location.file,
+            span: Span {
+                start: relocation.at(link.location.file, link.location.span.start, false),
+                end: relocation.at(link.location.file, link.location.span.end, true),
+            },
+        };
+        let Some(new) = next.against_at(location) else {
+            return Err(RenameError("rename loses a transaction link"));
+        };
+        let before = book.events[link.target.index()].location;
+        let after = next.events[new.target.index()].location;
+        if before.file != after.file
+            || relocation.at(before.file, before.span.start, false) != after.span.start
+        {
+            return Err(RenameError("rename changes a transaction link target"));
+        }
+    }
     if book.promises.len() != next.promises.len() {
         return Err(RenameError("rename changes contract structure"));
     }
@@ -771,6 +912,15 @@ fn validate(
                 }
                 _ => false,
             };
+            if !same_purpose_from(
+                book,
+                names,
+                a.header.purpose_from,
+                next,
+                b.header.purpose_from,
+            ) {
+                return Err(RenameError("rename changes contract purpose origin"));
+            }
             let symbols = [
                 a.header.holding,
                 a.header.attribution.owner,
@@ -967,6 +1117,17 @@ fn validate(
     }
     for (old, new) in book.parts.iter().zip(&next.parts) {
         control.checkpoint()?;
+        if !same_purpose_from(book, names, old.purpose_from, next, new.purpose_from) {
+            return Err(RenameError("rename changes source purpose origin"));
+        }
+        if !old
+            .codes
+            .iter()
+            .map(|&code| mapped(book, names, code))
+            .eq(new.codes.iter().map(|&code| key(next, code)))
+        {
+            return Err(RenameError("rename changes a source code carrier"));
+        }
         if [
             old.from,
             old.to,

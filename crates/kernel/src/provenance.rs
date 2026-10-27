@@ -10,6 +10,36 @@ mod materialize;
 mod ranges_tests;
 pub use bindings::{AuthoredId, SourceIndex, TouchKey};
 
+/// The existing writer's 96-bit digest prefix, without a rendered map key.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct BankId(u128);
+impl From<blake3::Hash> for BankId {
+    fn from(hash: blake3::Hash) -> Self {
+        let mut bytes = [0; 16];
+        bytes[4..].copy_from_slice(&hash.as_bytes()[..12]);
+        Self(u128::from_be_bytes(bytes))
+    }
+}
+impl std::fmt::Display for BankId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "^bank/{:024x}", self.0)
+    }
+}
+impl std::str::FromStr for BankId {
+    type Err = &'static str;
+    fn from_str(text: &str) -> std::result::Result<Self, Self::Err> {
+        let hex = text
+            .strip_prefix("^bank/")
+            .ok_or("not a generated bank ID")?;
+        if hex.len() != 24 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err("not a canonical 96-bit bank ID");
+        }
+        u128::from_str_radix(hex, 16)
+            .map(Self)
+            .map_err(|_| "invalid bank ID")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct EventId(u32);
 impl EventId {
@@ -248,6 +278,28 @@ pub struct SourceMetadata<'a> {
     pub location: crate::Location,
 }
 impl<'a> SourceTemplate<'a> {
+    /// Classification retained by this compiled source. A runtime derive which
+    /// inherits a dynamically selected Focus still belongs to its actual parent.
+    pub fn purposed(self) -> Option<crate::Purposed> {
+        match self {
+            Self::Event(event) => event.attribution.purposed(event.purpose_from),
+            Self::Part { part, .. } => part.attribution.purposed(part.purpose_from),
+            Self::Stream { stream, .. } => stream
+                .header
+                .attribution
+                .purposed(stream.header.purpose_from),
+            Self::RuleStep { step, .. } => match &step.kind {
+                crate::Instruction::Derive(flow) if flow.purpose != Sym(0) => {
+                    Some(crate::Purposed {
+                        purpose: flow.purpose,
+                        object: flow.object,
+                        provenance: crate::PurposeFrom::Written,
+                    })
+                }
+                _ => None, // An inherited purpose belongs to the actual parent.
+            },
+        }
+    }
     pub fn metadata(self) -> Option<SourceMetadata<'a>> {
         let (attribution, due, covers, location) = match self {
             Self::Event(event) => (event.attribution, event.due, event.covers, event.location),
