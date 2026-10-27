@@ -1,0 +1,511 @@
+{
+  "pairs": 24,
+  "tables": 408,
+  "complete_forecasts": 24,
+  "rows": [
+    {
+      "case": "asset-parts",
+      "run_sha256": "347408f39d63acd8af66bc44a3eec2e7788e4f2676243dd93a7c6571702f4fbe",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 39,
+        "bytes_allocated": 12018,
+        "bytes_deallocated": 9120,
+        "bytes_reallocated": 368,
+        "deallocations": 19,
+        "reallocations": 3
+      },
+      "candidate_allocation": {
+        "allocations": 40,
+        "bytes_allocated": 12434,
+        "bytes_deallocated": 9536,
+        "bytes_reallocated": 560,
+        "deallocations": 20,
+        "reallocations": 4
+      }
+    },
+    {
+      "case": "captured-local",
+      "run_sha256": "32515063762a98c3e99656a8c0ec4286f383f0c3957b962e9a988674615541f5",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 24,
+        "bytes_allocated": 11488,
+        "bytes_deallocated": 8872,
+        "bytes_reallocated": 672,
+        "deallocations": 16,
+        "reallocations": 2
+      },
+      "candidate_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 11712,
+        "bytes_deallocated": 9096,
+        "bytes_reallocated": 672,
+        "deallocations": 17,
+        "reallocations": 2
+      }
+    },
+    {
+      "case": "captured-order",
+      "run_sha256": "95d8112c205f43edb2338ae57b68617befe6a4fd7d9d54096fc97ff477379587",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 12464,
+        "bytes_deallocated": 9848,
+        "bytes_reallocated": 1568,
+        "deallocations": 17,
+        "reallocations": 3
+      },
+      "candidate_allocation": {
+        "allocations": 26,
+        "bytes_allocated": 12688,
+        "bytes_deallocated": 10072,
+        "bytes_reallocated": 1568,
+        "deallocations": 18,
+        "reallocations": 3
+      }
+    },
+    {
+      "case": "claims-current",
+      "run_sha256": "638185478885352aaefe9f76a304eb52fbc2cd831552248ba4a440b184c17908",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 40,
+        "bytes_allocated": 11962,
+        "bytes_deallocated": 8568,
+        "bytes_reallocated": 224,
+        "deallocations": 18,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 41,
+        "bytes_allocated": 12186,
+        "bytes_deallocated": 8792,
+        "bytes_reallocated": 224,
+        "deallocations": 19,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "control-capture",
+      "run_sha256": "1591b0c83348a8a3b637ef617a29dfade1664f62d63410571dbe49621f7796a2",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 24,
+        "bytes_allocated": 50368,
+        "bytes_deallocated": 22312,
+        "bytes_reallocated": 21552,
+        "deallocations": 16,
+        "reallocations": 10
+      },
+      "candidate_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 50592,
+        "bytes_deallocated": 22536,
+        "bytes_reallocated": 21552,
+        "deallocations": 17,
+        "reallocations": 10
+      }
+    },
+    {
+      "case": "control-days",
+      "run_sha256": "da0278ddc74f5c497fd9cb426a4bc047dfff1222ed1e973889c5743411f94c52",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 35912,
+        "bytes_deallocated": 7856,
+        "bytes_reallocated": 7440,
+        "deallocations": 10,
+        "reallocations": 4
+      },
+      "candidate_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 35944,
+        "bytes_deallocated": 7888,
+        "bytes_reallocated": 7440,
+        "deallocations": 10,
+        "reallocations": 4
+      }
+    },
+    {
+      "case": "control-none",
+      "run_sha256": "a9555deac70d460f78d6f5a8c69e588e6f73e192160cfa059f9efb6b837d5bf6",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 8,
+        "bytes_allocated": 24648,
+        "bytes_deallocated": 4896,
+        "bytes_reallocated": 0,
+        "deallocations": 2,
+        "reallocations": 0
+      },
+      "candidate_allocation": {
+        "allocations": 8,
+        "bytes_allocated": 24648,
+        "bytes_deallocated": 4896,
+        "bytes_reallocated": 0,
+        "deallocations": 2,
+        "reallocations": 0
+      }
+    },
+    {
+      "case": "dated-property",
+      "run_sha256": "75c7eb174d3682434024cffe489ce6c4d76ef70e2c5d6cc31162cef0b01729f9",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 9412,
+        "bytes_deallocated": 8216,
+        "bytes_reallocated": 16,
+        "deallocations": 13,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 9636,
+        "bytes_deallocated": 8440,
+        "bytes_reallocated": 16,
+        "deallocations": 14,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "empty-abs",
+      "run_sha256": "5f8dcc9e895f4e78384cf4053befc7355ed72537c3eb279edeab2b0805b858c9",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 24,
+        "bytes_allocated": 11040,
+        "bytes_deallocated": 8424,
+        "bytes_reallocated": 224,
+        "deallocations": 16,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 11264,
+        "bytes_deallocated": 8648,
+        "bytes_reallocated": 224,
+        "deallocations": 17,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "empty-min",
+      "run_sha256": "c079b7994089db773c664db96bbbf29f08f77cf487408bb3676c7ef9c68c300a",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 24,
+        "bytes_allocated": 11040,
+        "bytes_deallocated": 8424,
+        "bytes_reallocated": 224,
+        "deallocations": 16,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 11264,
+        "bytes_deallocated": 8648,
+        "bytes_reallocated": 224,
+        "deallocations": 17,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "empty-up-to",
+      "run_sha256": "c079b7994089db773c664db96bbbf29f08f77cf487408bb3676c7ef9c68c300a",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 24,
+        "bytes_allocated": 11040,
+        "bytes_deallocated": 8424,
+        "bytes_reallocated": 224,
+        "deallocations": 16,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 25,
+        "bytes_allocated": 11264,
+        "bytes_deallocated": 8648,
+        "bytes_reallocated": 224,
+        "deallocations": 17,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "empty-value",
+      "run_sha256": "eb1cde949edf7c9b947ecc64399b37ba73b33f6aa0bf3f71cae7e339e786c89b",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 22,
+        "bytes_allocated": 10176,
+        "bytes_deallocated": 8424,
+        "bytes_reallocated": 224,
+        "deallocations": 16,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 23,
+        "bytes_allocated": 10400,
+        "bytes_deallocated": 8648,
+        "bytes_reallocated": 224,
+        "deallocations": 17,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "fx-quotes",
+      "run_sha256": "0e5c0d1a7e7f14fe4a6330e5b6cbe26d8cb1e3406b0002ef5edd27460f695e21",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 34,
+        "bytes_allocated": 11202,
+        "bytes_deallocated": 8128,
+        "bytes_reallocated": 0,
+        "deallocations": 13,
+        "reallocations": 0
+      },
+      "candidate_allocation": {
+        "allocations": 35,
+        "bytes_allocated": 11426,
+        "bytes_deallocated": 8352,
+        "bytes_reallocated": 0,
+        "deallocations": 14,
+        "reallocations": 0
+      }
+    },
+    {
+      "case": "intraday",
+      "run_sha256": "9b1a7e366170c2a3e9582c1d860155bb4c490e14194c398a24dcb392c4adb095",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 10300,
+        "bytes_deallocated": 7984,
+        "bytes_reallocated": 0,
+        "deallocations": 11,
+        "reallocations": 0
+      },
+      "candidate_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 10524,
+        "bytes_deallocated": 8208,
+        "bytes_reallocated": 0,
+        "deallocations": 12,
+        "reallocations": 0
+      }
+    },
+    {
+      "case": "month-boundary",
+      "run_sha256": "cb2a17da3361b68569c09036cb55abc3692cf602c9636d31491b68ceba71cb6b",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 24540,
+        "bytes_deallocated": 14784,
+        "bytes_reallocated": 13552,
+        "deallocations": 12,
+        "reallocations": 9
+      },
+      "candidate_allocation": {
+        "allocations": 21,
+        "bytes_allocated": 24764,
+        "bytes_deallocated": 15008,
+        "bytes_reallocated": 13552,
+        "deallocations": 13,
+        "reallocations": 9
+      }
+    },
+    {
+      "case": "nested-days-observer",
+      "run_sha256": "869a9429a07fd6214373774f06316a0ed59b8ea5ce8643ec587ce6891f8e4e36",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 10432,
+        "bytes_deallocated": 8416,
+        "bytes_reallocated": 224,
+        "deallocations": 12,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 21,
+        "bytes_allocated": 10656,
+        "bytes_deallocated": 8640,
+        "bytes_reallocated": 224,
+        "deallocations": 13,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "nested-days",
+      "run_sha256": "8ffc88daf821fb3edffc0ebc31b63b82b043b1434dff31313e58f56ffd59dfcd",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 10368,
+        "bytes_deallocated": 8352,
+        "bytes_reallocated": 224,
+        "deallocations": 12,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 21,
+        "bytes_allocated": 10592,
+        "bytes_deallocated": 8576,
+        "bytes_reallocated": 224,
+        "deallocations": 13,
+        "reallocations": 1
+      }
+    },
+    {
+      "case": "outgoing-low",
+      "run_sha256": "4e9b3245e35d9ab886f26bbe23dab138913ce012a22fa1291cdf09c98f1ecdca",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 10000,
+        "bytes_deallocated": 7984,
+        "bytes_reallocated": 0,
+        "deallocations": 11,
+        "reallocations": 0
+      },
+      "candidate_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 10224,
+        "bytes_deallocated": 8208,
+        "bytes_reallocated": 0,
+        "deallocations": 12,
+        "reallocations": 0
+      }
+    },
+    {
+      "case": "owner-phases",
+      "run_sha256": "4b59e9cb233a774f50fb5b8a7556b91e337edb0bfb699919ff9dde0e77aa07ac",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 11192,
+        "bytes_deallocated": 8576,
+        "bytes_reallocated": 672,
+        "deallocations": 10,
+        "reallocations": 2
+      },
+      "candidate_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 11416,
+        "bytes_deallocated": 8800,
+        "bytes_reallocated": 672,
+        "deallocations": 11,
+        "reallocations": 2
+      }
+    },
+    {
+      "case": "root-2026-01-31",
+      "run_sha256": "682d1f5897bfacf08649b85b0190076c8ebf7535b0e1e141e8cff8a5ffa7c1b9",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 15460,
+        "bytes_deallocated": 9856,
+        "bytes_reallocated": 3408,
+        "deallocations": 10,
+        "reallocations": 7
+      },
+      "candidate_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 15908,
+        "bytes_deallocated": 10304,
+        "bytes_reallocated": 3632,
+        "deallocations": 11,
+        "reallocations": 8
+      }
+    },
+    {
+      "case": "root-2026-12-31",
+      "run_sha256": "8c088133f1ae410b6428b7cde6f7d6e68131a2eb8ef9196ffa7f22ac81809587",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 19268,
+        "bytes_deallocated": 11648,
+        "bytes_reallocated": 7184,
+        "deallocations": 10,
+        "reallocations": 9
+      },
+      "candidate_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 19716,
+        "bytes_deallocated": 12096,
+        "bytes_reallocated": 7408,
+        "deallocations": 11,
+        "reallocations": 10
+      }
+    },
+    {
+      "case": "root-2027-01-31",
+      "run_sha256": "4587d687ad5b6e87466149e256986c2eded9de8a9839f8985f2d30aee440d312",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 20,
+        "bytes_allocated": 20108,
+        "bytes_deallocated": 11648,
+        "bytes_reallocated": 7184,
+        "deallocations": 10,
+        "reallocations": 9
+      },
+      "candidate_allocation": {
+        "allocations": 21,
+        "bytes_allocated": 20556,
+        "bytes_deallocated": 12096,
+        "bytes_reallocated": 7408,
+        "deallocations": 11,
+        "reallocations": 10
+      }
+    },
+    {
+      "case": "timeless-ever",
+      "run_sha256": "9bf2f359a872cff027d14272e207023899d1f2f662fde0c855aa2fea1936049c",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 14,
+        "bytes_allocated": 8992,
+        "bytes_deallocated": 8096,
+        "bytes_reallocated": 0,
+        "deallocations": 11,
+        "reallocations": 0
+      },
+      "candidate_allocation": {
+        "allocations": 15,
+        "bytes_allocated": 9216,
+        "bytes_deallocated": 8320,
+        "bytes_reallocated": 0,
+        "deallocations": 12,
+        "reallocations": 0
+      }
+    },
+    {
+      "case": "unselected-potential",
+      "run_sha256": "24e6074b52d9f25170fe88612925fa3c7fc35c6ccaef7a922c631fe115be6c29",
+      "tables": 17,
+      "baseline_allocation": {
+        "allocations": 18,
+        "bytes_allocated": 10696,
+        "bytes_deallocated": 8080,
+        "bytes_reallocated": 224,
+        "deallocations": 10,
+        "reallocations": 1
+      },
+      "candidate_allocation": {
+        "allocations": 19,
+        "bytes_allocated": 10920,
+        "bytes_deallocated": 8304,
+        "bytes_reallocated": 224,
+        "deallocations": 11,
+        "reallocations": 1
+      }
+    }
+  ]
+}

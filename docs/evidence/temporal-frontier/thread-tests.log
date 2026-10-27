@@ -1,0 +1,12 @@
+
+> axiom-folio@0.6.0 test:threads
+> node test/threads-browser.mjs
+
+Native/WASM parity passed: 994 complete query tables, 17 varying paths, 4096 identical paths, four expected loan programs, 48 query-order workflows and two full-width seeds.
+Thread replay passed: 2 workers, 1424 operations, 1210 return values.
+Thread replay passed: 4 workers, 1424 operations, 1210 return values.
+Production / passed: 5 isolated workers, native-exact forecast, 0 idle workers.
+Production / passed: 1 fallback workers, native-exact forecast, 0 idle workers.
+Production /ledger/ passed: 5 isolated workers, native-exact forecast, 0 idle workers.
+Production /ledger/ passed: 1 fallback workers, native-exact forecast, 0 idle workers.
+Standalone serial/threaded embedding passed with exact full-width seed.

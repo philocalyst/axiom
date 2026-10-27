@@ -1,0 +1,117 @@
+{
+  "source_commit": "8a0ae21356770ec2028a1fa220678fa816a9e773",
+  "native": {
+    "commands": 147,
+    "tests": 1343,
+    "doctests": 9
+  },
+  "serial": {
+    "commands": 134,
+    "tests": 1192,
+    "doctests": 9
+  },
+  "strict_workspace_all_target_all_feature_clippy": "passed",
+  "rust_formatting": "passed",
+  "browser_formatting": "changed test file passed Prettier; runtime browser sources unchanged",
+  "evidence_recovery_tests": 4,
+  "node_tests": 42,
+  "complete_native_wasm_query_tables": 994,
+  "query_order_workflows": 48,
+  "thread_replay": {
+    "workers": [
+      2,
+      4
+    ],
+    "operations": 1424,
+    "returned_values": 1210
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "workers": {
+    "isolated": 5,
+    "fallback": 1,
+    "idle": 0
+  },
+  "browser": [
+    "development",
+    "production",
+    "production dates/lot values",
+    "production Lens",
+    "development Git",
+    "production Git"
+  ],
+  "wasm_exports": {
+    "serial": 37,
+    "threaded": 48,
+    "names_unchanged": true
+  },
+  "source_admission": {
+    "reference_clean_inputs": 119,
+    "complete_tables_and_input_hashes_unchanged": true,
+    "original_rust_assertions_replayed": false
+  },
+  "extrema_tax_tables_unchanged_from_routing": 3,
+  "isolated_semantic_controls": {
+    "kernel_tests": 214,
+    "integration_tests": 100,
+    "integration_targets": 12,
+    "direct_scan_fx_comparisons": 4896,
+    "complete_raw_runs": 24,
+    "typed_tables": 408,
+    "complete_forecasts": 24,
+    "actual_continuation_trials": 96
+  },
+  "allocations": {
+    "native_execution_headers_added_bytes": 40,
+    "per_extrema_slot_bytes": 48,
+    "slots_include_created_parts": true,
+    "sample_bytes": 56,
+    "samples_unchanged": true,
+    "metadata": "one initialization/clone allocation stream; capacity grows with slots",
+    "days": "same allocation calls; slightly more temporary template bytes",
+    "whole_program_zero_allocation_claim": false
+  },
+  "production_delta": {
+    "physical": 201,
+    "nonblank": 201
+  },
+  "actual_cli_benchmark": {
+    "processes": 126,
+    "complete_stdout_bytes_equal": true,
+    "method": "CPU-pinned; Rayon1; one warmup and six alternating pairs per nine source fixtures",
+    "peak16000_speedup": 73.38456626050095,
+    "ordinary_controls": "near baseline at larger sizes; noisy small ordinary case slower"
+  },
+  "isolated_driver_benchmark": {
+    "processes": 126,
+    "peak16000_fold_speedup": 107.61,
+    "peak16000_whole_speedup": 54.24,
+    "scope": "matched core driver, not CLI",
+    "ordinary_fold_control_16000": "about6.3% slower; ranges overlap"
+  },
+  "source_size": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 56951,
+      "nonblank": 56292
+    },
+    "ratios": {
+      "physical": 0.7935762558350171,
+      "nonblank": 0.856073970436158
+    }
+  },
+  "artifact_files": 23,
+  "artifact_bytes": 56596997,
+  "known_unfinished": [
+    "full reference parity",
+    "half shipping lines",
+    "canonical property argument/weight validation",
+    "complete contextual checking",
+    "complete Spend/Keep and sampled investment interactions"
+  ]
+}

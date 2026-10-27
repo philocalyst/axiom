@@ -1,0 +1,1095 @@
+{
+  "plan": {
+    "cpu": 0,
+    "rayon_threads": 1,
+    "warmups_per_variant": 1,
+    "alternating_pairs": 6,
+    "drivers": {
+      "baseline": {
+        "path": "/tmp/axiom-frontier-build/release-baseline",
+        "sha256": "6c3cc1989d7818d52820dd07a973356823740f415386a7d041231d23d04df890"
+      },
+      "candidate": {
+        "path": "/tmp/axiom-frontier-build/release-candidate",
+        "sha256": "1709b88c9bdc586770fc7f7ccbe4bb7a099464afd3b95e86f111c395ac08438f"
+      }
+    },
+    "driver_source_sha256": "5eda63839744f777e86236df12a11ac9bc0bc77fee9341c2e8163136908f5390",
+    "patch_sha256": "08e48713093f575c0bc45b39c4162a0ab15898d1340e8c9d8ef53e0e472499f1",
+    "cases": [
+      {
+        "case": "peak-1000",
+        "n": 1000,
+        "mode": "peak",
+        "source": "/tmp/axiom-frontier-performance/peak-1000.ax",
+        "source_bytes": 36123,
+        "source_sha256": "efb790dc375b2d80b0b85980cb5fec817965ceaab28afc0e67ccde1d6ff7f8ca",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/peak-1000.ax",
+            "peak"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/peak-1000.ax",
+            "peak"
+          ]
+        }
+      },
+      {
+        "case": "none-1000",
+        "n": 1000,
+        "mode": "none",
+        "source": "/tmp/axiom-frontier-performance/none-1000.ax",
+        "source_bytes": 36040,
+        "source_sha256": "866fec6d43b39a067e9535ffe11dee29c7c15f45f2273f3e711846a4eff371e5",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/none-1000.ax",
+            "none"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/none-1000.ax",
+            "none"
+          ]
+        }
+      },
+      {
+        "case": "days-1000",
+        "n": 1000,
+        "mode": "days",
+        "source": "/tmp/axiom-frontier-performance/days-1000.ax",
+        "source_bytes": 36103,
+        "source_sha256": "c75b459fc96853b72f3a2bed5670e6032f27d0801cc65d13e26bb89a680d97fc",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/days-1000.ax",
+            "days"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/days-1000.ax",
+            "days"
+          ]
+        }
+      },
+      {
+        "case": "peak-4000",
+        "n": 4000,
+        "mode": "peak",
+        "source": "/tmp/axiom-frontier-performance/peak-4000.ax",
+        "source_bytes": 144123,
+        "source_sha256": "eab0f5c389d7dc5e6a10a480bd61cc7e60bedc40d4554de9e756de564119428d",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/peak-4000.ax",
+            "peak"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/peak-4000.ax",
+            "peak"
+          ]
+        }
+      },
+      {
+        "case": "none-4000",
+        "n": 4000,
+        "mode": "none",
+        "source": "/tmp/axiom-frontier-performance/none-4000.ax",
+        "source_bytes": 144040,
+        "source_sha256": "d5ef123c92f3483432d8e4c42b65170d5897a222bd8f57609efe3845650945cd",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/none-4000.ax",
+            "none"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/none-4000.ax",
+            "none"
+          ]
+        }
+      },
+      {
+        "case": "days-4000",
+        "n": 4000,
+        "mode": "days",
+        "source": "/tmp/axiom-frontier-performance/days-4000.ax",
+        "source_bytes": 144103,
+        "source_sha256": "2517f890c330f9f2231fd6e7246f1c271318410fa0ad9a4ded414a65cc6b9683",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/days-4000.ax",
+            "days"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/days-4000.ax",
+            "days"
+          ]
+        }
+      },
+      {
+        "case": "peak-16000",
+        "n": 16000,
+        "mode": "peak",
+        "source": "/tmp/axiom-frontier-performance/peak-16000.ax",
+        "source_bytes": 576123,
+        "source_sha256": "b6e92f650a6fd7a65302dab41c1fdf82948f1b0a7d74ac2268be52246777a995",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/peak-16000.ax",
+            "peak"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/peak-16000.ax",
+            "peak"
+          ]
+        }
+      },
+      {
+        "case": "none-16000",
+        "n": 16000,
+        "mode": "none",
+        "source": "/tmp/axiom-frontier-performance/none-16000.ax",
+        "source_bytes": 576040,
+        "source_sha256": "86ac3f5c71ed981122209461a518491a2c9f5c871cad61f1b3eeb985dc29c3b2",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/none-16000.ax",
+            "none"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/none-16000.ax",
+            "none"
+          ]
+        }
+      },
+      {
+        "case": "days-16000",
+        "n": 16000,
+        "mode": "days",
+        "source": "/tmp/axiom-frontier-performance/days-16000.ax",
+        "source_bytes": 576103,
+        "source_sha256": "2bc3aea2e232ed28686683514158c21629b2b32b3f2a3f734e31336bc41da9df",
+        "commands": {
+          "baseline": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-baseline",
+            "/tmp/axiom-frontier-performance/days-16000.ax",
+            "days"
+          ],
+          "candidate": [
+            "taskset",
+            "-c",
+            "0",
+            "/tmp/axiom-frontier-build/release-candidate",
+            "/tmp/axiom-frontier-performance/days-16000.ax",
+            "days"
+          ]
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "case": "peak-1000",
+      "n": 1000,
+      "mode": "peak",
+      "financial": {
+        "effects": 1000,
+        "observed": "500500",
+        "postings": 1000,
+        "run_blake3": "fed7fe464af91688f6d7e6e9516a6ac763d5095254ce1139c7486a0daf071269"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.06500087201129645,
+            "fold": 0.055266619,
+            "compile": 0.002774711
+          },
+          {
+            "whole": 0.06454815101460554,
+            "fold": 0.053936718,
+            "compile": 0.002995979
+          },
+          {
+            "whole": 0.06824788200901821,
+            "fold": 0.056999085,
+            "compile": 0.002599511
+          },
+          {
+            "whole": 0.06751637798151933,
+            "fold": 0.057674326,
+            "compile": 0.002521355
+          },
+          {
+            "whole": 0.06406780899851583,
+            "fold": 0.054002336,
+            "compile": 0.002426716
+          },
+          {
+            "whole": 0.06428723898716271,
+            "fold": 0.053462135,
+            "compile": 0.002847449
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.018253956019179896,
+            "fold": 0.008431964,
+            "compile": 0.002705219
+          },
+          {
+            "whole": 0.016177879995666444,
+            "fold": 0.006817161,
+            "compile": 0.002436691
+          },
+          {
+            "whole": 0.017046038003172725,
+            "fold": 0.007482728,
+            "compile": 0.002823564
+          },
+          {
+            "whole": 0.017111384018789977,
+            "fold": 0.007242411,
+            "compile": 0.002661213
+          },
+          {
+            "whole": 0.01690950497868471,
+            "fold": 0.007451742,
+            "compile": 0.002805246
+          },
+          {
+            "whole": 0.016476011980557814,
+            "fold": 0.006875799,
+            "compile": 0.002716124
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.064774511512951,
+          "fold": 0.0546344775,
+          "compile": 0.002687111
+        },
+        "candidate": {
+          "whole": 0.016977771490928717,
+          "fold": 0.0073470765,
+          "compile": 0.0027106715
+        }
+      },
+      "ratio": {
+        "whole": 3.8152540542532476,
+        "fold": 7.4362200393585125
+      }
+    },
+    {
+      "case": "none-1000",
+      "n": 1000,
+      "mode": "none",
+      "financial": {
+        "effects": 0,
+        "observed": null,
+        "postings": 1000,
+        "run_blake3": "c880a4d4def198d8d03b4eac73c94ff4cfe3c34309e721f57c4359f9e5d48b1c"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.00747521102312021,
+            "fold": 0.001049796,
+            "compile": 0.002316312
+          },
+          {
+            "whole": 0.013807039009407163,
+            "fold": 0.002419535,
+            "compile": 0.004550343
+          },
+          {
+            "whole": 0.008994726988021284,
+            "fold": 0.001152007,
+            "compile": 0.002778536
+          },
+          {
+            "whole": 0.017216125008417293,
+            "fold": 0.002418194,
+            "compile": 0.004699143
+          },
+          {
+            "whole": 0.010816184978466481,
+            "fold": 0.001380665,
+            "compile": 0.003335482
+          },
+          {
+            "whole": 0.009863363986369222,
+            "fold": 0.001522856,
+            "compile": 0.002950212
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.008041180000873283,
+            "fold": 0.001222952,
+            "compile": 0.002417032
+          },
+          {
+            "whole": 0.008397097000852227,
+            "fold": 0.001253367,
+            "compile": 0.002555156
+          },
+          {
+            "whole": 0.008879622997483239,
+            "fold": 0.001325925,
+            "compile": 0.002640172
+          },
+          {
+            "whole": 0.008415879012318328,
+            "fold": 0.001556967,
+            "compile": 0.002412845
+          },
+          {
+            "whole": 0.0101719569938723,
+            "fold": 0.001528985,
+            "compile": 0.003198389
+          },
+          {
+            "whole": 0.011099855997599661,
+            "fold": 0.001279346,
+            "compile": 0.002796954
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.010339774482417852,
+          "fold": 0.0014517605,
+          "compile": 0.003142847
+        },
+        "candidate": {
+          "whole": 0.008647751004900783,
+          "fold": 0.0013026355,
+          "compile": 0.002597664
+        }
+      },
+      "ratio": {
+        "whole": 1.1956605222049268,
+        "fold": 1.1144794533850797
+      }
+    },
+    {
+      "case": "days-1000",
+      "n": 1000,
+      "mode": "days",
+      "financial": {
+        "effects": 1000,
+        "observed": "1000",
+        "postings": 1000,
+        "run_blake3": "e5ca7e9056de9db5891475e9cc617d7c7968b9c869cdcc3fd2f3c85346ac7b2e"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.017664518003584817,
+            "fold": 0.006041131,
+            "compile": 0.002856652
+          },
+          {
+            "whole": 0.016394701990066096,
+            "fold": 0.006004237,
+            "compile": 0.002916312
+          },
+          {
+            "whole": 0.01452083102776669,
+            "fold": 0.005367023,
+            "compile": 0.002612421
+          },
+          {
+            "whole": 0.014742634986760095,
+            "fold": 0.005727427,
+            "compile": 0.002664839
+          },
+          {
+            "whole": 0.01466500898823142,
+            "fold": 0.005955444,
+            "compile": 0.002360587
+          },
+          {
+            "whole": 0.015420694020576775,
+            "fold": 0.005055881,
+            "compile": 0.002650257
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.016683104011463,
+            "fold": 0.005457616,
+            "compile": 0.003103458
+          },
+          {
+            "whole": 0.01738958599162288,
+            "fold": 0.005710071,
+            "compile": 0.004212472
+          },
+          {
+            "whole": 0.01523822802118957,
+            "fold": 0.005629281,
+            "compile": 0.002522277
+          },
+          {
+            "whole": 0.014176405005855486,
+            "fold": 0.005301385,
+            "compile": 0.002414628
+          },
+          {
+            "whole": 0.01617021899437532,
+            "fold": 0.006108841,
+            "compile": 0.002933847
+          },
+          {
+            "whole": 0.014235902985092252,
+            "fold": 0.005010224,
+            "compile": 0.002318996
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.015081664503668435,
+          "fold": 0.0058414355000000005,
+          "compile": 0.002657548
+        },
+        "candidate": {
+          "whole": 0.015704223507782444,
+          "fold": 0.0055434485,
+          "compile": 0.002728062
+        }
+      },
+      "ratio": {
+        "whole": 0.9603572246787311,
+        "fold": 1.0537548062365873
+      }
+    },
+    {
+      "case": "peak-4000",
+      "n": 4000,
+      "mode": "peak",
+      "financial": {
+        "effects": 4000,
+        "observed": "8002000",
+        "postings": 4000,
+        "run_blake3": "e3af9c2bdcd616f9d26a2ea82f1008c3d40d2c65e4dec489f80fbb17b511be81"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.7657405440113507,
+            "fold": 0.735515509,
+            "compile": 0.009377185
+          },
+          {
+            "whole": 0.7809411259950139,
+            "fold": 0.750507722,
+            "compile": 0.009055868
+          },
+          {
+            "whole": 0.7641284949786495,
+            "fold": 0.735281933,
+            "compile": 0.00881401
+          },
+          {
+            "whole": 0.7775637120066676,
+            "fold": 0.745168702,
+            "compile": 0.009809584
+          },
+          {
+            "whole": 0.7561862159927841,
+            "fold": 0.727806737,
+            "compile": 0.009290206
+          },
+          {
+            "whole": 0.7655136719986331,
+            "fold": 0.733776809,
+            "compile": 0.00997431
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.056385695992503315,
+            "fold": 0.027586635,
+            "compile": 0.009174233
+          },
+          {
+            "whole": 0.057642297993879765,
+            "fold": 0.026664379,
+            "compile": 0.009349944
+          },
+          {
+            "whole": 0.05488693597726524,
+            "fold": 0.026562478,
+            "compile": 0.008825267
+          },
+          {
+            "whole": 0.05780811401200481,
+            "fold": 0.027875763,
+            "compile": 0.009206831
+          },
+          {
+            "whole": 0.05649834297946654,
+            "fold": 0.027741224,
+            "compile": 0.008943741
+          },
+          {
+            "whole": 0.05750955201801844,
+            "fold": 0.027295302,
+            "compile": 0.010336856
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.7656271080049919,
+          "fold": 0.7353987209999999,
+          "compile": 0.0093336955
+        },
+        "candidate": {
+          "whole": 0.05700394749874249,
+          "fold": 0.027440968500000003,
+          "compile": 0.009190532000000001
+        }
+      },
+      "ratio": {
+        "whole": 13.43112436242914,
+        "fold": 26.79929904806384
+      }
+    },
+    {
+      "case": "none-4000",
+      "n": 4000,
+      "mode": "none",
+      "financial": {
+        "effects": 0,
+        "observed": null,
+        "postings": 4000,
+        "run_blake3": "b6391db7af7bc637068052a67059371fb9af71657ff64eec28ff88234cad7f9d"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.02541340299649164,
+            "fold": 0.006061781,
+            "compile": 0.008639631
+          },
+          {
+            "whole": 0.025859027984552085,
+            "fold": 0.005469854,
+            "compile": 0.009157287
+          },
+          {
+            "whole": 0.024205116991652176,
+            "fold": 0.004446027,
+            "compile": 0.008832276
+          },
+          {
+            "whole": 0.023188160004792735,
+            "fold": 0.004447479,
+            "compile": 0.008697166
+          },
+          {
+            "whole": 0.02514295099535957,
+            "fold": 0.004199742,
+            "compile": 0.008839566
+          },
+          {
+            "whole": 0.023646642977837473,
+            "fold": 0.004410795,
+            "compile": 0.008932864
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.025500235002255067,
+            "fold": 0.004844327,
+            "compile": 0.009859607
+          },
+          {
+            "whole": 0.025625631009461358,
+            "fold": 0.005032396,
+            "compile": 0.009554745
+          },
+          {
+            "whole": 0.02666422599577345,
+            "fold": 0.004829675,
+            "compile": 0.00970563
+          },
+          {
+            "whole": 0.024005131010198966,
+            "fold": 0.004651962,
+            "compile": 0.008850653
+          },
+          {
+            "whole": 0.02446304401382804,
+            "fold": 0.004500868,
+            "compile": 0.009008678
+          },
+          {
+            "whole": 0.02400207699974999,
+            "fold": 0.00425215,
+            "compile": 0.009095366
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.024674033993505873,
+          "fold": 0.0044467529999999995,
+          "compile": 0.008835921
+        },
+        "candidate": {
+          "whole": 0.024981639508041553,
+          "fold": 0.0047408185000000005,
+          "compile": 0.0093250555
+        }
+      },
+      "ratio": {
+        "whole": 0.9876867363154183,
+        "fold": 0.9379715760052824
+      }
+    },
+    {
+      "case": "days-4000",
+      "n": 4000,
+      "mode": "days",
+      "financial": {
+        "effects": 4000,
+        "observed": "4000",
+        "postings": 4000,
+        "run_blake3": "6d1cfcb9dc22ce6de6e187aff58dcb1054f9579f7068674081d0fae81e20f458"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.05897108098724857,
+            "fold": 0.025221167,
+            "compile": 0.010546235
+          },
+          {
+            "whole": 0.050080227985745296,
+            "fold": 0.02141,
+            "compile": 0.008623417
+          },
+          {
+            "whole": 0.0611279459844809,
+            "fold": 0.023202395,
+            "compile": 0.009450041
+          },
+          {
+            "whole": 0.05235072100185789,
+            "fold": 0.022017271,
+            "compile": 0.009586813
+          },
+          {
+            "whole": 0.050713922013528645,
+            "fold": 0.021274569,
+            "compile": 0.009797576
+          },
+          {
+            "whole": 0.05328989299596287,
+            "fold": 0.022025722,
+            "compile": 0.009670097
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.051821258006384596,
+            "fold": 0.022461539,
+            "compile": 0.009398134
+          },
+          {
+            "whole": 0.05198474001372233,
+            "fold": 0.021639861,
+            "compile": 0.009140532
+          },
+          {
+            "whole": 0.051897164987167343,
+            "fold": 0.022036219,
+            "compile": 0.009355231
+          },
+          {
+            "whole": 0.0536559610045515,
+            "fold": 0.022760482,
+            "compile": 0.009795272
+          },
+          {
+            "whole": 0.05232729599811137,
+            "fold": 0.021102665,
+            "compile": 0.010773431
+          },
+          {
+            "whole": 0.05271028500283137,
+            "fold": 0.022275944,
+            "compile": 0.008573132
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.05282030699891038,
+          "fold": 0.0220214965,
+          "compile": 0.009628455000000001
+        },
+        "candidate": {
+          "whole": 0.05215601800591685,
+          "fold": 0.0221560815,
+          "compile": 0.0093766825
+        }
+      },
+      "ratio": {
+        "whole": 1.0127365741939536,
+        "fold": 0.9939255955526252
+      }
+    },
+    {
+      "case": "peak-16000",
+      "n": 16000,
+      "mode": "peak",
+      "financial": {
+        "effects": 16000,
+        "observed": "128008000",
+        "postings": 16000,
+        "run_blake3": "056cfa934b2baa0c1bb4fe2fd4e2021b55b6aa4724ce864ce0d2e876ebac71fa"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 11.918838386016432,
+            "fold": 11.806645159,
+            "compile": 0.042970068
+          },
+          {
+            "whole": 11.597959968989016,
+            "fold": 11.475570659,
+            "compile": 0.03753061
+          },
+          {
+            "whole": 11.577725629991619,
+            "fold": 11.460006129,
+            "compile": 0.044964245
+          },
+          {
+            "whole": 11.334745055995882,
+            "fold": 11.223142585,
+            "compile": 0.041519822
+          },
+          {
+            "whole": 11.270728931005578,
+            "fold": 11.16267842,
+            "compile": 0.040902628
+          },
+          {
+            "whole": 11.42261392401997,
+            "fold": 11.318408532,
+            "compile": 0.037834854
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.2119482450070791,
+            "fold": 0.106295963,
+            "compile": 0.037438555
+          },
+          {
+            "whole": 0.21969176598940976,
+            "fold": 0.114566653,
+            "compile": 0.036920009
+          },
+          {
+            "whole": 0.20794280001427978,
+            "fold": 0.105384731,
+            "compile": 0.034582371
+          },
+          {
+            "whole": 0.207936600985704,
+            "fold": 0.101308855,
+            "compile": 0.034582011
+          },
+          {
+            "whole": 0.21213690598960966,
+            "fold": 0.103814562,
+            "compile": 0.034084401
+          },
+          {
+            "whole": 0.22788693502661772,
+            "fold": 0.116540034,
+            "compile": 0.040935071
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 11.500169777005794,
+          "fold": 11.3892073305,
+          "compile": 0.041211225000000004
+        },
+        "candidate": {
+          "whole": 0.21204257549834438,
+          "fold": 0.105840347,
+          "compile": 0.03575119
+        }
+      },
+      "ratio": {
+        "whole": 54.23519191831165,
+        "fold": 107.60742621620467
+      }
+    },
+    {
+      "case": "none-16000",
+      "n": 16000,
+      "mode": "none",
+      "financial": {
+        "effects": 0,
+        "observed": null,
+        "postings": 16000,
+        "run_blake3": "f0734a31c8925bac4de5996ec7c2798d16626fc9e578ca31dc96f11f3cd48451"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.081430274003651,
+            "fold": 0.016576484,
+            "compile": 0.032908036
+          },
+          {
+            "whole": 0.08354186301585287,
+            "fold": 0.016642101,
+            "compile": 0.034017303
+          },
+          {
+            "whole": 0.08326073799980804,
+            "fold": 0.016466611,
+            "compile": 0.034111383
+          },
+          {
+            "whole": 0.08754959801444784,
+            "fold": 0.018302063,
+            "compile": 0.034866469
+          },
+          {
+            "whole": 0.08912236601463519,
+            "fold": 0.018364856,
+            "compile": 0.03536915
+          },
+          {
+            "whole": 0.08784959599142894,
+            "fold": 0.017822665,
+            "compile": 0.035159592
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.08258330801618285,
+            "fold": 0.01740682,
+            "compile": 0.032948296
+          },
+          {
+            "whole": 0.08586548099992797,
+            "fold": 0.018399706,
+            "compile": 0.034146956
+          },
+          {
+            "whole": 0.08484596997732297,
+            "fold": 0.017101579,
+            "compile": 0.035676285
+          },
+          {
+            "whole": 0.08574180302093737,
+            "fold": 0.018236867,
+            "compile": 0.03456966
+          },
+          {
+            "whole": 0.09015491101308726,
+            "fold": 0.019128763,
+            "compile": 0.035358756
+          },
+          {
+            "whole": 0.0895310300111305,
+            "fold": 0.019050018,
+            "compile": 0.035198909
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.08554573051515035,
+          "fold": 0.017232383,
+          "compile": 0.034488926
+        },
+        "candidate": {
+          "whole": 0.08580364201043267,
+          "fold": 0.0183182865,
+          "compile": 0.0348842845
+        }
+      },
+      "ratio": {
+        "whole": 0.9969941661071804,
+        "fold": 0.9407202469510454
+      }
+    },
+    {
+      "case": "days-16000",
+      "n": 16000,
+      "mode": "days",
+      "financial": {
+        "effects": 16000,
+        "observed": "16000",
+        "postings": 16000,
+        "run_blake3": "e92486fca62d3b15cfbc0457604d46485288f3ea48714ba9046dde55ac687575"
+      },
+      "samples": {
+        "baseline": [
+          {
+            "whole": 0.18778136602486484,
+            "fold": 0.08351204,
+            "compile": 0.037822235
+          },
+          {
+            "whole": 0.20569576902198605,
+            "fold": 0.091263801,
+            "compile": 0.041748963
+          },
+          {
+            "whole": 0.19576695500290953,
+            "fold": 0.08809441,
+            "compile": 0.037143841
+          },
+          {
+            "whole": 0.20793166899238713,
+            "fold": 0.092276301,
+            "compile": 0.040511787
+          },
+          {
+            "whole": 0.2078801830066368,
+            "fold": 0.092854367,
+            "compile": 0.036960829
+          },
+          {
+            "whole": 0.19211911500315182,
+            "fold": 0.088225684,
+            "compile": 0.035371686
+          }
+        ],
+        "candidate": [
+          {
+            "whole": 0.19453271600650623,
+            "fold": 0.085851812,
+            "compile": 0.035852
+          },
+          {
+            "whole": 0.18913723400328308,
+            "fold": 0.080931385,
+            "compile": 0.036805379
+          },
+          {
+            "whole": 0.21788459998788312,
+            "fold": 0.094059561,
+            "compile": 0.037863937
+          },
+          {
+            "whole": 0.2803825230221264,
+            "fold": 0.101406288,
+            "compile": 0.054692199
+          },
+          {
+            "whole": 0.20190860197180882,
+            "fold": 0.087044125,
+            "compile": 0.043294887
+          },
+          {
+            "whole": 0.1962194750085473,
+            "fold": 0.087393612,
+            "compile": 0.036995731
+          }
+        ]
+      },
+      "median": {
+        "baseline": {
+          "whole": 0.2007313620124478,
+          "fold": 0.0897447425,
+          "compile": 0.037483037999999996
+        },
+        "candidate": {
+          "whole": 0.19906403849017806,
+          "fold": 0.08721886849999999,
+          "compile": 0.037429833999999995
+        }
+      },
+      "ratio": {
+        "whole": 1.0083758148127393,
+        "fold": 1.0289601784962392
+      }
+    }
+  ]
+}

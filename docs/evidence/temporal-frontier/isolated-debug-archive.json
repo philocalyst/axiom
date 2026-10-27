@@ -1,0 +1,16 @@
+{
+  "original": {
+    "path": "/tmp/axiom-frontier-build/libaxiom_kernel.rlib",
+    "bytes": 62441740,
+    "sha256": "cded823cc43abcb89fd9558fca0bbb8fd0d666b5c36b9c370fa650ae71b6e224",
+    "retired": false
+  },
+  "original_mode": "0o600",
+  "archive": "/tmp/axiom-frontier-build/libaxiom_kernel.rlib.gz",
+  "archive_bytes": 9481185,
+  "archive_sha256": "4c01894608653746825bfc0199149126f382c78af43a9b1f54cb83cf6a1b211f",
+  "decompress_sha256": "cded823cc43abcb89fd9558fca0bbb8fd0d666b5c36b9c370fa650ae71b6e224",
+  "decompress_bytes": 62441740,
+  "verified": true,
+  "original_retired": true
+}

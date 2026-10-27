@@ -1,0 +1,40 @@
+{
+  "shipping_implementation": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 56951,
+      "nonblank": 56292
+    },
+    "ratios": {
+      "physical": 0.7935762558350171,
+      "nonblank": 0.856073970436158
+    }
+  },
+  "implementation_plus_example_consumers": {
+    "reference": {
+      "physical": 74184,
+      "nonblank": 67911
+    },
+    "rewrite": {
+      "physical": 57432,
+      "nonblank": 56772
+    },
+    "ratios": {
+      "physical": 0.7741831122614041,
+      "nonblank": 0.8359764986526483
+    }
+  },
+  "raw_crate_src_rust_including_tests": {
+    "reference": {
+      "physical": 103176,
+      "nonblank": 94737
+    },
+    "rewrite": {
+      "physical": 63171,
+      "nonblank": 62583
+    }
+  }
+}

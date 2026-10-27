@@ -1,0 +1,229 @@
+{
+  "metadata": {
+    "scope": "Actual Cargo-built shipping CLI: startup, parsing, compilation, evaluation and complete Tax serialization",
+    "cpu": 0,
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "rayon_threads": 1,
+    "repetitions": 6,
+    "warmups_per_variant": 1,
+    "load_before": [
+      0.09619140625,
+      0.408203125,
+      0.57421875
+    ],
+    "artifacts": {
+      "baseline": {
+        "path": "/tmp/axiom-routing-release-artifacts/native/axiom",
+        "bytes": 13391224,
+        "sha256": "a027ba05c4e29cbc790a8658e6f724004a16181e163602110039f0bc650dadca"
+      },
+      "candidate": {
+        "path": "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "bytes": 13399920,
+        "sha256": "7864bef2dbd143c16cc94e1ce4822ac6afb41b212f7c34e2288f12e2b96096a0"
+      }
+    },
+    "load_after": [
+      0.845703125,
+      0.5810546875,
+      0.62353515625
+    ]
+  },
+  "summary": [
+    {
+      "fixture": "peak-1000",
+      "seconds": {
+        "baseline": {
+          "median": 0.05896499850496184,
+          "minimum": 0.05673589900834486,
+          "maximum": 0.06961688899900764,
+          "mean": 0.060404092330524385,
+          "cv": 0.07856178452311832
+        },
+        "candidate": {
+          "median": 0.01391574100125581,
+          "minimum": 0.013488906988641247,
+          "maximum": 0.014718399994308129,
+          "mean": 0.0140154618275119,
+          "cv": 0.03330251438992768
+        }
+      },
+      "ratio_baseline_over_candidate": 4.237287723279746,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "none-1000",
+      "seconds": {
+        "baseline": {
+          "median": 0.008633459496195428,
+          "minimum": 0.008090830990113318,
+          "maximum": 0.010711377981351689,
+          "mean": 0.008907022822919922,
+          "cv": 0.10574816853060831
+        },
+        "candidate": {
+          "median": 0.009310302513767965,
+          "minimum": 0.007906344981165603,
+          "maximum": 0.010849704995052889,
+          "mean": 0.009289658502287542,
+          "cv": 0.14301512720758236
+        }
+      },
+      "ratio_baseline_over_candidate": 0.9273017158602924,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "days-1000",
+      "seconds": {
+        "baseline": {
+          "median": 0.012853831503889523,
+          "minimum": 0.011465697985840961,
+          "maximum": 0.016030874015996233,
+          "mean": 0.013027469171599174,
+          "cv": 0.12692228973147854
+        },
+        "candidate": {
+          "median": 0.012671733493334614,
+          "minimum": 0.01135922598768957,
+          "maximum": 0.01545768600772135,
+          "mean": 0.012892313825432211,
+          "cv": 0.10554263241120691
+        }
+      },
+      "ratio_baseline_over_candidate": 1.0143704103823439,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "peak-4000",
+      "seconds": {
+        "baseline": {
+          "median": 0.7491895645071054,
+          "minimum": 0.7284333530114964,
+          "maximum": 0.7865627829742152,
+          "mean": 0.751309128497572,
+          "cv": 0.02861979533171551
+        },
+        "candidate": {
+          "median": 0.043017233489081264,
+          "minimum": 0.039826942986110225,
+          "maximum": 0.04623769997851923,
+          "mean": 0.0428159208240686,
+          "cv": 0.05816016914455919
+        }
+      },
+      "ratio_baseline_over_candidate": 17.4160331509293,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "none-4000",
+      "seconds": {
+        "baseline": {
+          "median": 0.019179691997123882,
+          "minimum": 0.017770576989278197,
+          "maximum": 0.019863285997416824,
+          "mean": 0.01900222049638008,
+          "cv": 0.037127736739966784
+        },
+        "candidate": {
+          "median": 0.01897807201021351,
+          "minimum": 0.017768860998330638,
+          "maximum": 0.02707857999484986,
+          "mean": 0.02010782266734168,
+          "cv": 0.17291681376364587
+        }
+      },
+      "ratio_baseline_over_candidate": 1.0106238392815596,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "days-4000",
+      "seconds": {
+        "baseline": {
+          "median": 0.035451062489300966,
+          "minimum": 0.03373541700420901,
+          "maximum": 0.038666545995511115,
+          "mean": 0.0356926529930206,
+          "cv": 0.04671905867439605
+        },
+        "candidate": {
+          "median": 0.035418767991359346,
+          "minimum": 0.03381642900058068,
+          "maximum": 0.03708552199532278,
+          "mean": 0.035365723495488055,
+          "cv": 0.03313986615084623
+        }
+      },
+      "ratio_baseline_over_candidate": 1.0009117905498435,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "peak-16000",
+      "seconds": {
+        "baseline": {
+          "median": 11.278490647004219,
+          "minimum": 11.175424368993845,
+          "maximum": 12.186971457995242,
+          "mean": 11.454124039499826,
+          "cv": 0.03341400093160615
+        },
+        "candidate": {
+          "median": 0.15369022700178903,
+          "minimum": 0.14593271899502724,
+          "maximum": 0.19531204699887894,
+          "mean": 0.15856367583425404,
+          "cv": 0.11661086186918805
+        }
+      },
+      "ratio_baseline_over_candidate": 73.38456626050095,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "none-16000",
+      "seconds": {
+        "baseline": {
+          "median": 0.059682171005988494,
+          "minimum": 0.05739242900745012,
+          "maximum": 0.06881272100144997,
+          "mean": 0.06122579100095512,
+          "cv": 0.07392200799627276
+        },
+        "candidate": {
+          "median": 0.05777881901303772,
+          "minimum": 0.05537360001471825,
+          "maximum": 0.06895831297151744,
+          "mean": 0.05930668217479251,
+          "cv": 0.08175637580223698
+        }
+      },
+      "ratio_baseline_over_candidate": 1.032942036986275,
+      "complete_stdout_equal": true
+    },
+    {
+      "fixture": "days-16000",
+      "seconds": {
+        "baseline": {
+          "median": 0.12665446249593515,
+          "minimum": 0.12292765700840391,
+          "maximum": 0.14492731800419278,
+          "mean": 0.129185290003079,
+          "cv": 0.06227543744423115
+        },
+        "candidate": {
+          "median": 0.12757346949365456,
+          "minimum": 0.12403443301445805,
+          "maximum": 0.13286440799129196,
+          "mean": 0.1280769055010751,
+          "cv": 0.02557036853811235
+        }
+      },
+      "ratio_baseline_over_candidate": 0.9927962530033322,
+      "complete_stdout_equal": true
+    }
+  ]
+}

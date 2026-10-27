@@ -1,0 +1,60 @@
+Bounded excerpts from objdump -Cd on the hash-pinned candidate ELF. Addresses are ELF virtual addresses.
+
+1) Extrema index binary search in State::extremum (candidate symbol size 0x236 = 566 bytes):
+  5a5fa0: 49 89 f8              mov    %rdi,%r8
+  5a5fa3: 49 89 d1              mov    %rdx,%r9
+  5a5fa6: 49 d1 e9              shr    $1,%r9
+  5a5fa9: 4c 01 cf              add    %r9,%rdi
+  5a5fac: 4c 8d 14 7f           lea    (%rdi,%rdi,2),%r10
+  5a5fb0: 49 c1 e2 04           shl    $0x4,%r10
+  5a5fb4: 4a 39 74 11 20        cmp    %rsi,0x20(%rcx,%r10,1)
+  5a5fb9: 49 0f 47 f8           cmova  %r8,%rdi
+  5a5fbd: 4c 29 ca              sub    %r9,%rdx
+  5a5fc0: 48 83 fa 01           cmp    $0x1,%rdx
+  5a5fc4: 77 da                 ja     5a5fa0
+  5a5fc6: 48 8d 3c 7f           lea    (%rdi,%rdi,2),%rdi
+  5a5fca: 48 c1 e7 04           shl    $0x4,%rdi
+  5a5fce: 48 39 74 39 20        cmp    %rsi,0x20(%rcx,%rdi,1)
+  5a5fd3: 75 0a                 jne    5a5fdf
+  5a5fd5: 48 01 f9              add    %rdi,%rcx
+  5a5fd8: 48 8b 01              mov    (%rcx),%rax
+
+2) Context::temporal calls State::extremum and dispatches the Fold result. The dynamic relocation confirms the target:
+  7e68ce: ff 15 b4 08 32 00     call   *0x3208b4(%rip) # b07188
+  7e68d4: 48 83 f8 02           cmp    $0x2,%rax
+  7e68d8: 0f 84 b8 02 00 00     je     7e6b96
+  7e68de: 48 83 f8 01           cmp    $0x1,%rax
+  7e68e2: 0f 85 54 05 00 00     jne    7e6e3c
+  7e68e8: 48 8b 44 24 18        mov    0x18(%rsp),%rax
+  7e68ed: 48 8d 78 20           lea    0x20(%rax),%rdi
+  7e68f1: 48 ff ca              dec    %rdx
+  7e68f4: 48 89 d6              mov    %rdx,%rsi
+  7e68f7: e8 34 ee fc ff        call   7b5730 <Journal<Sample>::index>
+  7e68fc: 48 8d 7c 24 30        lea    0x30(%rsp),%rdi
+  7e6901: 48 8d b4 24 e8 00 00  lea    0xe8(%rsp),%rsi
+  7e6909: 48 89 c2              mov    %rax,%rdx
+  7e690c: e8 4f 20 d4 ff        call   528960 <aggregate closure#0>
+  relocation: 0xb07188 R_X86_64_RELATIVE -> 0x5a5de0 (State::extremum)
+
+3) Fallback chain traversal appears in Context::temporal after dispatch to Scan. Part-resolution leads into linked predecessor navigation:
+  7e69fe: ...                    [load state and current link]
+  7e6a18: 49 ff cf              dec    %r15
+  7e6a1b: 4c 89 fa              mov    %r15,%rdx
+  7e6a1e: 48 29 ca              sub    %rcx,%rdx
+  7e6a35: 4d 8b 7c 24 28        mov    0x28(%r12),%r15
+  7e6a3a: 41 8b 74 24 30        mov    0x30(%r12),%esi
+  7e6a67: 75 8c                 jne    7e69f5
+
+4) Conditional storage allocations in candidate State::record (symbol size 0x1529 = 5,417 bytes; not every path):
+  5a4916: 41 be 18 01 00 00     mov    $0x118,%r14d
+  5a491c: bf 18 01 00 00        mov    $0x118,%edi
+  5a4921: ff 15 91 07 56 00     call   *... # malloc@GLIBC_2.2.5
+  5a4ca0: 41 be 78 01 00 00     mov    $0x178,%r14d
+  5a4ca6: bf 78 01 00 00        mov    $0x178,%edi
+  5a4cab: ff 15 07 04 56 00     call   *... # malloc@GLIBC_2.2.5
+  Candidate retains a 100-byte RawVec<watch::Extrema>::grow_one helper.
+
+5) Branch-boundary rebuild hook symbol facts (candidate):
+  State::branch_boundary: 0x5a3ec0, 0x537 = 1,335 bytes
+  ExecutionState::branch_boundary: 0x5efe00, 0x36c = 876 bytes
+  State::seal at 0x5a4400 calls State::branch_boundary at 0x5a3ec0.

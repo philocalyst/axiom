@@ -63,6 +63,22 @@ Ordinary whole-driver time is approximately unchanged, while its fold median
 is about 6.3% slower. Days controls are recorded separately. These are finite
 profiles, with raw repetitions needed to assess variation.
 
+The actual Cargo-built CLI was then measured independently against the
+previous routing release: same nine sources, CPU pinning, one Rayon thread,
+one warmup and six alternating pairs. All 126 processes preserve complete Tax
+JSON bytes, including source revision, and independently checked tallies.
+
+| Peak receipts | Previous CLI, s | Current CLI, s | Speedup |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 0.058965 | 0.013916 | 4.24× |
+| 4,000 | 0.749190 | 0.043017 | 17.42× |
+| 16,000 | 11.278491 | 0.153690 | 73.38× |
+
+Larger ordinary and Days CLI controls stay near baseline. The 1,000-receipt
+ordinary median rises from 8.63 to 9.31 milliseconds, with overlapping noisy
+samples. Raw ranges and coefficients of variation remain part of the evidence.
+This is a bounded workload improvement, rather than a general CLI speedup.
+
 The change adds 201 readable shipping lines. It removes quadratic work for
 qualifying frontier reads, without claiming arbitrary historical range-query
 acceleration or progress toward the half-size source target. The composed

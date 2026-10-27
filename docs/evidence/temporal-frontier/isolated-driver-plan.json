@@ -1,0 +1,254 @@
+{
+  "cpu": 0,
+  "rayon_threads": 1,
+  "warmups_per_variant": 1,
+  "alternating_pairs": 6,
+  "drivers": {
+    "baseline": {
+      "path": "/tmp/axiom-frontier-build/release-baseline",
+      "sha256": "6c3cc1989d7818d52820dd07a973356823740f415386a7d041231d23d04df890"
+    },
+    "candidate": {
+      "path": "/tmp/axiom-frontier-build/release-candidate",
+      "sha256": "1709b88c9bdc586770fc7f7ccbe4bb7a099464afd3b95e86f111c395ac08438f"
+    }
+  },
+  "driver_source_sha256": "5eda63839744f777e86236df12a11ac9bc0bc77fee9341c2e8163136908f5390",
+  "patch_sha256": "08e48713093f575c0bc45b39c4162a0ab15898d1340e8c9d8ef53e0e472499f1",
+  "cases": [
+    {
+      "case": "peak-1000",
+      "n": 1000,
+      "mode": "peak",
+      "source": "/tmp/axiom-frontier-performance/peak-1000.ax",
+      "source_bytes": 36123,
+      "source_sha256": "efb790dc375b2d80b0b85980cb5fec817965ceaab28afc0e67ccde1d6ff7f8ca",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/peak-1000.ax",
+          "peak"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/peak-1000.ax",
+          "peak"
+        ]
+      }
+    },
+    {
+      "case": "none-1000",
+      "n": 1000,
+      "mode": "none",
+      "source": "/tmp/axiom-frontier-performance/none-1000.ax",
+      "source_bytes": 36040,
+      "source_sha256": "866fec6d43b39a067e9535ffe11dee29c7c15f45f2273f3e711846a4eff371e5",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/none-1000.ax",
+          "none"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/none-1000.ax",
+          "none"
+        ]
+      }
+    },
+    {
+      "case": "days-1000",
+      "n": 1000,
+      "mode": "days",
+      "source": "/tmp/axiom-frontier-performance/days-1000.ax",
+      "source_bytes": 36103,
+      "source_sha256": "c75b459fc96853b72f3a2bed5670e6032f27d0801cc65d13e26bb89a680d97fc",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/days-1000.ax",
+          "days"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/days-1000.ax",
+          "days"
+        ]
+      }
+    },
+    {
+      "case": "peak-4000",
+      "n": 4000,
+      "mode": "peak",
+      "source": "/tmp/axiom-frontier-performance/peak-4000.ax",
+      "source_bytes": 144123,
+      "source_sha256": "eab0f5c389d7dc5e6a10a480bd61cc7e60bedc40d4554de9e756de564119428d",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/peak-4000.ax",
+          "peak"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/peak-4000.ax",
+          "peak"
+        ]
+      }
+    },
+    {
+      "case": "none-4000",
+      "n": 4000,
+      "mode": "none",
+      "source": "/tmp/axiom-frontier-performance/none-4000.ax",
+      "source_bytes": 144040,
+      "source_sha256": "d5ef123c92f3483432d8e4c42b65170d5897a222bd8f57609efe3845650945cd",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/none-4000.ax",
+          "none"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/none-4000.ax",
+          "none"
+        ]
+      }
+    },
+    {
+      "case": "days-4000",
+      "n": 4000,
+      "mode": "days",
+      "source": "/tmp/axiom-frontier-performance/days-4000.ax",
+      "source_bytes": 144103,
+      "source_sha256": "2517f890c330f9f2231fd6e7246f1c271318410fa0ad9a4ded414a65cc6b9683",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/days-4000.ax",
+          "days"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/days-4000.ax",
+          "days"
+        ]
+      }
+    },
+    {
+      "case": "peak-16000",
+      "n": 16000,
+      "mode": "peak",
+      "source": "/tmp/axiom-frontier-performance/peak-16000.ax",
+      "source_bytes": 576123,
+      "source_sha256": "b6e92f650a6fd7a65302dab41c1fdf82948f1b0a7d74ac2268be52246777a995",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/peak-16000.ax",
+          "peak"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/peak-16000.ax",
+          "peak"
+        ]
+      }
+    },
+    {
+      "case": "none-16000",
+      "n": 16000,
+      "mode": "none",
+      "source": "/tmp/axiom-frontier-performance/none-16000.ax",
+      "source_bytes": 576040,
+      "source_sha256": "86ac3f5c71ed981122209461a518491a2c9f5c871cad61f1b3eeb985dc29c3b2",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/none-16000.ax",
+          "none"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/none-16000.ax",
+          "none"
+        ]
+      }
+    },
+    {
+      "case": "days-16000",
+      "n": 16000,
+      "mode": "days",
+      "source": "/tmp/axiom-frontier-performance/days-16000.ax",
+      "source_bytes": 576103,
+      "source_sha256": "2bc3aea2e232ed28686683514158c21629b2b32b3f2a3f734e31336bc41da9df",
+      "commands": {
+        "baseline": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-baseline",
+          "/tmp/axiom-frontier-performance/days-16000.ax",
+          "days"
+        ],
+        "candidate": [
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/axiom-frontier-build/release-candidate",
+          "/tmp/axiom-frontier-performance/days-16000.ax",
+          "days"
+        ]
+      }
+    }
+  ]
+}

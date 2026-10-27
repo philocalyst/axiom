@@ -1,0 +1,1556 @@
+{
+  "source_commit": "8a0ae21356770ec2028a1fa220678fa816a9e773",
+  "binary_sha256": "7864bef2dbd143c16cc94e1ce4822ac6afb41b212f7c34e2288f12e2b96096a0",
+  "scope": "119 original reference-clean input hashes and complete check tables/warnings; original Rust assertions not replayed",
+  "passed": 119,
+  "differences": [],
+  "cases": [
+    {
+      "case": "002",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/002",
+        "--today",
+        "2025-03-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "51930695e5ca306d6e7a0c1e137c2cebcfc55d1b90d9e932b689649e3a4d6e92"
+    },
+    {
+      "case": "003",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/003",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "9fb57ec59a6dcd596d1e775f60cdd1a50b125320589da5e7dc1326dc6664d537"
+    },
+    {
+      "case": "004",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/004",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "0d6038a357c6f088e3192fca441b5c78670fc8fa88cde09bc7aa8a9c3754fa4e"
+    },
+    {
+      "case": "005",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/005",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "3b44250428a645f76adf1e1439c52359ee128831ea4ffc3db3fe959fb7a1cc3e"
+    },
+    {
+      "case": "006",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/006",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a0aec34394022810ca0a0dfa91a2daa630f6510e43d0f90bc62a11bec1661bfe"
+    },
+    {
+      "case": "007",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/007",
+        "--today",
+        "2026-02-14",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "2b027346ca528e9c3097fb039f29c4e5993d722ecd331ac6f40e48c0b230ea18"
+    },
+    {
+      "case": "008",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/008",
+        "--today",
+        "2026-01-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "93986da87bafe987ef28624ee73b2a9daddc4f136122e114d6dd93c3675cd166"
+    },
+    {
+      "case": "009",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/009",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "785e57497a844ae924904744617b082548f9838cecd573bc9c1108b4c7400566"
+    },
+    {
+      "case": "011",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/011",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a8e668768b4ba495a4171ef8d4184505dc7f6d60e08f55dc14fec4cac3dcd647"
+    },
+    {
+      "case": "013",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/013",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "2819bb2430ef7e3e63c9dadb8e03a92c80b5f19a2812548d4793fcf2ba09b73d"
+    },
+    {
+      "case": "014",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/014",
+        "--today",
+        "2026-01-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "642d014030f626c1df9b228fe6b32aad8f9c4930fcd61a1358ebf5b39d5acb49"
+    },
+    {
+      "case": "015",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/015",
+        "--today",
+        "2026-06-30",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "38df73fce0d46f162326663bf76e34f93c1dd39f9e563aa01a21c5765990f686"
+    },
+    {
+      "case": "016",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/016",
+        "--today",
+        "2026-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "2255bc1deb2802a94b7480acdf32ec64d5a5f75483e85ac22d003f0491787ea6"
+    },
+    {
+      "case": "017",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/017",
+        "--today",
+        "2026-01-15",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "9eded21ebc441a05b7b39d0ad0acfdb8fa9d819f13ef1419fcbaa81cc5c20070"
+    },
+    {
+      "case": "018",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/018",
+        "--today",
+        "2026-02-14",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "b4417d0ecdf91dd13f7480f5fd61754a8eeb43aee24bc5624877b4cdb3f99ea2"
+    },
+    {
+      "case": "019",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/019",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a20b116e46efaf1a302842fdd130cb497291a0653994d8e147ba91a9fd7a5520"
+    },
+    {
+      "case": "020",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/020",
+        "--today",
+        "2025-06-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "3c56a989217ad5dccea2fb152e9cd77e03f444202aa911de6ac70e4abb12cc3e"
+    },
+    {
+      "case": "021",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/021",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "f831a2e72e3fc264450ddb2e1e8a58f5318b6c33c5913b35c9de95296a32e5f3"
+    },
+    {
+      "case": "023",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/023",
+        "--today",
+        "2026-01-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "c24d27ed89bac83a6fc5fa177eb224f8f8bf388f5eb37d0283977b72373bfec5"
+    },
+    {
+      "case": "025",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/025",
+        "--today",
+        "2026-01-02",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "6647b1693b758206bde0ba263cd4302affd5e7dbcc861d3f0fa8cc914ac6c916"
+    },
+    {
+      "case": "028",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/028",
+        "--today",
+        "2025-02-28",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "5353c29a682de977ef67bd20c5b890f3509c71804ae3a000772d5d222a8d00a1"
+    },
+    {
+      "case": "029",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/029",
+        "--today",
+        "2025-09-30",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "2d8bbd7e3f6e0bb68ee69e3d879e2ef493eb2b6c70b18e20bc99bab9eb69610e"
+    },
+    {
+      "case": "030",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/030",
+        "--today",
+        "2025-10-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "5b448a02e1d2070069ced6d283ec368adf050b403d290faa7dbb927ae087cc76"
+    },
+    {
+      "case": "032",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/032",
+        "--today",
+        "2025-10-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "7fe3f77f778495d1adb2e3498fa6a07399bb86ff84a640f3c3008fc2dd03dcc1"
+    },
+    {
+      "case": "033",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/033",
+        "--today",
+        "2025-11-30",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "72f84579ffa2f0e1a3732aed4e8d45cc219e88f2a7ff0a544d5b5c744a7257ca"
+    },
+    {
+      "case": "034",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/034",
+        "--today",
+        "2025-04-30",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "0c834c723c24b3b3d21830fd3e0d73b4f2870f4fce7fcb89f25f381f54af224e"
+    },
+    {
+      "case": "035",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/035",
+        "--today",
+        "2025-03-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "558017c80a7cc96c0b9e9c0f716365760d28cb7ce833b7c3d6a01947ba1392e6"
+    },
+    {
+      "case": "036",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/036",
+        "--today",
+        "2025-09-30",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "4e03504e181eb9dac0e2662f5a69090e5cbc1a1543c6b9e1310964ed291a9021"
+    },
+    {
+      "case": "037",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/037",
+        "--today",
+        "2026-01-02",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "aaa0724883299c17e9e4b884c7f5d0017b7bef12c40e376e194633c18ce43c90"
+    },
+    {
+      "case": "038",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/038",
+        "--today",
+        "2025-02-28",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "33586a67730ca9cfaa19bd8d7de8c4ee26e45640fe204b32326ea7b6c313d4d3"
+    },
+    {
+      "case": "039",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/039",
+        "--today",
+        "2025-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "76d9a1c8b6831488fea2d26413d385d56109ea474524a5497bd29cc5bd47d3a8"
+    },
+    {
+      "case": "040",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/040",
+        "--today",
+        "2026-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "0f0a51ec02a0ffea49cdd9cdbbd0ce3891762855c65d1b8b7dbfb611be1bac25"
+    },
+    {
+      "case": "041",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/041",
+        "--today",
+        "2026-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "2519ac97ac150e2183182cb78424d8528ce10abc47a0850302a216e72d04b18a"
+    },
+    {
+      "case": "042",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/042",
+        "--today",
+        "2026-01-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "95bd664439b58118df107ac541a97ee88be901dec4b00374ba8ae628cec05c4c"
+    },
+    {
+      "case": "043",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/043",
+        "--today",
+        "2026-06-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "95bd664439b58118df107ac541a97ee88be901dec4b00374ba8ae628cec05c4c"
+    },
+    {
+      "case": "044",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/044",
+        "--today",
+        "2025-02-28",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "312d625957c5a1eb25643d2d155e03c3c77b3175ea495a1b50c6d4d7039b238f"
+    },
+    {
+      "case": "045",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/045",
+        "--today",
+        "2026-01-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "5e6c3cba3b038759e894f3b00a3e86a572d9758b071f5c87ef9353a722138ee3"
+    },
+    {
+      "case": "046",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/046",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "ec4c8cbf6b1b8d6328efb8f740c7553f0c843b892ea4e710eb79db4bdbaaf735"
+    },
+    {
+      "case": "047",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/047",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "cef0027b58a6aa615b2a9412130298d3d5318be4f0fe4db127fc67e491ac9899"
+    },
+    {
+      "case": "048",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/048",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "f330ab2baa2c4167169c538918700411e0f99c004adb5d5365d723ab509da127"
+    },
+    {
+      "case": "049",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/049",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "b91bd7dcc7c72b191381b6ea0281157e9c020291f735d0b3fbe9c90ab0957cd4"
+    },
+    {
+      "case": "050",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/050",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "86478ecabf2da430d8f753aa055ede9130a3adaa6513a592bc3cce4de1d78e82"
+    },
+    {
+      "case": "051",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/051",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "75279dd1a2eafeedd422f17c0b89eb950d37d3b75c36750f2b8e3426bc092e55"
+    },
+    {
+      "case": "052",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/052",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "0c4ac67ee9533eeae6c87e77caf441f67b3a63cccbef6fe832fc8639c4c3726e"
+    },
+    {
+      "case": "053",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/053",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d694ea2d038fd6263a627fca92fcbc5834505baac8cb13e3f9232c7636fb82d8"
+    },
+    {
+      "case": "054",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/054",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a636977d6fc6496bd0e1f6b1594d8837f682026aa745bec95e1addaf4d7a2b3d"
+    },
+    {
+      "case": "055",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/055",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "aac164f38568df9d1efe69f024a83f0743b4780956035eb66c4f1217bf4a58c8"
+    },
+    {
+      "case": "056",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/056",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "1e177e7a4a3b6e39cdb1f7c09ca708d3ed949ff71ccee32d166ccd2e59161c85"
+    },
+    {
+      "case": "057",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/057",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a90540e26499b2b9c8081f6d1e9c8b5a32d74568420d84a8caefc822671507c3"
+    },
+    {
+      "case": "058",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/058",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "beed58edcc5c55abb207c6a3761c41d734fc4ecc5d3da896ffe49ab6621aeefc"
+    },
+    {
+      "case": "059",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/059",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "ef52f4eebd17c7a38f2a7a784065b9ea08979571ca0f9b5802f5eaf96ca81d45"
+    },
+    {
+      "case": "060",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/060",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "bd9ef780382ac545905450593a8e9fe13d8039cc4eca98cc5b0e3142c3e57dee"
+    },
+    {
+      "case": "061",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/061",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "552aad23ae3c25ce6dc1f83f2b5d2add2c05b2a7421b50349da941eba87a1042"
+    },
+    {
+      "case": "062",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/062",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "3f902e885ba7e2ef07a61ce89d56c6ca95e1ec6b7e209cb771aadc1e9e182598"
+    },
+    {
+      "case": "063",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/063",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "48a7ea60d955d550230fc5f17e64ed119c7137e087cf2892c45b9df01173a29e"
+    },
+    {
+      "case": "064",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/064",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "5841dffd7a0eefcf0d4c8edc3f429bb64bafee86ef3cc88752a9e252a502499f"
+    },
+    {
+      "case": "065",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/065",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "67740c37ecd6845385a261dcde444db0d3f5a07a92c9d20b9637bb2900a2699d"
+    },
+    {
+      "case": "066",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/066",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "704fb0f98f2a2d70d709fc089fdb8d148f7468ad76d75ac55e0cc31fe6a408ca"
+    },
+    {
+      "case": "067",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/067",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "db446b39df17c7030ab31cfd3af76c2bd5871387158b83b63d46693ab277c73a"
+    },
+    {
+      "case": "068",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/068",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "26229db7b3cfd7b12e439996699a34bd3a94ad092d67767f8bd3efe5bbe3e304"
+    },
+    {
+      "case": "069",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/069",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "38da112baeed8c89e516a75eb65e41790687bdf9d01a9e15e92b223bb1ec80b1"
+    },
+    {
+      "case": "070",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/070",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "a6f74219f4a9e500f626fa6f7f56af083bf4be1e840bd8e67e8b66ca80872f88"
+    },
+    {
+      "case": "071",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/071",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "bc65eec3c5642ec20fa59b8f139016f7fee7d4937757fd2a79cca075b911d882"
+    },
+    {
+      "case": "072",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/072",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "f7d70e6f2d9239a4664f0f116b5c733d22bfb966bd68f556d0c85ab93f843c6d"
+    },
+    {
+      "case": "073",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/073",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "76c9a705e581e00e627a745c82d2ce069ba1685ecd7533ffe8be122db13ca430"
+    },
+    {
+      "case": "074",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/074",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "172a44f035fc819cfa0b25c1d5da35f5654734e28651627996af2566fffb9804"
+    },
+    {
+      "case": "075",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/075",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "88bdf19d80003e7f0fe5c1fd20c6781a98703f6b4c1295480161a69da0ce9209"
+    },
+    {
+      "case": "076",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/076",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d554c33851d6ad619c30c41f8dcf7c5d00ad0ffc67cb42c440b838feab27d342"
+    },
+    {
+      "case": "077",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/077",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "1251fb2894a28d5b1439a14b3d6800f71dfd235580388c7ac5dac8436050e739"
+    },
+    {
+      "case": "078",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/078",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "fa3e6501ad5ddf8afafc64b0d0f4bba63c1148d7d91725733b300edfc2c1379d"
+    },
+    {
+      "case": "079",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/079",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "23b9aa7e0ff92cf1d7b8413737b4af610f2729281d25f4e35bcfd89b22124952"
+    },
+    {
+      "case": "080",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/080",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "596e2200aec5fc82c71736784c0984d3bc299e62854819412d75067488efae2f"
+    },
+    {
+      "case": "081",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/081",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "c28f7fac4fb0ea320339e0919934b3858ee23a3ccc87fa565af1aabf33db2a4e"
+    },
+    {
+      "case": "082",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/082",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "c23b5447540df908e7943fb24cf5b60fbb39a89c307ac13b90602ceb56b10577"
+    },
+    {
+      "case": "083",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/083",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d8a2e0735984716d61ca2983ac54916e329161bf80d5d62f8fed0c0577357868"
+    },
+    {
+      "case": "084",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/084",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "846b378627d1256ad19063e32e84255d1d2fd260e06f992c6b52390ba258ccc0"
+    },
+    {
+      "case": "085",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/085",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "e52f8ead57bde010b7533a44440ee1116fdf80b300d614d314f6bff44566bd19"
+    },
+    {
+      "case": "086",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/086",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d7fc1782737c31cf89fc8f1b95537fa3a044f117a4923249ffa3d967088e99e1"
+    },
+    {
+      "case": "087",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/087",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "8322a8b03cbcf115936d02040761f70e7653cf92f9fe1523af0974e4c30cbe52"
+    },
+    {
+      "case": "088",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/088",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "452c2f7d09581abae4258baa62d5bec1818841eb74f4470637d463ce675fefbf"
+    },
+    {
+      "case": "089",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/089",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "05549d0054483d1a435d5605b2a26d8ae28ad42e6b6ece977d5f66a007f80fe8"
+    },
+    {
+      "case": "090",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/090",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "49a147475af4f6ed4cd0f097c2233d3c28019baae53720409f367fdfcba2c2b9"
+    },
+    {
+      "case": "091",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/091",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d1d2499dedc4d525c252e022bcef3f852b30b06f2bf48bd26512cea5bc4212f2"
+    },
+    {
+      "case": "092",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/092",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "1906c6e157436dc561de7436cfb0aa4d691ed0f87283b0c4f23645eab987fded"
+    },
+    {
+      "case": "093",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/093",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "bedbbefe5cdadd3a6009833a48e449e32d3bb221e2787bbf98cb6bbbbe3834e3"
+    },
+    {
+      "case": "094",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/094",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "470589256f1e9406ebe9ee77a2da72f600a1ce5f9deb8b4acd5480531432e4d9"
+    },
+    {
+      "case": "095",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/095",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "241982c007be9fe0ba72f31b24b7f8435131dd80788189b353baf017d69566ce"
+    },
+    {
+      "case": "096",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/096",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "7f716a02d8e231fd10e2bd06a249154ce0706906119ca3c80834e261591a5343"
+    },
+    {
+      "case": "097",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/097",
+        "--today",
+        "2026-04-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "7e4ffb75cccb41bd0e24c35162b1b7e2b65e2709ea9063d737f7a33b4f97ceae"
+    },
+    {
+      "case": "098",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/098",
+        "--today",
+        "2026-06-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "3b521965afd633d3ed5977b73eec1d2777c9aa0dcd3fb3d635d4df5e99ea8e00"
+    },
+    {
+      "case": "099",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/099",
+        "--today",
+        "2026-01-02",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "78a198296cd0787ed2ece104b3d5a20bf3726b65408560aba55da5d07774d98f"
+    },
+    {
+      "case": "100",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/100",
+        "--today",
+        "2026-03-10",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "46d3b28cf32891f3442c27dc50dad5a8bd229984a727c6312d3a682528e763b3"
+    },
+    {
+      "case": "101",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/101",
+        "--today",
+        "2026-03-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d9b5eccd5c677ccc400624388c2711c22e0cf8da0b42e65f4be6f598925a80df"
+    },
+    {
+      "case": "102",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/102",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "448a28b53e7d53954098d357dd1ceae4f57b4aa2ac755175d7f8c1a78cf33094"
+    },
+    {
+      "case": "103",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/103",
+        "--today",
+        "2026-04-10",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "f28d3e38e0173e553946ec3b8b02ed69f2f848d2b8a3f4484fac38ca39c420d6"
+    },
+    {
+      "case": "104",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/104",
+        "--today",
+        "2026-03-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "448a28b53e7d53954098d357dd1ceae4f57b4aa2ac755175d7f8c1a78cf33094"
+    },
+    {
+      "case": "105",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/105",
+        "--today",
+        "2026-02-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "316d7b68366f37d97cd53ddb2080f1f50b88861d28f506b6413188d691ae9294"
+    },
+    {
+      "case": "106",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/106",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "07181c1e47fbb72a2f3c449c00f6003b61a0addf50e0ed7bee8db139d0681f38"
+    },
+    {
+      "case": "108",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/108",
+        "--today",
+        "2026-02-14",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "7be882e4c41697ee74bb46381360bb71437fbb005a3ced32f6bfb60fa7ebf5d6"
+    },
+    {
+      "case": "109",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/109",
+        "--today",
+        "2026-02-14",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "636764ba33acffb558d047b066dfad65bc5e557398c8ff60d7ceeebc0065a93e"
+    },
+    {
+      "case": "110",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/110",
+        "--today",
+        "2026-06-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "8317a9345debd12ae4e78483c178b04f0e4e047e2f55a493d43e14709bda8a44"
+    },
+    {
+      "case": "111",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/111",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "07181c1e47fbb72a2f3c449c00f6003b61a0addf50e0ed7bee8db139d0681f38"
+    },
+    {
+      "case": "113",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/113",
+        "--today",
+        "2026-01-03",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "26de7fd9f19f36fec7ecc1d6f6a0681b0618baf3e174ce3bc9c10876d62501b2"
+    },
+    {
+      "case": "114",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/114",
+        "--today",
+        "2026-02-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "d801cf259f9f37424b0950ca132b1d5730e7a6ec3adafeb4aff4841a3c0d74c3"
+    },
+    {
+      "case": "115",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/115",
+        "--today",
+        "2026-03-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "448a28b53e7d53954098d357dd1ceae4f57b4aa2ac755175d7f8c1a78cf33094"
+    },
+    {
+      "case": "116",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/116",
+        "--today",
+        "2026-03-15",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "5e61846b51cc06a51261a6d575ba96a10063b7422c588953d109f767faa056d8"
+    },
+    {
+      "case": "117",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/117",
+        "--today",
+        "2026-04-15",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "e88c08e87e9ab7d147e992362a0573563fbe30d355a24195ef30a0d885eb83b8"
+    },
+    {
+      "case": "118",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/118",
+        "--today",
+        "2026-04-15",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "e88c08e87e9ab7d147e992362a0573563fbe30d355a24195ef30a0d885eb83b8"
+    },
+    {
+      "case": "119",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/119",
+        "--today",
+        "2026-01-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "b6334cbedc535a0785f70e371c174dab1be496e49103c4026c90d113dd46c0e1"
+    },
+    {
+      "case": "120",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/120",
+        "--today",
+        "2026-01-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "b6334cbedc535a0785f70e371c174dab1be496e49103c4026c90d113dd46c0e1"
+    },
+    {
+      "case": "121",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/121",
+        "--today",
+        "2026-01-04",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "44dabec577f16330d7b3793a46018cf336d787ff5d6cdaf43e51b2b7477fe9b4"
+    },
+    {
+      "case": "122",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/122",
+        "--today",
+        "2026-05-15",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "e2dbe2e719bde4e592f6d40e1d48cec3f9589eb2766500898601e7f2a42dabe4"
+    },
+    {
+      "case": "123",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/123",
+        "--today",
+        "2026-01-04",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "30c6e8baf02f70edbdd777e67c41f973de1bbec9996f612e25430787f8824c8c"
+    },
+    {
+      "case": "124",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/124",
+        "--today",
+        "2026-01-04",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "30c6e8baf02f70edbdd777e67c41f973de1bbec9996f612e25430787f8824c8c"
+    },
+    {
+      "case": "125",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/125",
+        "--today",
+        "2026-01-05",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "3202181b796165cc26d20993278f3141ccceae98dbe4febd65339884336b6f01"
+    },
+    {
+      "case": "126",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/126",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "07181c1e47fbb72a2f3c449c00f6003b61a0addf50e0ed7bee8db139d0681f38"
+    },
+    {
+      "case": "127",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/127",
+        "--today",
+        "2025-12-31",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "07181c1e47fbb72a2f3c449c00f6003b61a0addf50e0ed7bee8db139d0681f38"
+    },
+    {
+      "case": "128",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/128",
+        "--today",
+        "2026-06-01",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "546af210297065e44048161f0e4073294193e74baa7c0849244326cd95c5b0b9"
+    },
+    {
+      "case": "129",
+      "command": [
+        "/tmp/axiom-frontier-release-artifacts/native/axiom",
+        "-C",
+        "/workspace/axiom-source-case-bridge/books/129",
+        "--today",
+        "2026-01-03",
+        "--json",
+        "check"
+      ],
+      "stdout_sha256": "665c9c2c674afd2d4993b0f113c969b6dc1c119849b65b19cb1b185a8ce0d798"
+    }
+  ]
+}

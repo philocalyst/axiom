@@ -1,0 +1,1314 @@
+{
+  "baseline": {
+    "FRONTIER_EXECUTION_LAYOUT": [
+      {
+        "checkpoint": 224,
+        "continuation": 2448,
+        "fold": 2144,
+        "memory": 936,
+        "run": 1168,
+        "snapshot": 1200,
+        "state": 2104
+      }
+    ],
+    "FRONTIER_LAYOUT": [
+      {
+        "ends": 16,
+        "history": 112,
+        "mark": 24,
+        "optional_history": 112,
+        "query": 40,
+        "sample": 56,
+        "state": 96,
+        "value": 32
+      }
+    ],
+    "FRONTIER_ALLOC": [
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      }
+    ],
+    "FRONTIER_HISTORY_ALLOC": [
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 688,
+          "bytes_deallocated": 384,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 736,
+          "bytes_deallocated": 384,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 1152,
+          "bytes_deallocated": 576,
+          "bytes_reallocated": 352,
+          "deallocations": 2,
+          "reallocations": 2
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 688,
+          "bytes_deallocated": 384,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 736,
+          "bytes_deallocated": 384,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 1152,
+          "bytes_deallocated": 576,
+          "bytes_reallocated": 352,
+          "deallocations": 2,
+          "reallocations": 2
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 10,
+          "bytes_allocated": 872,
+          "bytes_deallocated": 488,
+          "bytes_reallocated": 0,
+          "deallocations": 5,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 13,
+          "bytes_allocated": 992,
+          "bytes_deallocated": 512,
+          "bytes_reallocated": 0,
+          "deallocations": 8,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 17,
+          "bytes_allocated": 1616,
+          "bytes_deallocated": 800,
+          "bytes_reallocated": 464,
+          "deallocations": 12,
+          "reallocations": 4
+        },
+        "mode": "capture",
+        "present": true
+      }
+    ]
+  },
+  "candidate": {
+    "FRONTIER_EXECUTION_LAYOUT": [
+      {
+        "checkpoint": 224,
+        "continuation": 2488,
+        "fold": 2184,
+        "memory": 976,
+        "run": 1168,
+        "snapshot": 1200,
+        "state": 2144
+      }
+    ],
+    "FRONTIER_LAYOUT": [
+      {
+        "ends": 16,
+        "history": 152,
+        "mark": 24,
+        "optional_history": 152,
+        "query": 40,
+        "sample": 56,
+        "state": 136,
+        "value": 32
+      }
+    ],
+    "FRONTIER_METADATA": [
+      {
+        "extrema": 48,
+        "fold": 16
+      }
+    ],
+    "FRONTIER_ALLOC": [
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 1,
+          "bytes_allocated": 32,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 2,
+          "bytes_allocated": 80,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 2,
+          "bytes_allocated": 224,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 1000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 57344,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 57120,
+          "deallocations": 0,
+          "reallocations": 8
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 56016,
+          "bytes_deallocated": 57344,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 2,
+          "bytes_allocated": 80,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 2,
+          "bytes_allocated": 224,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 2000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 114688,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 114464,
+          "deallocations": 0,
+          "reallocations": 9
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 112016,
+          "bytes_deallocated": 114688,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      },
+      {
+        "clone": {
+          "allocations": 2,
+          "bytes_allocated": 80,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "initialize": {
+          "allocations": 2,
+          "bytes_allocated": 224,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "n": 4000,
+        "parts": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "record": {
+          "allocations": 1,
+          "bytes_allocated": 229376,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 229152,
+          "deallocations": 0,
+          "reallocations": 10
+        },
+        "seal": {
+          "allocations": 1,
+          "bytes_allocated": 224016,
+          "bytes_deallocated": 229376,
+          "bytes_reallocated": 0,
+          "deallocations": 1,
+          "reallocations": 0
+        },
+        "warmed": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        }
+      }
+    ],
+    "FRONTIER_HISTORY_ALLOC": [
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 0,
+          "bytes_allocated": 0,
+          "bytes_deallocated": 0,
+          "bytes_reallocated": 0,
+          "deallocations": 0,
+          "reallocations": 0
+        },
+        "mode": "none",
+        "present": false
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 720,
+          "bytes_deallocated": 416,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 768,
+          "bytes_deallocated": 416,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 5,
+          "bytes_allocated": 1216,
+          "bytes_deallocated": 640,
+          "bytes_reallocated": 384,
+          "deallocations": 2,
+          "reallocations": 2
+        },
+        "mode": "days",
+        "present": true
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 6,
+          "bytes_allocated": 912,
+          "bytes_deallocated": 416,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 6,
+          "bytes_allocated": 960,
+          "bytes_deallocated": 416,
+          "bytes_reallocated": 0,
+          "deallocations": 2,
+          "reallocations": 0
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 6,
+          "bytes_allocated": 1600,
+          "bytes_deallocated": 640,
+          "bytes_reallocated": 576,
+          "deallocations": 2,
+          "reallocations": 3
+        },
+        "mode": "peak",
+        "present": true
+      },
+      {
+        "columns": 1,
+        "initialize": {
+          "allocations": 11,
+          "bytes_allocated": 1096,
+          "bytes_deallocated": 520,
+          "bytes_reallocated": 0,
+          "deallocations": 5,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "present": true
+      },
+      {
+        "columns": 4,
+        "initialize": {
+          "allocations": 14,
+          "bytes_allocated": 1216,
+          "bytes_deallocated": 544,
+          "bytes_reallocated": 0,
+          "deallocations": 8,
+          "reallocations": 0
+        },
+        "mode": "capture",
+        "present": true
+      },
+      {
+        "columns": 8,
+        "initialize": {
+          "allocations": 18,
+          "bytes_allocated": 2064,
+          "bytes_deallocated": 864,
+          "bytes_reallocated": 688,
+          "deallocations": 12,
+          "reallocations": 5
+        },
+        "mode": "capture",
+        "present": true
+      }
+    ]
+  }
+}

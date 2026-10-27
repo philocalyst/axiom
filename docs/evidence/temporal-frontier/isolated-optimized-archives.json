@@ -1,0 +1,34 @@
+[
+  {
+    "original": {
+      "path": "/tmp/axiom-frontier-build/libaxiom_kernel_release.rlib",
+      "bytes": 42628620,
+      "sha256": "a8f5d0249d347d7490133273ee59e1dae7e478e2ae290eadd4051afb4f9b8fd5",
+      "retired": false
+    },
+    "original_mode": "0o600",
+    "archive": "/tmp/axiom-frontier-build/libaxiom_kernel_release.rlib.gz",
+    "archive_bytes": 15083086,
+    "archive_sha256": "0a8a30c52b022ca625de9f5eb9ce502f69c9264d4be0f14db9a50d7918b7e028",
+    "decompress_sha256": "a8f5d0249d347d7490133273ee59e1dae7e478e2ae290eadd4051afb4f9b8fd5",
+    "decompress_bytes": 42628620,
+    "verified": true,
+    "original_retired": true
+  },
+  {
+    "original": {
+      "path": "/tmp/axiom-frontier-build/release-candidate",
+      "bytes": 6964760,
+      "sha256": "1709b88c9bdc586770fc7f7ccbe4bb7a099464afd3b95e86f111c395ac08438f",
+      "retired": false
+    },
+    "original_mode": "0o700",
+    "archive": "/tmp/axiom-frontier-build/release-candidate.gz",
+    "archive_bytes": 2602476,
+    "archive_sha256": "9df765f38d81ed809a8bf445fa91bc2f4bb55b24a3880b5d5f9852cdb554d7d2",
+    "decompress_sha256": "1709b88c9bdc586770fc7f7ccbe4bb7a099464afd3b95e86f111c395ac08438f",
+    "decompress_bytes": 6964760,
+    "verified": true,
+    "original_retired": true
+  }
+]

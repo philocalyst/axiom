@@ -1,0 +1,94 @@
+{
+  "audit": "read-only optimized-assembly inspection; no builds, timings, ELF copies, or source edits",
+  "candidate": {
+    "source_commit": "8a0ae21356770ec2028a1fa220678fa816a9e773",
+    "elf_path": "/tmp/axiom-frontier-release-artifacts/native/axiom",
+    "bytes": 13399920,
+    "sha256": "7864bef2dbd143c16cc94e1ce4822ac6afb41b212f7c34e2288f12e2b96096a0",
+    "complete_release_pins": "/workspace/axiom-frontier-root-integration/complete-release-pins.json"
+  },
+  "baseline": {
+    "source_commit": "afb4d6283269107cdfbfa50b850a307d38de6989",
+    "elf_path": "/tmp/axiom-routing-release-artifacts/native/axiom",
+    "bytes": 13391224,
+    "sha256": "a027ba05c4e29cbc790a8658e6f724004a16181e163602110039f0bc650dadca",
+    "complete_release_pins": "/workspace/axiom-routing-root-integration/complete-release-pins.json"
+  },
+  "candidate_source_boundary": {
+    "parent_commit": "bb3a199c63ef6d982241a0eb7f1a4fee53b672f9",
+    "patch_sha256": "08e48713093f575c0bc45b39c4162a0ab15898d1340e8c9d8ef53e0e472499f1",
+    "changed_source_files": [
+      "crates/kernel/src/expr.rs",
+      "crates/kernel/src/ledger.rs",
+      "crates/kernel/src/watch.rs"
+    ],
+    "files": [
+      {
+        "path": "crates/kernel/src/expr.rs",
+        "bytes": 87322,
+        "sha256": "1f2f70846bef53fd602fa524000fb3461a4ccdafe929b78b65dbaab51803d168"
+      },
+      {
+        "path": "crates/kernel/src/watch.rs",
+        "bytes": 50307,
+        "sha256": "8e7241ff3911ff1e0e913cc4b85d5efde0f75d27dc1bcf7d0e8656558af87ea8"
+      },
+      {
+        "path": "crates/kernel/src/ledger.rs",
+        "bytes": 254039,
+        "sha256": "b6d40555c84290b31c2a2ff0e0cf74c80864ce4386bf1e7544d0992add009f0a"
+      }
+    ]
+  },
+  "baseline_source_boundary": {
+    "changed_source_files": [
+      "crates/kernel/src/ledger/laws.rs"
+    ],
+    "selected_files": [
+      {
+        "path": "crates/kernel/src/expr.rs",
+        "bytes": 86246,
+        "sha256": "3874bb30429fc2c81c90ddfacba3a3700a2ece11c316aa5713c9569596e8b8fd"
+      },
+      {
+        "path": "crates/kernel/src/watch.rs",
+        "bytes": 26755,
+        "sha256": "91b212c6cbfdbbda35c93a1ec08c2205eb422e1bb6800d5ac2546981e192e50a"
+      },
+      {
+        "path": "crates/kernel/src/ledger.rs",
+        "bytes": 253914,
+        "sha256": "b5066e89326481b513ccc8c2114b5a884b20788c009c533a6293a84c6701b4ac"
+      }
+    ]
+  },
+  "symbols_bytes": {
+    "candidate": {
+      "watch::State::record": 5417,
+      "watch::State::extremum": 566,
+      "watch::State::branch_boundary": 1335,
+      "watch::State::rollback": 2578,
+      "watch::State::seal": 257,
+      "ledger::ExecutionState::branch_boundary": 876,
+      "Context<Cancellation>::temporal": 4221,
+      "watch::History::compile": 17803,
+      "RawVec<watch::Extrema>::grow_one": 100,
+      "watch::aggregate standalone": "absent; inlined into Context::temporal; closure symbols remain",
+      "Extrema::record standalone": "absent; inlined into State::record"
+    },
+    "baseline": {
+      "watch::State::record": 3866,
+      "watch::State::extremum": "absent",
+      "watch::State::branch_boundary": "absent",
+      "ledger::ExecutionState::branch_boundary": 533,
+      "Context<Cancellation>::temporal": 4259,
+      "watch::aggregate standalone": "absent; old Context::temporal contains linked traversal"
+    }
+  },
+  "limits": [
+    "ELFs are the two frozen shipping CLI artifacts, verified by SHA-256 and byte size.",
+    "Disassembly evidence describes emitted code shape only; no timing benchmark was run.",
+    "Allocation calls are condition-dependent and local to the inspected functions; this is not a claim that all temporal queries or execution are allocation-free.",
+    "Candidate retains a linked-chain scan fallback for Fold::Scan; Days aggregation also retains linked traversal."
+  ]
+}
