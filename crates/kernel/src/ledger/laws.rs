@@ -4,6 +4,8 @@ use super::*;
 mod dependencies;
 #[cfg(test)]
 mod invocation_tests;
+#[cfg(test)]
+mod queue_tests;
 use crate::{
     expr::{self, Environment, Value},
     governance::Binding,
@@ -1057,8 +1059,11 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             Trigger::Out | Trigger::Gain => [Some(from), None],
             _ => [Some(from), (to != from).then_some(to)],
         };
+        // Completed endpoints form a sorted Law-only slice for this event.
+        let first = tasks.len();
         for place in endpoints.into_iter().rev().flatten() {
             let start = tasks.len();
+            let mut previous_global = None;
             let input = Occasion {
                 at: OccasionAt::Motion(place),
                 ..input
@@ -1069,6 +1074,24 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                     && to.within_subject(book, binding.subject, event.day)
                 {
                     return;
+                }
+                if trigger == Trigger::Post && book.rules[binding.rule].subject == Sym(0) {
+                    let window = input.covers(event).unwrap_or((event.day, event.day));
+                    if !binding.overlaps(window.0, window.1) {
+                        return;
+                    }
+                    let key = (binding.rule, binding.subject);
+                    if previous_global == Some(key)
+                        || tasks[first..start]
+                            .binary_search_by_key(
+                                &std::cmp::Reverse((binding.rule, binding.subject, None)),
+                                task_order,
+                            )
+                            .is_ok()
+                    {
+                        return;
+                    }
+                    previous_global = Some(key);
                 }
                 self.queue_binding(tasks, binding, input, event, trigger);
             };
@@ -1091,19 +1114,17 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
                 queue(binding);
             }
             sort_tasks(&mut tasks[start..]);
-            let mut write = start;
-            for read in start..tasks.len() {
-                let duplicate = write > start
-                    && matches!((&tasks[write - 1], &tasks[read]),
-                (RuleTask::Law(a), RuleTask::Law(b)) if a.binding.rule == b.binding.rule
-                    && a.binding.subject == b.binding.subject
-                    && a.input.watched() == b.input.watched());
-                if !duplicate {
-                    tasks.swap(write, read);
-                    write += 1;
-                }
+            if tasks.len() > start + 1 {
+                let mut previous = None;
+                tasks
+                    .extract_if(start.., |task| {
+                        let key = task_order(task);
+                        let duplicate = previous == Some(key);
+                        previous = Some(key);
+                        duplicate
+                    })
+                    .for_each(drop);
             }
-            tasks.truncate(write);
         }
     }
     fn queue_binding(
@@ -1135,14 +1156,6 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
         if trigger == Trigger::Post && self.book.rules[binding.rule].subject == Sym(0) {
             // The existing project-level flow extension observes one fact per
             // subject. Place invariants still have distinct watched occasions.
-            if tasks.iter().any(|task| {
-                matches!(task, RuleTask::Law(previous)
-                if previous.binding.rule == binding.rule
-                    && previous.binding.subject == binding.subject
-                    && previous.input.event == input.event)
-            }) {
-                return;
-            }
             frame.input.at = OccasionAt::Other;
         }
         if trigger == Trigger::Out {
@@ -3791,15 +3804,18 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
     }
 }
 
-fn sort_tasks(tasks: &mut [RuleTask]) {
-    tasks.sort_unstable_by_key(|task| match task {
+fn task_order(task: &RuleTask) -> std::cmp::Reverse<(usize, Sym, Option<Place>)> {
+    match task {
         RuleTask::Law(frame) => std::cmp::Reverse((
             frame.binding.rule,
             frame.binding.subject,
             frame.input.watched(),
         )),
         RuleTask::Post { .. } | RuleTask::Flush => unreachable!("only law bindings are sorted"),
-    });
+    }
+}
+fn sort_tasks(tasks: &mut [RuleTask]) {
+    tasks.sort_unstable_by_key(task_order);
 }
 
 fn binding_owner(book: &Book, event: &Event, subject: Sym) -> Sym {
