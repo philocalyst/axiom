@@ -1,0 +1,1352 @@
+[
+  {
+    "path": "Cargo.lock",
+    "bytes": 48284,
+    "sha256": "2b3e21305a39e45ae6129a561a718820fa0393e0be5b3934ef5a5b45e2dbd60a"
+  },
+  {
+    "path": "Cargo.toml",
+    "bytes": 1021,
+    "sha256": "0ac8eb8670c22a13560e9ff2e45b48e1cf5c175f329372b1623a9b9fdef979f8"
+  },
+  {
+    "path": "crates/host/Cargo.toml",
+    "bytes": 682,
+    "sha256": "e5415b6b73991a5aa749007da5be59a7d4948bce537d4c3c559d2a10a79e4a04"
+  },
+  {
+    "path": "crates/host/examples/identity_alloc.rs",
+    "bytes": 2993,
+    "sha256": "d40d27e4caeb37e00c50e38a84917469d9de73c68986bb741b2593d27c023d8d"
+  },
+  {
+    "path": "crates/host/examples/import_alloc.rs",
+    "bytes": 2917,
+    "sha256": "d991f096e85e714ebc84c823a3b2da3ede371597198ca630621f63c2fb5dc4ac"
+  },
+  {
+    "path": "crates/host/examples/preview.rs",
+    "bytes": 997,
+    "sha256": "bcec42752a373f34edb35c74d5b7a0517c6a17aa237eee043b8e9076dbb7ce47"
+  },
+  {
+    "path": "crates/host/src/lib.rs",
+    "bytes": 44,
+    "sha256": "8db6cd4e669343b90dd06a5b790411a2b2ea6b8717cf656e8cc0a645888da5e6"
+  },
+  {
+    "path": "crates/host/src/lsp/services.rs",
+    "bytes": 4869,
+    "sha256": "4af4253089d72b101565b96022a1348343840f7ced8d914693791ef19937050d"
+  },
+  {
+    "path": "crates/host/src/lsp.rs",
+    "bytes": 73772,
+    "sha256": "5f9f4fa01d795999839abf09b514562267d9d1942e2830f88a13bce3dfbcb334"
+  },
+  {
+    "path": "crates/host/src/main.rs",
+    "bytes": 12071,
+    "sha256": "753816805a81964a2fa7aaacd83b6a38e8455d2e7293002bc6723bd758e1beb1"
+  },
+  {
+    "path": "crates/host/src/project.rs",
+    "bytes": 4917,
+    "sha256": "e884b2de8baf16a500f672fd9ddd217f08b2f37555a50a795320e3221813ed32"
+  },
+  {
+    "path": "crates/host/src/sync/source.rs",
+    "bytes": 4619,
+    "sha256": "2b3b379f2e18edd86ba492a7592d34d4e2ab8c0571b3042a4a1d2dc17165b002"
+  },
+  {
+    "path": "crates/host/src/sync.rs",
+    "bytes": 4354,
+    "sha256": "f2f3e524964cd522f07e41ff31116f3c9842faff214092ee60e5aa8cb63ea312"
+  },
+  {
+    "path": "crates/host/tests/io.rs",
+    "bytes": 6351,
+    "sha256": "e7d936d08295059ff463f0d19a5c2c143136b363b76dbab6a11d96974b8badc9"
+  },
+  {
+    "path": "crates/host/tests/protocol.rs",
+    "bytes": 113061,
+    "sha256": "98a4080322b9aea0424514084953f94a6cf38431f1856acb6ba9e1aef90339e7"
+  },
+  {
+    "path": "crates/host/tests/statements.rs",
+    "bytes": 26935,
+    "sha256": "0f1bd89119e1bb27c4b43a9769170b87e3678276cb5d012e89f278142e5ba66d"
+  },
+  {
+    "path": "crates/input/Cargo.toml",
+    "bytes": 377,
+    "sha256": "3c95e145645ad16eec84032af0ba3f6a1501d4e4b4990bf0237a43af2759eae9"
+  },
+  {
+    "path": "crates/input/src/format/date_layout_tests.rs",
+    "bytes": 13269,
+    "sha256": "05802606f028daffb9c8dd5b3be5f9a6abb04bb4e0a079a502cc44a477dd32b7"
+  },
+  {
+    "path": "crates/input/src/format.rs",
+    "bytes": 32058,
+    "sha256": "9a554c64bd09218514e9edc63a049558e0690233d10b818744346cf1047561c6"
+  },
+  {
+    "path": "crates/input/src/lib.rs",
+    "bytes": 4475,
+    "sha256": "3ae0539fc74ba290411fbaf3412ff264b65058ff53afb5bd206c44b714a4a822"
+  },
+  {
+    "path": "crates/input/src/preview/inventory.rs",
+    "bytes": 27189,
+    "sha256": "dd51c3fbcc85254b932b3d41d26254981ae44b3bab4b5cc93da441dfe320ea15"
+  },
+  {
+    "path": "crates/input/src/preview.rs",
+    "bytes": 26272,
+    "sha256": "9083130a2d6ca9b3741d54e71c5d798efcb394a7f1dd4eea9a5a48525e7d7d58"
+  },
+  {
+    "path": "crates/input/src/recognize.rs",
+    "bytes": 19216,
+    "sha256": "2e59d5b1eaa2a8f7ac15ce43c7cdebad203789f14c8930eb47668de99dab3600"
+  },
+  {
+    "path": "crates/input/src/records.rs",
+    "bytes": 6219,
+    "sha256": "8058f447026812a39d01819640d309f01a3142b3a99ae1bcb2f9c18aac6be37e"
+  },
+  {
+    "path": "crates/input/src/tagged.rs",
+    "bytes": 12398,
+    "sha256": "19652dcd56381a058e6e0c909e0851fd9bcf20bbc444fc72a143c68e6b509fce"
+  },
+  {
+    "path": "crates/input/tests/against.rs",
+    "bytes": 3153,
+    "sha256": "4ecefe96d1ae704161628d3c2421b844b0446b677fe69a0f397d94047b5980d3"
+  },
+  {
+    "path": "crates/input/tests/csv_views.rs",
+    "bytes": 3860,
+    "sha256": "48096a2be5587c47ae9226e7ecc8ca5e9267379bc82cd986c5972721c060c23a"
+  },
+  {
+    "path": "crates/input/tests/embedding.rs",
+    "bytes": 4459,
+    "sha256": "8dd029d1f7bcfea86af3c30f03320980fe9a345ad52c852fbe5ac06e76bfa0c0"
+  },
+  {
+    "path": "crates/input/tests/identities.rs",
+    "bytes": 14962,
+    "sha256": "d07fbd94485b1a0ec88e6a94543a3a82a7e2f63d32a0046086a3f14f8d3f9a66"
+  },
+  {
+    "path": "crates/input/tests/patterns.rs",
+    "bytes": 14401,
+    "sha256": "8d325082ba81f89b93a6c29fefa71e36f8f68d7a16a99d10839a7e1f0ae29ecc"
+  },
+  {
+    "path": "crates/input/tests/reconciliation.rs",
+    "bytes": 13011,
+    "sha256": "065223f11a79d526a66e412a547c293ec4aa48b4f4c0245aadf5465c5b780e25"
+  },
+  {
+    "path": "crates/kernel/Cargo.toml",
+    "bytes": 751,
+    "sha256": "4c54c76fadbf85433c27bf2754ca9cbd5165027870439242b061fde8a3a41507"
+  },
+  {
+    "path": "crates/kernel/examples/derived_return_probe.rs",
+    "bytes": 1998,
+    "sha256": "a50d8b279121b166c15e9fe196ec55267b112e050eeeaebb95ed32f9a4d5f56d"
+  },
+  {
+    "path": "crates/kernel/examples/profile.rs",
+    "bytes": 2310,
+    "sha256": "3962c71da0ee1e75cd0eafd944478cb174f51d716276148d66280f10ceaab4ce"
+  },
+  {
+    "path": "crates/kernel/examples/semantic_profile.rs",
+    "bytes": 7296,
+    "sha256": "92c730651569b1a2c6da3171027437745863831a9c11aefb75b11fe1264aa9aa"
+  },
+  {
+    "path": "crates/kernel/src/addresses.rs",
+    "bytes": 19099,
+    "sha256": "724f47466af761569cf45d9b8a1d0bdf1d346d18d1b05b8e5453c19f53b706ca"
+  },
+  {
+    "path": "crates/kernel/src/against.rs",
+    "bytes": 15136,
+    "sha256": "35ce356b02341a6019a202dc0d8f618c6f24b68799aefa9c58dc3347239b869f"
+  },
+  {
+    "path": "crates/kernel/src/allocation/exact_tests.rs",
+    "bytes": 6310,
+    "sha256": "12aeda6ed5ead001e4e4b5e3c2f81d36a81c21d76348b8d3fd4abd3c36be2659"
+  },
+  {
+    "path": "crates/kernel/src/allocation/ratio_tests.rs",
+    "bytes": 5018,
+    "sha256": "a25011b173084054504ed4f559311f9ad0b195492f5742de03174248097312ed"
+  },
+  {
+    "path": "crates/kernel/src/allocation/raw_tests.rs",
+    "bytes": 6336,
+    "sha256": "b24f53a144d5d7d9edc2f7fd79b3e5139f1fa86dfe8bd3c142fc4b605c55780c"
+  },
+  {
+    "path": "crates/kernel/src/allocation.rs",
+    "bytes": 8815,
+    "sha256": "e8816366fec7db2c663b65b47492ba5d463ac3375bf38669e57cb2b8415df64e"
+  },
+  {
+    "path": "crates/kernel/src/budget.rs",
+    "bytes": 15245,
+    "sha256": "c4dfc000cb9c190cca9371a29fdd27ebd830db824e6ce339f1cb4daf19b21963"
+  },
+  {
+    "path": "crates/kernel/src/compile/contracts.rs",
+    "bytes": 11790,
+    "sha256": "3c24781ddd23155eccbc116715b20aa9bbf92e0802f1e52f73171f7b2e9e2825"
+  },
+  {
+    "path": "crates/kernel/src/compile/dates.rs",
+    "bytes": 3988,
+    "sha256": "afa7212bca842c093f693c5fd0a4fc9d2226b264c254448acfa2bab963b197ac"
+  },
+  {
+    "path": "crates/kernel/src/compile/expression_ids_tests.rs",
+    "bytes": 7987,
+    "sha256": "041edd30a77cbeee81e8bf45e5d4d830b9ca344978dd8970e1987241e3718181"
+  },
+  {
+    "path": "crates/kernel/src/compile.rs",
+    "bytes": 219426,
+    "sha256": "308f1aefbd3acc65071781c5f1c1d5bf2e81e617dc2ec03c7eedc411558efce7"
+  },
+  {
+    "path": "crates/kernel/src/depreciation.rs",
+    "bytes": 2937,
+    "sha256": "3621affae557effc3b83c7607b04826c308dd43417f54a7121c625d33eff346b"
+  },
+  {
+    "path": "crates/kernel/src/dimension.rs",
+    "bytes": 1642,
+    "sha256": "8687ca58b825b7e3c103415518fac6e1772a2828e0a9e99244c9a043e838fe9d"
+  },
+  {
+    "path": "crates/kernel/src/editor/tests.rs",
+    "bytes": 10762,
+    "sha256": "19283620ccbcd493de91f4361b03eb87c053b42a89276e50641faecc02fb728c"
+  },
+  {
+    "path": "crates/kernel/src/editor.rs",
+    "bytes": 10604,
+    "sha256": "2290c5c1c6a50a0a725be6174663182773791c2c1eed633231e8d11a89aa0369"
+  },
+  {
+    "path": "crates/kernel/src/expr/arena.rs",
+    "bytes": 7722,
+    "sha256": "ea8a38a3a5f19cc9c7bc46280372438713a5bb3b5b76c91b9c6bea7f4623a69e"
+  },
+  {
+    "path": "crates/kernel/src/expr/builtin/const_arity_tests.rs",
+    "bytes": 3133,
+    "sha256": "40cb9c7f4ab219ae4f563893df827543b1dc1d53b174a77752c94d090a2001ed"
+  },
+  {
+    "path": "crates/kernel/src/expr/builtin.rs",
+    "bytes": 19402,
+    "sha256": "3c1d7ebc0aa7e0926f8dc1d7addd3f1da2e674ed9ab3e6e8881f2e470ed24302"
+  },
+  {
+    "path": "crates/kernel/src/expr/call_target_tests.rs",
+    "bytes": 1211,
+    "sha256": "59ae43917746f4bd2c5a1e64b2b95a96c15f67357bf4f1e3b0ddd35bff2ccffa"
+  },
+  {
+    "path": "crates/kernel/src/expr/context.rs",
+    "bytes": 3112,
+    "sha256": "3430f5b39e68bf79a797ec8f0039e362bfccffc6fb46d31c2681eb3b58c5a955"
+  },
+  {
+    "path": "crates/kernel/src/expr/number.rs",
+    "bytes": 11046,
+    "sha256": "588d91a292923313f2cbad79c6af45d9f7f4a074e98ba5889ebf2984e1e3b717"
+  },
+  {
+    "path": "crates/kernel/src/expr/semantics.rs",
+    "bytes": 15105,
+    "sha256": "853f28bb18e76ab28f2124bc985f6195d62708e6394fa5141d8454fae5bdbb75"
+  },
+  {
+    "path": "crates/kernel/src/expr/source_tokens_tests.rs",
+    "bytes": 4303,
+    "sha256": "5bbb65d6ccb6e3ae13baf40fb07f3f61dc03126347ee974383f2c30f50563e76"
+  },
+  {
+    "path": "crates/kernel/src/expr/temporal.rs",
+    "bytes": 2923,
+    "sha256": "0a331d1b475ecdd0e0240e986cbbaf8b87a3a0d39cde43b684b017b25712ad2a"
+  },
+  {
+    "path": "crates/kernel/src/expr/text_literal_tests.rs",
+    "bytes": 5726,
+    "sha256": "48f5b34fb7cd98e174380058551e57ccf1e12d29e839e955844d778a2f30f819"
+  },
+  {
+    "path": "crates/kernel/src/expr.rs",
+    "bytes": 86077,
+    "sha256": "8cc2ecb36ee2676d3e7f04a5cce445d8dd0c114e61cf699a5c127fe9ca3f4ab2"
+  },
+  {
+    "path": "crates/kernel/src/flow.rs",
+    "bytes": 31420,
+    "sha256": "e7a96c4595ede60d75f3d9232385f636490579bbaccab2f746c0fa81567e4c58"
+  },
+  {
+    "path": "crates/kernel/src/forecast/coverage.rs",
+    "bytes": 9023,
+    "sha256": "750341ff59573caa0d00ecdeb2c12c6fc6a334b6aa9d5715d95be79877397b81"
+  },
+  {
+    "path": "crates/kernel/src/forecast/projection.rs",
+    "bytes": 11423,
+    "sha256": "2bb57edf6cdaafa014b93c64f5c0605da6460316eecdf98ebb18c0e2b71111a6"
+  },
+  {
+    "path": "crates/kernel/src/forecast/schedule.rs",
+    "bytes": 9886,
+    "sha256": "184d0511ef3027ed5ef8950940891504ff58065f272e352a812fca5aa1a952de"
+  },
+  {
+    "path": "crates/kernel/src/forecast.rs",
+    "bytes": 28974,
+    "sha256": "4b77e107bd7b57d44dfcb9e3e4981be380e900cd06b4b41a137b967c0974d169"
+  },
+  {
+    "path": "crates/kernel/src/governance/order.rs",
+    "bytes": 8081,
+    "sha256": "b8db185083c97f6872e1bc7cb9875bf937e3cf329584a485c9bd44c4084ce8d6"
+  },
+  {
+    "path": "crates/kernel/src/governance.rs",
+    "bytes": 18420,
+    "sha256": "561e937c1e9aea74af2ba7ba95271d43798387c9e166aedf571a6c972c833069"
+  },
+  {
+    "path": "crates/kernel/src/inference.rs",
+    "bytes": 31354,
+    "sha256": "2e116cb73b551d6b86d9f28f3fad91036e780119997dd0ef6a19be54e3776c54"
+  },
+  {
+    "path": "crates/kernel/src/journal.rs",
+    "bytes": 4102,
+    "sha256": "f58f199f53195a8d473464285755828fe6ee0f7596a98fde6d8ecef2bcd2d8e5"
+  },
+  {
+    "path": "crates/kernel/src/ledger/acquisitions_tests.rs",
+    "bytes": 4466,
+    "sha256": "b04273153136ca60f671886cf53d9cd3d384174854d51d27513ee9c38f4eeedb"
+  },
+  {
+    "path": "crates/kernel/src/ledger/amount.rs",
+    "bytes": 9622,
+    "sha256": "ecea987d605a6ed67ed54aaf59d514863cef4cc2527f498cce90e1fae520a6de"
+  },
+  {
+    "path": "crates/kernel/src/ledger/assets.rs",
+    "bytes": 11564,
+    "sha256": "86f6a25d6cb09f3fb6ba1434b95bcab540be849262c7b79cf25555fa92421751"
+  },
+  {
+    "path": "crates/kernel/src/ledger/available_tests.rs",
+    "bytes": 6114,
+    "sha256": "66211e3583141c86bc48d42b9355de934465776aad49ca5ad8aa7e0213335122"
+  },
+  {
+    "path": "crates/kernel/src/ledger/calendar.rs",
+    "bytes": 16983,
+    "sha256": "847da41c23e940a69c705b5de287d90ab86042fb926a9e4cfcf4f4ff07939fc9"
+  },
+  {
+    "path": "crates/kernel/src/ledger/carry.rs",
+    "bytes": 11189,
+    "sha256": "db9bea79caccbce6c61f93ce3af303d9283ff7077c3b4cff93270ccac3144a4b"
+  },
+  {
+    "path": "crates/kernel/src/ledger/claim_metadata.rs",
+    "bytes": 9115,
+    "sha256": "c54973a200b0ee2a3dc6244771bdfa4ba2a80367049e386a661b4c75f8ae8081"
+  },
+  {
+    "path": "crates/kernel/src/ledger/completed/tests.rs",
+    "bytes": 13359,
+    "sha256": "bf7bdab84694989a7ab6c5d4a30beab35565219da1740a9aa1eee2240a6cb9c3"
+  },
+  {
+    "path": "crates/kernel/src/ledger/completed.rs",
+    "bytes": 6734,
+    "sha256": "4bb92715f29ea89ad7927d56fcb5b647bf51c7fae1a1be46d06651f6919f2266"
+  },
+  {
+    "path": "crates/kernel/src/ledger/fulfillment.rs",
+    "bytes": 14258,
+    "sha256": "5a8f58a8ee681c886a92b1fa81fca4be515d9effdd0797c1b90564d17e764488"
+  },
+  {
+    "path": "crates/kernel/src/ledger/holdings.rs",
+    "bytes": 3693,
+    "sha256": "079ef0e9c24be7233143ba2e8eb2dc54536ec4e035ecc2457972e1c3f0d4f479"
+  },
+  {
+    "path": "crates/kernel/src/ledger/inventory.rs",
+    "bytes": 6939,
+    "sha256": "cc9ddc8588f1fa6243e5e547f103e685f02c18b5a521bb97904c1152cbbdc081"
+  },
+  {
+    "path": "crates/kernel/src/ledger/laws/dependencies.rs",
+    "bytes": 13448,
+    "sha256": "8375555f50aaf60b705e32332c20fdce2623a24b4a5104b217114f347f61f019"
+  },
+  {
+    "path": "crates/kernel/src/ledger/laws/invocation_tests.rs",
+    "bytes": 2415,
+    "sha256": "10a6b748a85cef814513995740e0cc673116804f61059ca173e04a6f1de8cf0d"
+  },
+  {
+    "path": "crates/kernel/src/ledger/laws.rs",
+    "bytes": 176753,
+    "sha256": "9bda0c05670ee18597a971f80191d73b74b6fa71bf9e37ff9babd11e0dc17cfb"
+  },
+  {
+    "path": "crates/kernel/src/ledger/loans.rs",
+    "bytes": 28188,
+    "sha256": "15313b9f99f7a8ef56aa303881c2d3dbc461ed2d41ed2b54bb1bed03374dc054"
+  },
+  {
+    "path": "crates/kernel/src/ledger/motion_history.rs",
+    "bytes": 4847,
+    "sha256": "535b4745cfeeab96b787704d6a2c6a2a482130cb46e4ade1356d0c943eece747"
+  },
+  {
+    "path": "crates/kernel/src/ledger/overdue_probe.rs",
+    "bytes": 4167,
+    "sha256": "cd9f2029696f290c245799f4da9e1e9d9e9db093f68928c2188c2eaa4b662533"
+  },
+  {
+    "path": "crates/kernel/src/ledger/overdue_tests.rs",
+    "bytes": 12599,
+    "sha256": "c58d45660b78f60cd2b6293ca10198e1218b5b335d18462f6b0f77f883ab6366"
+  },
+  {
+    "path": "crates/kernel/src/ledger/payment.rs",
+    "bytes": 20158,
+    "sha256": "215dac691fa463ce34c8ff21a550fb7d4ec1349b232e967d124ab3ce37fa5ccb"
+  },
+  {
+    "path": "crates/kernel/src/ledger/program.rs",
+    "bytes": 11314,
+    "sha256": "81b5b0c39b610627423cf6c9b7356cc4284b74e23a3c3b981587d0d6694a6ec5"
+  },
+  {
+    "path": "crates/kernel/src/ledger/purpose.rs",
+    "bytes": 36100,
+    "sha256": "04d93fc7a1d6106b4f9191dee7e6ef5c0c4b9aaf628c43ce60dd778a66f77651"
+  },
+  {
+    "path": "crates/kernel/src/ledger/realization.rs",
+    "bytes": 2217,
+    "sha256": "541b5b479fd41d178047b043c82459027b92b9d65e0445057a0ebd3a1fc48605"
+  },
+  {
+    "path": "crates/kernel/src/ledger/reconciliation.rs",
+    "bytes": 10002,
+    "sha256": "1607e7e9f3bbe4846d5164a70a4c5e3cd0476c48b195ffdb7e8274531de6e937"
+  },
+  {
+    "path": "crates/kernel/src/ledger/returns/tests.rs",
+    "bytes": 11363,
+    "sha256": "e5eaedc4f939061e7e0c0502af4ba66386cd396ee89590b10825bc51a94b59e6"
+  },
+  {
+    "path": "crates/kernel/src/ledger/returns.rs",
+    "bytes": 5016,
+    "sha256": "a9b1d51fd936e7100da4e2311efbecef1204384fd54ddc8e1465bb0107d1d1e8"
+  },
+  {
+    "path": "crates/kernel/src/ledger/selection_tests.rs",
+    "bytes": 6424,
+    "sha256": "1ff0d05e9a070a1c9063c316e4162526d1ec49a9d9ea346a11eb2a7128eeaeb7"
+  },
+  {
+    "path": "crates/kernel/src/ledger/source_leaf_tests.rs",
+    "bytes": 8410,
+    "sha256": "5678f81d244860ad3d28b02b0990d3c44a06b30bdd4904db7db00639d9f52cb9"
+  },
+  {
+    "path": "crates/kernel/src/ledger/source_proof.rs",
+    "bytes": 12329,
+    "sha256": "6ee1e74f8be9bcb7d07f38b4e0599b8ef5e0027b9e8107dd7e7c218620650445"
+  },
+  {
+    "path": "crates/kernel/src/ledger/split_tests.rs",
+    "bytes": 4751,
+    "sha256": "c3ffc594715d186129968fc117781dc2336942de636fc5082d58e72a98b53441"
+  },
+  {
+    "path": "crates/kernel/src/ledger/transition.rs",
+    "bytes": 24414,
+    "sha256": "42dece628958e88dd23ab95ca896c29ff3e339db3e1dd12095310a1ff14b8775"
+  },
+  {
+    "path": "crates/kernel/src/ledger.rs",
+    "bytes": 253914,
+    "sha256": "b5066e89326481b513ccc8c2114b5a884b20788c009c533a6293a84c6701b4ac"
+  },
+  {
+    "path": "crates/kernel/src/lexical.rs",
+    "bytes": 6636,
+    "sha256": "2d09e2f32872a1b11048892d648f13cd0415a61db5eb368cfe646648b6cbad91"
+  },
+  {
+    "path": "crates/kernel/src/lib.rs",
+    "bytes": 1500,
+    "sha256": "ffa562ffafcce3c38408e8b039301dbfb61cee44b409071e563e8f3693d6d4c6"
+  },
+  {
+    "path": "crates/kernel/src/linear.rs",
+    "bytes": 4123,
+    "sha256": "3db0e2d457d3f32f87271040b154e89fe2a407ff6abc40a46117a8fae46f10a1"
+  },
+  {
+    "path": "crates/kernel/src/model/contracts.rs",
+    "bytes": 21394,
+    "sha256": "4257e10f250132361d8166bf0019b0a89280902667ca2b17cd0746a25c4e6ad7"
+  },
+  {
+    "path": "crates/kernel/src/model/tests.rs",
+    "bytes": 12423,
+    "sha256": "b9bc8f47753d49f94726e8da772b1d35832739e5a627e681ab772162a1425cf3"
+  },
+  {
+    "path": "crates/kernel/src/model.rs",
+    "bytes": 69318,
+    "sha256": "9b4b3e4e1ce0607f7e6a087b5e2956113b62944a8694cbf009c0e0e9ae0200e3"
+  },
+  {
+    "path": "crates/kernel/src/modules.rs",
+    "bytes": 4951,
+    "sha256": "844e60f44cd1869799cfc8c1ff6439ade8ca93c89e430dd81e7bc9551c6fd663"
+  },
+  {
+    "path": "crates/kernel/src/ownership.rs",
+    "bytes": 15906,
+    "sha256": "10f8e2ac60e1fd7622d655b2121f9d9aa25b83451a1c4b8e72ec41dc260c3461"
+  },
+  {
+    "path": "crates/kernel/src/pattern/source.rs",
+    "bytes": 24833,
+    "sha256": "08a47575e1be0615dd5aa1c73be4bbef4cdc0c0a25a4a5c161af01e2b96d67a1"
+  },
+  {
+    "path": "crates/kernel/src/pattern.rs",
+    "bytes": 7512,
+    "sha256": "ea495fffc7b212cb74fc5a9ea3aa9ec9d068529906204d0b532686371958f540"
+  },
+  {
+    "path": "crates/kernel/src/placement.rs",
+    "bytes": 9704,
+    "sha256": "723df2cebb8c959d60a297b34357ba2b888d92fd79cb1f5897a517d77d7d657a"
+  },
+  {
+    "path": "crates/kernel/src/provenance/bindings.rs",
+    "bytes": 19508,
+    "sha256": "07d0905f48bbba160079204aa664b739ff50b66c39b9be858a5088be8423c20c"
+  },
+  {
+    "path": "crates/kernel/src/provenance/materialize.rs",
+    "bytes": 9033,
+    "sha256": "8e0c5ee99672eafab6275305545ceb4b3e72cc354a266d4b72705d9f3ffa28e6"
+  },
+  {
+    "path": "crates/kernel/src/provenance/ranges_tests.rs",
+    "bytes": 7083,
+    "sha256": "fdfb3e43ee893bf181c7e88b4698ce267a2bed59fe33f7e35cc3ace8b23d8707"
+  },
+  {
+    "path": "crates/kernel/src/provenance.rs",
+    "bytes": 24499,
+    "sha256": "67287d35096b97ef29012d3c68096ff6576bb8ec44d6328c5f2107e16dee82f0"
+  },
+  {
+    "path": "crates/kernel/src/purpose.rs",
+    "bytes": 3178,
+    "sha256": "69209f97a96c76f6bb8a56520f7370891c1eb532bfb783fac9f809504c3eb319"
+  },
+  {
+    "path": "crates/kernel/src/query/available.rs",
+    "bytes": 21042,
+    "sha256": "d80a62361bb8b63af5f091e08317c871428694463fc9eaaff43399529ace0792"
+  },
+  {
+    "path": "crates/kernel/src/query/budgets.rs",
+    "bytes": 9364,
+    "sha256": "8f41abaa21111c4bae728a5ab10eda1c98042c53eb7cf730e1e0a38c2f749ed5"
+  },
+  {
+    "path": "crates/kernel/src/query/claim_rows.rs",
+    "bytes": 1455,
+    "sha256": "436a8ec0b8b6ed35c7498ac218805a1d1d454a71eeb9cb6b33b246002058c78b"
+  },
+  {
+    "path": "crates/kernel/src/query/limits.rs",
+    "bytes": 7478,
+    "sha256": "e788106d1bfa259762d0134f6f0f551d18c78068094b3f9a6e214f85b13d7367"
+  },
+  {
+    "path": "crates/kernel/src/query/lots.rs",
+    "bytes": 5970,
+    "sha256": "ce02cb9609196991eb88e487c9cf56ee657f94f8c03b3ecdb08cb561f1a2d003"
+  },
+  {
+    "path": "crates/kernel/src/query.rs",
+    "bytes": 57562,
+    "sha256": "7b2eed9699dd4f0ed97b1291605cf97719f468271b1136a1fc83dacf28eb3409"
+  },
+  {
+    "path": "crates/kernel/src/recognition.rs",
+    "bytes": 42261,
+    "sha256": "fcdf01f74b5c1f666937a6864b913cb44402339cea7015317694f76879470d9c"
+  },
+  {
+    "path": "crates/kernel/src/references.rs",
+    "bytes": 35100,
+    "sha256": "0da43f613d4dbf5ab07472a500fa081b5e96d18c33208740751c1f86ca621876"
+  },
+  {
+    "path": "crates/kernel/src/rename.rs",
+    "bytes": 57480,
+    "sha256": "872a67786ae4ee0248bea8a4208711c15ea311f4f27c5c2b1908f155380fc5ff"
+  },
+  {
+    "path": "crates/kernel/src/scalar.rs",
+    "bytes": 10787,
+    "sha256": "39982f78fc020b901d892b382c66d569f4442f601856a532ef0c6c8041280481"
+  },
+  {
+    "path": "crates/kernel/src/schedule.rs",
+    "bytes": 3197,
+    "sha256": "796205742c7a9275a24c2caf172287213169739b00fcdd1b3ceac9a2cefae2d1"
+  },
+  {
+    "path": "crates/kernel/src/schema.rs",
+    "bytes": 12645,
+    "sha256": "977e3399954d452708f28b767af1db9ca48508e3ff024e24f635fd2603ef45c2"
+  },
+  {
+    "path": "crates/kernel/src/session.rs",
+    "bytes": 19483,
+    "sha256": "ef376a0d7a721e5bda78b8616528afe028ca94c95eb89674fc1d2ecb3da13af5"
+  },
+  {
+    "path": "crates/kernel/src/temporal.rs",
+    "bytes": 3717,
+    "sha256": "f01cfcc216583976eca807558af241bf1ff23672dfbdcb815c8cd185e313a2c7"
+  },
+  {
+    "path": "crates/kernel/src/valuation.rs",
+    "bytes": 1561,
+    "sha256": "218860922328be80bb74fe84318bfe9f742cac9cd8ed397c9840792179c31d31"
+  },
+  {
+    "path": "crates/kernel/src/watch.rs",
+    "bytes": 26755,
+    "sha256": "91b212c6cbfdbbda35c93a1ec08c2205eb422e1bb6800d5ac2546981e192e50a"
+  },
+  {
+    "path": "crates/kernel/tests/absent_headers.rs",
+    "bytes": 5861,
+    "sha256": "e5c4937065e87fcda226b9b696bf078c4d29694963e5ab7fc1bf8352a3c6bfd7"
+  },
+  {
+    "path": "crates/kernel/tests/acquisitions.rs",
+    "bytes": 14133,
+    "sha256": "33c6112a5f27e0f175c1b055165285d79359fcdc1685519ce2dd74f54c947faf"
+  },
+  {
+    "path": "crates/kernel/tests/addresses.rs",
+    "bytes": 11317,
+    "sha256": "f90b635458d3080d2ddb14dc1c4c1c81140b6ac69d78b5e22b291b3572f99956"
+  },
+  {
+    "path": "crates/kernel/tests/against.rs",
+    "bytes": 23871,
+    "sha256": "dfbb0b4fb9b43b1aedf9cbcb3826329a2e11516ea6289c1da57c7f72a1f63838"
+  },
+  {
+    "path": "crates/kernel/tests/allocation.rs",
+    "bytes": 3077,
+    "sha256": "52936ecb10210a6ead908a04776c89ba3d154a9b7065d124e82b273a75f55c19"
+  },
+  {
+    "path": "crates/kernel/tests/amount_normalization.rs",
+    "bytes": 5879,
+    "sha256": "3f23f1365a1d9d6297b0090e3660df89a1223f48828bf7c2c78267556de99c07"
+  },
+  {
+    "path": "crates/kernel/tests/arrow_amounts.rs",
+    "bytes": 2738,
+    "sha256": "a01974dc04e42b694ff1f98c625b2e104a1b15a2451c9448e151db17c0d8b97b"
+  },
+  {
+    "path": "crates/kernel/tests/assets.rs",
+    "bytes": 12908,
+    "sha256": "53530af895604f20e5629ca87259103bad92c54f5ba0e1cf567afc56944063e3"
+  },
+  {
+    "path": "crates/kernel/tests/attribution.rs",
+    "bytes": 2104,
+    "sha256": "a2c056de5e1aab9fb9de2a47427d92edcaa133d7cefbf02dc6f20235196ef243"
+  },
+  {
+    "path": "crates/kernel/tests/available.rs",
+    "bytes": 4965,
+    "sha256": "301e3332ba7dff2fe0cfc16bbb9265bed551059820b17ef394d0eec2aeda8464"
+  },
+  {
+    "path": "crates/kernel/tests/binding_producer.rs",
+    "bytes": 5149,
+    "sha256": "6aa40a206bc11e49e4749827e22194a2340007c65462279ea74a92e03ff042f6"
+  },
+  {
+    "path": "crates/kernel/tests/by_expressions.rs",
+    "bytes": 3339,
+    "sha256": "78226db4559c3e9a848b18c76109816fc420dec0746afd8c16abf5a165be8137"
+  },
+  {
+    "path": "crates/kernel/tests/calendar_allocations.rs",
+    "bytes": 902,
+    "sha256": "3cc564b217796cde76f25eae26fd5f2e2d1435ca6757f2f5a063e22384b2f1c7"
+  },
+  {
+    "path": "crates/kernel/tests/calendar_contracts.rs",
+    "bytes": 6924,
+    "sha256": "8b13a1240cf2e551d0c4afae106e47f4dda0beb686474ad9611a87901742e49c"
+  },
+  {
+    "path": "crates/kernel/tests/calendar_landings.rs",
+    "bytes": 15986,
+    "sha256": "ce0df52bb63cc81c55c8714765e005dd57f3c78eac50b5f49c787bc1bf33b55e"
+  },
+  {
+    "path": "crates/kernel/tests/call_targets.rs",
+    "bytes": 3179,
+    "sha256": "415ef1e1b3b4e1e967833f1681a6811728a37ac651d7b2b00f26e6bc1ffcd36b"
+  },
+  {
+    "path": "crates/kernel/tests/callee.rs",
+    "bytes": 3763,
+    "sha256": "992c67176d24bb41181c4ac939c5b840a53c32df2246b458a7e15d11f89a476f"
+  },
+  {
+    "path": "crates/kernel/tests/capital_boundary.rs",
+    "bytes": 5712,
+    "sha256": "9b968036e6817268637c58569ae59655fa13a5d7ab9f771f51a7682c43947144"
+  },
+  {
+    "path": "crates/kernel/tests/carry.rs",
+    "bytes": 4505,
+    "sha256": "b5ae7f7a94930ac3266909ef59f4676bbeda56baa40eb1268067e1e96c5cbc21"
+  },
+  {
+    "path": "crates/kernel/tests/cash_split.rs",
+    "bytes": 1468,
+    "sha256": "621f157849a66a42e092b6854039f675d6f7a230417b05fd4f902dbb86080e27"
+  },
+  {
+    "path": "crates/kernel/tests/claim_context.rs",
+    "bytes": 5957,
+    "sha256": "f46d929fac60be7c67b959ee1c732ad5ddf3628ca67dda54a9c9838847269095"
+  },
+  {
+    "path": "crates/kernel/tests/claim_fulfillment.rs",
+    "bytes": 13180,
+    "sha256": "a07c3e41b28d85f8feb3f7f08df12abb97ea3b5afba0dc5e48935e7c0657a286"
+  },
+  {
+    "path": "crates/kernel/tests/claim_recognition.rs",
+    "bytes": 15800,
+    "sha256": "98b143827cbb31dd488410c7fbc60db3fad841902d9035c055ff0cb70b57db1d"
+  },
+  {
+    "path": "crates/kernel/tests/claim_terms.rs",
+    "bytes": 5475,
+    "sha256": "da6e8f5e2520b9075bd975c0a03107f121faed8de40fd46635e649f4f8bff4cc"
+  },
+  {
+    "path": "crates/kernel/tests/claim_title.rs",
+    "bytes": 6272,
+    "sha256": "07ef2008c43d5d53dae0c76f952140341820210dff0dd5125396075fda198dd3"
+  },
+  {
+    "path": "crates/kernel/tests/claims.rs",
+    "bytes": 14065,
+    "sha256": "4fd7cf5289b9b8dc5a78ea6b4ed982602732391d0cfaade5d9187f761421c4f7"
+  },
+  {
+    "path": "crates/kernel/tests/classified_purpose.rs",
+    "bytes": 5076,
+    "sha256": "3714f16f226d48614a3b9c59d18ab1436e35a2dc0d0cbe930eb72ecd259b0060"
+  },
+  {
+    "path": "crates/kernel/tests/compatibility.rs",
+    "bytes": 37279,
+    "sha256": "b6581ca0d1480584aa5e6e85984bcb4bd6b8eb10a487077f01b44b2e17ec3974"
+  },
+  {
+    "path": "crates/kernel/tests/compound_attribution.rs",
+    "bytes": 8489,
+    "sha256": "89147f1dff91935227b2b8b654b082753a1900e7696a581ddbae5f20c6f0b5c6"
+  },
+  {
+    "path": "crates/kernel/tests/computed_amounts.rs",
+    "bytes": 5584,
+    "sha256": "62ffca644540a4c0c5817d81a8a55f61cc6a11d87934c0fd7b34ed1d9bebd86b"
+  },
+  {
+    "path": "crates/kernel/tests/context_values.rs",
+    "bytes": 4217,
+    "sha256": "fe88d84d9cf245c6103ea3a9a3c7fb3fc792ec4eb7131c03542abb1c21a89f1d"
+  },
+  {
+    "path": "crates/kernel/tests/contract_streams.rs",
+    "bytes": 11516,
+    "sha256": "8f376e6091a633216e742ce282b0a38a1d010ba85260e327bb1d4fd04044c737"
+  },
+  {
+    "path": "crates/kernel/tests/counted_projection.rs",
+    "bytes": 4399,
+    "sha256": "54605983d2b7b5af01d060c0d7ec110a608226558dc6cdbc1a8e14de220ca120"
+  },
+  {
+    "path": "crates/kernel/tests/date_view_alloc.rs",
+    "bytes": 899,
+    "sha256": "51b6583f8f03b236098f8850b0bb541f440ade582b3a81c01d597e50bea27fc4"
+  },
+  {
+    "path": "crates/kernel/tests/date_views.rs",
+    "bytes": 4339,
+    "sha256": "c752d74fcf8b8398373863ecceddc013cc79fe5a410a08b9c2f4107a596fc27d"
+  },
+  {
+    "path": "crates/kernel/tests/default_claim_kinds.rs",
+    "bytes": 1841,
+    "sha256": "5b059c1730d46afc50e858dd2529d41e8aa2807b103e0cba9d93390ccc1d621b"
+  },
+  {
+    "path": "crates/kernel/tests/depreciation.rs",
+    "bytes": 2166,
+    "sha256": "caff4aa0f033927f455067526785c08e3942e6f932ac759d93f2e19208f5343b"
+  },
+  {
+    "path": "crates/kernel/tests/derived_endpoints.rs",
+    "bytes": 5739,
+    "sha256": "4274e91777407a0b676ac00bcf250a338102d037dfc7f0bf1861f82774b72708"
+  },
+  {
+    "path": "crates/kernel/tests/dimension_allocations.rs",
+    "bytes": 1320,
+    "sha256": "b0e2f2962125d0ff921882ba839e55db30b723c1d3030c132d5c7717d83ffd14"
+  },
+  {
+    "path": "crates/kernel/tests/dimensions.rs",
+    "bytes": 12186,
+    "sha256": "c4fcc37896c2e846bda58e8d509c76bc1229c3ae962e18e7321d73812b6b3fd4"
+  },
+  {
+    "path": "crates/kernel/tests/dynamic_role_callbacks.rs",
+    "bytes": 9545,
+    "sha256": "3d176890a74130a904ba3439b687bacdd4548220208529acf38c61af0ddc5154"
+  },
+  {
+    "path": "crates/kernel/tests/dynamic_role_sources.rs",
+    "bytes": 11871,
+    "sha256": "d71450899c41ff650156b007c81bf1ad8a1804968af536228969a62f7d700186"
+  },
+  {
+    "path": "crates/kernel/tests/dynamic_total_roles.rs",
+    "bytes": 6249,
+    "sha256": "52bbada874ee1eaa8c8dec45f91caf27f6223d3efce7d5b4fae156670002f0b5"
+  },
+  {
+    "path": "crates/kernel/tests/economics.rs",
+    "bytes": 28012,
+    "sha256": "fbeed30016aae9ea93725559b6fa70c97f66db47242be0c6f8518745e60f4407"
+  },
+  {
+    "path": "crates/kernel/tests/editing.rs",
+    "bytes": 1480,
+    "sha256": "4e2a4f35a201dab156c5380f920e35a897d16362082c6233c9839bd0d855ce15"
+  },
+  {
+    "path": "crates/kernel/tests/editor_allocations.rs",
+    "bytes": 762,
+    "sha256": "2bcc1c402feb00a6860cc790452c6164f3610f09a6af223f3729a60ed1a2ca8d"
+  },
+  {
+    "path": "crates/kernel/tests/envelope_sources.rs",
+    "bytes": 20066,
+    "sha256": "eddbd84427f90f094e4d4322e93616c34a0aec349a7c3bfd7645444648933e3c"
+  },
+  {
+    "path": "crates/kernel/tests/event_selection.rs",
+    "bytes": 4259,
+    "sha256": "09f6273f8e296676710bd931b08e417789acec45ee2f00cb14bdd58e466c2b95"
+  },
+  {
+    "path": "crates/kernel/tests/exact_scalars.rs",
+    "bytes": 4301,
+    "sha256": "ae06b71c3f9e22cad915d09f1cdeda375e890e955e73f42ba3cb43cb7f75276d"
+  },
+  {
+    "path": "crates/kernel/tests/exchanges.rs",
+    "bytes": 6908,
+    "sha256": "7397903fe5703ef5a067782a6138eaf790933a8827e1dc70b571ec2cd4bc3dc9"
+  },
+  {
+    "path": "crates/kernel/tests/expr_handles.rs",
+    "bytes": 5712,
+    "sha256": "9c47dc15cf11ee99823f3c246ef1fdf83a71cf93a057d62132af7e6bf422f13f"
+  },
+  {
+    "path": "crates/kernel/tests/fields.rs",
+    "bytes": 1742,
+    "sha256": "85b8edad4ba33fce26e53b87de8de26223a8c91eae61ebc19399a00bb4d6237e"
+  },
+  {
+    "path": "crates/kernel/tests/filed_limits.rs",
+    "bytes": 8310,
+    "sha256": "db6d641b0f97934cf07ca4fd30f50003b433656f068fd32fe8dd93870d3ece75"
+  },
+  {
+    "path": "crates/kernel/tests/financial_places.rs",
+    "bytes": 19197,
+    "sha256": "4ff95f1144020890c989bf33e660d642682e3c653ac68821864ce62522ef4faa"
+  },
+  {
+    "path": "crates/kernel/tests/forecast_policy.rs",
+    "bytes": 5230,
+    "sha256": "274c3787ce8fbcc3701ad983aba66390e343a004f9f2b7f2809b69ec59531e48"
+  },
+  {
+    "path": "crates/kernel/tests/fungible_cash.rs",
+    "bytes": 1180,
+    "sha256": "292d88137370ad923b1bba6eb124e669acf36f9b82bb08ef4e92adb2b538bb9a"
+  },
+  {
+    "path": "crates/kernel/tests/future_checks.rs",
+    "bytes": 27438,
+    "sha256": "70bad3cf77f1c0d947fe833ec80df3745f02ece52d16a4cd838f697c888d6e6b"
+  },
+  {
+    "path": "crates/kernel/tests/indexed_parameters.rs",
+    "bytes": 7263,
+    "sha256": "fa8e5a232c9e6da0bb29768b98ca29a38a4c91a04d5b03b079b3a6980aa8fa34"
+  },
+  {
+    "path": "crates/kernel/tests/inventory_before.rs",
+    "bytes": 2633,
+    "sha256": "00d66d4c50805be351c1815baee3ed07d56a9705492446299501dd017ffc0bb7"
+  },
+  {
+    "path": "crates/kernel/tests/invocation_observations.rs",
+    "bytes": 1039,
+    "sha256": "fdc443dff5bf6a74ba84edc2a2024d1c33ad8fbcd929f24a01d982bcfb72edd6"
+  },
+  {
+    "path": "crates/kernel/tests/kind_totals.rs",
+    "bytes": 10542,
+    "sha256": "8f3a4116023000b01214299030615f3fa287128c0ff18e31223bfe2d1dc11215"
+  },
+  {
+    "path": "crates/kernel/tests/lexical_context.rs",
+    "bytes": 1292,
+    "sha256": "9f41691d96636051292306f9148d5e3e68d02ab3c284c4c7ea71ad3308f83963"
+  },
+  {
+    "path": "crates/kernel/tests/lexical_scope.rs",
+    "bytes": 4923,
+    "sha256": "10b8b9abeb00172050f0d8ffa78f72bb2f21f2b520aa723beb86c7a184834ec6"
+  },
+  {
+    "path": "crates/kernel/tests/linked_results.rs",
+    "bytes": 6373,
+    "sha256": "e9c63b476698a6bc8f08f9f23969ed05113da1823c92e38b48a75449c1d928b6"
+  },
+  {
+    "path": "crates/kernel/tests/loan_expectations.rs",
+    "bytes": 11961,
+    "sha256": "1387689f4cada766728f2ef342d225bc5d1ab54cf96b37eb3419e4ccc3515945"
+  },
+  {
+    "path": "crates/kernel/tests/loan_layout.rs",
+    "bytes": 6532,
+    "sha256": "af7ec7d4ff6f8b93dda73cee9510f5b2c2c424e112a1b9f0752c2fc1d29d05c9"
+  },
+  {
+    "path": "crates/kernel/tests/loan_lifecycle.rs",
+    "bytes": 7741,
+    "sha256": "2779ddce878b8e70850c98401da637426b9d47180c9ad86d04ea951272140c35"
+  },
+  {
+    "path": "crates/kernel/tests/loan_terms.rs",
+    "bytes": 6705,
+    "sha256": "9ec5579112f4ac8826490bdb5c9a5ff47e774d7e47f7bfdcde7d5e88fa3f67aa"
+  },
+  {
+    "path": "crates/kernel/tests/local_bindings.rs",
+    "bytes": 9058,
+    "sha256": "5b8f7edbde8ebcfd4c279eb99ff8b0dc10236c6784886b4d54c171b84b3546e3"
+  },
+  {
+    "path": "crates/kernel/tests/lots_query.rs",
+    "bytes": 11003,
+    "sha256": "60984e4764e279e1ad430bdce5eb157007bafcd30cc792e7147488039cbeea45"
+  },
+  {
+    "path": "crates/kernel/tests/measure_flow.rs",
+    "bytes": 8934,
+    "sha256": "abdb6bd4fc1f8468a967fd5979651d8234b964fc6fdb11b0ce64f09ff56cb27d"
+  },
+  {
+    "path": "crates/kernel/tests/measure_flow_allocations.rs",
+    "bytes": 1482,
+    "sha256": "a1ae0be3c5c1c8f9c2a21db695f49de737cfc5b161de5eaa3383c935cb248ec8"
+  },
+  {
+    "path": "crates/kernel/tests/member_membership_allocations.rs",
+    "bytes": 1858,
+    "sha256": "89b6ad37de9eb8896f99cb04e7178c3db2459f867b3c431382ab37f51265d776"
+  },
+  {
+    "path": "crates/kernel/tests/member_projection.rs",
+    "bytes": 6838,
+    "sha256": "3553893a0169886e3e2bf6c111ee62d5bf01f25b138f03ebf8940d1ab7afc699"
+  },
+  {
+    "path": "crates/kernel/tests/name_lookup_allocations.rs",
+    "bytes": 2911,
+    "sha256": "5c70dc30503a3cc20c5ff87bbeb0cfec9e5bbdb44521505eb6d7e250adbf248b"
+  },
+  {
+    "path": "crates/kernel/tests/name_roles.rs",
+    "bytes": 4762,
+    "sha256": "00c6878c28855382fe7cf63b723820f6bfac223009e5f8c5731beb37de5c9e38"
+  },
+  {
+    "path": "crates/kernel/tests/nested_else.rs",
+    "bytes": 5366,
+    "sha256": "740eff465db03e26ecfe84559ea1fa7fdad3b201dff714a70cbdf6196e83216e"
+  },
+  {
+    "path": "crates/kernel/tests/occasion_places.rs",
+    "bytes": 5862,
+    "sha256": "f7941687c3d0e62aa13ba178f6425d3b14a799564b5a4bddb7d7f93ecd13b90e"
+  },
+  {
+    "path": "crates/kernel/tests/open_claims.rs",
+    "bytes": 4206,
+    "sha256": "27f95559b70061f34684fbce2c9c5434ae89bd16b509ea57d2f193a74f7941f5"
+  },
+  {
+    "path": "crates/kernel/tests/outside_flows.rs",
+    "bytes": 15718,
+    "sha256": "3c594c35ef8538df3c1a38d8f964794706344e7d23d55bff6821afe981b2824d"
+  },
+  {
+    "path": "crates/kernel/tests/overdue.rs",
+    "bytes": 7584,
+    "sha256": "94b321a2ef8f64218f02d098e7830d040a165f829b89058f048c55d756003b40"
+  },
+  {
+    "path": "crates/kernel/tests/ownership.rs",
+    "bytes": 9244,
+    "sha256": "7c0450d9a3ce6dfef630a5afaa53f0a65bbe15777fa86a996466965e0e6905a3"
+  },
+  {
+    "path": "crates/kernel/tests/parameter_bindings.rs",
+    "bytes": 11164,
+    "sha256": "b570dd67c3f36888a6505022f1af662193da5aeb7e7f43f31069471938f3910c"
+  },
+  {
+    "path": "crates/kernel/tests/parameter_lookup.rs",
+    "bytes": 3196,
+    "sha256": "4ecc569b99da0ffd8b98f044a2d126b8ee3b75ec51b2d425b5b7ddac54799c0b"
+  },
+  {
+    "path": "crates/kernel/tests/partial_motion.rs",
+    "bytes": 17240,
+    "sha256": "452a0c7c37865ed46d1cdb405fe3990a9648c7e9d824a2bda4e4b1784561492d"
+  },
+  {
+    "path": "crates/kernel/tests/partial_support.rs",
+    "bytes": 1561,
+    "sha256": "74eab3505b7ce2e7592516aaff5c2ba63291f277e85001fac79fb44aae9763b4"
+  },
+  {
+    "path": "crates/kernel/tests/patterns.rs",
+    "bytes": 10142,
+    "sha256": "fb397742460bf9d383d4fd1189494621b10243993caa8a64e5856938712750fa"
+  },
+  {
+    "path": "crates/kernel/tests/payee.rs",
+    "bytes": 3107,
+    "sha256": "bd7a702366876faf95bbbfa189e2c20a0872399546da1adad57cd57352ba7836"
+  },
+  {
+    "path": "crates/kernel/tests/payment_eligibility.rs",
+    "bytes": 8803,
+    "sha256": "84c923fd99bc52d323dc0b1fad614558592b06970d6b7e2529edcc278f938187"
+  },
+  {
+    "path": "crates/kernel/tests/payment_returns.rs",
+    "bytes": 9135,
+    "sha256": "a94dfb83c923fbffadd5f1f208d1ff13e41bb8bb2ea5397b39a08babd251561c"
+  },
+  {
+    "path": "crates/kernel/tests/pending.rs",
+    "bytes": 3333,
+    "sha256": "4b0f9ef066be5a7278371c9b065e763aea23647b9595e626b9be1fea65ca8532"
+  },
+  {
+    "path": "crates/kernel/tests/physical_totals.rs",
+    "bytes": 1869,
+    "sha256": "2110c613f6fc0ff293dd4ab1dfabd2b1ab28aa43e3b45facaf65df51389c770c"
+  },
+  {
+    "path": "crates/kernel/tests/promise_templates.rs",
+    "bytes": 6921,
+    "sha256": "8d32412fcc90c52bddda4e2d748e2f47a7cc788115a741f6d704655e822ec612"
+  },
+  {
+    "path": "crates/kernel/tests/property_atoms.rs",
+    "bytes": 5896,
+    "sha256": "659e88843e9d9be0c9611478f1940ef523c54a46d0a6609a9cfabe3b32f4d692"
+  },
+  {
+    "path": "crates/kernel/tests/property_bindings.rs",
+    "bytes": 4182,
+    "sha256": "1130ac80d0b7b5bca112a8a800151a52a4a02a7a42742b1b64db652acc134c89"
+  },
+  {
+    "path": "crates/kernel/tests/property_storage.rs",
+    "bytes": 3376,
+    "sha256": "df946f486dc8205a09b24ecae62c42afff044d0fc50b25ac370950c83b804f31"
+  },
+  {
+    "path": "crates/kernel/tests/realization.rs",
+    "bytes": 5031,
+    "sha256": "5ada734e3461d6cda2581bf4ae70b3a95aede6cdbcb485287f2e1bd1f93a0444"
+  },
+  {
+    "path": "crates/kernel/tests/reconciliation.rs",
+    "bytes": 6242,
+    "sha256": "f8a91a5cb040f73813a29e665d1e3e521425808046b7937a1a033a6df274cfd1"
+  },
+  {
+    "path": "crates/kernel/tests/register_history.rs",
+    "bytes": 11821,
+    "sha256": "12ad59a0f4811d24e6779e27c1223f9c07f891b7df89484474a77e5bb8bc40c9"
+  },
+  {
+    "path": "crates/kernel/tests/rename.rs",
+    "bytes": 17056,
+    "sha256": "5cb4c82abfe9bd7b7700697b218d31bfe93ee4372bc455e0e6e426b0dd382c18"
+  },
+  {
+    "path": "crates/kernel/tests/reports.rs",
+    "bytes": 1680,
+    "sha256": "5effd7fc1bcee91dc588e13576b56431529a1e2109bdd48c5501222ceb0f8b7e"
+  },
+  {
+    "path": "crates/kernel/tests/resolved_program.rs",
+    "bytes": 5791,
+    "sha256": "e36703d6fe72f886ca1879cd989fb1f2b32051f2267564d1dadcd56377fda0a2"
+  },
+  {
+    "path": "crates/kernel/tests/restricted.rs",
+    "bytes": 5472,
+    "sha256": "27524926939e912b85e1a0153e36bfdb9ba2ada121849da3eae71a1936711fee"
+  },
+  {
+    "path": "crates/kernel/tests/scalar_allocations.rs",
+    "bytes": 1504,
+    "sha256": "7d28d5e234d945bfb28b047cab3effe20964c74f318947b67a7f5f4093efd344"
+  },
+  {
+    "path": "crates/kernel/tests/scoped_claim_stock.rs",
+    "bytes": 2294,
+    "sha256": "f8b87b00f4a7baa67ad8c62d8d3b5a069ae7e78f6651ebbafeb9061413cca3c6"
+  },
+  {
+    "path": "crates/kernel/tests/self_transfers.rs",
+    "bytes": 5484,
+    "sha256": "65dffdd2903459cae06dd9f780e9dcc39361cd7b19bb32f4baaa4cc15b41a0f7"
+  },
+  {
+    "path": "crates/kernel/tests/semantic_contracts.rs",
+    "bytes": 12950,
+    "sha256": "6735b0da69861295390778d3299847ef7ba66d8ccb3b5c686607f08511a5d529"
+  },
+  {
+    "path": "crates/kernel/tests/semantics.rs",
+    "bytes": 23897,
+    "sha256": "a76ab3cf3058eb2d26ee33399b2f8ea60a473aef767d6e61e3bcab6c7370b1f7"
+  },
+  {
+    "path": "crates/kernel/tests/source_bindings.rs",
+    "bytes": 10580,
+    "sha256": "8bf5375b996b8ad9dc9a27175b49c900592947e12eb24a28cad1f4da31f4c651"
+  },
+  {
+    "path": "crates/kernel/tests/source_cache.rs",
+    "bytes": 3671,
+    "sha256": "80650eafadb40e192360a895a65dc4ea0f752ac094da8d9436184fa2f82eabaa"
+  },
+  {
+    "path": "crates/kernel/tests/source_context.rs",
+    "bytes": 7560,
+    "sha256": "c57f6b5466a1e1c755343da51c53a7f50af4d5880f4a89c9b1c382ecccd811c8"
+  },
+  {
+    "path": "crates/kernel/tests/source_periods.rs",
+    "bytes": 9881,
+    "sha256": "e03e497c40ce3df83798161d9a277a327f19884ca5aaf7024ab6091c083f827a"
+  },
+  {
+    "path": "crates/kernel/tests/source_sites.rs",
+    "bytes": 9796,
+    "sha256": "9142992bc479f7de2bcea3cd8bce7a9afd4164bdfd607ab725dc8d522ece7ff2"
+  },
+  {
+    "path": "crates/kernel/tests/split_ratio_inputs.rs",
+    "bytes": 5094,
+    "sha256": "23c0ca005f57397ff94d4223a768e1d11072c85bc22df56af9e3b60db7e849a1"
+  },
+  {
+    "path": "crates/kernel/tests/static_classification.rs",
+    "bytes": 6410,
+    "sha256": "16ad2f9ba1cce4ca838f419d6e4e604413222e2820bb4233254328565ab0e9f4"
+  },
+  {
+    "path": "crates/kernel/tests/static_classification_allocations.rs",
+    "bytes": 1323,
+    "sha256": "770d73895f31b68cc5b42c6358d15a10ff993108a1512907c0fa4a59b2297b1f"
+  },
+  {
+    "path": "crates/kernel/tests/stock_split_quantization.rs",
+    "bytes": 15066,
+    "sha256": "f12309240fe26673fe41bd3010a9f69f734bed857143710eb7bd2219a1352eaf"
+  },
+  {
+    "path": "crates/kernel/tests/tagged_selectors.rs",
+    "bytes": 10243,
+    "sha256": "76e01a77830364e490c41aeffd7b3282f83f66d9b514221a19ec465be45cbe46"
+  },
+  {
+    "path": "crates/kernel/tests/tails.rs",
+    "bytes": 4395,
+    "sha256": "331fd3204909e2356d90f57fc87db45c179d490b0268c61a163403eaac84d3a5"
+  },
+  {
+    "path": "crates/kernel/tests/taxonomy_order.rs",
+    "bytes": 3071,
+    "sha256": "5f4cd5b92f0c58c2f6be2e52dcae814cf558faa4782e72acfae633f63d320686"
+  },
+  {
+    "path": "crates/kernel/tests/temporal_api.rs",
+    "bytes": 6818,
+    "sha256": "85617c82eb9708c72bc6c79d97486c188a49c0cd133a694c4e74174e2475f790"
+  },
+  {
+    "path": "crates/kernel/tests/temporal_budget.rs",
+    "bytes": 12683,
+    "sha256": "0a9a3a8a53861bceb59fd2c0dad53981db33a8d2932a0f10366d8c08ec9d71e4"
+  },
+  {
+    "path": "crates/kernel/tests/temporal_watches.rs",
+    "bytes": 5405,
+    "sha256": "8ecf1816f4dc26d69fee2c6db08a2c8f394255716d04240536b0f5c1c30b31a5"
+  },
+  {
+    "path": "crates/kernel/tests/unit_selection.rs",
+    "bytes": 4443,
+    "sha256": "46752116dc8b6d5efc6bd219338445590bb16249006ed68d9982cfb5b83c59cb"
+  },
+  {
+    "path": "crates/kernel/tests/unknown_components.rs",
+    "bytes": 13548,
+    "sha256": "67aa889226a67b399dc2679448510cb09de13b7736cbb1cd26767d1637297425"
+  },
+  {
+    "path": "crates/kernel/tests/watch_subscriptions.rs",
+    "bytes": 5699,
+    "sha256": "ce7988906cc40ec585ee7653cf6baf4a52020e9af481b2499c3efd9d66b49c34"
+  },
+  {
+    "path": "crates/syntax/Cargo.toml",
+    "bytes": 248,
+    "sha256": "71a9ef56615789b2745b043298949265e0d1ca8817577f97ef71d0032802e181"
+  },
+  {
+    "path": "crates/syntax/src/control.rs",
+    "bytes": 1670,
+    "sha256": "3a7330e7ccba9cc13b5083081e88dcdd35cb70b855af537b0f30dca05e7decbc"
+  },
+  {
+    "path": "crates/syntax/src/lib.rs",
+    "bytes": 17884,
+    "sha256": "91fd93c9db2f7b14bcb49ec9aa9a9f72ba1bf4c7454a8ce3f5713ae56f74b766"
+  },
+  {
+    "path": "crates/syntax/src/style.rs",
+    "bytes": 18887,
+    "sha256": "829ddca89767408830abae44459e445d4ee739a4c74c0e0ebfc47a8644674759"
+  },
+  {
+    "path": "crates/syntax/tests/formatting.rs",
+    "bytes": 4056,
+    "sha256": "1a44aa1b980f1938e4f4c1d5a304987135d92e052021c3fff653ebb53cffdec2"
+  },
+  {
+    "path": "crates/syntax/tests/lossless.rs",
+    "bytes": 1625,
+    "sha256": "0aa1f50a0cd8c1e557adb3856eaf68fedf77f3920f40650e05f8238feae94ba1"
+  },
+  {
+    "path": "crates/syntax/tests/quoted.rs",
+    "bytes": 684,
+    "sha256": "6b6525c4dfdbd42a7984c2dd033ec55f26df5183f2005d2726d17ca22efca92f"
+  },
+  {
+    "path": "crates/web/Cargo.toml",
+    "bytes": 532,
+    "sha256": "71d86db11fd9699ff75fe3b9b5270eb1e427d53576c172aba7fa5ce2938c4944"
+  },
+  {
+    "path": "crates/web/src/analysis.rs",
+    "bytes": 3896,
+    "sha256": "9a4a25944d0729a6384932443eae0875b768cab683b140299bb3ad04a5098318"
+  },
+  {
+    "path": "crates/web/src/lib.rs",
+    "bytes": 6364,
+    "sha256": "7b76758f8f0e073a4b657452fac67fdd26e54783d1e65cda505afb59b784b37a"
+  }
+]

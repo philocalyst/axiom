@@ -1,0 +1,5 @@
+
+> axiom-folio@0.6.0 test:browser
+> node test/browser.mjs --production
+
+Browser smoke passed: WASM worker, draft formatting, multi-document analysis/navigation/signatures, stale response guards, zoom, register, recognition, forecast, statement review/apply/undo, duplicate and conflict handling.

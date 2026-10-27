@@ -1,0 +1,54 @@
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+    Finished `test` profile [unoptimized] target(s) in 13.08s
+     Running tests/against.rs (/tmp/axiom-main-target/debug/deps/against-12b8252b63beb71c)
+
+running 16 tests
+test code_rename_refuses_dynamic_enumeration_spelling_collisions ... ok
+test code_rename_refuses_unselected_alias_collisions_and_unprovable_selectors ... ok
+test duplicate_clause_and_missing_child_target_remain_errors ... ok
+test discarded_owner_does_not_leave_a_successful_clause_as_a_broad_code_definition ... ok
+test exact_against_reference_is_not_a_new_alias_and_definition_ignores_future_reuse ... ok
+test invalid_link_transactions_leave_neither_financial_prefix_nor_target_carriers ... ok
+test code_rename_updates_all_carriers_and_references_and_preserves_resolved_target ... ok
+test late_child_link_error_cannot_publish_an_against_carrier_or_create_ambiguity ... ok
+test one_transaction_deduplicates_header_and_part_aliases_but_distinct_transactions_do_not ... ok
+test linked_hsa_borrows_target_classification_only_for_gain_while_preserving_realization ... ok
+test native_child_link_overrides_header_and_child_only_link_inherits_through_one_source_rule ... ok
+test rejected_written_keep_releases_its_owned_body_inputs_and_future_monitoring ... ok
+test unanchored_template_links_cannot_borrow_a_written_keeps_calendar_day ... ok
+test transaction_links_follow_day_then_authored_order_not_execution_phase ... ok
+test unresolved_against_definitions_never_fall_through_to_future_or_ambiguous_carriers ... ok
+test code_rename_protects_only_canonical_observation_ids_in_both_directions ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/rename.rs (/tmp/axiom-main-target/debug/deps/rename-6d45a43de319a52c)
+
+running 24 tests
+test caller_dependent_computed_property_is_not_silently_rebound ... ok
+test account_leaf_rename_preserves_prefix_kind_roles_and_field_roots ... ok
+test cardinality_words_remain_literal_when_a_kind_shares_their_spelling ... ok
+test conditional_bare_balance_and_literal_authored_owner_endpoints_stay_distinct ... ok
+test entity_named_family_does_not_rename_schema_words_or_ordered_locals ... ok
+test entity_word_collisions_cannot_change_dynamic_enumeration_comparisons ... ok
+test bare_budget_purposes_and_opaque_code_patterns_use_their_own_namespaces ... ok
+test contract_endpoints_and_supplied_formula_reads_share_the_component_binding ... ok
+test entity_rename_updates_bound_address_components_and_lexical_roles ... ok
+test kind_rename_materializes_implicit_dependencies_without_renaming_account_leaves ... ok
+test future_schedule_endpoints_are_preserved_even_without_any_historical_position ... ok
+test named_period_arguments_keep_their_literal_meaning ... ok
+test lexical_names_cannot_turn_prices_into_statements_or_statements_into_prices ... ok
+test one_account_rename_keeps_other_owners_and_bare_kind_names_bound ... ok
+test ordered_alias_initializers_bind_the_value_before_the_new_local ... ok
+test owner_rename_preserves_ordered_financial_cent_boundaries ... ok
+test reparation_endpoints_and_formula_names_keep_their_distinct_source_spans ... ok
+test parameter_keys_and_function_names_are_not_entity_uses ... ok
+test same_spelled_implicit_memberships_require_a_separate_semantic_change ... ok
+test structural_relations_that_still_evaluate_in_callers_are_guarded ... ok
+test required_role_names_in_kind_laws_are_fields_before_global_entities ... ok
+test trigger_words_are_not_global_entity_references ... ok
+test unsafe_captures_collisions_and_reserved_owner_are_rejected ... ok
+test started_rename_recompilation_is_cancellable_without_changing_safety_rejections ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+

@@ -1,0 +1,5 @@
+
+> axiom-folio@0.6.0 test:date-browser
+> node test/browser-date.mjs --production
+
+Browser date flow passed: unchanged revisions, dated properties/checks, edit history, typed lot durations, dated valuation, unavailable prices and filtering.

@@ -1,0 +1,5 @@
+
+> axiom-folio@0.6.0 test:git-browser
+> node test/browser-git.mjs
+
+Real browser Git passed: clone, worker-only edit protection, undo/redo, commit/push, fast-forward and divergence preservation.

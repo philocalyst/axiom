@@ -1,0 +1,95 @@
+{
+  "production_commit": "8f47bb0952ad58fce0d13ad4d4003e20622dbe09",
+  "test_commit": "3e5eb06",
+  "full_matrix_boundary": "d1e9936ed064289e33de1211668920cdabe5c2bf7a4d756c8ad5cbedd203e2c9 composed on 537f5fd",
+  "native": {
+    "commands": 144,
+    "tests": 1310,
+    "doctests": 9
+  },
+  "serial": {
+    "commands": 131,
+    "tests": 1160,
+    "doctests": 9
+  },
+  "rename_only_followup": {
+    "patch": "f0d32792d25a6b99258855e7abba3e4938f021767caa092252d6c4ce208d1081",
+    "native_tests": 41,
+    "serial_tests": 40,
+    "strict_workspace_clippy": "passed"
+  },
+  "strict_clippy": "passed",
+  "formatting": "passed",
+  "evidence_recovery_tests": 4,
+  "node_tests": 35,
+  "native_wasm_complete_tables": 884,
+  "query_order_workflows": 45,
+  "thread_replay": {
+    "workers": [
+      2,
+      4
+    ],
+    "operations": 1273,
+    "returned_values": 1079
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "worker_targets": {
+    "isolated": 5,
+    "fallback": 1,
+    "idle": 0
+  },
+  "browser": [
+    "production",
+    "date-production",
+    "Lens",
+    "Git-development",
+    "Git-production"
+  ],
+  "wasm_exports": {
+    "serial": {
+      "count": 37,
+      "added": [],
+      "removed": []
+    },
+    "threaded": {
+      "count": 48,
+      "added": [],
+      "removed": []
+    }
+  },
+  "source_admission": {
+    "original_reference_clean_inputs": 119,
+    "passed": 119,
+    "complete_check_tables_equal_to_a73": true,
+    "original_rust_assertions_replayed": false
+  },
+  "financial_preservation": {
+    "cases": 128,
+    "complete_tables": 2176,
+    "differences": 0,
+    "baseline": "immutable Jiff aef fef17; candidate d1e; followup modifies rename only"
+  },
+  "source_counter": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 55939,
+      "nonblank": 55291
+    },
+    "ratios": {
+      "physical": 0.7794746742841218,
+      "nonblank": 0.8408510250015208
+    }
+  },
+  "known_unfinished": [
+    "full reference compatibility",
+    "half shipping lines",
+    "complete demo interactions",
+    "complete contextual type checking"
+  ]
+}

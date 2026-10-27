@@ -1,0 +1,201 @@
+{
+  "scope": "Read-only matched optimized driver artifacts; not the shipping CLI.",
+  "source": {
+    "baseline_commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+    "candidate_snapshot": "/workspace/axiom-jiff-calendar/candidate",
+    "candidate_source_pin_file": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/candidate-source-pins.json",
+      "sha256": "12e53e2830e7f2bb39b3b5b1e33baa38ff164e3df4c23c8e2e25346f00dddbb6",
+      "bytes": 42286
+    },
+    "driver_source": {
+      "path": "/workspace/axiom-jiff-calendar/driver.rs",
+      "sha256": "2775eb2b76498128166c07ed5773b5979c6158117985caf6963e48243d011d1f",
+      "bytes": 5477
+    },
+    "candidate_matches_main_commit": "aef4c28 (task-provided source match; snapshot file hashes are pinned above)"
+  },
+  "compiler": {
+    "path": "/workspace/toolchains/rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "common_flags": [
+      "--edition=2024",
+      "-C opt-level=3",
+      "-C codegen-units=1",
+      "-C lto=thin",
+      "-C embed-bitcode=yes",
+      "-C debuginfo=1",
+      "--cfg feature=\"parallel\"",
+      "default unwind"
+    ]
+  },
+  "artifacts": {
+    "baseline_driver": {
+      "path": "/workspace/axiom-jiff-calendar/release-artifacts/baseline-driver",
+      "sha256": "89e50900a2f5b70f5c2cac379a1dfaeb16b99cc345bc24060822d065643fffea",
+      "bytes": 31284112
+    },
+    "candidate_driver": {
+      "path": "/workspace/axiom-jiff-calendar/release-artifacts/candidate-driver",
+      "sha256": "e543e6bb212f6bad98fcd9fe8b6c25f97189bbd49acc451c07b7dd53b29e89a8",
+      "bytes": 32303832
+    },
+    "baseline_kernel_rlib": {
+      "path": "/tmp/axiom-compact-calendar-type-release/baseline/libaxiom_kernel.rlib",
+      "sha256": "065572a76d845540450caf9ca3f7fb79045c264d92071124354dcd42a9252265",
+      "bytes": 130568570
+    },
+    "candidate_kernel_rlib": {
+      "path": "/tmp/axiom-jiff-release/candidate/libaxiom_kernel.rlib",
+      "sha256": "21751321daeee3260e7e426ac80306eb2b95221317981029cdac03d9c106727c",
+      "bytes": 131860278
+    }
+  },
+  "driver_build_commands": {
+    "baseline": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/baseline-release-driver-command.json",
+      "sha256": "da45765b2e4445c1398409c1071eb29db70558cfa875675d8d6ab5e835b65bf5",
+      "bytes": 2877
+    },
+    "candidate": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/candidate-release-driver-command.json",
+      "sha256": "b48ec894e95190c5f5b4189893d9f83aa2689dfee762f94b1f9366f53b2bee32",
+      "bytes": 2897
+    }
+  },
+  "checks": {
+    "optimized_checks": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/optimized-checks.json",
+      "sha256": "ec3a31bc36f78c5c0189c885b1c09a69e40dfb463d6f9251ac840dd5fc0b5b34",
+      "bytes": 690
+    },
+    "measurements": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/measurements.json",
+      "sha256": "37cf49c7de6c36e9dcca60bbfe59252f7cfb0e2a30d9042e173b3b8334bc8e83",
+      "bytes": 15456
+    },
+    "asm_index": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/asm-index.json",
+      "sha256": "25ae3919cf198e717155e1f4c0404fdfc3d43926a4badeb4e3067fd7c5af9bc0",
+      "bytes": 15539
+    },
+    "driver_pins": {
+      "path": "/workspace/axiom-jiff-calendar/evidence/driver-pins.json",
+      "sha256": "22777725da3819cf961b968b71a53a300b27dd1de37fc2c72061f16ac359e7a8",
+      "bytes": 415
+    },
+    "baseline_kernel_source_provenance": {
+      "commit": "a73b659aeada9b91d08cb90ee736b401636925a7",
+      "build_command": {
+        "path": "/workspace/axiom-compact-calendar-type/evidence/baseline-release-kernel-command.json",
+        "sha256": "f887bce48c60600ab9b99b87239018fdad6c415de4affed9ba1b0cae0a4911e2",
+        "bytes": 2809
+      },
+      "verification": {
+        "path": "/workspace/axiom-compact-calendar-type/evidence/baseline-verification.json",
+        "sha256": "d025c9c27e6e47b0d64d77c6b711db6d116f01d0c15743561fb54d832f932393",
+        "bytes": 1111
+      }
+    }
+  },
+  "shipping_cli_followup": {
+    "candidate": {
+      "artifact": {
+        "path": "/workspace/axiom-jiff-root-integration/native-aef-artifacts/axiom",
+        "sha256": "956f9506e45b2b52ef2a09d3179ea2fff8e2f6f45db8f87c316edda0378085e9",
+        "bytes": 13229272
+      },
+      "pin_file": {
+        "path": "/workspace/axiom-jiff-root-integration/native-aef-pins.json",
+        "sha256": "cf21308282dedb8f11f5116d554eb92008dfc16a1e8d730574de38aab87c67d5",
+        "bytes": 981
+      },
+      "source_commit": "aef4c2833967e7e54171b888decb09acd0765a5b",
+      "profile": {
+        "lto": "thin",
+        "codegen_units": 1,
+        "opt_level": 3,
+        "debug": false,
+        "panic": "unwind"
+      }
+    },
+    "baseline": {
+      "artifact": {
+        "path": "/workspace/axiom-editor-parameters-root-integration/release-artifacts/native/axiom",
+        "sha256": "f48283f3c4e7b67b9448187cf3c2758a94b582a9c27d1a3d3db20d636c8f6906",
+        "bytes": 12896016
+      },
+      "release_pin_file": {
+        "path": "/workspace/axiom-editor-parameters-root-integration/release-pins.json",
+        "sha256": "7380bc28b7569d7898fd2ba3932088287d2e9843493f2db4972bc2bc6c799d05",
+        "bytes": 2022
+      },
+      "source_commit": "a73b659aeada9b91d08cb90ee736b401636925a7"
+    },
+    "delta_bytes": 333256,
+    "delta_percent_of_baseline": 2.5841779353,
+    "retained_symbol_sizes_bytes": {
+      "candidate": {
+        "Cadence::seek": 456,
+        "Landing::land": 483,
+        "Occurrences::next": 581,
+        "Occurrences::next::closure_1": 561,
+        "Day::add_days": 442,
+        "Day::add_months": 471,
+        "Day::week_start": 172
+      },
+      "baseline": {
+        "Cadence::seek": 1094,
+        "Landing::land": 1438,
+        "Occurrences::next": 436,
+        "Occurrences::next::closure_1": 325,
+        "Day::add_months": 886
+      },
+      "baseline_missing_standalone_symbols": [
+        "Day::add_days",
+        "Day::week_start"
+      ]
+    }
+  },
+  "final_cli_followup": {
+    "candidate": {
+      "artifact": {
+        "path": "/tmp/axiom-against-final-release-artifacts/native/axiom",
+        "sha256": "137386e1e12f8e99ade79b17b830ea4f056c941facb603d1ad4184bafed49408",
+        "bytes": 13336080
+      },
+      "release_pins": {
+        "path": "/workspace/axiom-against-root-integration/release-pins.json",
+        "sha256": "6b23770bb4ddf7a83b11f8f4876c1a7fb7bfef0e779ae9cc226b4e9819790c4e",
+        "bytes": 2555
+      },
+      "source_pins": {
+        "path": "/workspace/axiom-against-root-integration/final-source-pins.json",
+        "sha256": "c13b7139a87e740f6e40f592526c8ba26c448834e4343e3cbc47908f015f8dc1",
+        "bytes": 43239
+      },
+      "source_commit": "8f47bb0952ad58fce0d13ad4d4003e20622dbe09",
+      "profile": {
+        "lto": "thin",
+        "codegen_units": 1,
+        "opt_level": 3,
+        "debug": false,
+        "panic": "unwind"
+      },
+      "Day::add_days_symbol_bytes": 448,
+      "Date::since_calls_in_Day::add_days": 1
+    },
+    "comparison_aef_cli": {
+      "artifact": {
+        "path": "/workspace/axiom-jiff-root-integration/native-aef-artifacts/axiom",
+        "sha256": "956f9506e45b2b52ef2a09d3179ea2fff8e2f6f45db8f87c316edda0378085e9",
+        "bytes": 13229272
+      },
+      "source_commit": "aef4c2833967e7e54171b888decb09acd0765a5b",
+      "Day::add_days_symbol_bytes": 442,
+      "Date::since_calls_in_Day::add_days": 2
+    },
+    "binary_delta_bytes": 106808,
+    "binary_delta_percent_of_aef": 0.8071744472
+  }
+}

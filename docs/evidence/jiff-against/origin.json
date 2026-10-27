@@ -1,0 +1,11 @@
+{
+  "baseline": "537f5fd715089c5dc4156913e017333b5e96d4e9",
+  "patch_base": "aef4c2833967e7e54171b888decb09acd0765a5b",
+  "composed_patch": "/workspace/axiom-against-jiff-composition/composed.patch",
+  "patch_sha256": "d1e9936ed064289e33de1211668920cdabe5c2bf7a4d756c8ad5cbedd203e2c9",
+  "adaptations": [],
+  "composition": "CurrentJiff directionalbound+compiledRuledatefields+YYMD/swappeddatehints pluscanonicalpurposeorigin+Againstlinks+BankIdsharedprimitive.",
+  "incremental_patch": "/workspace/axiom-against-jiff-composition/incremental-rename.patch",
+  "incremental_patch_sha256": "f0d32792d25a6b99258855e7abba3e4938f021767caa092252d6c4ce208d1081",
+  "incremental_scope": "Existing dynamic enumeration spelling guard also covers Value-namespace code aliases; exact before/after gain provenance assertions added. Rename-only; d1e financial compiler/fold unchanged."
+}

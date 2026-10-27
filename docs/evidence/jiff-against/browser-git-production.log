@@ -1,0 +1,18 @@
+
+> axiom-folio@0.6.0 test:git-browser
+> node test/browser-git.mjs --production
+
+vite v7.3.7 building client environment for production...
+transforming...
+✓ 137 modules transformed.
+rendering chunks...
+computing gzip size...
+../../../tmp/axiom-git-A7HmBn/app/index.html                                  7.49 kB │ gzip:     2.25 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/worker-Bp89gcGx.js                   9.92 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/axiom_web_bg-DeHbaIkP.wasm       5,952.59 kB │ gzip: 1,891.03 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/app-CfeGj6Ca.css                     6.39 kB │ gzip:     2.06 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/inspect.js                           0.10 kB │ gzip:     0.11 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/app.js                              31.42 kB │ gzip:    13.11 kB
+../../../tmp/axiom-git-A7HmBn/app/assets/_axiom-git-observer-C48l7ofr.js    299.02 kB │ gzip:    92.33 kB
+✓ built in 1.71s
+Real browser Git passed: clone, worker-only edit protection, undo/redo, commit/push, fast-forward and divergence preservation.

@@ -1,0 +1,4 @@
+    Checking axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+    Checking axiom-input v0.6.0 (/workspace/axiom/crates/input)
+    Checking axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Finished `release` profile [optimized] target(s) in 6.72s
