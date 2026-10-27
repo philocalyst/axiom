@@ -93,10 +93,18 @@ source for tooling.
 Root's composed native matrix passes 1,335 tests plus nine doctests; serial passes
 1,184 plus nine. Strict workspace Clippy, formatting and four evidence-tool tests
 pass. Fresh serial/threaded WASM builds and six direct Goal Node/WASM tests pass.
-Full browser and cross-host release checks are still in progress at this source
-checkpoint. The first Node run caught an invalid `unit EUR` line in the new test
+The first Node run caught an invalid `unit EUR` line in the new test
 fixture; the corrected fixture uses EUR already declared by std. Production was
 unchanged by that correction.
+
+The final browser correction adds five shipping lines beyond the isolated caller
+patch. Historical bucket-end points and Goal markers now share one date-position
+function over the selected span; clipped history no longer stretches to a future
+edge. Chromium checks actual screen coordinates for both endpoints. Full browser
+development/production flows pass, as do all 42 Node tests, 940 complete
+native/WASM query tables and exact two/four-worker replay of 1,346 operations and
+1,144 returned values. The isolated Stage 2 report retains its earlier boundary
+and explicitly excludes this subsequent axis correction.
 
 Spend/Keep, sampled Worth, arbitrary-account sampled goals, allocations, dynamic
 intent episodes and full demo parity remain unfinished.

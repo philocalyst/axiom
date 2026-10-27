@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   zoomDays,
   dayNumber,
+  timePosition,
   dateText,
   cellText,
   tableRows,
@@ -25,6 +26,15 @@ test('zoom is monotonic and continuously spans weeks', () => {
 test('dates round trip across leap and epoch boundaries', () => {
   for (const date of ['1969-12-31', '2000-02-29', '2026-10-23'])
     assert.equal(dateText(dayNumber(date)), date);
+});
+test('clipped history and future deadlines share the selected date axis', () => {
+  const from = dayNumber('2024-02-27');
+  const selected = { from, until: dayNumber('2024-03-05') };
+  assert.equal(timePosition(from, selected), 0);
+  assert.equal(timePosition(dayNumber('2024-02-29'), selected), 2 / 7);
+  assert.equal(timePosition(dayNumber('2024-03-01'), selected), 3 / 7);
+  assert.equal(timePosition(selected.until, selected), 1);
+  assert.equal(timePosition(from, { from, until: from }), 0);
 });
 test('money never passes through floating point for display', () => {
   assert.equal(

@@ -27,6 +27,9 @@ export function dateText(day) {
 export function dayNumber(text) {
   return Math.floor(Date.parse(`${text}T00:00:00Z`) / 86400000);
 }
+export function timePosition(day, { from, until }) {
+  return (day - from) / (until - from || 1);
+}
 export function cellText(cell) {
   if (cell.type === 'amount') return `${cell.value.value} ${cell.value.unit}`;
   if (cell.type === 'duration') {

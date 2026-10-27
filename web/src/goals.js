@@ -1,4 +1,4 @@
-import { appendSource, dateText, dayNumber, escapeHtml as esc } from './model.js';
+import { appendSource, dateText, dayNumber, timePosition, escapeHtml as esc } from './model.js';
 
 // Source is the record. Captions never become financially meaningful suffixes.
 export function goalSource({ caption, target, due, metric, unit }, id) {
@@ -69,7 +69,7 @@ export function goalMarkers(result, { from, until }) {
   return (result.goals?.rows || [])
     .map((row, index) => {
       if (row.due < from || row.due > until) return '';
-      const position = ((row.due - from) / (until - from)) * 100;
+      const position = timePosition(row.due, { from, until }) * 100;
       return `<button class="goal-marker" style="left:${position}%" data-goal-inspect="${index}" title="${esc(row.caption || 'Financial target')} · ${dateText(row.due)}" aria-label="Inspect ${esc(row.caption || 'Financial target')} deadline ${dateText(row.due)}">◆</button>`;
     })
     .join('');

@@ -8,6 +8,10 @@ export async function checkGoals(page) {
     await page.locator('#source-file').selectOption(file);
   };
   const load = async (a, b = 'entity vendor\n') => {
+    // A previous load can have the same notice; observe this completion only.
+    await page.locator('#notice').evaluate((element) => {
+      element.textContent = '';
+    });
     await page.locator('#files').setInputFiles([
       { name: 'a.ax', mimeType: 'text/plain', buffer: Buffer.from(a) },
       { name: 'b.ax', mimeType: 'text/plain', buffer: Buffer.from(b) },
@@ -125,6 +129,26 @@ export async function checkGoals(page) {
   assert.match(await page.locator('#results').textContent(), /may later fall/);
   assert.match(await page.locator('#results').textContent(), /No sampled paths/);
   assert.equal(await page.locator('#goal-markers button').count(), 1);
+  const axis = await page.evaluate(() => {
+    const svg = document.querySelector('#chart svg');
+    const points = svg.querySelector('polyline').points;
+    const last = points.getItem(points.numberOfItems - 1).matrixTransform(svg.getScreenCTM());
+    const marker = document.querySelector('#goal-markers button').getBoundingClientRect();
+    const [from, until] = document.querySelector('#range-label').textContent.split(' — ');
+    const fraction = (date) =>
+      (Date.parse(date) - Date.parse(from)) / (Date.parse(until) - Date.parse(from));
+    const plot = svg.getBoundingClientRect();
+    return {
+      actualHistory: last.x,
+      expectedHistory: plot.left + fraction('2026-01-31') * plot.width,
+      actualDeadline: marker.left + marker.width / 2,
+      expectedDeadline: plot.left + fraction('2026-03-31') * plot.width,
+    };
+  });
+  assert.ok(Math.abs(axis.actualHistory - axis.expectedHistory) < 1);
+  assert.ok(Math.abs(axis.actualDeadline - axis.expectedDeadline) < 1);
+  assert.ok(axis.actualHistory < axis.actualDeadline, 'history ends before the future deadline');
+  await page.screenshot({ path: '/tmp/axiom-goals.png', fullPage: true });
   await page.locator('[data-goal-inspect]').first().click();
   assert.match(await input.inputValue(), /name "Home 🦀"/);
   await close();

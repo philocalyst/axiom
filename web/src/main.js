@@ -5,6 +5,7 @@ import {
   zoomDays,
   dateText,
   dayNumber,
+  timePosition,
   cellText,
   tableRows,
   sourcePath,
@@ -240,9 +241,10 @@ function draw(table) {
       'Valuation unavailable for part of this span. See Attention for details.';
     return;
   }
-  const values = tableRows(table)
-    .map((row) => Number(row.cells[2]?.value?.value))
-    .filter(Number.isFinite);
+  const rows = tableRows(table).filter((row) =>
+    Number.isFinite(Number(row.cells[2]?.value?.value)),
+  );
+  const values = rows.map((row) => Number(row.cells[2].value.value));
   if (!values.length) {
     $('#chart').innerHTML = '';
     return;
@@ -250,14 +252,15 @@ function draw(table) {
   const low = Math.min(...values),
     high = Math.max(...values),
     span = high - low || 1;
-  const points = values
+  const selected = range();
+  const points = rows
     .map(
-      (n, i) =>
-        `${values.length === 1 ? 0 : (i / (values.length - 1)) * 1000},${140 - ((n - low) / span) * 110}`,
+      (row, i) =>
+        `${timePosition(dayNumber(row.cells[1].value), selected) * 1000},${140 - ((values[i] - low) / span) * 110}`,
     )
     .join(' ');
   $('#chart').innerHTML =
-    `<svg viewBox="0 0 1000 160" role="img" aria-label="Net worth over the selected span"><line x1="0" y1="150" x2="1000" y2="150"/><polyline points="${points}"/></svg><div class="chart-label"><span>NET WORTH</span><strong>${esc(values.at(-1).toLocaleString(undefined, { maximumFractionDigits: 2 }))}</strong><span>${esc(tableRows(table).at(-1)?.cells[2]?.value?.unit || '')}</span></div>`;
+    `<svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" aria-label="Net worth over the selected span"><line x1="0" y1="150" x2="1000" y2="150"/><polyline points="${points}"/></svg><div class="chart-label"><span>NET WORTH</span><strong>${esc(values.at(-1).toLocaleString(undefined, { maximumFractionDigits: 2 }))}</strong><span>${esc(rows.at(-1).cells[2].value.unit)}</span></div>`;
 }
 async function save() {
   sources = JSON.parse(await call('sources'));
