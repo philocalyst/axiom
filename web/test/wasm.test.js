@@ -4,6 +4,106 @@ import { readFile } from 'node:fs/promises';
 import { initSync, Ledger } from '../pkg/axiom_web.js';
 import { dayNumber } from '../src/model.js';
 initSync({ module: await readFile(new URL('../pkg/axiom_web_bg.wasm', import.meta.url)) });
+test('transaction links change gain classification while preserving HSA money in real WASM', async () => {
+  const text = await readFile(
+    new URL('../../crates/kernel/tests/fixtures/against/hsa-linked.ax', import.meta.url),
+    'utf8',
+  );
+  const ledger = new Ledger('2025-12-31');
+  try {
+    const results = [];
+    for (const source of [text, text.replace(' against ^bill', '')]) {
+      ledger.load(JSON.stringify([{ path: 'hsa-linked.ax', text: source }]));
+      const diagnostics = JSON.parse(ledger.diagnostics());
+      assert.deepEqual(
+        diagnostics.filter((diagnostic) => diagnostic.severity === 'error'),
+        [],
+      );
+      const gains = JSON.parse(ledger.query(JSON.stringify({ view: 'gains' })));
+      assert.equal(gains.rows.length, 1);
+      for (const [column, value] of [
+        ['Basis', '0'],
+        ['Proceeds', '620'],
+        ['Gain', '620'],
+      ]) {
+        assert.deepEqual(gains.cells[gains.columns.indexOf(column)].value, { value, unit: 'USD' });
+      }
+      const tax = JSON.parse(ledger.query(JSON.stringify({ view: 'tax' })));
+      results.push({
+        diagnostics,
+        gains: gains.cells,
+        balance: JSON.parse(ledger.query(JSON.stringify({ view: 'balance' }))).cells,
+        distributions: tax.rows
+          .filter(
+            (row) =>
+              tax.cells[row.cells.start + tax.columns.indexOf('Line')].value === 'distributions',
+          )
+          .map((row) => tax.cells[row.cells.start + tax.columns.indexOf('Amount')].value),
+      });
+    }
+    assert.deepEqual(results[0].gains, results[1].gains);
+    assert.deepEqual(results[0].balance, results[1].balance);
+    const warnings = (result) =>
+      result.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning');
+    assert.deepEqual(warnings(results[0]), warnings(results[1]));
+    const notices = (result) =>
+      result.diagnostics
+        .filter((diagnostic) => diagnostic.severity === 'information')
+        .map((diagnostic) => diagnostic.message);
+    assert.deepEqual(notices(results[0]), []);
+    assert.deepEqual(notices(results[1]), [
+      '124 USD owed to irs as nonqualified-hsa-penalty, due 2026-04-15',
+    ]);
+    assert.deepEqual(results[0].distributions, []);
+    assert.deepEqual(results[1].distributions, [{ value: '620', unit: 'USD' }]);
+  } finally {
+    ledger.free();
+  }
+});
+
+test('draft definitions follow an accepted earlier link and exclude rejected owners', () => {
+  const target = '2026-01-02 checking -> dentist 5 USD ^bill\n';
+  const prefix =
+    'use std\nbase USD\naccount checking : bank\nentity dentist\nopening 2026-01-01\n  checking 100 USD\n' +
+    target;
+  const future = '2026-03-01 checking -> dentist 5 USD ^bill\n';
+  const ledger = new Ledger('2026-04-01');
+  try {
+    for (const [body, accepted] of [
+      ['2026-02-01 checking -> dentist 5 USD against ^bill\n', true],
+      ['2026-02-01 checking -> 5 USD against ^bill\n  -> dentist 5 USD via checking\n', false],
+    ]) {
+      const text = prefix + body + future;
+      ledger.load(JSON.stringify([{ path: 'links.ax', text }]));
+      const diagnostics = JSON.parse(ledger.diagnostics());
+      assert.equal(
+        diagnostics.some((diagnostic) => diagnostic.severity === 'error'),
+        !accepted,
+      );
+      const analysis = ledger.analyze('[]');
+      try {
+        const offset = text.indexOf('against ^bill') + 'against '.length + 1;
+        const definitions = JSON.parse(analysis.definition('links.ax', offset));
+        if (accepted) {
+          assert.equal(definitions.length, 1);
+          const [location] = definitions;
+          assert.equal(location.file, 0);
+          assert.equal(
+            Buffer.from(text).subarray(location.span.start, location.span.end).toString(),
+            target,
+          );
+        } else {
+          assert.deepEqual(definitions, []);
+        }
+      } finally {
+        analysis.free();
+      }
+    }
+  } finally {
+    ledger.free();
+  }
+});
+
 test('keyed parameter tables retain the reference amounts in real WASM', async () => {
   const ledger = new Ledger('2026-01-31');
   try {

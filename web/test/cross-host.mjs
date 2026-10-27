@@ -147,6 +147,7 @@ try {
     ['keyed-parameters/dated-names', '2026-01-31'],
     ['keyed-parameters/dated-before-change', '2026-01-31'],
     ['keyed-parameters/undated-schedule', '2026-01-31'],
+    ['against/hsa-linked', '2025-12-31'],
     ['lots/valuation', '2026-02-28'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));

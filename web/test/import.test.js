@@ -26,14 +26,17 @@ test('real WASM exposes declared import options and equals every pure/native pre
   const ledger = new Ledger('2026-01-31');
   try {
     const source =
-      'account checking : bank\naccount savings : bank\nentity client\ncommodity EUR\nformat bankcsv\n  date date\n  amount amount\n  memo memo\n';
+      'account checking : bank\naccount savings : bank\nentity client\ncommodity EUR\nformat bankcsv\n  date date\n  amount amount\n  memo memo\n' +
+      'format percent\n  date date "YYYY%MM%DD"\n  amount amount\n  memo memo\n' +
+      'format short\n  date date "YY/M/D"\n  amount amount\n  memo memo\n' +
+      'format temporal\n  date date "strptime:%Y-%jT%H:%M:%SZ"\n  amount amount\n  memo memo\n';
     const book = join(project, 'book.ax');
     await writeFile(book, source);
     const revision = ledger.load(JSON.stringify([{ path: 'book.ax', text: source }]));
     assert.deepEqual(JSON.parse(ledger.import_options()), run(pure, [book, '--options']));
     assert.deepEqual(JSON.parse(ledger.import_options()), {
       accounts: ['checking', 'savings'],
-      formats: ['bankcsv', 'camt053', 'csv', 'ofx'],
+      formats: ['bankcsv', 'camt053', 'csv', 'ofx', 'percent', 'short', 'temporal'],
     });
     let csv = 'id,date,payee,amount,unit,account,memo\n';
     for (let row = 0; row < 10000; row += 1) {
@@ -57,6 +60,19 @@ test('real WASM exposes declared import options and equals every pure/native pre
         await readFile(new URL('camt053-memo-lines.xml', fixtures), 'utf8'),
       ],
       ['custom.csv', 'bankcsv', 'checking', 'date,amount,memo\n2026-01-05,12.34,Custom adapter\n'],
+      [
+        'percent.csv',
+        'percent',
+        'checking',
+        'date,amount,memo\n2026%01%05,12.34,Literal percent\n',
+      ],
+      ['short.csv', 'short', 'checking', 'date,amount,memo\n26/1/5,12.34,Variable date\n'],
+      [
+        'ordinal.csv',
+        'temporal',
+        'checking',
+        'date,amount,memo\n2026-005T00:30:00Z,12.34,Native date parser\n',
+      ],
     ];
     const comparisons = [];
     for (const [filename, format, account, text] of cases) {
