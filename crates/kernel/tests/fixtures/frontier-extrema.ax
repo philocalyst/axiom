@@ -1,0 +1,22 @@
+base USD
+entity client
+entity merchant
+account checking
+  law extrema
+    on in
+    count value(peak(self.balance, month), USD) as month-high
+    count value(low(self.balance, month), USD) as month-low
+    count value(peak(self.balance, year), USD) as year-high
+    count value(low(self.balance, year), USD) as year-low
+    count value(peak(self.balance, ever), USD) as all-high
+    count value(low(self.balance, ever), USD) as all-low
+
+2025-12-30 checking <- client 100 USD
+2025-12-31 checking <- client 50 USD
+2026-01-01 checking <- client 5 USD
+2026-01-31 checking -> merchant 100 USD
+2026-02-01 checking <- client 20 USD
+2026-02-28 checking -> merchant 70 USD
+2026-03-01 checking <- client 5 USD
+2026-12-31 checking <- client 7 USD
+2027-01-01 checking <- client 3 USD

@@ -21,6 +21,36 @@ fn check(source: &str, expected: &[(&str, i64)]) {
     }
 }
 #[test]
+fn extrema_keep_only_the_immediate_carry_across_months_and_years() {
+    let source = include_str!("fixtures/frontier-extrema.ax");
+    let lines = [
+        "month-high",
+        "month-low",
+        "year-high",
+        "year-low",
+        "all-high",
+        "all-low",
+    ];
+    for (at, year, expected) in [
+        ("2026-12-31", 2026, [257, 220, 620, 215, 620, 0]),
+        ("2027-01-31", 2027, [20, 17, 20, 17, 155, 0]),
+    ] {
+        let snapshot = Snapshot::new(vec![Source::new("book.ax", source)], at.parse().unwrap());
+        assert!(!snapshot.run().has_errors());
+        for (line, amount) in lines.into_iter().zip(expected) {
+            assert_eq!(
+                snapshot
+                    .run()
+                    .counted(snapshot.book().names().get(line).unwrap(), year)
+                    .unwrap_or_default(),
+                Money::from(amount),
+                "{at}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
 fn captured_let_values_are_combined_with_later_financial_states() {
     let source = include_str!("fixtures/temporal-watches/captured-local.ax");
     check(source, &[("observed", 250)]);

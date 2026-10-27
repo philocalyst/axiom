@@ -150,6 +150,9 @@ try {
     ['keyed-parameters/undated-schedule', '2026-01-31'],
     ['against/hsa-linked', '2025-12-31'],
     ['planned-cashflow', '2026-01-31'],
+    ['frontier-extrema', '2026-01-15'],
+    ['frontier-extrema', '2026-02-15'],
+    ['frontier-extrema', '2027-01-31'],
     ['forecast-goals', '2026-01-31'],
     ['forecast-goals-invalid-unit', '2026-01-31'],
     ['forecast-goals-sampled', '2026-05-15'],
@@ -304,6 +307,7 @@ try {
     ['amount-normalization', '2026-01-04', '2026-03-31'],
     ['unit-selection/unit-lifo', '2026-01-02', '2026-02-28'],
     ['keyed-parameters/undated-schedule', '2026-01-02', '2026-03-31'],
+    ['frontier-extrema', '2026-02-15', '2026-03-31'],
   ]) {
     project = fileURLToPath(new URL(`crates/kernel/tests/fixtures/${fixture}.ax`, root));
     at = date;
