@@ -1,0 +1,8 @@
+/// Observational forecast intent; this independent kind carries no financial law.
+system planning
+
+kind forecast-goal
+  has target amount
+  has due date
+  has metric one of liquid | worth
+  has active bool optional

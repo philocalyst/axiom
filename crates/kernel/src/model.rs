@@ -1310,6 +1310,12 @@ pub enum PropertyRef {
     Value(crate::expr::Value),
     Expression(ExprId),
 }
+/// An effective property and the canonical source that supplied its value.
+#[derive(Clone, Copy, Debug)]
+pub struct PropertyView {
+    pub value: PropertyRef,
+    pub location: Location,
+}
 impl PropertyRef {
     fn inactive(self, book: &Book) -> bool {
         match self {
@@ -1836,6 +1842,11 @@ impl Book {
         None
     }
     pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef> {
+        self.property_at_source(name, key, day)
+            .map(|property| property.value)
+    }
+    /// Borrow the same dated winner with its declaration or amendment source.
+    pub fn property_at_source(&self, name: Sym, key: &str, day: Day) -> Option<PropertyView> {
         self.property_run(name, self.names.get(key), day).1
     }
     pub(crate) fn property_expression(
@@ -1863,7 +1874,7 @@ impl Book {
             });
         literal.map_or(PropertyRef::Expression(id), PropertyRef::Value)
     }
-    fn property_run(&self, name: Sym, key: Option<Sym>, day: Day) -> (Day, Option<PropertyRef>) {
+    fn property_run(&self, name: Sym, key: Option<Sym>, day: Day) -> (Day, Option<PropertyView>) {
         let Some(key) = key else {
             return (Day::MAX, None);
         };
@@ -1876,11 +1887,14 @@ impl Book {
                 if let Some(layer) = value {
                     return (
                         through,
-                        Some(match &layer.value {
-                            Term::Value(value) => PropertyRef::Value(*value),
-                            Term::Expression(id) => {
-                                self.property_expression(current, key, *id, day)
-                            }
+                        Some(PropertyView {
+                            value: match &layer.value {
+                                Term::Value(value) => PropertyRef::Value(*value),
+                                Term::Expression(id) => {
+                                    self.property_expression(current, key, *id, day)
+                                }
+                            },
+                            location: layer.location,
                         }),
                     );
                 }
@@ -1891,7 +1905,10 @@ impl Book {
             if let Some(property) = definition.own_property(&self.properties, key) {
                 return (
                     through,
-                    Some(self.property_expression(current, key, property.value, day)),
+                    Some(PropertyView {
+                        value: self.property_expression(current, key, property.value, day),
+                        location: property.location,
+                    }),
                 );
             }
 
@@ -1918,7 +1935,7 @@ impl Book {
             let (through, value) = self.property_run(name, key, from);
             let through = through.min(until);
             next = through.add_days(1).filter(|day| *day <= until);
-            Some((from, through, value))
+            Some((from, through, value.map(|property| property.value)))
         })
     }
     pub fn active_at(&self, subject: Sym, day: Day) -> bool {

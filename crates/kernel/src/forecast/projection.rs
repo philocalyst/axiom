@@ -173,75 +173,119 @@ impl Variable {
 
 /// Aggregate quantities before valuation and monthly growth, as the reference
 /// does: rounding each parcel separately would invent or lose base quanta.
-pub(super) fn position(
-    book: &Book,
-    observed: &Run,
-    run: &Run,
-    today: Day,
-    day: Day,
-    liquid: bool,
-    scope: crate::ownership::Scope<'_>,
-) -> Result<Money, Code> {
-    let mut basket = BTreeMap::<Sym, Money>::new();
-    for (index, holding) in run.holdings(book).enumerate() {
-        let place = holding.place;
-        if !scope.owns(place.title()) {
-            continue;
-        }
-        let quantity = if !liquid {
-            holding.quantity.value
-        } else if valuation::liquidity(book, place, holding.quantity.unit, today)
-            == Some(valuation::Liquidity::Cash)
-        {
-            run.free_quantity(index)?
-        } else if place.is_debt(book)
-            && !book.is_loan(place.label())
-            && book.property(place.label(), "maturity").is_none()
-        {
-            holding.quantity.value
-        } else {
-            continue;
+#[derive(Clone, Copy)]
+pub(super) struct Valuation {
+    pub value: Money,
+    /// Existing bands omit unavailable quotes; strict observations expose that gap.
+    pub unavailable: Option<Code>,
+}
+#[derive(Clone, Copy)]
+pub(super) struct Position<'a> {
+    pub book: &'a Book,
+    pub observed: &'a Run,
+    pub today: Day,
+    pub scope: crate::ownership::Scope<'a>,
+}
+impl Position<'_> {
+    pub fn at(
+        &self,
+        run: &Run,
+        day: Day,
+        metric: GoalMetric,
+        strict: bool,
+    ) -> Result<Valuation, Code> {
+        let Self {
+            book,
+            observed,
+            today,
+            scope,
+        } = *self;
+        let liquid = metric == GoalMetric::Liquid;
+        let selected = |place: crate::ledger::Place, unit| {
+            scope.owns(place.title())
+                && (!liquid
+                    || valuation::liquidity(book, place, unit, today)
+                        == Some(valuation::Liquidity::Cash)
+                    || place.is_debt(book)
+                        && !book.is_loan(place.label())
+                        && book.property(place.label(), "maturity").is_none())
         };
-        // Canonical Place positions already aggregate the stock. Allocate the
-        // full or free quantity once, before commodity valuation.
-        let quantity = scope.quantity(
-            place.title(),
-            Quantity::new(quantity, holding.quantity.unit),
-        )?;
-        let amount = basket.entry(quantity.unit).or_default();
-        *amount = amount.checked_add(quantity.value).ok_or(Code::Overflow)?;
-    }
-    let months = day.since(today).ok_or(Code::InvalidDate)?.months.max(0);
-    basket
-        .into_iter()
-        .try_fold(Money::ZERO, |total, (unit, quantity)| {
-            // Prices stay on today's known price surface, not a future quote.
-            let Some(mut value) = observed.convert(Quantity::new(quantity, unit), book.base, today)
-            else {
-                return Ok(total);
-            };
-            value = Quantity::new(value, book.base)
-                .rounded(book.precision(book.base))
-                .value;
-            if unit != book.base
-                && let Some(yearly) = book
-                    .property(unit, "grows")
-                    .and_then(|v| v.strip_suffix(" yearly"))
-                    .and_then(|v| crate::scalar::decimal(v.trim()).ok())
-            {
-                let factor = yearly
-                    .checked_div(Money::from(12))
-                    .and_then(|n| Money::ONE.checked_add(n))
-                    .ok_or(Code::Overflow)?;
-                for _ in 0..months {
-                    value =
-                        Quantity::new(value.checked_mul(factor).ok_or(Code::Overflow)?, book.base)
-                            .rounded(book.precision(book.base))
-                            .value;
-                }
+        // A partial posting keeps its genuinely known operand. That cannot turn
+        // the other selected endpoint's absent quantity into a known zero stock.
+        let unknown = strict
+            && run.postings.iter().any(|posting| {
+                [
+                    (posting.from, posting.outgoing(run)),
+                    (posting.to, posting.incoming(run)),
+                ]
+                .into_iter()
+                .any(|(place, amount)| {
+                    amount.known().is_none() && place.owned(book) && selected(place, amount.unit())
+                })
+            });
+        let mut basket = BTreeMap::<Sym, Money>::new();
+        for (index, holding) in run.holdings(book).enumerate() {
+            let place = holding.place;
+            if !selected(place, holding.quantity.unit) {
+                continue;
             }
-            total.checked_add(value).ok_or(Code::Overflow)
-        })
+            let quantity = if !liquid || place.is_debt(book) {
+                holding.quantity.value
+            } else {
+                run.free_quantity(index)?
+            };
+            // Canonical Place positions already aggregate the stock. Allocate the
+            // full or free quantity once, before commodity valuation.
+            let quantity = scope.quantity(
+                place.title(),
+                Quantity::new(quantity, holding.quantity.unit),
+            )?;
+            let amount = basket.entry(quantity.unit).or_default();
+            *amount = amount.checked_add(quantity.value).ok_or(Code::Overflow)?;
+        }
+        let months = day.since(today).ok_or(Code::InvalidDate)?.months.max(0);
+        basket.into_iter().try_fold(
+            Valuation {
+                value: Money::ZERO,
+                unavailable: unknown.then_some(Code::Inference),
+            },
+            |mut total, (unit, quantity)| {
+                // Prices stay on today's known price surface, not a future quote.
+                let Some(mut value) =
+                    observed.convert(Quantity::new(quantity, unit), book.base, today)
+                else {
+                    if !quantity.is_zero() {
+                        total.unavailable.get_or_insert(Code::MissingPrice);
+                    }
+                    return Ok(total);
+                };
+                value = Quantity::new(value, book.base)
+                    .rounded(book.precision(book.base))
+                    .value;
+                if unit != book.base
+                    && let Some(yearly) = book
+                        .property(unit, "grows")
+                        .and_then(|v| v.strip_suffix(" yearly"))
+                        .and_then(|v| crate::scalar::decimal(v.trim()).ok())
+                {
+                    let factor = yearly
+                        .checked_div(Money::from(12))
+                        .and_then(|n| Money::ONE.checked_add(n))
+                        .ok_or(Code::Overflow)?;
+                    for _ in 0..months {
+                        value = Quantity::new(
+                            value.checked_mul(factor).ok_or(Code::Overflow)?,
+                            book.base,
+                        )
+                        .rounded(book.precision(book.base))
+                        .value;
+                    }
+                }
+                total.value = total.value.checked_add(value).ok_or(Code::Overflow)?;
+                Ok(total)
+            },
+        )
+    }
 }
 
 #[cfg(all(test, feature = "parallel"))]

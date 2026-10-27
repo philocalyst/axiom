@@ -33,6 +33,7 @@ macro_rules! libraries {
 }
 libraries!(
     "std",
+    "planning",
     "us",
     "us/401k",
     "us/529",
