@@ -2296,6 +2296,11 @@ mod kind_plan_tests {
                 12
             }
         );
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert_eq!(size_of::<NameUse<'_, '_>>(), 40);
+            assert_eq!(size_of::<Fact>(), 12);
+        }
         assert_eq!(size_of::<crate::InputBinding>(), 12);
         assert_eq!(size_of::<builtin::CallPlan>(), 2);
     }

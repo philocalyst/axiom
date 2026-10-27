@@ -2711,48 +2711,25 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
             (Value::Date(day), "year") => Ok(Value::scalar(i64::from(day.year()))),
             (Value::Date(day), "month") => Ok(Value::scalar(i64::from(day.month()))),
             (Value::Name(target) | Value::Subject(target) | Value::Unit(target, _), field) => {
-                let sort = self.book.definitions.get(&target).map(|d| d.sort);
-                let place =
-                    matches!(sort, Some(Sort::Account | Sort::Gauge)) || self.book.is_loan(target);
-                match field {
-                    "balance" | "basis" if place || sort == Some(Sort::Entity) => self
-                        .inventory_value(
-                            self.inventory.value(
-                                self.book,
-                                self.day(),
-                                |holding| holding.within(self.book, target, self.day()),
-                                field == "basis",
-                            ),
-                            place && self.book.is_debt(target),
-                            dynamic,
+                use crate::schema::NamedField;
+                match crate::schema::named_field(self.book, target, field) {
+                    NamedField::Inventory { basis, debt } => self.inventory_value(
+                        self.inventory.value(
+                            self.book,
+                            self.day(),
+                            |holding| holding.within(self.book, target, self.day()),
+                            basis,
                         ),
-                    "owner" if place || sort == Some(Sort::Entity) => {
-                        let owner = if sort == Some(Sort::Entity) {
-                            target
-                        } else {
-                            self.book.owner(target)
-                        };
-                        Ok(if dynamic {
-                            Value::Subject(owner)
-                        } else {
-                            Value::Name(owner)
-                        })
-                    }
-                    "kind"
-                        if matches!(
-                            sort,
-                            Some(
-                                Sort::Account
-                                    | Sort::Gauge
-                                    | Sort::Entity
-                                    | Sort::Commodity
-                                    | Sort::Measure
-                            )
-                        ) =>
-                    {
-                        Ok(Value::Name(self.book.definitions[&target].kind))
-                    }
-                    "age" if sort == Some(Sort::Entity) => {
+                        debt,
+                        dynamic,
+                    ),
+                    NamedField::Owner(owner) => Ok(if dynamic {
+                        Value::Subject(owner)
+                    } else {
+                        Value::Name(owner)
+                    }),
+                    NamedField::Kind(kind) => Ok(Value::Name(kind)),
+                    NamedField::Age => {
                         let Value::Date(born) = self.property(target, "born")? else {
                             return Err(expr::Error::Type("age needs a birth date"));
                         };
@@ -2761,17 +2738,19 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                             at: self.day(),
                         })
                     }
-                    "parts" if sort == Some(Sort::Asset) => Ok(Value::scalar(
+                    NamedField::Parts => Ok(Value::scalar(
                         i64::try_from(self.run.parts(target).count())
                             .map_err(|_| expr::Error::Arithmetic)?,
                     )),
-                    _ => self.property(target, field).and_then(|value| {
-                        if dynamic && matches!(field, "cost" | "basis") {
-                            value.in_dimension(crate::dimension::Dim::Any)
-                        } else {
-                            Ok(value)
-                        }
-                    }),
+                    NamedField::Property | NamedField::Fallback => {
+                        self.property(target, field).and_then(|value| {
+                            if dynamic && matches!(field, "cost" | "basis") {
+                                value.in_dimension(crate::dimension::Dim::Any)
+                            } else {
+                                Ok(value)
+                            }
+                        })
+                    }
                 }
             }
             _ => Err(expr::Error::Type("field is not available on this value")),

@@ -732,7 +732,41 @@ impl Resolver<'_> {
                 (Some((_, "unit")), Fact::Numeric(crate::dimension::Dim::Of(unit))) => {
                     Fact::Unit(unit)
                 }
-                _ => Fact::Deferred,
+                _ => {
+                    let Some((head, field)) = usage.text().split_once('.') else {
+                        return Fact::Deferred;
+                    };
+                    let subject = match reference.target {
+                        ReferenceTarget::Use(name) => Some(name),
+                        ReferenceTarget::Literal
+                            if head == "self" && matches!(context.site, EvaluationSite::Law(_)) =>
+                        {
+                            context.receiver.filter(|name| {
+                                book.definitions
+                                    .get(name)
+                                    .is_some_and(|d| d.sort != Sort::Purpose)
+                            })
+                        }
+                        _ => None,
+                    };
+                    let Some(subject) = subject else {
+                        return Fact::Deferred;
+                    };
+                    if !matches!(
+                        crate::schema::named_field(book, subject, field),
+                        crate::schema::NamedField::Property
+                    ) {
+                        return Fact::Deferred;
+                    }
+                    let slot = book
+                        .names
+                        .get_in(Namespace::Value, field)
+                        .and_then(|key| crate::schema::slot(book, subject, key));
+                    slot.filter(|slot| slot.min > 0 && slot.max == Some(1))
+                        .and_then(|slot| slot.range.dimension())
+                        .filter(|_| !(head == "self" && matches!(field, "cost" | "basis")))
+                        .map_or(Fact::Deferred, Fact::Numeric)
+                }
             }
         } else {
             fact

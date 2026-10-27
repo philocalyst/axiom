@@ -43,6 +43,44 @@ pub struct Slot {
     pub max: Option<usize>,
     pub location: Location,
 }
+/// One named-field selection serves execution and static property facts.
+/// Fallback retains ordinary property lookup for an inapplicable intrinsic;
+/// static analysis cannot assume that spelling remains ordinary on subkinds.
+#[derive(Clone, Copy)]
+pub(crate) enum NamedField {
+    Inventory { basis: bool, debt: bool },
+    Owner(Sym),
+    Kind(Sym),
+    Age,
+    Parts,
+    Property,
+    Fallback,
+}
+pub(crate) fn named_field(book: &Book, target: Sym, field: &str) -> NamedField {
+    use NamedField::*;
+    let sort = book.definitions.get(&target).map(|d| d.sort);
+    let entity = sort == Some(Sort::Entity);
+    let place = matches!(sort, Some(Sort::Account | Sort::Gauge)) || book.is_loan(target);
+    match field {
+        "balance" | "basis" if place || entity => Inventory {
+            basis: field == "basis",
+            debt: place && book.is_debt(target),
+        },
+        "owner" if place || entity => Owner(if entity { target } else { book.owner(target) }),
+        "kind"
+            if matches!(
+                sort,
+                Some(Sort::Account | Sort::Gauge | Sort::Entity | Sort::Commodity | Sort::Measure)
+            ) =>
+        {
+            Kind(book.definitions[&target].kind)
+        }
+        "age" if entity => Age,
+        "parts" if sort == Some(Sort::Asset) => Parts,
+        "balance" | "basis" | "owner" | "kind" | "age" | "parts" => Fallback,
+        _ => Property,
+    }
+}
 pub fn validate(book: &Book) -> Vec<Diagnostic> {
     validate_missing(book, &[])
 }
