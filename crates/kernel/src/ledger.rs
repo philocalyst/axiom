@@ -6696,6 +6696,9 @@ impl ExecutionState {
     /// Keep the original shared journals; a saved closing tail is already
     /// owned by this fork and rewinds to its new checkpoint without resealing.
     fn branch_boundary(&mut self) {
+        if let Some(history) = &self.memory.watches {
+            history.state.lock().unwrap().branch_boundary();
+        }
         if !self.run.histories.records.is_empty() {
             let parent = Arc::new(std::mem::take(&mut self.run.histories));
             self.run.histories.parent = Some(parent);

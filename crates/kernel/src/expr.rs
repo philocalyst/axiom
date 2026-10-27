@@ -283,6 +283,33 @@ impl Value {
         Fact::value(self).condition()?;
         Ok(matches!(self, Self::Bool(true)))
     }
+    /// Matching keys have a total, context-free order and retain either operand.
+    /// Other combinations still require the ordinary coercion/error/FX path.
+    pub(crate) fn stable_order(self, other: Self) -> Option<std::cmp::Ordering> {
+        use Value::*;
+        Some(match (self, other) {
+            (Scalar(a), Scalar(b)) => a.cmp(&b),
+            (Number(a, unit, _), Number(b, other, _)) | (Any(a, unit, _), Any(b, other, _))
+                if unit == other =>
+            {
+                a.cmp(&b)
+            }
+            (Per(a, unit, per, _, _), Per(b, other_unit, other_per, _, _))
+                if (unit, per) == (other_unit, other_per) =>
+            {
+                a.cmp(&b)
+            }
+            (Rate(a, unit, period, _), Rate(b, other_unit, other_period, _))
+                if (unit, period) == (other_unit, other_period) =>
+            {
+                a.cmp(&b)
+            }
+            (Date(a), Date(b)) => a.cmp(&b),
+            (Duration(a), Duration(b)) => (a.months, a.days).cmp(&(b.months, b.days)),
+            (Zero, Zero) => std::cmp::Ordering::Equal,
+            _ => return None,
+        })
+    }
     fn money_in(self, target: Self, env: &impl Environment) -> Result<Money, Error> {
         if self.unit() == target.unit() {
             return self.money();
@@ -1816,9 +1843,8 @@ fn binary(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<Va
         (Value::Duration(span), Value::Age { born, at }) => {
             Some(span.after(born).ok_or(Error::Arithmetic)?.cmp(&at))
         }
-        (Value::Date(a), Value::Date(b)) => Some(a.cmp(&b)),
-        (Value::Duration(a), Value::Duration(b)) => {
-            Some((a.months, a.days).cmp(&(b.months, b.days)))
+        (Value::Date(_), Value::Date(_)) | (Value::Duration(_), Value::Duration(_)) => {
+            a.stable_order(b)
         }
         _ => None,
     };
@@ -1974,8 +2000,8 @@ fn numeric(op: Operator, a: Value, b: Value, env: &impl Environment) -> Result<V
         } else {
             comparison_values(a, b, env)?
         };
-        let order = if let (Some(a), Some(b)) = (a.factor(), b.factor()) {
-            a.cmp(&b)
+        let order = if let Some(order) = a.stable_order(b) {
+            order
         } else {
             a.money_in(b, env)?.cmp(&b.money()?)
         };
