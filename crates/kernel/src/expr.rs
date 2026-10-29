@@ -7,6 +7,7 @@ use crate::{
     scalar::{Day, Money, Span as CalendarSpan, decimal},
 };
 use axiom_syntax::{Control, Document, Never, Span, Token, Tokens};
+use winnow::{Parser, combinator::Postfix, error::ErrMode};
 mod arena;
 pub use arena::ExpressionView;
 pub(crate) use arena::{Arena, ExpressionSource, Parsed, Record};
@@ -1496,6 +1497,106 @@ struct Pratt<'a, 's, 'nodes, C> {
     start: usize,
     depth: u16,
 }
+#[derive(Clone, Copy, Debug)]
+struct Cursor(usize);
+impl winnow::stream::Offset for Cursor {
+    fn offset_from(&self, start: &Self) -> usize {
+        self.0 - start.0
+    }
+}
+struct TokenOffsets<'a, 's> {
+    tokens: Tokens<'a, 's>,
+    at: usize,
+}
+impl<'s> Iterator for TokenOffsets<'_, 's> {
+    type Item = (usize, Token<'s>);
+    fn next(&mut self) -> Option<Self::Item> {
+        let token = self.tokens.get(self.at)?;
+        let at = self.at;
+        self.at += 1;
+        Some((at, token))
+    }
+}
+impl<C> std::fmt::Debug for Pratt<'_, '_, '_, C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Expression").field("at", &self.at).finish()
+    }
+}
+impl<C> winnow::stream::Offset<Cursor> for Pratt<'_, '_, '_, C> {
+    fn offset_from(&self, start: &Cursor) -> usize {
+        self.at - start.0
+    }
+}
+impl<'a, 's, C> winnow::stream::Stream for Pratt<'a, 's, '_, C> {
+    type Token = Token<'s>;
+    type Slice = Tokens<'a, 's>;
+    type IterOffsets = TokenOffsets<'a, 's>;
+    type Checkpoint = Cursor;
+    fn iter_offsets(&self) -> Self::IterOffsets {
+        TokenOffsets {
+            tokens: self.tokens.slice(self.at..),
+            at: 0,
+        }
+    }
+    fn eof_offset(&self) -> usize {
+        self.tokens.len().saturating_sub(self.at)
+    }
+    fn next_token(&mut self) -> Option<Self::Token> {
+        let token = self.tokens.get(self.at)?;
+        self.at += 1;
+        Some(token)
+    }
+    fn peek_token(&self) -> Option<Self::Token> {
+        self.tokens.get(self.at)
+    }
+    fn offset_for<P>(&self, predicate: P) -> Option<usize>
+    where
+        P: Fn(Self::Token) -> bool,
+    {
+        self.tokens.slice(self.at..).iter().position(predicate)
+    }
+    fn offset_at(&self, tokens: usize) -> Result<usize, winnow::error::Needed> {
+        if tokens <= self.eof_offset() {
+            Ok(tokens)
+        } else {
+            Err(winnow::error::Needed::new(tokens - self.eof_offset()))
+        }
+    }
+    fn next_slice(&mut self, offset: usize) -> Self::Slice {
+        let slice = self.peek_slice(offset);
+        self.at += offset;
+        slice
+    }
+    fn peek_slice(&self, offset: usize) -> Self::Slice {
+        self.tokens.slice(self.at..self.at + offset)
+    }
+    fn checkpoint(&self) -> Cursor {
+        Cursor(self.at)
+    }
+    fn reset(&mut self, checkpoint: &Cursor) {
+        self.at = checkpoint.0;
+    }
+    fn raw(&self) -> &dyn std::fmt::Debug {
+        self
+    }
+}
+impl<C> winnow::stream::StreamIsPartial for Pratt<'_, '_, '_, C> {
+    type PartialState = ();
+    fn complete(&mut self) {}
+    fn restore_partial(&mut self, _state: ()) {}
+    fn is_partial_supported() -> bool {
+        false
+    }
+}
+impl<C> winnow::error::ParserError<Pratt<'_, '_, '_, C>> for Error {
+    type Inner = Self;
+    fn from_input(_input: &Pratt<'_, '_, '_, C>) -> Self {
+        Self::Syntax("expected an expression")
+    }
+    fn into_inner(self) -> Result<Self, Self> {
+        Ok(self)
+    }
+}
 impl<'s, C: Control> Pratt<'_, 's, '_, C> {
     fn node(&self, id: u32) -> &Node {
         &self.nodes[self.start + id as usize]
@@ -1541,9 +1642,9 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
         if self.control.cancelled() {
             return None;
         }
-        let token = self.token(self.at);
+        let token = self.token(self.at)?;
         self.at += 1;
-        token
+        Some(token)
     }
     fn push(&mut self, node: Node) -> u32 {
         let index = (self.nodes.len() - self.start) as u32;
@@ -1558,68 +1659,80 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
         if self.depth > 128 {
             return Err(Error::Depth);
         }
-        let mut left = self.prefix()?;
-        loop {
-            let (op, l, r) = match self.peek() {
-                "or" => (Operator::Or, 1, 2),
-                "and" => (Operator::And, 3, 4),
-                "==" => (Operator::Eq, 5, 6),
-                "!=" => (Operator::Ne, 5, 6),
-                "<" => (Operator::Lt, 5, 6),
-                "<=" => (Operator::Le, 5, 6),
-                ">" => (Operator::Gt, 5, 6),
-                ">=" => (Operator::Ge, 5, 6),
-                "is" => (Operator::Is, 5, 6),
-                "up" => (Operator::UpTo, 5, 6),
-                "+" => (Operator::Add, 7, 8),
-                "-" => (Operator::Sub, 7, 8),
-                "*" | "of" => (Operator::Mul, 9, 10),
-                "/" => (Operator::Div, 9, 10),
-                _ => break,
-            };
-            if l < min {
-                break;
-            }
-            self.next();
-            if matches!(op, Operator::UpTo) && self.next().map(|token| token.text) != Some("to") {
-                return Err(Error::Syntax("write `up to` for a capped amount"));
-            }
-            let right = self.expression(r)?;
-            left = if matches!(op, Operator::Is) {
-                let mut choices = smallvec::smallvec![right];
-                while self.peek() == "|" {
-                    self.next();
-                    choices.push(self.expression(r)?);
-                }
-                if let Node::Name(span) = *self.node(left)
-                    && self.tokens_text(span).ends_with(".lives")
-                {
-                    if choices
-                        .iter()
-                        .any(|&node| !matches!(*self.node(node), Node::Name(_)))
-                    {
-                        return Err(Error::Type("a residence needs a system name"));
-                    }
-                    *self.node_mut(left) = Node::Name(Span {
-                        end: span.end - 6,
-                        ..span
-                    });
-                    self.push(Node::Resides {
-                        entity: left,
-                        systems: choices,
-                    })
-                } else {
-                    self.push(Node::IsAny {
-                        value: left,
-                        choices,
-                    })
-                }
-            } else {
-                self.push(Node::Binary(op, left, right))
-            };
-        }
+        let root =
+            winnow::combinator::expression(|input: &mut Self| input.prefix().map_err(ErrMode::Cut))
+                .postfix(|input: &mut Self| {
+                    let (_, power, _) = input
+                        .operator()
+                        .ok_or(ErrMode::Backtrack(Error::Syntax("expected an operator")))?;
+                    Ok(Postfix(i64::from(power), |input: &mut Self, left| {
+                        input.fold_operator(left).map_err(ErrMode::Cut)
+                    }))
+                })
+                .current_precedence_level(i64::from(min))
+                .parse_next(self)
+                .map_err(|error| error.into_inner().expect("complete token stream"))?;
         self.depth -= 1;
-        Ok(left)
+        Ok(root)
+    }
+    fn operator(&self) -> Option<(Operator, u8, u8)> {
+        Some(match self.peek() {
+            "or" => (Operator::Or, 1, 2),
+            "and" => (Operator::And, 3, 4),
+            "==" => (Operator::Eq, 5, 6),
+            "!=" => (Operator::Ne, 5, 6),
+            "<" => (Operator::Lt, 5, 6),
+            "<=" => (Operator::Le, 5, 6),
+            ">" => (Operator::Gt, 5, 6),
+            ">=" => (Operator::Ge, 5, 6),
+            "is" => (Operator::Is, 5, 6),
+            "up" => (Operator::UpTo, 5, 6),
+            "+" => (Operator::Add, 7, 8),
+            "-" => (Operator::Sub, 7, 8),
+            "*" | "of" => (Operator::Mul, 9, 10),
+            "/" => (Operator::Div, 9, 10),
+            _ => return None,
+        })
+    }
+    fn fold_operator(&mut self, left: u32) -> Result<u32, Error> {
+        let (op, _, r) = self.operator().expect("recognized operator");
+        self.next();
+        if matches!(op, Operator::UpTo) && self.next().map(|token| token.text) != Some("to") {
+            return Err(Error::Syntax("write `up to` for a capped amount"));
+        }
+        let right = self.expression(r)?;
+        Ok(if matches!(op, Operator::Is) {
+            let mut choices = smallvec::smallvec![right];
+            while self.peek() == "|" {
+                self.next();
+                choices.push(self.expression(r)?);
+            }
+            if let Node::Name(span) = *self.node(left)
+                && self.tokens_text(span).ends_with(".lives")
+            {
+                if choices
+                    .iter()
+                    .any(|&node| !matches!(*self.node(node), Node::Name(_)))
+                {
+                    return Err(Error::Type("a residence needs a system name"));
+                }
+                *self.node_mut(left) = Node::Name(Span {
+                    end: span.end - 6,
+                    ..span
+                });
+                self.push(Node::Resides {
+                    entity: left,
+                    systems: choices,
+                })
+            } else {
+                self.push(Node::IsAny {
+                    value: left,
+                    choices,
+                })
+            }
+        } else {
+            self.push(Node::Binary(op, left, right))
+        })
     }
     fn prefix(&mut self) -> Result<u32, Error> {
         let mut token = self.next().ok_or(Error::Syntax("expected an expression"))?;
@@ -2373,3 +2486,79 @@ mod call_target_tests;
 
 #[cfg(test)]
 mod text_literal_tests;
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    use winnow::stream::{Offset, Stream, StreamIsPartial};
+
+    #[test]
+    fn token_stream_offsets_slices_and_eof_share_one_bounded_cursor() {
+        let doc = Document::parse("skip α + 2");
+        let tokens = doc.tokens().slice(1..);
+        let mut nodes = Vec::new();
+        let mut input = Pratt {
+            control: &Never,
+            tokens,
+            source: "α + 2",
+            base: tokens.at(0).span.start,
+            at: 0,
+            nodes: &mut nodes,
+            start: 0,
+            depth: 0,
+        };
+        let start = input.checkpoint();
+        assert_eq!(input.eof_offset(), 3);
+        assert_eq!(
+            input
+                .iter_offsets()
+                .map(|(at, t)| (at, t.text))
+                .collect::<Vec<_>>(),
+            [(0, "α"), (1, "+"), (2, "2")]
+        );
+        assert_eq!(input.offset_for(|t| t.text == "+"), Some(1));
+        assert_eq!(input.offset_at(3), Ok(3));
+        assert!(input.offset_at(4).is_err());
+        assert_eq!(
+            input
+                .peek_slice(2)
+                .iter()
+                .map(|t| t.text)
+                .collect::<Vec<_>>(),
+            ["α", "+"]
+        );
+        assert_eq!(input.next_slice(1).at(0).span, tokens.at(0).span);
+        assert_eq!(input.peek_token().unwrap().span, tokens.at(1).span);
+        assert_eq!(input.offset_from(&start), 1);
+        let middle = input.checkpoint();
+        assert_eq!(middle.offset_from(&start), 1);
+        assert_eq!(input.next_token().unwrap().text, "+");
+        assert_eq!(input.next().unwrap().text, "2");
+        for _ in 0..3 {
+            assert!(input.next().is_none());
+            assert!(input.next_token().is_none());
+            assert!(input.peek_token().is_none());
+            assert_eq!(input.eof_offset(), 0);
+            assert_eq!(input.iter_offsets().count(), 0);
+            assert_eq!(input.offset_for(|_| true), None);
+            assert_eq!(input.peek_slice(0).len(), 0);
+            assert_eq!(input.next_slice(0).len(), 0);
+            assert_eq!(input.offset_from(&start), 3);
+        }
+        input.reset(&middle);
+        assert_eq!(input.eof_offset(), 2);
+        assert_eq!(
+            input
+                .next_slice(2)
+                .iter()
+                .map(|t| t.text)
+                .collect::<Vec<_>>(),
+            ["+", "2"]
+        );
+        input.reset(&start);
+        assert_eq!(input.next().unwrap().span.start, 0);
+        assert!(!Pratt::<Never>::is_partial_supported());
+        input.complete();
+        input.restore_partial(());
+    }
+}
