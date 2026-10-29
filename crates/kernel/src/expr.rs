@@ -9,8 +9,11 @@ use crate::{
 use axiom_syntax::{Control, Document, Never, Span, Token, Tokens};
 use winnow::{Parser, combinator::Postfix, error::ErrMode};
 mod arena;
+#[cfg(test)]
+mod argument_tests;
 pub use arena::ExpressionView;
-pub(crate) use arena::{Arena, ExpressionSource, Parsed, Record};
+use arena::{ARGUMENT_EXPRESSION_ERROR, Argument};
+pub(crate) use arena::{Arena, Arguments, ExpressionSource, Parsed, Record};
 mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
@@ -509,6 +512,8 @@ impl CallTarget {
 }
 #[derive(Clone, Debug)]
 enum Node {
+    Arguments(smallvec::SmallVec<[Argument; 2]>),
+    ArgumentError(Box<Error>),
     Zero,
     Number(Money, Span),
     Scalar(Scalar),
@@ -542,6 +547,7 @@ enum Node {
 #[derive(Clone, Copy)]
 pub(crate) enum ParseMode {
     Expression,
+    Record,
     Prefix,
     JournalAmount,
 }
@@ -834,6 +840,9 @@ impl<'source> ProgramView<'source> {
                 })
             };
             match &self.nodes[index as usize] {
+                Node::Arguments(args) => {
+                    pending.extend(args.iter().rev().map(|arg| (arg.root, plain)))
+                }
                 Node::Name(span) => {
                     let text = &self.source[span.range()];
                     let kind = if matches!(
@@ -1085,7 +1094,7 @@ impl Program {
         nodes: &mut Vec<Node>,
     ) -> Result<(Parsed, usize, usize), Error> {
         let start = nodes.len();
-        let complete = matches!(mode, ParseMode::Expression);
+        let complete = matches!(mode, ParseMode::Expression | ParseMode::Record);
         if complete && !issues.is_empty() {
             return Err(Error::Syntax("malformed expression"));
         }
@@ -1099,11 +1108,14 @@ impl Program {
             start,
             depth: 0,
         };
-        let root = if matches!(mode, ParseMode::JournalAmount) {
+        let mut root = if matches!(mode, ParseMode::JournalAmount) {
             parser.journal_amount()?
         } else {
             parser.expression(0)?
         };
+        if matches!(mode, ParseMode::Record) && parser.at != parser.tokens.len() {
+            root = parser.arguments(root)?;
+        }
         if complete && parser.at != parser.tokens.len() {
             return Err(Error::Syntax("unexpected token after expression"));
         }
@@ -1252,6 +1264,7 @@ impl ProgramView<'_> {
             return Ok(value);
         }
         match &self.nodes[index as usize] {
+            Node::Arguments(_) | Node::ArgumentError(_) => Err(ARGUMENT_EXPRESSION_ERROR.clone()),
             Node::Zero => Ok(Value::Zero),
             Node::Scalar(value) => Ok(Value::Scalar(*value)),
             Node::Number(n, unit) => match env
@@ -1606,6 +1619,52 @@ impl<'s, C: Control> Pratt<'_, 's, '_, C> {
     }
     fn tokens_text(&self, span: Span) -> &str {
         &self.source[span.range()]
+    }
+    // Continue in this frame: every node and extent stays relative to the
+    // original source, including nested calls and whitespace-separated weights.
+    fn arguments(&mut self, first: u32) -> Result<u32, Error> {
+        let mut args = smallvec::smallvec![Argument {
+            root: first,
+            span: Span {
+                start: self.token(0).unwrap().span.start,
+                end: self.token(self.at - 1).unwrap().span.end,
+            },
+        }];
+        let result = (|| {
+            while self.at < self.tokens.len() {
+                self.control.checkpoint().map_err(|_| Error::Cancelled)?;
+                if self.peek() == "," {
+                    self.next();
+                }
+                let start = self
+                    .token(self.at)
+                    .filter(|token| token.text != ",")
+                    .ok_or(Error::Syntax("expected an argument"))?
+                    .span
+                    .start;
+                let root = self.expression(0)?;
+                args.push(Argument {
+                    root,
+                    span: Span {
+                        start,
+                        end: self.token(self.at - 1).unwrap().span.end,
+                    },
+                });
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => Ok(self.push(Node::Arguments(args))),
+            Err(Error::Cancelled) => Err(Error::Cancelled),
+            Err(_) if self.control.cancelled() => Err(Error::Cancelled),
+            Err(error) => {
+                // No partial list escapes. Keep its formation diagnostic while
+                // ordinary expression users retain their earlier trailing-token error.
+                self.nodes.truncate(self.start);
+                self.at = self.tokens.len();
+                Ok(self.push(Node::ArgumentError(Box::new(error))))
+            }
+        }
     }
     fn journal_amount(&mut self) -> Result<u32, Error> {
         let mut left = self.amount_term()?;
@@ -2558,7 +2617,5 @@ mod stream_tests {
         input.reset(&start);
         assert_eq!(input.next().unwrap().span.start, 0);
         assert!(!Pratt::<Never>::is_partial_supported());
-        input.complete();
-        input.restore_partial(());
     }
 }

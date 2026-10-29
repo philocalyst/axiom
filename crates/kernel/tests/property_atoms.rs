@@ -142,7 +142,7 @@ fn the_same_parsed_source_still_reads_a_law_local_in_expression_context() {
 }
 
 #[test]
-fn list_cardinality_and_quoted_commas_keep_their_existing_validation() {
+fn list_cardinality_uses_outer_commas_and_quoted_commas_stay_one_value() {
     let head = "base USD\nkind sets : bank\n  has flags bool many\n  has states one of active | inactive many\naccount vault : sets\n";
     let valid = Snapshot::new(
         vec![Source::new(
@@ -166,6 +166,6 @@ fn list_cardinality_and_quoted_commas_keep_their_existing_validation() {
             .iter()
             .filter(|diagnostic| diagnostic.code == Code::WrongKind)
             .count(),
-        2
+        1
     );
 }

@@ -196,6 +196,7 @@ impl ProgramView<'_> {
                 Fact::Unseeded => Fact::Bool,
                 fact => fact,
             }),
+            Node::Arguments(_) | Node::ArgumentError(_) => Err(ARGUMENT_EXPRESSION_ERROR.clone()),
             Node::Zero => Ok(Fact::Zero),
             Node::Scalar(value) => Ok(Fact::value(Value::Scalar(*value))),
             Node::Date(_) => Ok(Fact::Date),
@@ -277,6 +278,7 @@ impl ProgramView<'_> {
 impl Node {
     pub(super) fn children(&self, mut child: impl FnMut(u32)) {
         match self {
+            Self::Arguments(args) => args.iter().for_each(|arg| child(arg.root)),
             Self::Unary(_, a) => child(*a),
             Self::Binary(_, a, b) => {
                 child(*a);

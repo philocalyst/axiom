@@ -192,7 +192,26 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                 continue;
             };
             let value = book.expression_text(property.value);
-            let values = value.split(',').map(str::trim);
+            let wrong_kind = |value: &str| {
+                Diagnostic::error(
+                    Code::WrongKind,
+                    book.own_property(definition.name, slot.name)
+                        .map_or(definition.location, |p| p.location),
+                    format!(
+                        "`{value}` does not satisfy slot `{}` ({:?})",
+                        book.text(slot.name),
+                        slot.range
+                    ),
+                )
+            };
+            let arguments = match book.arguments(property.value) {
+                Ok(arguments) => arguments,
+                Err(_) => {
+                    diagnostics.push(wrong_kind(value));
+                    continue;
+                }
+            };
+            let values = arguments.comma_values();
             let value_count = values.clone().count();
             if value_count < slot.min || slot.max.is_some_and(|max| value_count > max) {
                 diagnostics.push(Diagnostic::error(
@@ -206,19 +225,11 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                     ),
                 ));
             }
-            let atom = value_count == 1 && grouped_literal(book, &slot.range, property.value);
-            for value in values {
-                if !atom && !accepts(book, &slot.range, value) {
-                    diagnostics.push(Diagnostic::error(
-                        Code::WrongKind,
-                        book.own_property(definition.name, slot.name)
-                            .map_or(definition.location, |p| p.location),
-                        format!(
-                            "`{value}` does not satisfy slot `{}` ({:?})",
-                            book.text(slot.name),
-                            slot.range
-                        ),
-                    ));
+            for (value, atom) in values {
+                if !atom.is_some_and(|word| literal(book, &slot.range, word).is_some())
+                    && !accepts(book, &slot.range, value)
+                {
+                    diagnostics.push(wrong_kind(value));
                 }
             }
         }
@@ -257,22 +268,17 @@ fn grouped_literal(book: &Book, range: &Range, id: ExprId) -> bool {
     if !matches!(range, Range::Bool | Range::Words(_)) {
         return false;
     }
-    let Ok(program) = book.expression(id).program() else {
+    let Ok(arguments) = book.arguments(id) else {
         return false;
     };
-    let Some(word) = program.single_name() else {
+    let mut args = arguments.iter();
+    let Some(argument) = args.next() else {
         return false;
     };
-    // Pratt also erases unary plus and pairs of leading minuses. Only grouping
-    // may turn an authored slot value into an accepted atom.
-    let mut text = book.expression_text(id).trim();
-    while let Some(inner) = text
-        .strip_prefix('(')
-        .and_then(|text| text.strip_suffix(')'))
-    {
-        text = inner.trim();
-    }
-    text == word && literal(book, range, word).is_some()
+    args.next().is_none()
+        && argument
+            .atom_name()
+            .is_some_and(|word| literal(book, range, word).is_some())
 }
 
 fn accepts(book: &Book, range: &Range, value: &str) -> bool {

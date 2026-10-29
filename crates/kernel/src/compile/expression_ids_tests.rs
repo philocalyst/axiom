@@ -32,6 +32,8 @@ fn collisions_resize_and_exact_source_bytes_preserve_every_id() {
             "1 + 1 ",
             "\"🦀\"",
             "\"\\ud83e\\udd80\"",
+            "alice 50%, bob 50%",
+            "alice, if true nope",
             "broken(",
             "if true then",
         ]

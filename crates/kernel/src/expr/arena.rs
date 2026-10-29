@@ -81,6 +81,94 @@ impl ExpressionSource {
         }
     }
 }
+pub(super) const ARGUMENT_EXPRESSION_ERROR: Error =
+    Error::Syntax("unexpected token after expression");
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Argument {
+    pub(super) root: u32,
+    pub(super) span: Span,
+}
+/// These views deliberately expose no ProgramView: its broad names/calls scans
+/// would include siblings in a multiple-root record.
+#[derive(Clone, Copy)]
+pub(crate) struct ArgumentView<'source> {
+    program: ProgramView<'source>,
+    argument: Argument,
+}
+impl<'source> ArgumentView<'source> {
+    pub fn span(self) -> Span {
+        self.argument.span
+    }
+    pub fn text(self) -> &'source str {
+        &self.program.source[self.span().range()]
+    }
+    pub fn atom_name(self) -> Option<&'source str> {
+        let word = self.program.single_name()?;
+        let mut text = self.text().trim();
+        while let Some(inner) = text
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+        {
+            text = inner.trim();
+        }
+        (text == word).then_some(word)
+    }
+    pub fn visit_name_uses<'view>(&'view self, visit: impl FnMut(NameUse<'view, 'source>)) {
+        self.program.visit_name_uses_from(self.argument.root, visit);
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Arguments<'source> {
+    program: ProgramView<'source>,
+    entries: Option<&'source [Argument]>,
+}
+impl<'source> Arguments<'source> {
+    // Native unweighted roles may retain a percentage after their name. Group
+    // whitespace roots until an authored outer comma, never a comma in a string
+    // or nested call. This preserves that existing filling policy.
+    pub fn comma_values(
+        self,
+    ) -> impl Iterator<Item = (&'source str, Option<&'source str>)> + Clone {
+        let mut args = self.iter().peekable();
+        std::iter::from_fn(move || {
+            let first = args.next()?;
+            let mut span = first.span();
+            let mut atom = first.atom_name();
+            while let Some(next) = args.peek() {
+                if self.program.source[span.end as usize..next.span().start as usize].contains(',')
+                {
+                    break;
+                }
+                span.end = args.next().unwrap().span().end;
+                atom = None;
+            }
+            Some((&self.program.source[span.range()], atom))
+        })
+    }
+
+    pub fn iter(self) -> impl ExactSizeIterator<Item = ArgumentView<'source>> + Clone {
+        (0..self.entries.map_or(1, |args| args.len())).map(move |index| {
+            let argument = self.entries.map_or(
+                Argument {
+                    root: self.program.root,
+                    span: Span {
+                        start: 0,
+                        end: self.program.source.len() as u32,
+                    },
+                },
+                |args| args[index],
+            );
+            ArgumentView {
+                program: ProgramView {
+                    root: argument.root,
+                    ..self.program
+                },
+                argument,
+            }
+        })
+    }
+}
 impl Record {
     pub fn view<'source>(
         &'source self,
@@ -90,9 +178,33 @@ impl Record {
     ) -> ExpressionView<'source> {
         let source = self.source.text(code, sources, libraries);
         match &self.code {
-            Ok(parsed) => ExpressionView::Program(code.program(parsed, source)),
+            Ok(parsed) => {
+                let program = code.program(parsed, source);
+                match program.nodes[program.root as usize] {
+                    Node::Arguments(_) | Node::ArgumentError(_) => ExpressionView::Invalid {
+                        source,
+                        error: &ARGUMENT_EXPRESSION_ERROR,
+                    },
+                    _ => ExpressionView::Program(program),
+                }
+            }
             Err(error) => ExpressionView::Invalid { source, error },
         }
+    }
+    pub(crate) fn arguments<'source>(
+        &'source self,
+        code: &'source Arena,
+        sources: &'source [crate::Source],
+        libraries: &'source [&'static crate::Source],
+    ) -> Result<Arguments<'source>, &'source Error> {
+        let parsed = self.code.as_ref()?;
+        let program = code.program(parsed, self.source.text(code, sources, libraries));
+        let entries = match &program.nodes[program.root as usize] {
+            Node::Arguments(args) => Some(args.as_slice()),
+            Node::ArgumentError(error) => return Err(error),
+            _ => None,
+        };
+        Ok(Arguments { program, entries })
     }
 }
 impl Arena {

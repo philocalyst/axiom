@@ -43,7 +43,7 @@ pub(crate) fn intern_expression<S: BuildHasher>(
         .or_insert_with(|| {
             let code = book
                 .code
-                .parse(text, crate::expr::ParseMode::Expression, control)
+                .parse(text, crate::expr::ParseMode::Record, control)
                 .map(|(parsed, _, _)| parsed);
             let source = book.code.generated(text);
             book.store_expression(source, text, code)
@@ -369,12 +369,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 let code = self
                     .book
                     .code
-                    .parse_source(
-                        &doc,
-                        tokens,
-                        crate::expr::ParseMode::Expression,
-                        self.control,
-                    )
+                    .parse_source(&doc, tokens, crate::expr::ParseMode::Record, self.control)
                     .map(|(parsed, _, _)| parsed);
                 let source = crate::expr::ExpressionSource::file(
                     Self::expression_location(tokens, file).unwrap_or(Location {
@@ -4060,9 +4055,120 @@ impl<'a, C: Control> Compiler<'a, C> {
     }
     fn slot(&mut self, t: Tokens<'_, '_>, location: Location) -> Option<crate::schema::Slot> {
         use crate::schema::{Range, Slot};
-        let name = self.sym(t.get(1)?.text);
-        let raw = t.get(2)?.text;
-        let range = match raw {
+        let at = |index| Location {
+            file: location.file,
+            span: t.get(index).map_or_else(
+                || {
+                    let end = t.iter().next_back().unwrap().span.end;
+                    axiom_syntax::Span { start: end, end }
+                },
+                |token| token.span,
+            ),
+        };
+        let Some(name) = t.get(1).filter(|token| token.kind == Kind::Word) else {
+            self.error(Code::Syntax, at(1), "a slot needs a name");
+            return None;
+        };
+        let Some(raw) = t.get(2).filter(|token| token.kind == Kind::Word) else {
+            self.error(Code::Syntax, at(2), "a slot needs a range");
+            return None;
+        };
+        let words = raw.text == "one" && word(t, 3) == "of";
+        let named = words
+            || !is_unit(raw.text)
+                && !matches!(
+                    raw.text,
+                    "number"
+                        | "percent"
+                        | "amount"
+                        | "date"
+                        | "span"
+                        | "text"
+                        | "bool"
+                        | "place"
+                        | "asset"
+                        | "unit"
+                        | "kind"
+                        | "purpose"
+                );
+        let first = if words { 4 } else { 2 };
+        let mut end = if named { first } else { 3 };
+        if named {
+            loop {
+                if self.control.cancelled() {
+                    return None;
+                }
+                if t.get(end).is_none_or(|token| token.kind != Kind::Word) {
+                    self.error(
+                        Code::Syntax,
+                        at(end),
+                        "a slot range needs a name after `one of` or `|`",
+                    );
+                    return None;
+                }
+                end += 1;
+                if word(t, end) != "|" {
+                    break;
+                }
+                end += 1;
+            }
+        }
+        let range_end = end;
+        let (min, max) = match word(t, end) {
+            "many" => {
+                end += 1;
+                (0, None)
+            }
+            "some" => {
+                end += 1;
+                (1, None)
+            }
+            "optional" => {
+                end += 1;
+                (0, Some(1))
+            }
+            _ => (1, Some(1)),
+        };
+        // Weight semantics remain unchanged in this grammar-only draft.
+        if word(t, end) == "by" {
+            end += 1;
+            if t.get(end).is_none_or(|token| token.kind != Kind::Word) {
+                self.error(Code::Syntax, at(end), "`by` needs a weight name");
+                return None;
+            }
+            end += 1;
+            if t.get(end).is_some_and(|token| is_unit(token.text)) {
+                end += 1;
+            }
+        }
+        if t.get(end).is_some() {
+            self.error(
+                Code::Syntax,
+                at(end),
+                "unexpected token after slot range, cardinality and weight",
+            );
+            return None;
+        }
+        // Publish bindings only after the whole production is accepted. Slot
+        // alternatives keep their authored token spans and ordinary spellings.
+        let mut names = Vec::new();
+        if named {
+            for token in t
+                .slice(first..range_end)
+                .iter()
+                .filter(|token| token.text != "|")
+            {
+                if self.control.cancelled() {
+                    return None;
+                }
+                names.push(if words {
+                    self.sym(token.text)
+                } else {
+                    self.reference(Namespace::Kind, token, location.file)
+                });
+            }
+        }
+        let range = match raw.text {
             "number" => Range::Number,
             "percent" => Range::Percent,
             "amount" => Range::Amount(None),
@@ -4074,37 +4180,15 @@ impl<'a, C: Control> Compiler<'a, C> {
             "unit" => Range::Unit,
             "kind" => Range::Kind,
             "purpose" => Range::Purpose,
-            "one" => Range::Words(
-                t.slice(4.min(t.len())..)
-                    .iter()
-                    .filter(|t| t.text != "|")
-                    .map(|t| self.sym(t.text))
-                    .collect(),
-            ),
-            unit if is_unit(unit) => match self.parameter_dimension(t.at(2), location, false)? {
+            "one" if words => Range::Words(names),
+            unit if is_unit(unit) => match self.parameter_dimension(raw, location, false)? {
                 crate::dimension::Dim::Of(unit) => Range::Amount(Some(unit)),
                 dim => Range::Dimension(dim),
             },
-            _ => Range::Kinds(
-                t.slice(2..)
-                    .iter()
-                    .take_while(|t| !matches!(t.text, "optional" | "some" | "many" | "by"))
-                    .filter(|t| t.text != "|")
-                    .map(|t| self.reference(Namespace::Kind, t, location.file))
-                    .collect(),
-            ),
-        };
-        let (min, max) = if t.iter().any(|t| t.text == "many") {
-            (0, None)
-        } else if t.iter().any(|t| t.text == "some") {
-            (1, None)
-        } else if t.iter().any(|t| t.text == "optional") {
-            (0, Some(1))
-        } else {
-            (1, Some(1))
+            _ => Range::Kinds(names),
         };
         Some(Slot {
-            name,
+            name: self.sym(name.text),
             range,
             min,
             max,

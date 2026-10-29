@@ -1751,6 +1751,12 @@ impl Book {
     pub fn expression(&self, id: ExprId) -> crate::expr::ExpressionView<'_> {
         self.expressions[id.0 as usize].view(&self.code, &self.sources, &self.libraries)
     }
+    pub(crate) fn arguments(
+        &self,
+        id: ExprId,
+    ) -> Result<crate::expr::Arguments<'_>, &crate::expr::Error> {
+        self.expressions[id.0 as usize].arguments(&self.code, &self.sources, &self.libraries)
+    }
     pub fn expression_text(&self, id: ExprId) -> &str {
         self.expressions[id.0 as usize]
             .source

@@ -222,22 +222,24 @@ pub(crate) fn resolve(
                         PropertyRef::Value(crate::expr::Value::Bool(_))
                     )
                 {
-                    if let Ok(program) = book.expression(id).program() {
-                        program.visit_name_uses(|use_| {
-                            let span = use_.span();
-                            add(
-                                &mut refs,
-                                None,
-                                ReferenceKind::Literal,
-                                Location {
-                                    file: location.file,
-                                    span: Span {
-                                        start: location.span.start + span.start,
-                                        end: location.span.start + span.end,
+                    if let Ok(arguments) = book.arguments(id) {
+                        for argument in arguments.iter() {
+                            argument.visit_name_uses(|use_| {
+                                let span = use_.span();
+                                add(
+                                    &mut refs,
+                                    None,
+                                    ReferenceKind::Literal,
+                                    Location {
+                                        file: location.file,
+                                        span: Span {
+                                            start: location.span.start + span.start,
+                                            end: location.span.start + span.end,
+                                        },
                                     },
-                                },
-                            );
-                        });
+                                );
+                            });
+                        }
                     }
                     continue;
                 }
