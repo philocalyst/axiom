@@ -79,6 +79,7 @@ const editor = createEditor({
   tableMarkup,
 });
 async function load(next, preserveDrafts = false) {
+  $('#git-sync').hidden = !gitMode;
   horizon = null;
   if (preserveDrafts) editor.invalidate();
   else editor.reset();
@@ -553,11 +554,11 @@ $('#git-form').onsubmit = action(async (event) => {
   localStorage.setItem('axiomLastProject', 'git');
   directory = null;
   await load(next);
-  $('#git-sync').hidden = false;
   $('#git-state').textContent = 'Cloned into browser storage.';
   notice('Repository opened.');
 });
 $('#commit').onclick = action(async () => {
+  requireRepository();
   const oid = await repository.commit(JSON.parse(await call('sources')), {
     name: $('#author').value,
     email: $('#email').value,
@@ -565,16 +566,25 @@ $('#commit').onclick = action(async () => {
   $('#git-state').textContent = `Committed ${oid.slice(0, 12)}`;
 });
 $('#pull').onclick = action(async () => {
-  repository.configure(Object.fromEntries(new FormData($('#git-form'))));
+  configureRepository();
   await repository.writeSources(JSON.parse(await call('sources')));
   await load(await repository.pull());
   $('#git-state').textContent = 'Fetched and fast-forwarded.';
 });
 $('#push').onclick = action(async () => {
-  repository.configure(Object.fromEntries(new FormData($('#git-form'))));
+  configureRepository();
   await repository.push();
   $('#git-state').textContent = 'Pushed commits.';
 });
+function requireRepository() {
+  if (!gitMode) throw new Error('Open the browser repository before synchronizing.');
+}
+function configureRepository() {
+  requireRepository();
+  const form = $('#git-form');
+  repository.configure(Object.fromEntries(new FormData(form)));
+  form.elements.token.value = '';
+}
 $('#goal-form').onsubmit = action(async (event) => {
   event.preventDefault();
   const fields = {
@@ -641,7 +651,6 @@ const example = `base USD\nuse std\naccount checking : bank\naccount savings : b
 action(async () => {
   if (localStorage.getItem('axiomLastProject') === 'git') {
     gitMode = true;
-    $('#git-sync').hidden = false;
     await load(await repository.readSources());
     notice('Opened the repository saved in this browser.');
   } else {

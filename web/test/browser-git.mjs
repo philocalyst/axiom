@@ -12,7 +12,8 @@ const production = process.argv.includes('--production');
 const output = process.env.AXIOM_GIT_TEST_OUTPUT;
 const initial = 'account checking : bank\nopening 2026-01-01\n  checking 100 USD\n';
 const edited = initial + '2026-01-02 checking -> shop 7 USD "Worker-only edit"\n';
-const remote = await localRemote(initial);
+const credentials = { username: 'axiom-test', token: 'local-test-token' };
+const remote = await localRemote(initial, credentials);
 let app;
 if (production) {
   const outDir = resolve(remote.directory, 'app');
@@ -148,6 +149,8 @@ try {
   };
   await openGit();
   await page.locator('#git-form input[name=url]').fill(remote.url);
+  await page.locator('#git-form input[name=username]').fill(credentials.username);
+  await page.locator('#git-form input[name=token]').fill(credentials.token);
   await page.locator('#git-form button[type=submit]').click();
   await page.waitForFunction(
     () =>
@@ -160,6 +163,7 @@ try {
     await page.locator('#notice').textContent(),
   );
   assert.deepEqual((await repository()).dirty, []);
+  assert.equal(await page.locator('#git-form input[name=token]').inputValue(), '');
   assert.equal(await workerText(), initial);
   const initialRevision = await revision();
   const initialHead = remote.head();
@@ -268,8 +272,34 @@ try {
       worker: await workerText(),
       repository: await repository(),
     });
+    const stored = await repository();
+    const requestCount = remote.requests.length;
+    await closeGit();
+    await page.locator('#files').setInputFiles({
+      name: 'unrelated.ax',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('account elsewhere : bank\n'),
+    });
+    await page.locator('#notice').filter({ hasText: 'Opened your files' }).waitFor();
+    await openGit();
+    assert.equal(await page.locator('#git-sync').isHidden(), true);
+    await page.locator('#commit').dispatchEvent('click');
+    await page
+      .locator('#notice.error')
+      .filter({ hasText: 'Open the browser repository before synchronizing' })
+      .waitFor();
+    assert.deepEqual(await repository(), stored);
+    assert.equal(remote.requests.length, requestCount);
+    assert.equal(remote.head(), remoteHead);
+    assert.ok(remote.requests.some((request) => request.status === 401));
+    assert.ok(
+      remote.requests.some(
+        (request) => request.path.endsWith('/git-receive-pack') && request.authenticated,
+      ),
+    );
+    evidence.steps.push({ name: 'local files detach repository actions', preserved: true });
     console.log(
-      'Real browser Git passed: clone, worker-only edit protection, undo/redo, commit/push, fast-forward and divergence preservation.',
+      'Real browser Git passed: authenticated clone and sync, worker edits, undo/redo, fast-forward, divergence and local-file isolation.',
     );
   }
   assert.deepEqual(evidence.pageErrors, []);

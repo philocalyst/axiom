@@ -6,14 +6,18 @@ globalThis.Buffer ??= Buffer;
 const fs = new LightningFS('axiom-folio');
 const dir = '/book';
 let transport = { http };
+let credentials = { username: 'git', password: '' };
 export function configure({ proxy, username, token }) {
+  if (username) credentials.username = username;
+  if (token) credentials.password = token;
   transport = {
     http,
     ...(proxy ? { corsProxy: proxy } : {}),
-    onAuth: () => ({ username: username || 'git', password: token || '' }),
+    onAuth: () => credentials,
   };
 }
 export async function clone({ url, proxy, username, token }) {
+  credentials = { username: 'git', password: '' };
   configure({ proxy, username, token });
   try {
     await fs.promises.stat(dir);

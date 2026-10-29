@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export async function localRemote(source) {
+export async function localRemote(source, credentials) {
   const root = await mkdtemp(join(process.env.AXIOM_TEST_TMPDIR || tmpdir(), 'axiom-git-'));
   const bare = join(root, 'book.git');
   const author = join(root, 'author');
@@ -43,6 +43,17 @@ export async function localRemote(source) {
     if (!url.pathname.startsWith('/book.git/')) return response.writeHead(404).end();
     const record = { method: request.method, path: url.pathname, query: url.search };
     requests.push(record);
+    if (credentials) {
+      record.authenticated =
+        request.headers.authorization ===
+        `Basic ${Buffer.from(`${credentials.username}:${credentials.token}`).toString('base64')}`;
+      if (!record.authenticated) {
+        record.status = 401;
+        return response
+          .writeHead(401, { 'WWW-Authenticate': 'Basic realm="Axiom test repository"' })
+          .end();
+      }
+    }
     try {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
