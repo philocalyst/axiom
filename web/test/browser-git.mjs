@@ -148,6 +148,11 @@ try {
     };
   };
   await openGit();
+  await page.locator('#git-reopen').click();
+  await page
+    .locator('#notice.error')
+    .filter({ hasText: 'No browser repository is saved yet' })
+    .waitFor();
   await page.locator('#git-form input[name=url]').fill(remote.url);
   await page.locator('#git-form input[name=username]').fill(credentials.username);
   await page.locator('#git-form input[name=token]').fill(credentials.token);
@@ -291,6 +296,11 @@ try {
     assert.deepEqual(await repository(), stored);
     assert.equal(remote.requests.length, requestCount);
     assert.equal(remote.head(), remoteHead);
+    await page.locator('#git-reopen').click();
+    await page.locator('#notice').filter({ hasText: 'Opened the repository saved' }).waitFor();
+    assert.equal(await page.locator('#git-sync').isVisible(), true);
+    assert.equal(await workerText(), local);
+    assert.deepEqual(await repository(), stored);
     assert.ok(remote.requests.some((request) => request.status === 401));
     assert.ok(
       remote.requests.some(

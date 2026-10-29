@@ -544,6 +544,14 @@ $('#results').onclick =
     });
 $('#git-open').onclick = () => $('#git-dialog').showModal();
 $('#git-close').onclick = () => $('#git-dialog').close();
+$('#git-reopen').onclick = action(async () => {
+  const next = await repository.readSources();
+  gitMode = true;
+  localStorage.setItem('axiomLastProject', 'git');
+  directory = null;
+  await load(next);
+  notice('Opened the repository saved in this browser.');
+});
 $('#git-form').onsubmit = action(async (event) => {
   event.preventDefault();
   notice('Cloning repository…');

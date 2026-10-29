@@ -17,8 +17,6 @@ export function configure({ proxy, username, token }) {
   };
 }
 export async function clone({ url, proxy, username, token }) {
-  credentials = { username: 'git', password: '' };
-  configure({ proxy, username, token });
   try {
     await fs.promises.stat(dir);
     throw new Error(
@@ -28,6 +26,8 @@ export async function clone({ url, proxy, username, token }) {
     if (error.code !== 'ENOENT') throw error;
   }
   await fs.promises.mkdir(dir);
+  credentials = { username: 'git', password: '' };
+  configure({ proxy, username, token });
   try {
     await git.clone({ fs, dir, url, ...transport, singleBranch: true, depth: 1 });
   } catch (error) {
@@ -47,7 +47,12 @@ async function removeTree(path) {
 }
 export async function readSources(path = dir, prefix = '') {
   const sources = [];
-  for (const name of await fs.promises.readdir(path)) {
+  const names = await fs.promises.readdir(path).catch((error) => {
+    if (path === dir && error.code === 'ENOENT')
+      throw new Error('No browser repository is saved yet. Clone one first.');
+    throw error;
+  });
+  for (const name of names) {
     if (name === '.git') continue;
     const next = `${path}/${name}`;
     const relative = `${prefix}${name}`;

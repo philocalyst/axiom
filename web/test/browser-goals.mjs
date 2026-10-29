@@ -106,10 +106,10 @@ export async function checkGoals(page) {
     (id) => Object.defineProperty(crypto, 'randomUUID', { value: () => id, configurable: true }),
     id,
   );
-  await add('Home 🦀');
+  await add('Home, 🦀');
   await ready();
   assert.match(await input.inputValue(), new RegExp(`goals/g-${id}`));
-  assert.match(await input.inputValue(), /name "Home 🦀"/);
+  assert.match(await input.inputValue(), /name "Home, 🦀"/);
   await page.locator('#apply').click();
   await applied();
   assert.equal(await page.locator('#view-title').textContent(), 'Horizon');
@@ -150,7 +150,7 @@ export async function checkGoals(page) {
   assert.ok(axis.actualHistory < axis.actualDeadline, 'history ends before the future deadline');
   await page.screenshot({ path: '/tmp/axiom-goals.png', fullPage: true });
   await page.locator('[data-goal-inspect]').first().click();
-  assert.match(await input.inputValue(), /name "Home 🦀"/);
+  assert.match(await input.inputValue(), /name "Home, 🦀"/);
   await close();
   await page.locator('[data-goal-archive]').click();
   await ready();
@@ -165,7 +165,7 @@ export async function checkGoals(page) {
   await ready();
   await close();
   await project();
-  assert.match(await page.locator('#results').textContent(), /Home 🦀/);
+  assert.match(await page.locator('#results').textContent(), /Home, 🦀/);
 
   // A forced UUID collision is an ordinary compiler error, never a replacement.
   const beforeCollision = await revision();
