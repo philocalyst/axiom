@@ -1,0 +1,54 @@
+
+> axiom-folio@0.6.0 test
+> node --test --test-isolation=none test/*.test.js
+
+✔ textarea carets and source bytes round trip across Unicode and CRLF (2.616724ms)
+✔ positions reject split surrogates, split UTF-8, and out of bounds (0.803902ms)
+✔ textarea positions account for preserved CRLF source bytes (0.628472ms)
+✔ real WASM carries typed deadline/off-grid observations and adapter-only unit diagnostics (82.01322ms)
+✔ ordinary generated source previews all drafts, round-trips captions, archives at origin and undoes (41.688188ms)
+✔ full machine-name and suffix collisions are rejected by the same all-source preview (6.793462ms)
+✔ goals author normal source with independent machine identity and exact decimal text (0.654711ms)
+✔ last-checkpoint frequencies do not claim off-grid deadline success or first-passage probability (0.449526ms)
+✔ cards and exact deadline markers follow the same continuous span including weeks (0.774829ms)
+✔ real WASM exposes declared import options and equals every pure/native preview field (710.768101ms)
+✔ zoom is monotonic and continuously spans weeks (0.827927ms)
+✔ dates round trip across leap and epoch boundaries (0.186667ms)
+✔ clipped history and future deadlines share the selected date axis (0.151154ms)
+✔ money never passes through floating point for display (0.20234ms)
+✔ flat table rows reconstruct the correct cells (0.284612ms)
+✔ import destinations stay inside the source book (2.319419ms)
+✔ statement additions preserve existing content and line endings (0.172145ms)
+✔ calendar duration cells preserve zero and leap-month remainders (0.262859ms)
+✔ transaction links change gain classification while preserving HSA money in real WASM (20.350773ms)
+✔ draft definitions follow an accepted earlier link and exclude rejected owners (3.230851ms)
+✔ keyed parameter tables retain the reference amounts in real WASM (8.10047ms)
+✔ open claims allocate and round each canonical parcel (2.727794ms)
+✔ claims borrow first-clause terms and allocate the current financial title (3.156069ms)
+✔ inherited template flows keep occurrence codes and parse shared code glob lists (5.076026ms)
+✔ real WASM parses, folds, queries and versions the same economic source (1.229192ms)
+✔ system documents can be inspected while exports and edits stay authored (1.339316ms)
+✔ computed source operands use the same live fold in real WASM (2.269014ms)
+✔ acquisition basis, incoming split and covered recognition share one dated execution (5.056637ms)
+✔ coarse calendar landings post one forecast payment per due day (10.425237ms)
+✔ computed adjustment intent and commodity lot policy survive real WASM (4.009745ms)
+✔ draft formatting shares syntax without changing revision or source (2.321452ms)
+✔ financial preview returns both snapshots without applying a draft (0.92412ms)
+✔ one immutable analysis shares all authored drafts across preview and navigation (4.667591ms)
+✔ draft analysis uses shared incomplete-call signatures and shipped definitions (2.804738ms)
+✔ analysis validates authored drafts and byte boundaries without changing the session (1.27421ms)
+✔ daily observations do not become a calendar spending habit (10.692282ms)
+✔ claim recognition shares source facts across laws, flow and budgets (9.565892ms)
+✔ filed provenance and limit readings share the kernel query surface (3.315676ms)
+✔ dynamic limit readings retain the actual same-day comparison (1.134132ms)
+✔ nested require reparations share ordered locals and the normal effect path (4.090826ms)
+✔ temporal budgets retain legal ownership and restore dated allowances (2.121475ms)
+✔ date views preserve source revision and edit history through dated properties and future checks (4.261478ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1066.602694

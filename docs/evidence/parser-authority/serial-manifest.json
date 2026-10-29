@@ -1,0 +1,2946 @@
+[
+  {
+    "label": "libraries",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--lib"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/axiom_kernel-cfb574bb5dbba84c",
+        "bytes": 39282064,
+        "sha256": "4d30ab9f7a68cd2294a4e266f9b0e096c707230c613dc9199b70c0f2bd7d7524"
+      }
+    ]
+  },
+  {
+    "label": "test-absent_headers",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "absent_headers"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/absent_headers-327ae4882775110e",
+        "bytes": 19573264,
+        "sha256": "f0b74f7ff9515149b062df3e2ad3477a571d9993a966e3add7e421dbd4204c72"
+      }
+    ]
+  },
+  {
+    "label": "test-acquisitions",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "acquisitions"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/acquisitions-044e1d517bb42a8d",
+        "bytes": 22452216,
+        "sha256": "51e55c21d49e57964ea4285aa0dada224ec01911236388ef31fc0318eb0d3b3b"
+      }
+    ]
+  },
+  {
+    "label": "test-addresses",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "addresses"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/addresses-ec2382debdf9a195",
+        "bytes": 24830536,
+        "sha256": "5d2b123bf224e9929f2e1db2231f96f4ee386ec878f204aadfa5251c0bb7a519"
+      }
+    ]
+  },
+  {
+    "label": "test-against",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "against"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/against-12b8252b63beb71c",
+        "bytes": 24430928,
+        "sha256": "c508b1b72c3073e2e53696045d2da3b9de410ab133f09d5499d198049ada42dd"
+      }
+    ]
+  },
+  {
+    "label": "test-allocation",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "allocation"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/allocation-1e82456cac5c7543",
+        "bytes": 3258704,
+        "sha256": "51df286d9b0f00cfa6353a6d522d25ffe0bbc97fdeccf0112668620086e4bee3"
+      }
+    ]
+  },
+  {
+    "label": "test-amount_normalization",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "amount_normalization"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/amount_normalization-035a1e8289ee2275",
+        "bytes": 21474512,
+        "sha256": "608d6b876208e2e81151c5758168ac34e0ca7bc2f63460b01443b88522eed12d"
+      }
+    ]
+  },
+  {
+    "label": "test-arrow_amounts",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "arrow_amounts"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/arrow_amounts-b387e1aa957c3b99",
+        "bytes": 18622144,
+        "sha256": "953a3cbfa65b94f929ff17cd0188794ac1823307b7c2660a4e019895014c5fe6"
+      }
+    ]
+  },
+  {
+    "label": "test-assets",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "assets"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/assets-b826a2b21e27900d",
+        "bytes": 21310184,
+        "sha256": "b803bbed922433f85bfedd28c299bd2ff471ff4350266171fe3d53cff1688a7f"
+      }
+    ]
+  },
+  {
+    "label": "test-attribution",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "attribution"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/attribution-f3df349e6a829ce2",
+        "bytes": 11669096,
+        "sha256": "78343ac4f9a257346b4dbc1b91d4af1aa841caa9754c6613951f663d0abaa1a5"
+      }
+    ]
+  },
+  {
+    "label": "test-available",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "available"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/available-598cbed32047cefd",
+        "bytes": 21271480,
+        "sha256": "4c39c556f0136af0427ae5bc65f5dd1021f06aa18563dda6ec94d261dff17ebe"
+      }
+    ]
+  },
+  {
+    "label": "test-binding_producer",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "binding_producer"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/binding_producer-cd4dac658f61ac51",
+        "bytes": 19585848,
+        "sha256": "4af2d4238b8b9ca6b582903a1dcd6cf2e67ec6d98f73df5e595608e3ca4d8bf8"
+      }
+    ]
+  },
+  {
+    "label": "test-by_expressions",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "by_expressions"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/by_expressions-209d7d28ab9f15f0",
+        "bytes": 18644200,
+        "sha256": "1ada869f092c4c8bd1a7e77a9cf471e8451b29c4c134e8e22fd37eacd6a404eb"
+      }
+    ]
+  },
+  {
+    "label": "test-calendar_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "calendar_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/calendar_allocations-95ff39d8333d0f55",
+        "bytes": 1668624,
+        "sha256": "10bd9b741e8e0dd38a66dc15feb038daa5a48349a08fa46a059aa6041c28246a"
+      }
+    ]
+  },
+  {
+    "label": "test-calendar_contracts",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "calendar_contracts"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/calendar_contracts-b0493b7c8061410a",
+        "bytes": 2567704,
+        "sha256": "e17811e3cc199116e2eb068da3ef86ea7e150b0b3bc25548d747389e01bca78e"
+      }
+    ]
+  },
+  {
+    "label": "test-calendar_landings",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "calendar_landings"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/calendar_landings-883d3dfacad6206e",
+        "bytes": 25178656,
+        "sha256": "d44872157edeaa69c5da6381b72d117de14fd5da15ad76d84e450f9b44956f1c"
+      }
+    ]
+  },
+  {
+    "label": "test-call_targets",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "call_targets"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/call_targets-ddd46833d4c51408",
+        "bytes": 3292640,
+        "sha256": "4242113b6fe417895fc7008bf264d0eeedd13cab988eaa02af0ffcb64a711d86"
+      }
+    ]
+  },
+  {
+    "label": "test-callee",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "callee"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/callee-3d1c2ba9e682781b",
+        "bytes": 3351504,
+        "sha256": "54bef1c7e52c7de7183d51e363d63ce154f0854fab138ab24fa40011ff4df1d3"
+      }
+    ]
+  },
+  {
+    "label": "test-capital_boundary",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "capital_boundary"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/capital_boundary-cd03bd0fbbf7b9f5",
+        "bytes": 19029256,
+        "sha256": "b3397c58c6fcd5e1349ceb5dea6cc39925caf6fb4d75f2aa71c93dd37d0202d6"
+      }
+    ]
+  },
+  {
+    "label": "test-carry",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "carry"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/carry-f8cf47b8b6919750",
+        "bytes": 18693472,
+        "sha256": "9813b305af7ec0bcb68cbaf3ce77b2fcdfc69a2f4274dfea20227e2fc76a3fe6"
+      }
+    ]
+  },
+  {
+    "label": "test-cash_split",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "cash_split"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/cash_split-74cce1d779a661b4",
+        "bytes": 18621224,
+        "sha256": "293c5c7745256af267f662945f43f86dacd25fc0c1d35117575e66f41871964e"
+      }
+    ]
+  },
+  {
+    "label": "test-claim_context",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claim_context"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claim_context-749729e250f47b7a",
+        "bytes": 18642944,
+        "sha256": "69ee2fa0f624e6126352bebf47193f478bb405a0357df32b6f379fe68b5d13f0"
+      }
+    ]
+  },
+  {
+    "label": "test-claim_fulfillment",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claim_fulfillment"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claim_fulfillment-0c20bdc77f26e390",
+        "bytes": 18683832,
+        "sha256": "0cd6da86e3eaec407df12a75829b0ed740c05f0fe4b4886e019d0e5cc1b20bac"
+      }
+    ]
+  },
+  {
+    "label": "test-claim_recognition",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claim_recognition"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claim_recognition-544279cae638a791",
+        "bytes": 21343584,
+        "sha256": "25af48c2f90de0e653fdb3a3e8f22942fd6270b094f50374c63f07fed2e55e64"
+      }
+    ]
+  },
+  {
+    "label": "test-claim_terms",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claim_terms"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claim_terms-3cb11696ae488d1e",
+        "bytes": 21243968,
+        "sha256": "eece673e44d77d711ea6a58170e3481e06f72ba4890a714ef3283807eeef562e"
+      }
+    ]
+  },
+  {
+    "label": "test-claim_title",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claim_title"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claim_title-cd5eab52096454c5",
+        "bytes": 21204368,
+        "sha256": "9a197e109b0514e15eb5160fb6533c4965cafcd0870223fe45b302ce0338c2d4"
+      }
+    ]
+  },
+  {
+    "label": "test-claims",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "claims"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/claims-c9aee8d89e780ddd",
+        "bytes": 24893944,
+        "sha256": "c5baecd4df786129ccdba05ce0579803b0e307eb120bac02f6fee43325e83672"
+      }
+    ]
+  },
+  {
+    "label": "test-classified_purpose",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "classified_purpose"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/classified_purpose-20b5220d2987f081",
+        "bytes": 11342176,
+        "sha256": "48bde0d6da9e25c0e55ef05456b1998e60d81ed993fcba277be044abaf52c538"
+      }
+    ]
+  },
+  {
+    "label": "test-compatibility",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "compatibility"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/compatibility-26e6e213651c0b8a",
+        "bytes": 21438632,
+        "sha256": "f61afdf0843a724c4002a01fc17ee20fb08866a9b87d7b7889174e2f16868697"
+      }
+    ]
+  },
+  {
+    "label": "test-compound_attribution",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "compound_attribution"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/compound_attribution-67331d8a60172f4c",
+        "bytes": 21230240,
+        "sha256": "09ef6e1c88218e2a5b824f8b9cdda7c556d7392fe7d488bac046fefb577e3a40"
+      }
+    ]
+  },
+  {
+    "label": "test-computed_amounts",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "computed_amounts"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/computed_amounts-e2ee082592bdf189",
+        "bytes": 18691704,
+        "sha256": "75f5d88ab54f0922349fa15694883896845648077a05e058202901621303c812"
+      }
+    ]
+  },
+  {
+    "label": "test-context_values",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "context_values"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/context_values-c1e3a821ad1ba596",
+        "bytes": 18636560,
+        "sha256": "59604bffd72e50433f00c984d4437ddac7b962fc93329eeb89c8332e0a2e63c0"
+      }
+    ]
+  },
+  {
+    "label": "test-contract_streams",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "contract_streams"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/contract_streams-8dbb44f3a199c8fb",
+        "bytes": 19749232,
+        "sha256": "2f82d24ee9d3166a12a14537910e17d671bbbc62ec0499df796da825bbb901bb"
+      }
+    ]
+  },
+  {
+    "label": "test-counted_projection",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "counted_projection"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/counted_projection-7ae8c4d8733197b8",
+        "bytes": 18876896,
+        "sha256": "8e29b594a9d82de68ada816bbf085d66a78729993df87e3952ae318684792f4f"
+      }
+    ]
+  },
+  {
+    "label": "test-date_view_alloc",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "date_view_alloc"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/date_view_alloc-b7f3337163ce7697",
+        "bytes": 11580312,
+        "sha256": "a59d127ef09a95d19f7f434c845056897bb9f9cc012b7d2f77553b3aa97fb502"
+      }
+    ]
+  },
+  {
+    "label": "test-date_views",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "date_views"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/date_views-ad7b8c8679a6ef9c",
+        "bytes": 18905608,
+        "sha256": "d8e4554a0a1d2e4060424b3856101c89fd203582cbd24e5ccacf0fd584defa4e"
+      }
+    ]
+  },
+  {
+    "label": "test-default_claim_kinds",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "default_claim_kinds"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/default_claim_kinds-23600f4895026d37",
+        "bytes": 18627432,
+        "sha256": "99fc9562befd8188687cbb9f26e4c053fbf29c948bc23b33f6cfaaa6af82fbb0"
+      }
+    ]
+  },
+  {
+    "label": "test-depreciation",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "depreciation"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/depreciation-6d2f7c5a01a0daf5",
+        "bytes": 2456272,
+        "sha256": "a69cf88670648619405a4c0e98ec18bcecef3dee9b7554aece476d14447c6c5c"
+      }
+    ]
+  },
+  {
+    "label": "test-derived_endpoints",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "derived_endpoints"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/derived_endpoints-55ac4bd6264d4d81",
+        "bytes": 19570128,
+        "sha256": "00b3be3533e136511438315b5f06f27058ac845e8ec34ea5d8ea5165a74a4ac3"
+      }
+    ]
+  },
+  {
+    "label": "test-dimension_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "dimension_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/dimension_allocations-45b54d02bd478bd0",
+        "bytes": 3321408,
+        "sha256": "822dc2fafc7b457aabea3ae471be7bdb56f937770322a45e8d6e08e1349d4cfc"
+      }
+    ]
+  },
+  {
+    "label": "test-dimensions",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "dimensions"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/dimensions-8d91b315a06dd671",
+        "bytes": 18849024,
+        "sha256": "9d7a4d68b21a51eaab47f43b7905905fb7eb52325fde4598487297fbc8a172e6"
+      }
+    ]
+  },
+  {
+    "label": "test-dynamic_role_callbacks",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "dynamic_role_callbacks"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/dynamic_role_callbacks-1b49d67fb7bcfe2f",
+        "bytes": 3451888,
+        "sha256": "c3edaa517892db4bbc9dcdb0735c6c55def625dfc2af1ce0d35a6119a115bd07"
+      }
+    ]
+  },
+  {
+    "label": "test-dynamic_role_sources",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "dynamic_role_sources"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/dynamic_role_sources-af95024ff2910bf2",
+        "bytes": 22349688,
+        "sha256": "d7d20ed10e38e4fdbdd66aedd3a177aa19e518a9f5c552f36690aceb93ae040f"
+      }
+    ]
+  },
+  {
+    "label": "test-dynamic_total_roles",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "dynamic_total_roles"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/dynamic_total_roles-9c156d7aee8860b7",
+        "bytes": 18653024,
+        "sha256": "f999988f2103b21d46820a233eae5398939933fd85ac240cd8b9f299a0cb42fd"
+      }
+    ]
+  },
+  {
+    "label": "test-economics",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "economics"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/economics-02fb8faba39e7437",
+        "bytes": 26671912,
+        "sha256": "6bc652804bd225b9b278c3c4ab00c573543f775a734546b2707e1ebd33dec650"
+      }
+    ]
+  },
+  {
+    "label": "test-editing",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "editing"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/editing-4512a922ac65bdcb",
+        "bytes": 18694864,
+        "sha256": "61c39da69c8676d75147c0fa0a27d98d9f245fd7a8ea2ae48cf9e1522a8cbc34"
+      }
+    ]
+  },
+  {
+    "label": "test-editor_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "editor_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/editor_allocations-fe303c5e955cecb2",
+        "bytes": 1841040,
+        "sha256": "cff13901d4e2782912bc0e57b06b870996749cac466d988f10fa22ce913a5828"
+      }
+    ]
+  },
+  {
+    "label": "test-envelope_sources",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "envelope_sources"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/envelope_sources-f4f191728c66d4d5",
+        "bytes": 18841744,
+        "sha256": "8184424563a90b1da3816b6916460dd971178b928da38abfe2a0a1d1cbd68f45"
+      }
+    ]
+  },
+  {
+    "label": "test-event_selection",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "event_selection"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/event_selection-714d42fc7e7b146d",
+        "bytes": 18657160,
+        "sha256": "3a7fa0931437ad394701a74b30fbad3d5cd62e0e22abc91cabb1dc3c1704348e"
+      }
+    ]
+  },
+  {
+    "label": "test-exact_scalars",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "exact_scalars"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/exact_scalars-7552e48e4e9b621d",
+        "bytes": 18654368,
+        "sha256": "842a7e5dbefe5e2d384542ddbf843160b4770548ddf095cfecf274e8420c9df3"
+      }
+    ]
+  },
+  {
+    "label": "test-exchanges",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "exchanges"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/exchanges-f77d96908f195a87",
+        "bytes": 18672432,
+        "sha256": "341e2c1257a1ae0db2d89019bbae1cbfd54640aee699db80b3085e6259f358b5"
+      }
+    ]
+  },
+  {
+    "label": "test-expr_handles",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "expr_handles"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/expr_handles-ff62d688ffd787d6",
+        "bytes": 18769880,
+        "sha256": "aae0646a5584c7dd041284669139a97139add0269f73e1ff36f285fb41db55df"
+      }
+    ]
+  },
+  {
+    "label": "test-fields",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "fields"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/fields-af24bce88a15120a",
+        "bytes": 18625960,
+        "sha256": "55dfa7452d800bcb810fc20cde4e19d68772a0abb4a7648858967eceb8717f20"
+      }
+    ]
+  },
+  {
+    "label": "test-filed_limits",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "filed_limits"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/filed_limits-243e0224c76985ca",
+        "bytes": 21210416,
+        "sha256": "5bd05b2eb2a41b0b3901f070d9e54fddcbfea3e5a9ec8cbeca08619690b90c92"
+      }
+    ]
+  },
+  {
+    "label": "test-financial_places",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "financial_places"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/financial_places-35e0882c46c2439d",
+        "bytes": 21413488,
+        "sha256": "8b68a3cff106ab6fdb9487bb78f4ef26e1b95d801347bc8d264f97979f3354cd"
+      }
+    ]
+  },
+  {
+    "label": "test-forecast_goals",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "forecast_goals"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/forecast_goals-6cbb0b3f15fdb0e6",
+        "bytes": 25350512,
+        "sha256": "869b8d82c569cbd52d2532c5c5b16a4ce2cb30ed7131b220e1ec5f6cfb928cf3"
+      }
+    ]
+  },
+  {
+    "label": "test-forecast_policy",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "forecast_policy"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/forecast_policy-19b3ce456a27e053",
+        "bytes": 23228704,
+        "sha256": "a80f21f4c622ea0929c561ae001579fced639391a73a37de0affcc815153fc29"
+      }
+    ]
+  },
+  {
+    "label": "test-fungible_cash",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "fungible_cash"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/fungible_cash-76cae1db786fa12c",
+        "bytes": 18612504,
+        "sha256": "5cd35159e3c6ac344a4875a4bf7eef3050f0183b5a5d9469fd9fa7c2d4cc836a"
+      }
+    ]
+  },
+  {
+    "label": "test-future_checks",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "future_checks"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/future_checks-38bf7b6442671424",
+        "bytes": 21403704,
+        "sha256": "3583a7ff51536f6034523616cf9691f7842c9eb60e3a81dc919583ce45648936"
+      }
+    ]
+  },
+  {
+    "label": "test-indexed_parameters",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "indexed_parameters"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/indexed_parameters-2e09066197d51733",
+        "bytes": 19584672,
+        "sha256": "9c6a4bbb4071c063922d2a0220a7767f6b828c6422129f30477711d7c96436e7"
+      }
+    ]
+  },
+  {
+    "label": "test-inventory_before",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "inventory_before"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/inventory_before-d3ea05d156459121",
+        "bytes": 18630888,
+        "sha256": "a8d513b06a2fc9129449804309935c7e31d7461f66040358470c319b1883e0b4"
+      }
+    ]
+  },
+  {
+    "label": "test-invocation_observations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "invocation_observations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/invocation_observations-10c25f7e0458e841",
+        "bytes": 18622608,
+        "sha256": "abc6caeb7fe79578b0703b3a4c90d8800955d05100ff316ddeadf0b5bae01584"
+      }
+    ]
+  },
+  {
+    "label": "test-kind_totals",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "kind_totals"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/kind_totals-35893210fc6daf65",
+        "bytes": 18723760,
+        "sha256": "a1bbce0ce8fa1d140ede1de620b5779ecc77d3f12361d63128282d100499dcf2"
+      }
+    ]
+  },
+  {
+    "label": "test-lexical_context",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "lexical_context"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/lexical_context-b63a805039bb3410",
+        "bytes": 11270584,
+        "sha256": "159a1ff9089604f74dd960d9ca97458a728a87931ef057117a4b8d22b9192851"
+      }
+    ]
+  },
+  {
+    "label": "test-lexical_scope",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "lexical_scope"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/lexical_scope-e0f769c31cbb054f",
+        "bytes": 18701976,
+        "sha256": "7123a9b516444d4d6902a164bd6c8567905662644f86f23fd289ac5e15702735"
+      }
+    ]
+  },
+  {
+    "label": "test-linked_results",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "linked_results"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/linked_results-80fa542c46c3854f",
+        "bytes": 22001080,
+        "sha256": "cb8699dc294dbaa4bb8df8bcc13d2d904616efe40c399fa2c6de5ec82a3be583"
+      }
+    ]
+  },
+  {
+    "label": "test-loan_expectations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "loan_expectations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/loan_expectations-d955ea8e152c2f63",
+        "bytes": 21290800,
+        "sha256": "59e354138b77877038a1147ee5c69c8071ec36c7af11465f1bc0987778f5f0ed"
+      }
+    ]
+  },
+  {
+    "label": "test-loan_layout",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "loan_layout"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/loan_layout-3aa9f5260107ac4c",
+        "bytes": 11657704,
+        "sha256": "a80ae7f7bdaf325a25f2f54fb242aafd3ddfeed4ff11de530eb13307717fc850"
+      }
+    ]
+  },
+  {
+    "label": "test-loan_lifecycle",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "loan_lifecycle"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/loan_lifecycle-e09af9ac69a3be75",
+        "bytes": 18685368,
+        "sha256": "683e69539c1bd3b61a51aa7e4afae946239ced32cb12e900b6c4d68a7b5bbedb"
+      }
+    ]
+  },
+  {
+    "label": "test-loan_terms",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "loan_terms"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/loan_terms-e4cd6d233706b684",
+        "bytes": 18660968,
+        "sha256": "12fa1e0e5ac2bd95dbe6496311f61a7b6f69457d841589a81d4c5c450cfb8c2b"
+      }
+    ]
+  },
+  {
+    "label": "test-local_bindings",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "local_bindings"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/local_bindings-d59a96666faafe6c",
+        "bytes": 19597952,
+        "sha256": "c9c48847370ea6e54a42c787b7bc5a601df728bc8497e42c68a22aa611be0755"
+      }
+    ]
+  },
+  {
+    "label": "test-lots_query",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "lots_query"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/lots_query-4b468db776c4823b",
+        "bytes": 21938168,
+        "sha256": "97aaab00584ef59e446bf7e61bdf6613877ed03726a7e935915eb2246f323627"
+      }
+    ]
+  },
+  {
+    "label": "test-measure_flow",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "measure_flow"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/measure_flow-f2d3362134aa66a3",
+        "bytes": 21467568,
+        "sha256": "d5c5bfb54b4c16b76a1d51aa77ad07a6be6d181648a4e3e0317c71e27a58c46a"
+      }
+    ]
+  },
+  {
+    "label": "test-measure_flow_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "measure_flow_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/measure_flow_allocations-aa6b04f4fd8ebdce",
+        "bytes": 21164416,
+        "sha256": "7c30001ab2562b7a92d5fe2b6e44d7ceb045d8a0be8a01cefecd8491caa566a8"
+      }
+    ]
+  },
+  {
+    "label": "test-member_facts",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "member_facts"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/member_facts-12aca6670fd1b39c",
+        "bytes": 18632416,
+        "sha256": "9bfb687d5bbd0b84e2eba4449e85e2a2fc8720702b8b7662bdb8da6fa22f23e1"
+      }
+    ]
+  },
+  {
+    "label": "test-member_membership_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "member_membership_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/member_membership_allocations-a1176a37c747cfc2",
+        "bytes": 18627640,
+        "sha256": "12dc1fc7f9a33bf95329e3f9dfa97174f4356638e9f047d3669eb7562e843d45"
+      }
+    ]
+  },
+  {
+    "label": "test-member_projection",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "member_projection"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/member_projection-5154b90c313abb37",
+        "bytes": 18841600,
+        "sha256": "b31b90815fe484ce35177ab65b9d554f3444d51c8f9f3297c6c55735bc76aca3"
+      }
+    ]
+  },
+  {
+    "label": "test-name_lookup_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "name_lookup_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/name_lookup_allocations-511e6ec857f43452",
+        "bytes": 3333240,
+        "sha256": "4608cc1b3fca6b7efe9dd381987e0531a278babc33eaa9b84f1c961b14ae5886"
+      }
+    ]
+  },
+  {
+    "label": "test-name_roles",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "name_roles"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/name_roles-2fb2c9199799af53",
+        "bytes": 18647584,
+        "sha256": "65e58367a41ad76f723a3595267a4918c12ffd670edbca8882c91f5fc5eb5690"
+      }
+    ]
+  },
+  {
+    "label": "test-nested_else",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "nested_else"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/nested_else-682ef8a9b1246cfc",
+        "bytes": 18666432,
+        "sha256": "431b1a6ef09b7411425afa0a8ca8b1eb36cebc9d58ae6d37a2e3d4cebfe44c71"
+      }
+    ]
+  },
+  {
+    "label": "test-occasion_places",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "occasion_places"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/occasion_places-3cdc291f1c3ab7d4",
+        "bytes": 18706424,
+        "sha256": "b8ab0e3e00967cae78e531c6b230b3cb90990ee231c5e2ee69d27730a63e3874"
+      }
+    ]
+  },
+  {
+    "label": "test-open_claims",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "open_claims"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/open_claims-bc98bbcca593541f",
+        "bytes": 18639024,
+        "sha256": "1d544df660810bf0ccf91c626de6190b95efb6be260c212d25f825a4eb0ede1b"
+      }
+    ]
+  },
+  {
+    "label": "test-outside_flows",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "outside_flows"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/outside_flows-eb09d7300b1788f1",
+        "bytes": 24416576,
+        "sha256": "bb0a360f50735608f21aedf2b7a59c8cc1f056adc051aefadb97a270eef027f8"
+      }
+    ]
+  },
+  {
+    "label": "test-overdue",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "overdue"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/overdue-4a7cd270cabf4c29",
+        "bytes": 25091816,
+        "sha256": "fa17bfafeaa884d6d35648b6a8f58e08a3e05d1499457d1ffd1259446c186fed"
+      }
+    ]
+  },
+  {
+    "label": "test-ownership",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "ownership"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/ownership-5b8c5fff0696ab93",
+        "bytes": 21515504,
+        "sha256": "81d504e489ef2f1d783b617df42354ad070b9a16c37c00e284b2fe2650a9c8e2"
+      }
+    ]
+  },
+  {
+    "label": "test-parameter_bindings",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "parameter_bindings"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/parameter_bindings-98f13f7528649466",
+        "bytes": 22535088,
+        "sha256": "29efdee1dcccdcb92b568f917fc56e518e553821e084863444a80a2dc6255790"
+      }
+    ]
+  },
+  {
+    "label": "test-parameter_lookup",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "parameter_lookup"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/parameter_lookup-8e25aa1a7a4acef4",
+        "bytes": 18666152,
+        "sha256": "cab2136adf8280b91ee1870cbd17e78e81874c3d92d550f699aebfd14dc6c918"
+      }
+    ]
+  },
+  {
+    "label": "test-partial_motion",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "partial_motion"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/partial_motion-960e5fe6a9f203f8",
+        "bytes": 18991640,
+        "sha256": "159061d35c6ac99ca7489841907feb5859d711c2438fb67d04cbadad5922dae4"
+      }
+    ]
+  },
+  {
+    "label": "test-partial_support",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "partial_support"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/partial_support-30703d18e5381f20",
+        "bytes": 18635240,
+        "sha256": "1fed429e73870cd72680f833d3780873b372aceabcb424e733f5425e9c0104e2"
+      }
+    ]
+  },
+  {
+    "label": "test-patterns",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "patterns"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/patterns-d472532b5328040c",
+        "bytes": 12626880,
+        "sha256": "31c32662467029af04f6325ae18fbc1875ce44e73affe9c9ff9b702cf34d670f"
+      }
+    ]
+  },
+  {
+    "label": "test-payee",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "payee"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/payee-2f1ed17a5643ee37",
+        "bytes": 12535200,
+        "sha256": "ee0f1bfa9d73ac3311b8647b37ac32865a0d0b9a25d319446eeed82bfec60ad5"
+      }
+    ]
+  },
+  {
+    "label": "test-payment_eligibility",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "payment_eligibility"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/payment_eligibility-4621ca27c31fb883",
+        "bytes": 18665120,
+        "sha256": "63afc55f9db5704fb2f8f122115e0666e16fcca72857283d3399b3f2091f5b5c"
+      }
+    ]
+  },
+  {
+    "label": "test-payment_returns",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "payment_returns"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/payment_returns-2a0a291f2196090f",
+        "bytes": 18653168,
+        "sha256": "2f9f910f5038b85d23f8713030612c26f0c773d5ec5810f3a6ab70768541bc2b"
+      }
+    ]
+  },
+  {
+    "label": "test-pending",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "pending"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/pending-70972d6c009c5cab",
+        "bytes": 18634360,
+        "sha256": "de0856505aa4ea20fdf50aa5c28892fa4ec396605b4843a94b1ddaca96c2b3f9"
+      }
+    ]
+  },
+  {
+    "label": "test-physical_totals",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "physical_totals"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/physical_totals-ae257ef4523559f0",
+        "bytes": 18634568,
+        "sha256": "3620a5b6afe0f4db9da2d0b774faf0c8442c76cf4ff02a8f1b00de3d1200f4df"
+      }
+    ]
+  },
+  {
+    "label": "test-planned_sources",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "planned_sources"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/planned_sources-98f7ea17a3d5e0cc",
+        "bytes": 23453296,
+        "sha256": "2d6a6bf35abddcfb040aef5bb2dc5a883dd32d6270c8d5115163fefd96beaddc"
+      }
+    ]
+  },
+  {
+    "label": "test-promise_templates",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "promise_templates"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/promise_templates-ac9afd2521df8783",
+        "bytes": 19572496,
+        "sha256": "f7b5da615228969729641db69bade016618e4bfe4bfb19b689b086b08299fcb0"
+      }
+    ]
+  },
+  {
+    "label": "test-property_atoms",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "property_atoms"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/property_atoms-36804bccfa0da2e5",
+        "bytes": 18658080,
+        "sha256": "4bfefaa3853ff154fe7f59ea81b23aee041ac226b1b4d485584a7e119cfa2e8e"
+      }
+    ]
+  },
+  {
+    "label": "test-property_bindings",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "property_bindings"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/property_bindings-375e95ccd0f087e6",
+        "bytes": 19560872,
+        "sha256": "bf632f67d8f722cc5ac11ffa3f822164e2f792ccceb422007668bcde8be9b933"
+      }
+    ]
+  },
+  {
+    "label": "test-property_storage",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "property_storage"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/property_storage-2558284d3d46b87a",
+        "bytes": 18745112,
+        "sha256": "cd79e23ef571200b882aa4d72eccb72c4095c3bd6b369ba085daa13c2db0509a"
+      }
+    ]
+  },
+  {
+    "label": "test-realization",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "realization"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/realization-de764d158d065800",
+        "bytes": 21222584,
+        "sha256": "d1ab40238d8080bdb2430d550a1a76f94222dd3117b8838a9dd9f94b73247e75"
+      }
+    ]
+  },
+  {
+    "label": "test-reconciliation",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "reconciliation"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/reconciliation-fdb354298fc9dfbb",
+        "bytes": 18676328,
+        "sha256": "96d69f51114e8e064e53a5589ac756b36ce2b0b8ea3c2398160d460d76df24c3"
+      }
+    ]
+  },
+  {
+    "label": "test-register_history",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "register_history"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/register_history-908f153594d1a6f7",
+        "bytes": 21364192,
+        "sha256": "68788076fdd9e78d636347926940e66d41efa3673d18d00deb1d01c7da0a0f95"
+      }
+    ]
+  },
+  {
+    "label": "test-rename",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "rename"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/rename-6d45a43de319a52c",
+        "bytes": 21640376,
+        "sha256": "952950e63defdca9e9fbbd1f36bd86f15395cd99a4a9ea1d0650d5c795d096fd"
+      }
+    ]
+  },
+  {
+    "label": "test-reports",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "reports"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/reports-07c205f722980678",
+        "bytes": 22188544,
+        "sha256": "88950f65b42e707ea37291b812a90e5b0ce4d90862675668fc22c485cb6a08b4"
+      }
+    ]
+  },
+  {
+    "label": "test-resolved_program",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "resolved_program"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/resolved_program-260ea991b222fec8",
+        "bytes": 18338952,
+        "sha256": "5038d0a76a0c55e096a040f1bb905f975617a1fb6a07cf2e10cc3dd98aff541d"
+      }
+    ]
+  },
+  {
+    "label": "test-restricted",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "restricted"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/restricted-ef50d9699a51ae86",
+        "bytes": 18658592,
+        "sha256": "03ff1a6d8d7ac49b7728ac030e133cdb432a3a65a8cee8922e3c7ca20d7f75de"
+      }
+    ]
+  },
+  {
+    "label": "test-scalar_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "scalar_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/scalar_allocations-bda17bdd6b55e14f",
+        "bytes": 3323224,
+        "sha256": "30b619060210b6cfe3d96d6d72d6735b000804c2d7c68817b3940b3f8ed3e908"
+      }
+    ]
+  },
+  {
+    "label": "test-scoped_claim_stock",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "scoped_claim_stock"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/scoped_claim_stock-3bf1294a56b46f52",
+        "bytes": 21175152,
+        "sha256": "5207ecc4fcdaa3330b95f05cf608563cd8ea64d69b43b3de49db9ea9c897f4c7"
+      }
+    ]
+  },
+  {
+    "label": "test-self_transfers",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "self_transfers"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/self_transfers-d8b00664ac963bb7",
+        "bytes": 21344384,
+        "sha256": "152abf48d8a2e924b44b180c094ec0f7ef09c01ce3714d6a6b8deb2bce67bd8e"
+      }
+    ]
+  },
+  {
+    "label": "test-semantic_contracts",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "semantic_contracts"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/semantic_contracts-c77e976bab09238c",
+        "bytes": 18843672,
+        "sha256": "4183837a214aa2cf41c7d3a88202680b7fc5b0103613f73b7c1c6964bcecc74b"
+      }
+    ]
+  },
+  {
+    "label": "test-semantics",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "semantics"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/semantics-82a1e76f5ed58271",
+        "bytes": 27055384,
+        "sha256": "3142d542f7b921a2f96b6fb10099467deac7278630d49d0b2e9d3133cd7908cd"
+      }
+    ]
+  },
+  {
+    "label": "test-slot_grammar",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "slot_grammar"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/slot_grammar-7de94043525c65f3",
+        "bytes": 11372400,
+        "sha256": "ccf3227ef3d8c13e97c69efc223df16b965e7e78f8434228da2f0a42a15d46d3"
+      }
+    ]
+  },
+  {
+    "label": "test-source_bindings",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "source_bindings"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/source_bindings-9043b7b9eb5f189f",
+        "bytes": 18712912,
+        "sha256": "b6b88e4fe40842e44464342ef833302e4a0fd06a09275f898355229e0c296e7e"
+      }
+    ]
+  },
+  {
+    "label": "test-source_cache",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "source_cache"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/source_cache-faf3aff69a033128",
+        "bytes": 11693696,
+        "sha256": "91748ce1963a4d3fe1f646624fdb72f9af8c950d57d2307d41654d5646ed8b87"
+      }
+    ]
+  },
+  {
+    "label": "test-source_context",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "source_context"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/source_context-bcd6f25792b13d8c",
+        "bytes": 19575568,
+        "sha256": "668d7620193da4819ef2ef11b8f727ae6682cf3dfeec67dde88b625a8221aceb"
+      }
+    ]
+  },
+  {
+    "label": "test-source_periods",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "source_periods"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/source_periods-de8e35a08c3c7d2b",
+        "bytes": 21223608,
+        "sha256": "2816301ac3ed8ea7fc96e7a195266994f4ccedd3427e53d9ce55e428f4c21fa2"
+      }
+    ]
+  },
+  {
+    "label": "test-source_sites",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "source_sites"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/source_sites-48aa8bda67021e77",
+        "bytes": 19016544,
+        "sha256": "c81132182ef49acdf93dac9056897ec1590052c07916d9a9ef91f892e89a811e"
+      }
+    ]
+  },
+  {
+    "label": "test-split_ratio_inputs",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "split_ratio_inputs"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/split_ratio_inputs-eacc578ff6be8d54",
+        "bytes": 18649456,
+        "sha256": "486bc6d54c92e5f19ce6934416401c4acceae592e25bd98e0e259d411d2f0ec9"
+      }
+    ]
+  },
+  {
+    "label": "test-static_classification",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "static_classification"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/static_classification-2c1691e59842f97f",
+        "bytes": 18695496,
+        "sha256": "127d8aa9fdc7456cccca3f93564d3b725e3235a674ce7927cdeb8437ef3a5a54"
+      }
+    ]
+  },
+  {
+    "label": "test-static_classification_allocations",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "static_classification_allocations"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/static_classification_allocations-73f4394030e72715",
+        "bytes": 18671664,
+        "sha256": "846b6a0de9e8c8a7e4925cc66e543d88d97ce00fc09ff3a5cdf4ac2661e3dde1"
+      }
+    ]
+  },
+  {
+    "label": "test-stock_split_quantization",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "stock_split_quantization"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/stock_split_quantization-ab84e0741cd84511",
+        "bytes": 19067800,
+        "sha256": "fcb8bc5b9066fdbf65a7432b8d164b0db0813aae7fb5791fadfcb71b331ec806"
+      }
+    ]
+  },
+  {
+    "label": "test-tagged_selectors",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "tagged_selectors"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/tagged_selectors-68443011b64ebc02",
+        "bytes": 22355376,
+        "sha256": "bf36b0602c17f1c627a4f9351bbed5d0b3ddf86ccd48cca49fcac737f6fcf813"
+      }
+    ]
+  },
+  {
+    "label": "test-tails",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "tails"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/tails-ce38575de74eb7e6",
+        "bytes": 22095760,
+        "sha256": "dc31b596d7fc40e936102d8bdb23177de29d9f64d6083b2daa3208701915fa7e"
+      }
+    ]
+  },
+  {
+    "label": "test-taxonomy_order",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "taxonomy_order"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/taxonomy_order-7f11fd0c3a44ead5",
+        "bytes": 23219864,
+        "sha256": "df999608e87c260985edf0edaaafe68a47cd5b2a94e6b40bf89f7349d4b0eca9"
+      }
+    ]
+  },
+  {
+    "label": "test-temporal_api",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "temporal_api"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/temporal_api-aabd564429448275",
+        "bytes": 3462048,
+        "sha256": "9a7212273a8a44bfec1a31a2c44a3d9113728004f12314b257a76a4cfcc9b7ce"
+      }
+    ]
+  },
+  {
+    "label": "test-temporal_budget",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "temporal_budget"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/temporal_budget-cf9f119f17f14d56",
+        "bytes": 22175448,
+        "sha256": "d7b93f049cf18c1e3e05f76667d85fcc1e4afd3660e5a47321633267d4c8c2a9"
+      }
+    ]
+  },
+  {
+    "label": "test-temporal_watches",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "temporal_watches"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/temporal_watches-f885b577faccea85",
+        "bytes": 18677552,
+        "sha256": "535631a963e573b35b578a097141ee448211f67685f51126546baa4a578b3f29"
+      }
+    ]
+  },
+  {
+    "label": "test-unit_selection",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "unit_selection"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/unit_selection-d857f4f38fbf1a65",
+        "bytes": 18655592,
+        "sha256": "5ea2be3b421ce9e94e659928cc7192c0f002e5adbd25eb8de2c0320d921ca95d"
+      }
+    ]
+  },
+  {
+    "label": "test-unknown_components",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "unknown_components"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/unknown_components-2967d4af810b7546",
+        "bytes": 18755856,
+        "sha256": "ccc56e9b7f3df641b7f3c6e5e7647daa6fb45539700cb498ae1fd505eeec08bc"
+      }
+    ]
+  },
+  {
+    "label": "test-watch_subscriptions",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--test",
+      "watch_subscriptions"
+    ],
+    "status": 0,
+    "retired_executables": [
+      {
+        "path": "/tmp/axiom-final-target/debug/deps/watch_subscriptions-6884619fd0db702e",
+        "bytes": 18757472,
+        "sha256": "d33c7586f18e593fb43bb7d7e96e1eb1ff57977136441ce8a15e37de4bd76be0"
+      }
+    ]
+  },
+  {
+    "label": "example-derived_return_probe",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--example",
+      "derived_return_probe"
+    ],
+    "status": 0,
+    "retired_executables": []
+  },
+  {
+    "label": "example-profile",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--example",
+      "profile"
+    ],
+    "status": 0,
+    "retired_executables": []
+  },
+  {
+    "label": "example-semantic_profile",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--example",
+      "semantic_profile"
+    ],
+    "status": 0,
+    "retired_executables": []
+  },
+  {
+    "label": "documentation",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "axiom-kernel",
+      "--no-default-features",
+      "--doc"
+    ],
+    "status": 0,
+    "retired_executables": []
+  }
+]

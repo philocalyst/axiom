@@ -1,0 +1,56 @@
+   Compiling unicode-ident v1.0.27
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling syn v3.0.9
+   Compiling autocfg v1.5.1
+   Compiling num-traits v0.2.19
+   Compiling serde v1.0.229
+   Compiling wasm-bindgen-shared v0.2.129
+   Compiling memchr v2.8.3
+   Compiling find-msvc-tools v0.1.15
+   Compiling zmij v1.0.23
+   Compiling shlex v2.0.1
+   Compiling cc v1.10.0
+   Compiling serde_derive v1.0.229
+   Compiling thiserror v2.0.21
+   Compiling rustversion v1.0.23
+   Compiling itoa v1.0.18
+   Compiling serde_json v1.0.154
+   Compiling blake3 v1.8.7
+   Compiling thiserror-impl v2.0.21
+   Compiling num-integer v0.1.47
+   Compiling arrayvec v0.7.8
+   Compiling bytemuck v1.25.2
+   Compiling rust_decimal v1.43.0
+   Compiling foldhash v0.1.5
+   Compiling cfg-if v1.0.5
+   Compiling hashbrown v0.15.5
+   Compiling safe_arch v0.7.4
+   Compiling num-bigint v0.4.8
+   Compiling jiff-core v0.1.1
+   Compiling winnow v0.7.15
+   Compiling anyhow v1.0.104
+   Compiling constant_time_eq v0.4.2
+   Compiling bumpalo v3.20.3
+   Compiling wasm-bindgen-macro-support v0.2.129
+   Compiling axiom-syntax v0.6.0 (/workspace/axiom/crates/syntax)
+   Compiling jiff v0.2.37
+   Compiling wasm-bindgen v0.2.129
+   Compiling num-rational v0.4.2
+   Compiling string-interner v0.19.0
+   Compiling wide v0.7.33
+   Compiling smallvec v1.16.4
+   Compiling csv-core v0.1.13
+   Compiling ryu v1.0.23
+   Compiling hashbrown v0.17.1
+   Compiling bnum v0.13.0
+   Compiling csv v1.4.0
+   Compiling wasm-bindgen-macro v0.2.129
+   Compiling aho-corasick v1.1.5
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+   Compiling xmlparser v0.13.6
+   Compiling once_cell v1.21.4
+   Compiling axiom-input v0.6.0 (/workspace/axiom/crates/input)
+   Compiling axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Finished `release` profile [optimized] target(s) in 1m 53s

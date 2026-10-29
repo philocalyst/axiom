@@ -1,0 +1,108 @@
+{
+  "source_commit": "d35fe3178c040f01a28c0377106e328c067b5005",
+  "native": {
+    "commands": 148,
+    "tests": 1353,
+    "doctests": 9,
+    "all_passed": true
+  },
+  "serial": {
+    "commands": 135,
+    "tests": 1202,
+    "doctests": 9,
+    "all_passed": true
+  },
+  "focused_final_stream_test": 1,
+  "strict_workspace_all_target_all_feature_clippy": "passed",
+  "formatting": "passed",
+  "evidence_tests": 4,
+  "node_tests": 42,
+  "complete_query_tables": 994,
+  "query_order_workflows": 48,
+  "forecasts": {
+    "varying_paths": 17,
+    "identical_paths": 4096,
+    "loan_programs": 4,
+    "full_width_seeds": 2
+  },
+  "thread_replay": {
+    "workers": [
+      2,
+      4
+    ],
+    "operations": 1424,
+    "returned_values": 1210
+  },
+  "production_bases": [
+    "/",
+    "/ledger/"
+  ],
+  "worker_counts": {
+    "isolated": 5,
+    "fallback": 1,
+    "after_idle": 0
+  },
+  "browser": [
+    "development serial",
+    "production threaded",
+    "production dates/lots",
+    "Lens",
+    "development and production authenticated local Git",
+    "comma and Unicode goal caption",
+    "detach and reopen saved Git checkout"
+  ],
+  "wasm_exports": {
+    "serial": 37,
+    "threaded": 48
+  },
+  "export_names_unchanged": true,
+  "preservation": {
+    "current_native_vs_previous_8a0_wasm_tables": 994,
+    "reference_clean_source_checks": 119,
+    "complete_stdout_and_input_hashes_equal": true,
+    "original_rust_assertions_replayed": false
+  },
+  "isolated_winnow": {
+    "units": 215,
+    "integration_tests": 980,
+    "parser_records": 328662,
+    "parser_inputs": 1977,
+    "exact": true,
+    "shipping_lines_added": 113
+  },
+  "isolated_arguments": {
+    "units": 219,
+    "focused_tests": 159,
+    "native_node_bytes": 40,
+    "simd_wasm_node_bytes": 32,
+    "node_layout_unchanged": true,
+    "shipping_lines_added": 271,
+    "two_root_descriptor_allocation": false,
+    "whole_compile_zero_allocation_claim": false
+  },
+  "source_size": {
+    "reference": {
+      "physical": 71765,
+      "nonblank": 65756
+    },
+    "rewrite": {
+      "physical": 57361,
+      "nonblank": 56699
+    },
+    "ratios": {
+      "physical": 0.7992893471748067,
+      "nonblank": 0.8622635196788125
+    }
+  },
+  "artifact_files": 23,
+  "artifact_bytes": 56762740,
+  "known_unfinished": [
+    "full reference parity",
+    "half shipping lines",
+    "generic weight metadata and validation",
+    "remaining address/reference boundary consumers",
+    "complete contextual checking",
+    "complete Spend/Keep and sampled investment interactions"
+  ],
+  "environment_restart": "Old /tmp artifact caches were unavailable; source dependencies and current releases rebuilt. Prior committed evidence retains its historical boundary."
+}

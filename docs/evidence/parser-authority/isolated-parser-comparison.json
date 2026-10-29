@@ -1,0 +1,60 @@
+{
+  "baselineSource": "df2b3d4c722e367ad04428750aaaf327b28089b4",
+  "candidatePatchSha256": "f2c682ab6a21eaed440373101afcf478e6eb5ba913203fa3c6401e014aef3a0d",
+  "records": 328662,
+  "inputs": 1977,
+  "transcriptSha256": "942d08f34cb81581b35a4efad5c822bbd1597760686253be15f75aac0e609e91",
+  "exact": true,
+  "generatorSha256": "6d93d7b115fb155b7b398b310793dae52d09cff2e55818362a10684b3a753ae7",
+  "runnerSha256": "f6a4fe9bbf308f7b3041297f7c354d1c9c1324d2ccc84034731538925a401fa6",
+  "coverage": "15x15 operator pairs x 4 unary prefixes, 45 focused cases, depth1/2/64/126/127/128/129/130 in grouping/unary/call forms, 1000 deterministic invalid token sequences; complete/prefix/journal modes; raw and source-window; cancellation budgets0..47 plus unlimited for first1100 cases",
+  "compared": "Exact result/errors, flat nodes/root/ranges, successful token and byte counts, source spans and cancellation poll counts",
+  "allocationControls": [
+    {
+      "target": "calendar_allocations",
+      "passed": 1
+    },
+    {
+      "target": "date_view_alloc",
+      "passed": 1
+    },
+    {
+      "target": "dimension_allocations",
+      "passed": 1
+    },
+    {
+      "target": "editor_allocations",
+      "passed": 1
+    },
+    {
+      "target": "lexical_scope",
+      "passed": 1
+    },
+    {
+      "target": "measure_flow_allocations",
+      "passed": 1
+    },
+    {
+      "target": "member_membership_allocations",
+      "passed": 1
+    },
+    {
+      "target": "name_lookup_allocations",
+      "passed": 1
+    },
+    {
+      "target": "scalar_allocations",
+      "passed": 1
+    },
+    {
+      "target": "source_cache",
+      "passed": 1
+    },
+    {
+      "target": "static_classification_allocations",
+      "passed": 1
+    }
+  ],
+  "newAllocationDifferenceMeasured": false,
+  "optimizedTimingMeasured": false
+}

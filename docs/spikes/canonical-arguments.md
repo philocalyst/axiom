@@ -1,0 +1,15 @@
+# One parser and canonical property arguments
+
+Winnow now drives expression precedence over the existing borrowed token stream. The adapter retains one cursor and the same flat node arena. Operator recognition only peeks; Winnow checks precedence before domain lowering consumes the operator and its right operand. This preserves the original error priority for multiword operators and residence expressions. No parser field or public API was added.
+
+Book records can retain several argument roots in that arena. Standalone expressions and ordinary `ExpressionView::program()` keep their original errors for lists. An initial complete expression keeps its original root; later formation failures discard partial nodes and retain a cold diagnostic. Cancellation rolls back the append. Exact-text interning still shares an ExprId across consumers and files.
+
+Schema validation consumes borrowed argument extents instead of splitting raw text at every comma. Quoted text and nested calls stay together. Whitespace suffixes preserve native ownership percentages; this does not introduce generic weighted financial relations. Rooted views prevent sibling names from escaping into an individual argument. Source references relocate relative spans through each actual use, including shared text in CRLF files.
+
+Slot declarations consume their name, range, one cardinality, optional complete weight syntax and end of input before publishing range bindings. Missing ranges, conflicting cardinalities and malformed tails receive diagnostics without losing valid siblings. A cardinality modifier no longer becomes an enum alternative. Generic weight metadata, validation, inherited narrowing and dated weighted filling remain unfinished.
+
+The independent Winnow comparison uses two actual source implementations throughout recursion: 328,662 records from 1,977 inputs agree exactly, including nodes, errors, spans, consumed prefixes and cancellation polling. Its private checks passed 215 units and 980 integration tests. The composed argument spike passed 219 units and 159 focused integration controls. Final workspace and browser validation is recorded in [the verification checkpoint](../VALIDATION.md).
+
+Actual Node layout remains 40 bytes on native64 and 32 on SIMD-WASM32, both alignment eight. Ordinary single roots need no wrapper. Two argument descriptors fit inline; larger lists spill. A cached-document allocation probe measured one arena allocation for one or two roots, two for three or eight roots, and three reallocations for eight. Clone/drop and failure/cancellation checks returned requested live bytes to zero. These exclude input/document creation and do not establish zero-allocation compilation or reduced whole-book memory.
+
+Winnow adds 113 shipping lines and argument/schema work adds 271. These changes strengthen parsing and validation; they do not reduce source size or establish complete reference compatibility. A quoted enum string containing a comma now produces one invalid-value diagnostic. Ordinary expression errors remain unchanged; malformed list diagnostics may differ.

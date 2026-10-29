@@ -1,0 +1,32 @@
+{
+  "baselineExpr": {
+    "path": "/tmp/axiom-winnow-baseline-source/crates/kernel/src/expr.rs",
+    "sha256": "1f2f70846bef53fd602fa524000fb3461a4ccdafe929b78b65dbaab51803d168",
+    "bytes": 87322
+  },
+  "candidateExpr": {
+    "path": "/tmp/axiom-winnow-authority-source/crates/kernel/src/expr.rs",
+    "sha256": "78478d199175781260a4f0bd0f2fcade276fc05aae5b8f07825e6e6022084a9e",
+    "bytes": 93555
+  },
+  "patch": {
+    "path": "/workspace/axiom-winnow-authority-spike/candidate.patch",
+    "sha256": "f2c682ab6a21eaed440373101afcf478e6eb5ba913203fa3c6401e014aef3a0d",
+    "bytes": 12552
+  },
+  "compiler": {
+    "path": "/workspace/toolchains/rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "sha256": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853",
+    "bytes": 648536
+  },
+  "dependencyExpression": {
+    "path": "/workspace/toolchains/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winnow-0.7.15/src/combinator/expression.rs",
+    "sha256": "924938c38e92cfbc80f7d85e3dd5d1479a69f5223b58b0839335b49d585c81bb",
+    "bytes": 19045
+  },
+  "cargoLock": {
+    "path": "/workspace/axiom/Cargo.lock",
+    "sha256": "2b3e21305a39e45ae6129a561a718820fa0393e0be5b3934ef5a5b45e2dbd60a",
+    "bytes": 48284
+  }
+}

@@ -1,6 +1,8 @@
 # Research evidence
 
-The current [temporal-frontier checkpoint](evidence/temporal-frontier/checks.json) retains bounded text logs, source/artifact pins, actual CLI pairs, continuation probes and shipping assembly excerpts. Its [checksum manifest](evidence/temporal-frontier/manifest.json) covers 49 files totaling 359,778 bytes. Earlier [routing](evidence/borrowed-routing/checks.json) and [Goal/member evidence](evidence/goal-members/checks.json) keep their original source boundaries.
+The current [parser/browser checkpoint](evidence/parser-authority/checks.json) retains fresh native/serial/threaded build and runtime checks, independent preservation comparisons, source/artifact pins and parser layout/allocation results. Its [manifest](evidence/parser-authority/manifest.json) covers 42 text files totaling 378,237 bytes.
+
+The earlier [temporal-frontier checkpoint](evidence/temporal-frontier/checks.json) retains bounded text logs, source/artifact pins, actual CLI pairs, continuation probes and shipping assembly excerpts. Its [checksum manifest](evidence/temporal-frontier/manifest.json) covers 49 files totaling 359,778 bytes. Earlier [routing](evidence/borrowed-routing/checks.json) and [Goal/member evidence](evidence/goal-members/checks.json) keep their original source boundaries.
 
 Historical proof archives are retained in Git history, outside the current checkout. The [manifest](evidence.json) records every original repository path, immutable blob ID, containing commit, exact byte count and SHA-256. This boundary removes 1,280,035,822 bytes (145 archives) from the checkout; a full clone still retains the historical Git objects. Removing evidence payloads is not a shipping-code reduction; the recovery script counts as shipping glue. Historical results retain their original scope.
 

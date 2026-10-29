@@ -1,0 +1,15 @@
+
+> axiom-folio@0.6.0 build
+> vite build
+
+vite v7.3.7 building client environment for production...
+transforming...
+✓ 137 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                             8.52 kB │ gzip:     2.50 kB
+dist/assets/worker-Dpz2p_no.js              9.92 kB
+dist/assets/axiom_web_bg-C-FqBXiO.wasm  6,018.82 kB │ gzip: 1,920.59 kB
+dist/assets/index-D-qSvRs7.css              6.62 kB │ gzip:     2.13 kB
+dist/assets/index-W_0sSC7g.js             336.97 kB │ gzip:   107.16 kB
+✓ built in 1.81s

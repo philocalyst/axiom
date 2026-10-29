@@ -1,0 +1,46 @@
+{
+  "crates/kernel/tests/slot_grammar.rs": {
+    "candidate": "093dddb3b029070271c7cad67dfbcdb815438f6d6c22e2609d25e8ea0ee2fcdd",
+    "base": null
+  },
+  "crates/kernel/tests/property_atoms.rs": {
+    "candidate": "3f5dcd736abfae889e1792085fa6bdc0fa7aa9668f209b743bffe4a5bee879d3",
+    "base": "659e88843e9d9be0c9611478f1940ef523c54a46d0a6609a9cfabe3b32f4d692"
+  },
+  "crates/kernel/src/expr.rs": {
+    "candidate": "24f47435be43105691e14a212f4dfc2eb8e154756d4ab52c8845e10157e67f6b",
+    "base": "78478d199175781260a4f0bd0f2fcade276fc05aae5b8f07825e6e6022084a9e"
+  },
+  "crates/kernel/src/compile.rs": {
+    "candidate": "b32420e79c9daeec97086d49bf1a855a880c8c5973985593437818783af5c6c1",
+    "base": "308f1aefbd3acc65071781c5f1c1d5bf2e81e617dc2ec03c7eedc411558efce7"
+  },
+  "crates/kernel/src/model.rs": {
+    "candidate": "57f9712c818f82b4cc6182a07e35791f877fe317306c40f51a2885761bb6a812",
+    "base": "fd0005159157ad658f7b5d1da9fb39d10a5d3f0a157f1749909b4601cd33386f"
+  },
+  "crates/kernel/src/references.rs": {
+    "candidate": "a919131b3f5b704641d8e3229edcbbde6da5bda84eb546a0814673b30eb8ef61",
+    "base": "cb99f5dc2e3d24e6b327db411e426112c599dc3e2abea55273e68a050e8442bb"
+  },
+  "crates/kernel/src/schema.rs": {
+    "candidate": "4831d0678ce800e18134452fdf9bcb1882dea4125d6f4e88cb28b90a08446a76",
+    "base": "741aab2917d34ef82ea8f6e47e5c7034d7d00cfe4c2e28e014a751c829e3c548"
+  },
+  "crates/kernel/src/compile/expression_ids_tests.rs": {
+    "candidate": "7165bdce6bc46b0717103c6046c11e925f11cefceafa1d1b7f1a680c93dfa53b",
+    "base": "041edd30a77cbeee81e8bf45e5d4d830b9ca344978dd8970e1987241e3718181"
+  },
+  "crates/kernel/src/expr/argument_tests.rs": {
+    "candidate": "c9b5681b9bb29e8962cec887d4546a0a7d26d53481017e9806cb8c4fcdaaa8e4",
+    "base": null
+  },
+  "crates/kernel/src/expr/semantics.rs": {
+    "candidate": "06afffbc4ee873a251f9413669bf293ad9b76ebfa71c773e84db1da39c3f475a",
+    "base": "853f28bb18e76ab28f2124bc985f6195d62708e6394fa5141d8454fae5bdbb75"
+  },
+  "crates/kernel/src/expr/arena.rs": {
+    "candidate": "0a01ff6440ea3bcca5aefacdd9f913989527644eb8e8bef2383e73e3f271465f",
+    "base": "ea8a38a3a5f19cc9c7bc46280372438713a5bb3b5b76c91b9c6bea7f4623a69e"
+  }
+}

@@ -1,0 +1,6 @@
+    Checking axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+    Checking axiom-input v0.6.0 (/workspace/axiom/crates/input)
+    Checking axiom v0.6.0 (/workspace/axiom/crates/host)
+    Checking axiom-web v0.6.0 (/workspace/axiom/crates/web)
+    Checking axiom-syntax v0.6.0 (/workspace/axiom/crates/syntax)
+    Finished `dev` profile [unoptimized] target(s) in 14.11s

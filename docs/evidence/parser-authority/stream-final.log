@@ -1,0 +1,9 @@
+   Compiling axiom-kernel v0.6.0 (/workspace/axiom/crates/kernel)
+    Finished `test` profile [unoptimized] target(s) in 15.36s
+     Running unittests src/lib.rs (/tmp/axiom-final-target/debug/deps/axiom_kernel-80e42ba19c61a746)
+
+running 1 test
+test expr::stream_tests::token_stream_offsets_slices_and_eof_share_one_bounded_cursor ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 0.00s
+

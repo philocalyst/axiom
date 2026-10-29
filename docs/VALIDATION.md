@@ -1,5 +1,32 @@
 # Verification checkpoint
 
+Current shipping source is `d35fe31` (kernel `091f8f2`, Winnow `ea2d44d`). The final parser/browser pass is committed and checked across native, serial and threaded WASM. Jiff remains the production calendar dependency. **Full Claude-branch parity, the half-size objective and complete demo interactions remain unfinished.**
+
+The [current evidence](evidence/parser-authority/checks.json) and its [checksum manifest](evidence/parser-authority/manifest.json) cover 42 text files totaling 378,237 bytes. [Canonical arguments](spikes/canonical-arguments.md) explains the structural change, preserved expression errors, layouts, measured allocations and remaining weight validation. Browser Git now retains session credentials, scopes actions to the open checkout and can reopen the saved repository after viewing plain files.
+
+| Final composed check | Executed result |
+|---|---|
+| Native workspace and targets | 1,353 tests and nine doctests across 148 commands passed |
+| Serial kernel | 1,202 tests and nine doctests across 135 commands passed |
+| Final parser regression | Focused native Stream test passed after test-only cleanup |
+| Strict Clippy, formatting, evidence recovery | All workspace/target/feature checks and four evidence tests passed |
+| Release builds | Native CLI/preview, serial SIMD-WASM, threaded SIMD-WASM and production browser rebuilt |
+| Node and native/WASM | 42 tests; 994 complete query tables; 48 query-order workflows; forecasts, loans and full-width seeds passed |
+| Two-/four-worker replay | Each reproduces all 1,424 operations and 1,210 returned values |
+| Production hosting and embedding | `/` and `/ledger/`, isolated pools, serial fallback, idle teardown and direct embedding passed |
+| Browser | Development and production editing/Apply/Undo, shared drafts, goals including comma/Unicode captions, dates, lots and Lens passed |
+| Real browser Git | Authenticated local smart-HTTP clone/fetch/push, dirty protection, divergence, file detachment and saved-checkout reopening passed in development and production |
+| Preservation against earlier release | Current native matches the actual `8a0ae21` WASM across 994 tables/workflows; all 119 reference-clean input hashes and complete check output hashes match |
+| WASM exports | Existing serial/threaded lists retain the same 37/48 names |
+
+The source counter replays its unchanged reference inventory: **57,361 physical / 56,699 nonblank shipping lines**, versus **71,765 / 65,756** in the reference, or **79.9% / 86.2%**. This pass strengthens parsing and validation and adds code; it does not meet the requested half-size target. Generic weights, complete contextual checking, remaining address/reference consumers, full reference parity and complete Spend/Keep and sampled investment interactions remain open. Passing the finite corpus does not replay every original Rust assertion.
+
+The native CLI is 13,426,680 bytes; processed serial/threaded modules are 6,018,822 / 6,190,708 bytes. Current [artifact hashes and modes](evidence/parser-authority/complete-release-pins.json) cover 23 frozen files totaling 56,762,740 bytes. The final source pins and all check logs retain their own boundaries. An environment restart removed earlier temporary binary caches; committed historical reports remain evidence of their original runs. Existing serial/threaded `8a0ae21` modules were preserved before rebuilding for the independent comparison above.
+
+No new whole-program allocation, timing or assembly claim is made for this pass. The earlier frontier/routing performance and Luna assembly results below describe their pinned earlier releases. Current parser allocation observations exclude input/document construction; ordinary single roots have no argument wrapper, two descriptors fit inline, and larger lists allocate. Failure and cancellation/drop controls balance requested live bytes.
+
+## Archived frontier checkpoint
+
 The checkpoint uses source `8a0ae21`. Temporal extrema now retain their winning history row at the current frontier and continuation boundary. It follows borrowed project-law routing, source-owned forecast goals, canonical member dimensions, atomic all-draft edits, one continuous date axis, native Jiff dates and transaction links. Full Claude-branch parity, the half-size objective and complete demo interactions remain unfinished.
 
 The [text evidence](evidence/temporal-frontier/checks.json) records source boundaries, exact artifact hashes, executed counts and the unchanged fair source counter. Logs and browser results sit beside it. The [frontier report](spikes/temporal-frontier.md), [routing report](spikes/borrowed-law-routing.md), [Jiff report](spikes/jiff-calendar.md) and [transaction-link report](spikes/against.md) explain changes and deliberate reference differences. Earlier evidence retains its original executable/source boundary. Historical binary proof bundles remain recoverable through the [evidence index](evidence.md).

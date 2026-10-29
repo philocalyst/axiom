@@ -26,6 +26,8 @@ The optional [planning module](spikes/observational-goals.md) now supplies ordin
 
 [Numeric member facts](spikes/member-facts.md) close a static dimensional-checking gap for proven required singleton properties. This intentionally rejects incompatible member arithmetic before execution, including retained unreachable branches under the existing static policy. Complete contextual vocabulary checking and conservative rename guards remain separate work.
 
+[Canonical arguments](spikes/canonical-arguments.md) bring property lists into the existing expression arena and make slot declarations consume their complete grammar. Quoted commas count as part of one value, malformed sequences cannot pass by their first name, and cardinality modifiers no longer become enum alternatives. Winnow now drives precedence on the same borrowed token cursor. Generic weight validation and the remaining address/reference boundary consumers are still unfinished.
+
 [Borrowed law routing](spikes/borrowed-law-routing.md) removes a quadratic project-law task scan by reusing sorted endpoint tasks. It retains task order and first eligible temporal bindings without another index or financial representation. It does not resolve dense temporal-history scans.
 
 [Temporal frontiers](spikes/temporal-frontier.md) remove repeated prefix scans for qualifying homogeneous Peak/Low reads, sharing their original winning row and saved continuation boundary. Historical, mixed-type, errored and context-dependent reads retain the original scan. This adds fixed header/slot costs and preserves the financial fold's ordering; it is not a general range-query replacement.
