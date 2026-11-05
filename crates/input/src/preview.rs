@@ -1,3 +1,4 @@
+mod closing;
 mod inventory;
 use super::*;
 use axiom_kernel::provenance::BankId;
@@ -25,6 +26,8 @@ struct MoneyBasics {
     from: axiom_kernel::Sym,
     to: axiom_kernel::Sym,
     amount: Money,
+    received: Option<Money>,
+    fee: Option<Money>,
     unit: axiom_kernel::Sym,
 }
 impl MoneyBasics {
@@ -39,13 +42,15 @@ impl MoneyBasics {
             from,
             to,
             amount: amount.abs(),
+            received: None,
+            fee: None,
             unit,
         }
     }
     fn signed_at(self, account: axiom_kernel::Sym) -> Option<Money> {
         match (self.from == account, self.to == account) {
             (true, false) => Some(-self.amount),
-            (false, true) => Some(self.amount),
+            (false, true) => Some(self.received.unwrap_or(self.amount)),
             _ => None,
         }
     }
@@ -111,10 +116,9 @@ enum Observation {
 impl Identity {
     fn new(record: &Record<'_>, account: axiom_kernel::Sym, unit: axiom_kernel::Sym) -> Self {
         let phase = Phase::of(record);
-        Self::Observed {
-            money: MoneyBasics::observation(account, record.amount, unit),
-            phase,
-        }
+        let mut money = MoneyBasics::observation(account, record.amount, unit);
+        money.fee = record.fee.map(|fee| fee.abs());
+        Self::Observed { money, phase }
     }
     fn observe_native(&mut self, record: &Record<'_>, row: Bound) -> Result<Observation> {
         let Self::Observed { money, .. } = self else {
@@ -139,11 +143,11 @@ impl Identity {
             Ok(Observation::Duplicate)
         }
     }
-    fn authored(event: &axiom_kernel::Event) -> Self {
+    fn authored(book: &axiom_kernel::Book, event: &axiom_kernel::Event) -> Self {
         let Some(quantity) = event.quantity else {
             return Self::Manual;
         };
-        if event.action != Action::Transfer
+        if !matches!(event.action, Action::Transfer | Action::Compound(_))
             || !event.unknown.is_empty()
             || event.received.is_some()
             || quantity.value.is_sign_negative()
@@ -158,15 +162,71 @@ impl Identity {
             },
             _ => return Self::Manual,
         };
-        Self::Observed {
-            money: MoneyBasics {
-                from: event.from,
-                to: event.to,
-                amount: quantity.value,
-                unit: quantity.unit,
-            },
-            phase,
+        let mut money = MoneyBasics {
+            from: event.from,
+            to: event.to,
+            amount: quantity.value,
+            received: None,
+            fee: None,
+            unit: quantity.unit,
+        };
+        if let Action::Compound(flow) = event.action {
+            let Ok(parts) = book.flows()[flow as usize].bind(
+                event,
+                book,
+                |_, _| {
+                    Err(axiom_kernel::flow::Error::Inventory(
+                        axiom_kernel::Code::Inference,
+                    ))
+                },
+                |_| None,
+                |_, _| {
+                    Err(axiom_kernel::flow::Error::Inventory(
+                        axiom_kernel::Code::Inference,
+                    ))
+                },
+            ) else {
+                return Self::Manual;
+            };
+            let net = |account| {
+                parts.iter().try_fold(Money::ZERO, |value, part| {
+                    if part.quantity.unit != quantity.unit || part.received.is_some() {
+                        return None;
+                    }
+                    let value = if part.from == account {
+                        value.checked_sub(part.quantity.value)?
+                    } else {
+                        value
+                    };
+                    if part.to == account {
+                        value.checked_add(part.quantity.value)
+                    } else {
+                        Some(value)
+                    }
+                })
+            };
+            let (Some(from), Some(to)) = (net(event.from), net(event.to)) else {
+                return Self::Manual;
+            };
+            if from > Money::ZERO || to < Money::ZERO {
+                return Self::Manual;
+            }
+            money.amount = -from;
+            money.received = Some(to);
+            money.fee = parts
+                .iter()
+                .filter(|part| {
+                    part.part
+                        .is_some_and(|part| book.text(part.attribution.purpose) == "fees")
+                })
+                .try_fold(Money::ZERO, |fee, part| {
+                    fee.checked_add(part.quantity.value)
+                });
+            if money.fee.is_none() {
+                return Self::Manual;
+            }
         }
+        Self::Observed { money, phase }
     }
     fn settled(self, event: &axiom_kernel::Event) -> Option<Self> {
         if event.action == Action::Settle
@@ -223,6 +283,12 @@ impl Identity {
             money.signed_at(account) == Some(record.amount) && money.unit == unit,
             "conflicting signed amount, unit or account for statement identity"
         );
+        if let Some(fee) = record.fee {
+            ensure!(
+                money.fee.unwrap_or_default() == fee.abs(),
+                "conflicting fee for statement identity"
+            );
+        }
         phase.observe(record)
     }
 }
@@ -400,7 +466,7 @@ fn identities(snapshot: &Snapshot) -> Identities {
         {
             let owner = *motion.get_or_insert_with(|| {
                 let owner = Motion::at(identities.motions.len());
-                identities.motions.push(Identity::authored(event));
+                identities.motions.push(Identity::authored(book, event));
                 owner
             });
             identities.bind(id, owner);
@@ -426,7 +492,7 @@ fn identities(snapshot: &Snapshot) -> Identities {
         {
             let owner = *motion.get_or_insert_with(|| {
                 let owner = Motion::at(identities.motions.len());
-                identities.motions.push(Identity::authored(event));
+                identities.motions.push(Identity::authored(book, event));
                 owner
             });
             aliases.push((*code, owner));
@@ -506,12 +572,30 @@ pub fn preview_statements<'a>(
             crate::recognize::adopt(book, &mut record, &reading, binding.unit)?;
             readings.push(crate::recognize::MemoReading::from(reading));
             out.records.push(record)?;
-            rows.push(Bound::new(
+            let mut bound = Bound::new(
                 book,
                 &out.records.last().unwrap(),
                 binding,
                 &mut occurrences,
-            )?);
+            )?;
+            if let Some(category) = out.records.last().unwrap().category.as_deref()
+                && let Some((_, purpose)) = statement
+                    .categories
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(category.trim()))
+            {
+                bound.purpose = Some(
+                    book.names()
+                        .get_in(axiom_kernel::Namespace::Purpose, purpose)
+                        .filter(|name| {
+                            book.definitions()
+                                .get(name)
+                                .is_some_and(|definition| definition.sort == Sort::Purpose)
+                        })
+                        .context("category purpose is not declared")?,
+                );
+            }
+            rows.push(bound);
         }
         out.inputs.push(InputMetadata {
             path: None,
@@ -612,7 +696,12 @@ pub fn preview_statements<'a>(
                         .target(motion)
                         .with_context(|| row.describe(record, book))?
                 } else {
-                    inventory::Target::Bank(row.code)
+                    if matches!(identities.motions[motion.index()], Identity::Observed { money, .. } if money.received.is_some())
+                    {
+                        inventory::Target::Itemized(row.code)
+                    } else {
+                        inventory::Target::Bank(row.code)
+                    }
                 };
                 plans.reserve(rows.len() - index);
                 plans.push(Plan::Settle { row: index, target });
@@ -620,6 +709,9 @@ pub fn preview_statements<'a>(
             }
         }
     }
+    let assertions = closing::plan(book, &rows, &out.records, &out.inputs)?;
+    out.added += assertions.len();
+    plans.extend(assertions);
     out.text = inventory.render(book, &rows, &out.records, plans)?;
     let candidate = validation_candidate(snapshot, &out.text);
     if let Some(problem) = candidate

@@ -110,6 +110,27 @@ impl Ledger {
         let edits: Vec<FileEdit> = serde_json::from_str(edits).map_err(error)?;
         serde_json::to_string(&self.session.apply(expected, &edits).map_err(error)?).map_err(error)
     }
+    /// Plain source output supplied by the caller; browsers never run commands.
+    pub fn source_preview(&self, name: &str, outputs: &str) -> Result<String, JsValue> {
+        let outputs: Vec<String> = serde_json::from_str(outputs).map_err(error)?;
+        serde_json::to_string(
+            &axiom_input::document::preview_source(&self.session.snapshot(), name, &outputs)
+                .map_err(error)?,
+        )
+        .map_err(error)
+    }
+    /// One revision check and one undo step cover every created/replaced file.
+    pub fn apply_source(&mut self, proposal: &str) -> Result<String, JsValue> {
+        let proposal: axiom_input::document::SourceProposal =
+            serde_json::from_str(proposal).map_err(error)?;
+        serde_json::to_string(
+            &self
+                .session
+                .replace_project_checked(&proposal.revision, &proposal.changes)
+                .map_err(error)?,
+        )
+        .map_err(error)
+    }
     pub fn preview(&self, path: &str, text: &str) -> Result<String, JsValue> {
         let current = self.session.snapshot();
         let draft = current.preview(path, text);

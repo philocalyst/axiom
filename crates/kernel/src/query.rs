@@ -5,6 +5,7 @@ mod budgets;
 mod claim_rows;
 mod limits;
 mod lots;
+mod planning;
 
 use crate::{
     ledger::{HoldingKind, Place, Run},
@@ -36,6 +37,7 @@ pub enum View {
     Diagnostics,
     Timeline,
     Streams,
+    Planning,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -345,6 +347,7 @@ pub fn query<'a>(snapshot: &'a Snapshot, q: &Query) -> Table<'a> {
             .is_none_or(|t| glob(t, book.text(name)) || Some(name) == target)
     };
     match q.view {
+        View::Planning => planning::report(snapshot, run, at, matches),
         View::Limits => limits::report(snapshot, run, q, at, owner),
         View::Balance => {
             let mut table = Table::new(

@@ -1,0 +1,15 @@
+base USD
+commodity USD
+  precision 2
+purpose rent : spending
+account assets/checking
+entity ben
+entity cleo
+entity landlord
+opening 2025-02-01
+  checking 5_000 USD
+
+2025-03-01 checking -> 3_150 USD #rent due 2025-03-08
+  -> landlord 1_050 USD #rent
+  -> landlord 1_050 USD #rent for ben
+  -> landlord 1_050 USD #rent for cleo due 2025-03-15

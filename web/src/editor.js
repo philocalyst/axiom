@@ -1,4 +1,5 @@
-import { escapeHtml as esc } from './model.js';
+import { dateText, dayNumber, escapeHtml as esc } from './model.js';
+import { forecastComparison } from './planning.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -55,6 +56,7 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
   let project = 0;
   let mutating = false;
   let caret = '';
+  let projecting = false;
 
   const current = () => documents[Number(files.value)];
   const textFor = (source) => drafts.get(source.path) ?? source.text;
@@ -63,6 +65,7 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
     capture = null;
     generation++;
     clearTimeout(timer);
+    $('#draft-forecast').textContent = '';
   }
   function stamp() {
     return {
@@ -111,6 +114,7 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
       source ? textareaCaret(textFor(source), end) : 0,
     );
     schedule();
+    if (!$('#draft-until').value) $('#draft-until').value = dateText(dayNumber(date()) + 365);
   }
   async function refresh() {
     const expected = revision();
@@ -167,7 +171,14 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
   }
   // Product actions stage ordinary source in the same all-draft editor capture.
   async function propose(path, transform) {
+    const expected = { project, revision: revision(), date: date() };
     await refresh();
+    if (
+      expected.project !== project ||
+      expected.revision !== revision() ||
+      expected.date !== date()
+    )
+      throw new Error('The book or financial date changed. Review the action again.');
     const source = committed.get(path);
     if (!source || source.readOnly) throw new Error('Choose an authored source file.');
     const text = transform(textFor(source));
@@ -376,6 +387,50 @@ export function createEditor({ call, analyzeCall, revision, date, changed, table
       schedule();
     }
   }
+  async function projectDrafts() {
+    if (projecting || mutating) return;
+    const request = stamp();
+    projecting = true;
+    $('#project-drafts').disabled = true;
+    $('#cancel-draft-forecast').hidden = false;
+    $('#draft-forecast').textContent = 'Projecting the captured sources…';
+    try {
+      const until = $('#draft-until').value;
+      if (!until || dayNumber(until) <= dayNumber(date()))
+        throw new Error('Choose a horizon after the financial date.');
+      const infer = $('#draft-infer').value === 'history';
+      const spec = { until: dayNumber(until), infer, paths: 128, seed: 0, scenarios: [] };
+      const snapshot = await analysis();
+      await admitted(snapshot);
+      if (!fresh(request)) return;
+      const [before, draft] = await Promise.all([
+        call('forecast', JSON.stringify(spec)),
+        call(
+          'forecast',
+          JSON.stringify({
+            ...spec,
+            scenarios: snapshot.documents
+              .filter((source) => !source.readOnly)
+              .map(({ path, text }) => ({ path, text })),
+          }),
+        ),
+      ]);
+      if (!fresh(request)) return;
+      $('#draft-forecast').innerHTML = forecastComparison(JSON.parse(before), JSON.parse(draft));
+    } catch (error) {
+      if (fresh(request)) $('#draft-forecast').textContent = error.message || String(error);
+    } finally {
+      projecting = false;
+      $('#project-drafts').disabled = false;
+      $('#cancel-draft-forecast').hidden = true;
+    }
+  }
+  $('#project-drafts').onclick = projectDrafts;
+  for (const id of ['draft-until', 'draft-infer'])
+    $(`#${id}`).oninput = () => {
+      generation++;
+      $('#draft-forecast').textContent = '';
+    };
   files.onchange = () => selectDocument();
   input.oninput = edited;
   for (const event of ['click', 'keyup', 'select']) input.addEventListener(event, () => schedule());

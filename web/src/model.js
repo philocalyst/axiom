@@ -3,7 +3,8 @@
 export const views = [
   ['available', 'Pulse'],
   ['register', 'Ledger'],
-  ['budget', 'Plan'],
+  ['planning', 'Spend / Keep'],
+  ['budget', 'Allowances'],
   ['limits', 'Limits'],
   ['balance', 'Positions'],
   ['lots', 'Holdings'],

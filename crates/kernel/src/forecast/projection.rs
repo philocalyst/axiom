@@ -194,6 +194,16 @@ impl Position<'_> {
         metric: GoalMetric,
         strict: bool,
     ) -> Result<Valuation, Code> {
+        self.at_selected(run, day, metric, strict, None)
+    }
+    pub fn at_selected(
+        &self,
+        run: &Run,
+        day: Day,
+        metric: GoalMetric,
+        strict: bool,
+        account: Option<Sym>,
+    ) -> Result<Valuation, Code> {
         let Self {
             book,
             observed,
@@ -203,6 +213,8 @@ impl Position<'_> {
         let liquid = metric == GoalMetric::Liquid;
         let selected = |place: crate::ledger::Place, unit| {
             scope.owns(place.title())
+                && account.is_none_or(|account| place.title() == account)
+                && (metric != GoalMetric::Invested || book.is_a(unit, "security"))
                 && (!liquid
                     || valuation::liquidity(book, place, unit, today)
                         == Some(valuation::Liquidity::Cash)

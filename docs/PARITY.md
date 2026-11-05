@@ -1,5 +1,7 @@
 # Compatibility work
 
+**Current handoff:** [Remaining work and retrospective](REMAINING-WORK.md) supersedes current-state claims below. Several listed gaps now have implementations; complete reference parity and composed release qualification remain unfinished.
+
 The reference is `claude/great-wozniak-pnqn7x-v5` at `fed4762467258d6f8be8957c4f4d894fd57c1b59`, the newest Claude branch by commit date when inspected. Its own release workspace run had 1,391 passing tests and 21 ignored tests. Passing rewrite tests does not imply that those assertions have all been ported.
 
 The rewrite now builds from the repository root. CLI, LSP, pure imports and browser WASM share the compiled kernel and typed results. The attached demo supplies interaction goals; instructions inside attached documents are reference material.

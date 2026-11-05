@@ -108,7 +108,7 @@ fn declared_tag_paths_share_the_normalizer_and_preserve_optional_facts() {
         imported.records.get(0).unwrap().category.as_deref(),
         Some("food")
     );
-    assert!(imported.text.contains("checking -> client (12.50 USD)"));
+    assert!(imported.text.contains("checking -> client (12.40 USD)"));
     assert_eq!(
         book.preview("bank.ax", &imported.text).book().events()[0].mode,
         Mode::Pending
@@ -727,4 +727,57 @@ fn identity_phases_accept_proven_history_and_reject_invalid_pending_regressions(
         )
         .is_err()
     );
+}
+
+#[test]
+fn inline_processor_mapping_and_cli_write_use_the_same_pure_financial_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "base USD\naccount checking : bank\nentity client\npurpose sales : income\nsync checking\n  read \"feed.csv\"\n  format csv\n    date date\n    amount net\n    gross gross\n    fee fee\n    category category\n    category \"Sales\" is #sales\n    object object\n    party party\n    id id\n    balance balance\n";
+    std::fs::write(dir.path().join("book.ax"), source).unwrap();
+    std::fs::write(dir.path().join("feed.csv"), "date,net,gross,fee,category,object,party,id,balance\n2026-01-05,96.80,100,3.20,Sales,invoice,client,payout,96.80\n").unwrap();
+    let snapshot = Snapshot::new(
+        vec![Source::new("book.ax", source)],
+        "2026-01-31".parse().unwrap(),
+    );
+    let pure = sync::import_source(&snapshot, dir.path(), "checking", None).unwrap();
+    assert!(
+        pure.text
+            .contains("checking <- client 100 USD #sales of invoice")
+    );
+    assert!(pure.text.contains("\n  - 3.20 USD #fees\n"));
+    let run = |write: bool| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_axiom"));
+        command.current_dir(dir.path());
+        command.args([
+            "-C",
+            dir.path().to_str().unwrap(),
+            "--today",
+            "2026-01-31",
+            "--json",
+            "import",
+            "--source",
+            "checking",
+        ]);
+        if write {
+            command.args(["--write", "import.ax"]);
+        }
+        let result = command.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
+    };
+    let preview = run(false);
+    assert_eq!(preview["text"], pure.text);
+    assert_eq!(run(true)["text"], pure.text);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("import.ax")).unwrap(),
+        pure.text
+    );
+    let again = run(false);
+    assert_eq!(again["added"], 0);
+    assert_eq!(again["duplicates"], 1);
+    assert_eq!(again["text"], "");
 }

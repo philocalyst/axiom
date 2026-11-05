@@ -9,6 +9,7 @@ pub(super) struct Bound {
     pub via: Option<Sym>,
     pub code: BankId,
     pub original: Option<axiom_kernel::Quantity>,
+    pub purpose: Option<Sym>,
 }
 pub(super) struct Binding {
     pub account: Sym,
@@ -54,6 +55,7 @@ impl Bound {
         occurrences: &mut BTreeMap<[u8; 32], u32>,
     ) -> Result<Self> {
         let Binding { account, unit } = binding;
+        header(record)?;
         let place = book.text(account);
         ensure!(
             [
@@ -95,6 +97,7 @@ impl Bound {
             party: None,
             via: None,
             code: BankId::from(hash.finalize()),
+            purpose: None,
             original: record
                 .original
                 .as_ref()
@@ -157,16 +160,18 @@ fn is_account(book: &Book, name: Sym) -> bool {
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Bank(BankId),
+    Itemized(BankId),
     Authored(Sym),
 }
 pub(super) enum Plan {
     Motion { row: usize, motion: Motion },
     Settle { row: usize, target: Target },
+    Assert { row: usize, value: Money },
 }
 impl Plan {
     fn row(&self) -> usize {
         match *self {
-            Self::Motion { row, .. } | Self::Settle { row, .. } => row,
+            Self::Motion { row, .. } | Self::Settle { row, .. } | Self::Assert { row, .. } => row,
         }
     }
 }
@@ -307,12 +312,14 @@ impl Inventory {
                 from,
                 to,
                 amount: quantity.value,
+                received: None,
+                fee: None,
                 unit: quantity.unit,
             };
             if !inventory.wanted(book, &wanted, money, event.day) {
                 continue;
             }
-            let identity = Identity::authored(event);
+            let identity = Identity::authored(book, event);
             let motion = identities.authored(event.anchor, identity);
             inventory.sides(book, &wanted, money, event, motion);
         }
@@ -352,6 +359,8 @@ impl Inventory {
                 from: event.from,
                 to: event.to,
                 amount: quantity.value,
+                received: None,
+                fee: None,
                 unit: quantity.unit,
             };
             if !inventory.wanted(book, &wanted, money, event.day)
@@ -368,7 +377,7 @@ impl Inventory {
                 continue;
             }
             let identity = if payment.settled().is_zero() {
-                Identity::authored(event)
+                Identity::authored(book, event)
             } else {
                 Identity::Manual
             };
@@ -627,6 +636,13 @@ impl Inventory {
         let mut output = Vec::new();
         for plan in plans {
             match plan {
+                Plan::Assert { row, value } => write!(
+                    output,
+                    "{} {} = {value} {}",
+                    records.at(row).date,
+                    book.text(rows[row].account),
+                    book.text(rows[row].unit)
+                )?,
                 Plan::Settle { row, target } => {
                     let record = records.at(row);
                     match target {
@@ -637,6 +653,7 @@ impl Inventory {
                             record.amount.abs(),
                             book.text(rows[row].unit)
                         )?,
+                        Target::Itemized(code) => write!(output, "{} {code} settled", record.date)?,
                         Target::Authored(code) => {
                             write!(output, "{} {} settled", record.date, book.text(code))?;
                         }
@@ -660,9 +677,19 @@ impl Inventory {
                         "{} {} {arrow} {other} {open}{} {}{close} ",
                         record.date,
                         book.text(bound.account),
-                        record.amount.abs(),
+                        header(&record)?,
                         book.text(bound.unit)
                     )?;
+                    if let Some(purpose) = bound.purpose {
+                        write!(output, "#{} ", book.text(purpose))?;
+                        if let Some(object) = record.object.as_deref() {
+                            ensure!(
+                                valid_identifier(object),
+                                "category object needs an Axiom name"
+                            );
+                            write!(output, "of {object} ")?;
+                        }
+                    }
                     let memo = record.memo.as_ref();
                     let prefix = record
                         .party
@@ -721,6 +748,19 @@ impl Inventory {
                     {
                         write!(output, " {code}")?;
                     }
+                    if let Some(fee) = record.fee.filter(|fee| !fee.is_zero()) {
+                        let sign = if record.amount.is_sign_negative() {
+                            '+'
+                        } else {
+                            '-'
+                        };
+                        write!(
+                            output,
+                            "\n  {sign} {} {} #fees",
+                            fee.abs(),
+                            book.text(bound.unit)
+                        )?;
+                    }
                 }
             }
             output.push(b'\n');
@@ -741,4 +781,24 @@ fn available(next: &mut [usize], index: usize) -> usize {
         at = following;
     }
     root
+}
+
+/// A fee is itemized under the gross source; the observation retains its net.
+fn header(record: &Record<'_>) -> Result<Money> {
+    let net = record.amount.abs();
+    let Some(fee) = record.fee.filter(|fee| !fee.is_zero()).map(|fee| fee.abs()) else {
+        return Ok(net);
+    };
+    let gross = if record.amount.is_sign_negative() {
+        net.checked_sub(fee)
+    } else {
+        net.checked_add(fee)
+    }
+    .context("fee and net amount overflow")?;
+    ensure!(gross >= Money::ZERO, "fee exceeds outgoing net amount");
+    ensure!(
+        record.gross.is_none_or(|written| written.abs() == gross),
+        "gross, fee and net amounts disagree"
+    );
+    Ok(record.gross.map_or(gross, |written| written.abs()))
 }

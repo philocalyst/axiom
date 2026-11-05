@@ -1,0 +1,74 @@
+use std
+use planning
+base USD
+account checking : bank
+account savings : bank
+account retirement : brokerage
+entity employer
+entity merchant
+entity market
+commodity FUND : security
+  precision 3
+2026-01-01 FUND = 10 USD
+opening 2026-01-01
+  checking 1000 USD
+  checking 100 FUND basis 1000 USD
+  savings 900 USD
+entity plans/pay : forecast-plan-line
+  name "Salary"
+  lane income
+  monthly 3000 USD
+contract plans/pay/payment with employer
+  (plans/pay.monthly) monthly on 1 into checking
+  from 2026-02-01
+entity plans/living : forecast-plan-line
+  name "Living"
+  lane spend
+  monthly 1000 USD
+contract plans/living/payment with merchant
+  (plans/living.monthly) monthly on 15 from checking #groceries
+  from 2026-02-01
+entity plans/saving : forecast-plan-line
+  name "Retirement contribution"
+  lane keep
+  monthly 500 USD
+contract plans/saving/payment with retirement
+  (plans/saving.monthly) monthly on 20 from checking
+  from 2026-02-01
+entity plans/match : forecast-plan-line
+  name "Employer match"
+  lane match
+  monthly 100 USD
+contract plans/match/payment with employer
+  (plans/match.monthly) monthly on 1 into retirement
+  from 2026-02-01
+entity plans/emergency : forecast-plan-line
+  name "Emergency cash"
+  lane keep
+  monthly 625 USD
+  policy emergency
+  threshold 1000 USD
+  floor 0 USD
+contract plans/emergency/payment with savings
+  (min(value(plans/emergency.monthly, USD), max(value(plans/emergency.threshold, USD) - stock(savings, USD), empty), max(stock(checking, USD) - value(plans/emergency.floor, USD), empty))) monthly on 27 from checking
+  from 2026-02-01
+entity plans/residual : forecast-plan-line
+  name "Invest remaining cash"
+  lane keep
+  monthly 0 USD
+  policy residual
+  floor 0 USD
+  security FUND
+contract plans/residual/payment with retirement
+  buy FUND for (max(stock(checking, USD) - value(plans/residual.floor, USD), empty)) monthly on 28 from checking
+  from 2026-02-01
+entity goals/emergency : forecast-goal
+  name "Emergency target"
+  target 1000 USD
+  due 2026-03-31
+  metric account
+  account savings
+entity goals/fi : forecast-fi-goal
+  name "Work optional scenario"
+  withdrawal 4%
+  due 2026-03-31

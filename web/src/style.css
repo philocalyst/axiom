@@ -533,3 +533,36 @@ textarea {
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+.plan-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 20px 0;
+}
+.plan-totals strong {
+  display: block;
+}
+.plan-line {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.plan-line h4 {
+  margin: 0 0 8px;
+}
+.plan-line label {
+  display: inline-block;
+  margin-right: 12px;
+}
+.plan-line span {
+  display: block;
+  margin: 8px 0;
+  color: var(--muted);
+}
+.plan-line input {
+  max-width: 180px;
+}
+.draft-projection {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}

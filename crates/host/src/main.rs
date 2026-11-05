@@ -70,6 +70,7 @@ enum Command {
     Agenda,
     Contracts,
     Streams,
+    Planning,
     Budget {
         window: Option<String>,
     },
@@ -127,6 +128,13 @@ enum Command {
         write: Option<PathBuf>,
     },
     Lsp,
+    /// Explicitly read/run named sources; preview all document changes before --apply.
+    Source {
+        #[arg(required = true)]
+        names: Vec<String>,
+        #[arg(long)]
+        apply: bool,
+    },
 }
 fn main() -> ExitCode {
     match run() {
@@ -193,6 +201,31 @@ fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let snapshot = Snapshot::new(sources, today);
+    if let Command::Source { names, apply } = &cli.command {
+        if cli.project.is_file() {
+            bail!("source synchronization needs a project folder; use -C <folder>");
+        }
+        let root = &cli.project;
+        let proposal = sync::source_proposals(&snapshot, root, names)?;
+        if *apply {
+            let mut session = axiom_kernel::Session::from_snapshot(std::sync::Arc::new(snapshot));
+            sync::apply_source(root, &mut session, &proposal)?;
+        }
+        if cli.json {
+            println!("{}", serde_json::to_string(&proposal)?);
+        } else {
+            for change in &proposal.changes {
+                print!("{}", axiom_input::document::diff(change));
+            }
+            eprintln!(
+                "{} additions, {} duplicates{}",
+                proposal.added,
+                proposal.duplicates,
+                if *apply { "; applied" } else { "" }
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::Import {
         input,
         format,
@@ -328,6 +361,7 @@ fn run() -> Result<ExitCode> {
         Command::Agenda => View::Agenda,
         Command::Contracts => View::Contracts,
         Command::Streams => View::Streams,
+        Command::Planning => View::Planning,
         Command::Budget { window } => {
             if let Some(window) = window {
                 if let Ok(year) = window.parse::<i32>() {

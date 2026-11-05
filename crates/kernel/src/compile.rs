@@ -1,5 +1,5 @@
 mod contracts;
-mod dates;
+pub mod dates;
 use dates::DateContext;
 #[cfg(test)]
 mod expression_ids_tests;
@@ -870,15 +870,15 @@ impl<'a, C: Control> Compiler<'a, C> {
                 crate::schema::Slot {
                     name: amount,
                     range: crate::schema::Range::Amount(None),
-                    min: 0,
-                    max: Some(1),
+                    cardinality: crate::schema::Cardinality::Optional,
+                    weight: None,
                     location: Location::default(),
                 },
                 crate::schema::Slot {
                     name: rate,
                     range: crate::schema::Range::Percent,
-                    min: 0,
-                    max: Some(1),
+                    cardinality: crate::schema::Cardinality::Optional,
+                    weight: None,
                     location: Location::default(),
                 },
             ]);
@@ -1313,22 +1313,114 @@ impl<'a, C: Control> Compiler<'a, C> {
             return;
         };
         let name = self.sym(token.text);
-        let fields = doc
-            .children(node)
-            .map(|child| {
-                let words = doc.words(child);
-                (words.at(0).text.to_owned(), joined(words.slice(1..)))
-            })
-            .collect();
-        let format = SourceFormat {
-            name,
-            fields,
-            location,
-        };
+        let format = self.read_format(doc, file, node, name, location);
         if words.at(0).text == "format" {
             self.book.formats.insert(name, format);
         } else {
-            self.book.source_specs.insert(name, format);
+            let scope = self.book.scopes[file as usize];
+            let key = if scope == Sym(0) {
+                name
+            } else {
+                self.sym(&format!("{}::{}", self.book.text(scope), token.text))
+            };
+            self.book.source_specs.insert(key, format);
+        }
+    }
+    fn read_format(
+        &mut self,
+        doc: &Document<'_>,
+        file: u32,
+        node: usize,
+        name: Sym,
+        location: Location,
+    ) -> SourceFormat {
+        let mut fields = BTreeMap::new();
+        let mut categories = Vec::new();
+        let mut inline = None;
+        for child in doc.children(node) {
+            let words = doc.words(child);
+            if words.at(0).text == "category"
+                && words.len() >= 3
+                && words.iter().any(|word| word.text == "is")
+            {
+                let here = Location {
+                    file,
+                    span: doc.nodes[child].span,
+                };
+                if words.len() != 4
+                    || words.at(2).text != "is"
+                    || !words.at(3).text.starts_with('#')
+                {
+                    self.error(
+                        Code::Syntax,
+                        here,
+                        "a category mapping needs `category VALUE is #purpose`",
+                    );
+                    continue;
+                }
+                let category = if words.at(1).kind == Kind::String {
+                    match axiom_syntax::decode_string(words.at(1).text) {
+                        Ok(text) => text.into_owned(),
+                        Err(_) => {
+                            self.error(Code::Syntax, here, "invalid quoted category");
+                            continue;
+                        }
+                    }
+                } else {
+                    words.at(1).text.to_owned()
+                };
+                let purpose = self.reference(Namespace::Purpose, words.at(3), file);
+                if !self
+                    .book
+                    .definitions
+                    .get(&purpose)
+                    .is_some_and(|definition| definition.sort == Sort::Purpose)
+                {
+                    self.error(Code::UnknownName, here, "category purpose is not declared");
+                }
+                categories.push((category, purpose));
+            } else {
+                let value = if matches!(words.at(0).text, "run" | "into") {
+                    let raw = &doc.source
+                        [words.at(0).span.end as usize..doc.nodes[child].span.end as usize];
+                    raw.char_indices()
+                        .find(|&(at, _)| {
+                            raw[at..].starts_with("//")
+                                && at.checked_sub(1).is_some_and(|before| {
+                                    raw.as_bytes()[before].is_ascii_whitespace()
+                                })
+                        })
+                        .map_or(raw, |(at, _)| &raw[..at])
+                        .trim()
+                        .to_owned()
+                } else {
+                    joined(words.slice(1..))
+                };
+                fields.insert(words.at(0).text.to_owned(), value);
+                if doc.words(node).at(0).text != "format"
+                    && words.at(0).text == "format"
+                    && doc.children(child).next().is_some()
+                {
+                    let format_name = words.get(1).map_or(name, |word| self.sym(word.text));
+                    inline = Some(Box::new(self.read_format(
+                        doc,
+                        file,
+                        child,
+                        format_name,
+                        Location {
+                            file,
+                            span: doc.nodes[child].span,
+                        },
+                    )));
+                }
+            }
+        }
+        SourceFormat {
+            name,
+            fields,
+            categories,
+            inline,
+            location,
         }
     }
     fn opening(&mut self, doc: &Document<'_>, file: u32, node: usize, day: Day) {
@@ -2288,6 +2380,7 @@ impl<'a, C: Control> Compiler<'a, C> {
             })
             .unwrap_or(tokens.len());
         let body = tokens.slice(..end);
+        let mut value_location = event.location;
         let (key, value) = if event.action == Action::Change {
             if let Some(quantity) = event.quantity {
                 let used = self.amount(body, event.location).map_or(0, |a| a.1);
@@ -2330,6 +2423,8 @@ impl<'a, C: Control> Compiler<'a, C> {
                     return;
                 };
                 let values = body.slice(1..);
+                value_location = Self::expression_location(values, event.location.file)
+                    .unwrap_or(event.location);
                 if values.is_empty() {
                     self.error(
                         Code::Syntax,
@@ -2378,7 +2473,10 @@ impl<'a, C: Control> Compiler<'a, C> {
                     };
                     Term::Value(literal)
                 } else {
-                    Term::Expression(self.source_expression(values, event.location.file))
+                    let id = self.source_expression(values, event.location.file);
+                    let key = self.sym(property.text);
+                    self.expression_kind(id, SourceKind::Property(id, key));
+                    Term::Expression(id)
                 };
                 (self.sym(property.text), value)
             }
@@ -2400,7 +2498,7 @@ impl<'a, C: Control> Compiler<'a, C> {
                 until: through,
                 value,
                 anchor: event.anchor,
-                location: event.location,
+                location: value_location,
             });
     }
     fn finish_terms(&mut self) {
@@ -2433,21 +2531,26 @@ impl<'a, C: Control> Compiler<'a, C> {
                 if rejected.contains(&layer.anchor) {
                     return false;
                 }
-                if let Some(slot) = crate::schema::slot(&self.book, key.0, key.1)
-                    && !crate::schema::accepts_term(&self.book, &slot.range, &layer.value)
-                {
-                    self.error(
-                        Code::WrongKind,
+                if let Some(slot) = crate::schema::slot(&self.book, key.0, key.1) {
+                    let value = match layer.value {
+                        Term::Value(value) => PropertyRef::Value(value),
+                        Term::Expression(id) => PropertyRef::Expression(id),
+                    };
+                    let error = match crate::schema::filling(
+                        &self.book,
+                        slot,
+                        value,
                         layer.location,
-                        format!(
-                            "changed `{}` does not satisfy its declared slot range {:?}",
-                            self.book.text(key.1),
-                            slot.range
-                        ),
-                    );
-                    return false;
-                }
-                if let Term::Expression(id) = layer.value {
+                        layer.from,
+                    ) {
+                        Ok(mut filling) => filling.find_map(Result::err),
+                        Err(error) => Some(error),
+                    };
+                    if let Some(error) = error {
+                        self.book.diagnostics.push(error);
+                        return false;
+                    }
+                } else if let Term::Expression(id) = layer.value {
                     if let Err(error) = self.book.expression(id).program() {
                         self.error(Code::Syntax, layer.location, error.to_string());
                         return false;
@@ -3516,11 +3619,21 @@ impl<'a, C: Control> Compiler<'a, C> {
                     ))
                 }
                 Some(holding)
-                    if self.book.property(holding, "holds").is_some_and(|units| {
-                        !units
-                            .split(|c: char| c.is_whitespace() || c == ',')
-                            .any(|unit| unit == self.book.text(deposit.amount.unit))
-                    }) =>
+                    if self
+                        .book
+                        .names
+                        .get("holds")
+                        .and_then(|key| self.book.property_record(holding, key))
+                        .is_some_and(|property| {
+                            !self
+                                .book
+                                .arguments(property.value)
+                                .ok()
+                                .into_iter()
+                                .flat_map(|arguments| arguments.iter())
+                                .filter_map(|argument| argument.atom_name())
+                                .any(|unit| unit == self.book.text(deposit.amount.unit))
+                        }) =>
                 {
                     Some((
                         Code::UnitMismatch,
@@ -4054,7 +4167,7 @@ impl<'a, C: Control> Compiler<'a, C> {
         }
     }
     fn slot(&mut self, t: Tokens<'_, '_>, location: Location) -> Option<crate::schema::Slot> {
-        use crate::schema::{Range, Slot};
+        use crate::schema::{Cardinality, Range, Slot, Weight};
         let at = |index| Location {
             file: location.file,
             span: t.get(index).map_or_else(
@@ -4114,38 +4227,49 @@ impl<'a, C: Control> Compiler<'a, C> {
             }
         }
         let range_end = end;
-        let (min, max) = match word(t, end) {
+        let cardinality = match word(t, end) {
             "many" => {
                 end += 1;
-                (0, None)
+                Cardinality::Many
             }
             "some" => {
                 end += 1;
-                (1, None)
+                Cardinality::Some
             }
             "optional" => {
                 end += 1;
-                (0, Some(1))
+                Cardinality::Optional
             }
-            _ => (1, Some(1)),
+            _ => Cardinality::One,
         };
-        // Weight semantics remain unchanged in this grammar-only draft.
+        let mut weight_tokens = None;
         if word(t, end) == "by" {
             end += 1;
             if t.get(end).is_none_or(|token| token.kind != Kind::Word) {
                 self.error(Code::Syntax, at(end), "`by` needs a weight name");
                 return None;
             }
+            let name = end;
             end += 1;
-            if t.get(end).is_some_and(|token| is_unit(token.text)) {
+            let unit = t.get(end).filter(|token| is_unit(token.text));
+            if unit.is_some() {
                 end += 1;
             }
+            weight_tokens = Some((t.at(name), unit));
         }
         if t.get(end).is_some() {
             self.error(
                 Code::Syntax,
                 at(end),
                 "unexpected token after slot range, cardinality and weight",
+            );
+            return None;
+        }
+        if weight_tokens.is_some() && !cardinality.repeating() {
+            self.error(
+                Code::WrongKind,
+                location,
+                "a weighted slot must take many or some values",
             );
             return None;
         }
@@ -4187,11 +4311,15 @@ impl<'a, C: Control> Compiler<'a, C> {
             },
             _ => Range::Kinds(names),
         };
+        let weight = weight_tokens.map(|(name, unit)| Weight {
+            name: self.sym(name.text),
+            unit: unit.map(|unit| self.reference(Namespace::Value, unit, location.file)),
+        });
         Some(Slot {
             name: self.sym(name.text),
             range,
-            min,
-            max,
+            cardinality,
+            weight,
             location,
         })
     }
@@ -5249,11 +5377,9 @@ impl<'a, C: Control> Compiler<'a, C> {
             .values()
             .filter(|d| matches!(d.sort, Sort::Account | Sort::Entity | Sort::Asset))
             .filter_map(|d| self.book.own_property(d.name, owner_key?))
-            .flat_map(|p| {
-                self.book
-                    .expression_text(p.value)
-                    .split(|c: char| c == ',' || c.is_whitespace())
-            })
+            .filter_map(|p| self.book.arguments(p.value).ok())
+            .flat_map(|arguments| arguments.iter())
+            .filter_map(|argument| argument.atom_name())
             .filter_map(|name| self.book.names.get_in(Namespace::Value, name))
             .collect();
         self.book.owners.extend(declared_owners);

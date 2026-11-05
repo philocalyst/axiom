@@ -112,7 +112,17 @@ fn written_debt_opening_replaces_reconstruction_and_does_not_advance_cash() {
         ),
         "2026-02-01",
     );
-    clean(&s);
+    // The written opening controls posted debt. It does not rewrite the
+    // independent schedule: its 200 USD disagrees with the 180 USD statement.
+    let errors: Vec<_> = s
+        .run()
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, Code::LoanBalance);
+    assert!(errors[0].message.contains("owes 200 USD"));
     assert_eq!(balance(&s, "loan"), money("-180"));
     assert_eq!(balance(&s, "checking"), money("900"));
     assert_eq!(s.run().kept.len(), 1);

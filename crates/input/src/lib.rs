@@ -6,6 +6,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
 };
+pub mod document;
 mod format;
 mod preview;
 pub mod recognize;
@@ -20,6 +21,8 @@ pub struct Statement<'a> {
     /// Captures reuse the reader's adapter, including externally compiled formats.
     #[serde(skip)]
     pub date_layout: Option<String>,
+    #[serde(skip)]
+    pub categories: Vec<(String, String)>,
     /// Bank identifiers are observations, never implicitly Axiom account names.
     pub account: Option<Cow<'a, str>>,
     pub unit: Option<Cow<'a, str>>,
@@ -33,6 +36,7 @@ impl Statement<'_> {
         Statement {
             format: self.format,
             date_layout: self.date_layout,
+            categories: self.categories,
             account: self.account.map(|text| Cow::Owned(text.into_owned())),
             unit: self.unit.map(|text| Cow::Owned(text.into_owned())),
             records: self.records.into_owned(),
@@ -92,6 +96,7 @@ pub fn read_statement<'a>(text: &'a str, format: &StatementFormat) -> Result<Sta
     Ok(Statement {
         format: format.name.clone(),
         date_layout: format.date_layout().map(str::to_owned),
+        categories: format.categories.clone(),
         account: None,
         unit: None,
         records,

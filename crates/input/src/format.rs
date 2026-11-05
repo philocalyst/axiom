@@ -105,6 +105,7 @@ pub struct StatementFormat {
     pub name: String,
     pub(super) records: Option<TaggedShape>,
     pub(super) specs: Vec<Spec>,
+    pub(super) categories: Vec<(String, String)>,
 }
 const BUILTINS: &[(&str, &str)] = &[
     (
@@ -132,6 +133,22 @@ impl StatementFormat {
             .and_then(|s| s.rule.date_layout().map(DateLayout::written))
     }
 
+    /// Compile the kernel's canonical named or inline source declaration.
+    pub fn authored(
+        snapshot: &Snapshot,
+        name: &str,
+        source: &axiom_kernel::SourceFormat,
+    ) -> Result<Self> {
+        let mut format = Self::compile(name, &source.fields)?;
+        format.categories = source
+            .categories
+            .iter()
+            .map(|(category, purpose)| {
+                (category.clone(), snapshot.book().text(*purpose).to_owned())
+            })
+            .collect();
+        Ok(format)
+    }
     pub fn named(snapshot: &Snapshot, name: &str) -> Result<Self> {
         if let Some(format) = snapshot
             .book()
@@ -139,7 +156,7 @@ impl StatementFormat {
             .get(name)
             .and_then(|name| snapshot.book().formats().get(&name))
         {
-            return Self::compile(name, &format.fields);
+            return Self::authored(snapshot, name, format);
         }
         let declaration = BUILTINS
             .iter()
@@ -231,6 +248,7 @@ impl StatementFormat {
             name: name.into(),
             records,
             specs: Vec::new(),
+            categories: Vec::new(),
         };
         for (name, value) in fields {
             if name == "records" {

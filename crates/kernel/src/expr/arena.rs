@@ -114,6 +114,32 @@ impl<'source> ArgumentView<'source> {
         }
         (text == word).then_some(word)
     }
+    pub(crate) fn literal(self, book: &crate::Book) -> Option<Value> {
+        // Fractions are scalar literals even though the expression evaluator
+        // represents their slash with the ordinary division operator.
+        let mut text = self.text().trim();
+        while let Some(inner) = text
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+        {
+            text = inner.trim();
+        }
+        if let Ok(value) = Value::parse_scalar(text) {
+            return Some(value);
+        }
+        match self.program.nodes[self.argument.root as usize] {
+            Node::Number(..) | Node::Text(_) | Node::Date(_) | Node::Duration(_) | Node::Zero => {
+                self.program.evaluate(&Constant(book)).ok()
+            }
+            Node::Bool(value, _) if self.atom_name().is_some() => Some(Value::Bool(value)),
+            Node::Unary(Operator::Neg, child)
+                if matches!(self.program.nodes[child as usize], Node::Number(..)) =>
+            {
+                self.program.evaluate(&Constant(book)).ok()
+            }
+            _ => None,
+        }
+    }
     pub fn visit_name_uses<'view>(&'view self, visit: impl FnMut(NameUse<'view, 'source>)) {
         self.program.visit_name_uses_from(self.argument.root, visit);
     }
@@ -127,6 +153,7 @@ impl<'source> Arguments<'source> {
     // Native unweighted roles may retain a percentage after their name. Group
     // whitespace roots until an authored outer comma, never a comma in a string
     // or nested call. This preserves that existing filling policy.
+    #[cfg(test)]
     pub fn comma_values(
         self,
     ) -> impl Iterator<Item = (&'source str, Option<&'source str>)> + Clone {
@@ -147,6 +174,12 @@ impl<'source> Arguments<'source> {
         })
     }
 
+    pub fn len(self) -> usize {
+        self.entries.map_or(1, |args| args.len())
+    }
+    pub fn get(self, index: usize) -> Option<ArgumentView<'source>> {
+        self.iter().nth(index)
+    }
     pub fn iter(self) -> impl ExactSizeIterator<Item = ArgumentView<'source>> + Clone {
         (0..self.entries.map_or(1, |args| args.len())).map(move |index| {
             let argument = self.entries.map_or(

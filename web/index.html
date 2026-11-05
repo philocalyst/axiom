@@ -105,6 +105,19 @@
             <div id="draft-balance"></div>
           </section>
         </div>
+        <section class="draft-projection">
+          <h3>Preview the future with all drafts</h3>
+          <label>Until<input id="draft-until" type="date" /></label>
+          <label
+            >Spending model<select id="draft-infer">
+              <option value="explicit">Explicit source plan</option>
+              <option value="history">Source plus historical inference</option>
+            </select></label
+          >
+          <button id="project-drafts">Compare forecasts</button
+          ><button id="cancel-draft-forecast" hidden>Cancel projection</button>
+          <div id="draft-forecast" aria-live="polite"></div>
+        </section>
       </dialog>
       <dialog id="git-dialog">
         <form id="git-form">
@@ -174,6 +187,13 @@
             >Observe<select id="goal-metric">
               <option value="liquid">Liquid · cash available after obligations</option>
               <option value="worth">Worth · committed only</option>
+              <option value="account">Selected account · committed only</option>
+              <option value="invested">Securities · committed only</option>
+            </select></label
+          >
+          <label
+            >Account, for selected stock<select id="goal-account">
+              <option value="">All owned stock</option>
             </select></label
           >
           <label>Source file<select id="goal-path"></select></label>
@@ -185,8 +205,101 @@
           <h2>What your promises imply.</h2>
           <label>Until<input id="forecast-until" type="date" required /></label
           ><label>Paths<input id="paths" type="number" min="1" max="4096" value="128" /></label
+          ><label
+            >Spending model<select id="forecast-infer">
+              <option value="history">Source plus historical inference</option>
+              <option value="explicit">Explicit source plan</option>
+            </select></label
           ><button type="submit">Project</button
           ><button id="cancel-forecast" type="button">Cancel</button>
+        </form>
+      </dialog>
+      <dialog id="plan-dialog">
+        <form method="dialog"><button class="close" aria-label="Close plan">×</button></form>
+        <form id="plan-form">
+          <h2>A monthly source plan</h2>
+          <label>Caption<input name="caption" required maxlength="160" /></label>
+          <label
+            >Lane<select name="lane">
+              <option value="spend">Spend · external consumption</option>
+              <option value="keep">Keep · transfer or purchase</option>
+              <option value="income">Income · external funding</option>
+              <option value="match">Match · external funding</option>
+            </select></label
+          >
+          <label
+            >Policy<select name="policy">
+              <option value="fixed">Fixed payment</option>
+              <option value="emergency">Emergency saving · day 27</option>
+              <option value="residual">Remaining cash · day 28</option>
+            </select></label
+          >
+          <label
+            >Monthly amount / emergency cap in <span id="plan-unit"></span
+            ><input name="monthly" inputmode="decimal" value="0" required
+          /></label>
+          <label>Account<select id="plan-holding" name="holding"></select></label>
+          <label
+            >Counterparty / saving destination<input
+              name="party"
+              required
+              placeholder="A declared entity or owned account"
+          /></label>
+          <label
+            >Security to buy, optional<input
+              name="security"
+              placeholder="A declared commodity; Keep only"
+          /></label>
+          <label
+            >Purpose, optional<input name="purpose" placeholder="A declared spending purpose"
+          /></label>
+          <label
+            >Fixed payment day<input name="on" type="number" min="1" max="26" value="15" required
+          /></label>
+          <label
+            >Fixed payment increase at each anniversary (%)<input
+              name="rising"
+              inputmode="decimal"
+              value="0"
+          /></label>
+          <label
+            >Cash to retain for routing<input name="floor" inputmode="decimal" value="0" required
+          /></label>
+          <label
+            >Emergency cash target<input name="threshold" inputmode="decimal" value="0" required
+          /></label>
+          <label>Starts<input id="plan-from" name="from" type="date" required /></label>
+          <label>Source file<select id="plan-path"></select></label>
+          <p>
+            Fixed plans run before emergency and residual routing. Saving destinations must be owned
+            accounts. Match needs an external funding entity. Security purchases require an authored
+            price.
+          </p>
+          <button type="submit">Review plan source</button>
+        </form>
+      </dialog>
+      <dialog id="fi-dialog">
+        <form method="dialog"><button class="close" aria-label="Close FI target">×</button></form>
+        <form id="fi-form">
+          <h2>A financial independence scenario</h2>
+          <label>Caption<input name="caption" value="Financial independence" required /></label>
+          <label
+            >Annual withdrawal fraction (%)<input
+              name="withdrawal"
+              inputmode="decimal"
+              value="4"
+              required
+          /></label>
+          <label>Deadline<input name="due" id="fi-due" type="date" required /></label>
+          <label>Account<select name="account" id="fi-account"></select></label>
+          <label>Source file<select id="fi-path"></select></label>
+          <p>
+            The target is 12 times configured monthly Spend divided by your withdrawal fraction. It
+            observes securities in the selected financial scope. Prices and growth come from
+            authored source. This scenario does not establish a safe withdrawal rate or a sampled
+            investment probability.
+          </p>
+          <button type="submit">Review FI source</button>
         </form>
       </dialog>
       <input id="files" type="file" accept=".ax,text/plain" multiple hidden />

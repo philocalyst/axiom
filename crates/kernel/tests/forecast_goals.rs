@@ -234,10 +234,7 @@ fn goal_diagnostic_uses_the_actual_amendment_and_property_views_share_one_winner
     let error = &result.goals.diagnostics[0];
     assert_eq!(error.path, "plan-change.ax");
     assert_eq!(error.diagnostic.location, located.location);
-    assert_eq!(
-        error.diagnostic.location.span,
-        axiom_kernel::Span::new(0, change.len())
-    );
+    assert_eq!(&change[error.diagnostic.location.span.range()], "600 EUR");
     assert_eq!(error.diagnostic.code, Code::UnitMismatch);
     let runs: Vec<_> = book
         .book()

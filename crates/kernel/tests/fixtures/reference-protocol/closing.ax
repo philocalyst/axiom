@@ -1,0 +1,18 @@
+base USD
+commodity USD
+  precision 2
+purpose estimate : spending
+  law paid
+    on flow
+    count value(amount, USD) as paid
+account assets/checking
+entity treasury
+
+law close
+  each year closing 01-15
+  require value(tally(paid), USD) <= 120 USD "over the estimate"
+
+opening 2025-01-01
+  checking 1_000 USD
+
+2025-06-01 checking -> treasury 100 USD #estimate for 2025

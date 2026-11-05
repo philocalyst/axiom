@@ -128,12 +128,20 @@ pub(crate) fn place_roles(
             });
         }
         for slot in entity_slots(book, name) {
-            let written = book.property(name, book.text(slot.name));
-            let filled = written.map_or(0, |text| text.split(',').count());
-            let capacity = match slot.max {
-                Some(max) => max.saturating_sub(filled),
-                None if written.is_none() => words.len(),
-                None => 0, // an explicit/inherited set is already filled
+            let written = book.property_records(name, slot.name);
+            let filled = written.map_or(0, |rows| {
+                crate::schema::records_filling(book, slot, rows, Day::MIN)
+                    .map_or(slot.max().unwrap_or(words.len()), |values| values.len())
+            });
+            // An address supplies a name, never an authored weight.
+            let capacity = if slot.weight.is_some() {
+                0
+            } else {
+                match slot.max() {
+                    Some(max) => max.saturating_sub(filled),
+                    None if written.is_none() => words.len(),
+                    None => 0, // an explicit/inherited set is already filled
+                }
             };
             if capacity == 0 {
                 continue;
@@ -281,41 +289,51 @@ impl Index {
             .definitions
             .values()
             .any(|d| d.sort == Sort::Account && leading(book, book.text(d.name)).is_some());
-        let accounts: Vec<_> =
-            book.definitions
-                .values()
-                .filter(|d| used && d.sort == Sort::Account)
-                .map(|d| {
-                    let mut fillers = smallvec![book.owner(d.name)];
-                    for slot in entity_slots(book, d.name) {
-                        if let Some(value) = book.property(d.name, book.text(slot.name)) {
-                            fillers.extend(value.split(',').filter_map(|word| {
-                                book.names.get_in(Namespace::Value, word.trim())
-                            }));
+        let accounts: Vec<_> = book
+            .definitions
+            .values()
+            .filter(|d| used && d.sort == Sort::Account)
+            .map(|d| {
+                let mut fillers = smallvec![book.owner(d.name)];
+                for slot in entity_slots(book, d.name) {
+                    if let Ok(Some(values)) =
+                        book.filling_at(d.name, book.text(slot.name), Day::MIN)
+                    {
+                        let first = fillers.len();
+                        for value in values {
+                            if let Ok(crate::schema::FilledValue {
+                                value: crate::expr::Value::Name(name),
+                                ..
+                            }) = value
+                                && !fillers[first..].contains(&name)
+                            {
+                                fillers.push(name);
+                            }
                         }
                     }
-                    if let Some(custodian) = book
-                        .property(d.name, "at")
-                        .and_then(|word| book.names.get_in(Namespace::Value, word))
-                    {
-                        fillers.push(custodian);
-                    }
-                    fillers.retain(|&mut filler| !book.text(filler).contains('/'));
-                    Account {
-                        name: d.name,
-                        fillers,
-                        opened: book
-                            .property(d.name, "opened")
-                            .and_then(|s| s.parse().ok())
-                            .unwrap_or(Day::MIN),
-                        closed: book
-                            .property(d.name, "closed")
-                            .and_then(|s| s.parse().ok())
-                            .unwrap_or(Day::MAX),
-                        spelled: leading(book, book.text(d.name)).is_some(),
-                    }
-                })
-                .collect();
+                }
+                if let Some(custodian) = book
+                    .property(d.name, "at")
+                    .and_then(|word| book.names.get_in(Namespace::Value, word))
+                {
+                    fillers.push(custodian);
+                }
+                fillers.retain(|&mut filler| !book.text(filler).contains('/'));
+                Account {
+                    name: d.name,
+                    fillers,
+                    opened: book
+                        .property(d.name, "opened")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(Day::MIN),
+                    closed: book
+                        .property(d.name, "closed")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(Day::MAX),
+                    spelled: leading(book, book.text(d.name)).is_some(),
+                }
+            })
+            .collect();
         Self {
             accounts,
             bindings: BTreeMap::new(),

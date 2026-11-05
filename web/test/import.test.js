@@ -29,14 +29,15 @@ test('real WASM exposes declared import options and equals every pure/native pre
       'account checking : bank\naccount savings : bank\nentity client\ncommodity EUR\nformat bankcsv\n  date date\n  amount amount\n  memo memo\n' +
       'format percent\n  date date "YYYY%MM%DD"\n  amount amount\n  memo memo\n' +
       'format short\n  date date "YY/M/D"\n  amount amount\n  memo memo\n' +
-      'format temporal\n  date date "strptime:%Y-%jT%H:%M:%SZ"\n  amount amount\n  memo memo\n';
+      'format temporal\n  date date "strptime:%Y-%jT%H:%M:%SZ"\n  amount amount\n  memo memo\n' +
+      'purpose sales : income\nformat processor\n  date date\n  amount net\n  gross gross\n  fee fee\n  category category\n  category "Sales" is #sales\n  object object\n  party party\n  id id\n  balance balance\n';
     const book = join(project, 'book.ax');
     await writeFile(book, source);
     const revision = ledger.load(JSON.stringify([{ path: 'book.ax', text: source }]));
     assert.deepEqual(JSON.parse(ledger.import_options()), run(pure, [book, '--options']));
     assert.deepEqual(JSON.parse(ledger.import_options()), {
       accounts: ['checking', 'savings'],
-      formats: ['bankcsv', 'camt053', 'csv', 'ofx', 'percent', 'short', 'temporal'],
+      formats: ['bankcsv', 'camt053', 'csv', 'ofx', 'percent', 'processor', 'short', 'temporal'],
     });
     let csv = 'id,date,payee,amount,unit,account,memo\n';
     for (let row = 0; row < 10000; row += 1) {
@@ -60,6 +61,12 @@ test('real WASM exposes declared import options and equals every pure/native pre
         await readFile(new URL('camt053-memo-lines.xml', fixtures), 'utf8'),
       ],
       ['custom.csv', 'bankcsv', 'checking', 'date,amount,memo\n2026-01-05,12.34,Custom adapter\n'],
+      [
+        'processor.csv',
+        'processor',
+        'checking',
+        'date,net,gross,fee,category,object,party,id,balance\n2026-01-05,96.80,100,3.20,Sales,invoice,client,payout,96.80\n',
+      ],
       [
         'percent.csv',
         'percent',
@@ -104,6 +111,33 @@ test('real WASM exposes declared import options and equals every pure/native pre
         embedded,
         `native/WASM normalized JSON bytes ${filename}`,
       );
+      if (format === 'processor') {
+        assert.equal(expected.added, 2);
+        assert.match(expected.text, /checking <- client 100 USD #sales of invoice/);
+        assert.match(expected.text, /\n  - 3.20 USD #fees\n/);
+        assert.match(expected.text, /2026-01-05 checking = 96.80 USD\n$/);
+        const draft = JSON.parse(ledger.preview('import.ax', expected.text));
+        assert.deepEqual(draft.diagnostics, []);
+        assert.equal(
+          draft.balance.cells.find((cell) => cell.type === 'amount').value.value,
+          '96.80',
+        );
+        const committed = new Ledger('2026-01-31');
+        try {
+          committed.load(
+            JSON.stringify([
+              { path: 'book.ax', text: source },
+              { path: 'import.ax', text: expected.text },
+            ]),
+          );
+          const again = JSON.parse(committed.import_preview(text, format, account));
+          assert.equal(again.added, 0);
+          assert.equal(again.duplicates, 1);
+          assert.equal(again.text, '');
+        } finally {
+          committed.free();
+        }
+      }
       comparisons.push({
         filename,
         records: expected.records.length,

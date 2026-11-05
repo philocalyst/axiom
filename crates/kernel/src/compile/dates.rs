@@ -2,7 +2,7 @@
 use crate::{Day, scalar::DayRange};
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct DateContext {
+pub struct DateContext {
     year: Option<i32>,
     month: Option<u8>,
 }
@@ -63,13 +63,13 @@ impl DateContext {
         Day::ymd(self.year?, self.month?, text.parse().ok()?)
     }
     /// Prefix ranges retain native short final-day completion from their start.
-    pub fn covered(self, text: &str) -> Option<DayRange> {
+    pub(super) fn covered(self, text: &str) -> Option<DayRange> {
         let (first, last) = text.split_once("..")?;
         let first = self.point(first)?;
         DayRange::new(first, Self::at(first).point(last)?)
     }
     /// A plain name remains a beneficiary; a written calendar bound must be valid.
-    pub fn period(self, text: &str) -> Result<Option<DayRange>, &'static str> {
+    pub(super) fn period(self, text: &str) -> Result<Option<DayRange>, &'static str> {
         if let Some((first, last)) = text.split_once("..") {
             return match (self.bound(first)?, self.bound(last)?) {
                 (Some(first), Some(last)) => DayRange::new(first.bounds().0, last.bounds().1)

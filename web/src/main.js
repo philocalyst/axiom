@@ -15,6 +15,7 @@ import {
 import * as repository from './git.js';
 import { createEditor } from './editor.js';
 import { appendGoal, archiveSource, goalMarkup, goalMarkers } from './goals.js';
+import { appendPlan, planAmendment, planningMarkup, fiSource, growthSource } from './planning.js';
 const $ = (selector) => document.querySelector(selector);
 let worker,
   sequence = 0,
@@ -29,6 +30,8 @@ let worker,
   editTimer,
   bank = null,
   horizon = null,
+  planTable = null,
+  planContext = null,
   refreshGeneration = 0,
   lensGeneration = 0;
 const today = new Date().toLocaleDateString('en-CA');
@@ -81,6 +84,9 @@ const editor = createEditor({
 async function load(next, preserveDrafts = false) {
   $('#git-sync').hidden = !gitMode;
   horizon = null;
+  planContext = null;
+  $('#plan-dialog').close();
+  $('#fi-dialog').close();
   if (preserveDrafts) editor.invalidate();
   else editor.reset();
   sources = next;
@@ -178,16 +184,21 @@ function renderForecast(result) {
   const span = range();
   $('#view-title').textContent = 'Horizon';
   $('#results').innerHTML =
-    `<button id="goal-open">Add goal</button><h3>Financial targets (${result.goals?.rows.length || 0})</h3>${goalMarkup(result, span) || '<p>No active financial targets.</p>'}${(result.goals?.diagnostics || []).map((item) => `<button class="diagnostic error" data-source-path="${esc(item.path)}" data-start="${item.location.span.start}"><strong>${esc(item.code)}</strong><span>${esc(item.message)}</span></button>`).join('')}<table><thead><tr><th>Through</th><th>10th percentile</th><th>Median</th><th>90th percentile</th></tr></thead><tbody>${result.bands
+    `<button id="goal-open">Add goal</button><h3>Financial targets (${result.goals?.rows.length || 0})</h3>${goalMarkup(result, span) || '<p>No active financial targets.</p>'}${[...result.diagnostics, ...(result.goals?.diagnostics || [])].map((item) => `<button class="diagnostic ${esc(item.severity)}" ${item.path ? `data-source-path="${esc(item.path)}"` : `data-file="${item.location.file}"`} data-start="${item.location.span.start}"><strong>${esc(item.code)}</strong><span>${esc(item.message)}</span></button>`).join('')}<table><thead><tr><th>Through</th><th>Committed Liquid</th><th>Committed Worth</th><th>Liquid 10th percentile</th><th>Liquid median</th><th>Liquid 90th percentile</th></tr></thead><tbody>${result.bands
       .filter((band) => band.day >= span.from && band.day <= span.until)
       .map(
         (b) =>
-          `<tr><td>${dateText(b.day)}</td><td>${esc(b.low)} ${esc(result.unit)}</td><td>${esc(b.median)} ${esc(result.unit)}</td><td>${esc(b.high)} ${esc(result.unit)}</td></tr>`,
+          `<tr><td>${dateText(b.day)}</td><td>${esc(b.committed)} ${esc(result.unit)}</td><td>${esc(b.worth)} ${esc(result.unit)}</td><td>${esc(b.low)} ${esc(result.unit)}</td><td>${esc(b.median)} ${esc(result.unit)}</td><td>${esc(b.high)} ${esc(result.unit)}</td></tr>`,
       )
       .join('')}</tbody></table>`;
   $('#goal-markers').innerHTML = goalMarkers(result, span);
 }
 function renderTable(table) {
+  planTable = view === 'planning' ? table : null;
+  if (planTable) {
+    $('#results').innerHTML = planningMarkup(table);
+    return;
+  }
   $('#results').innerHTML = tableMarkup(table);
 }
 function tableMarkup(table, linked = true) {
@@ -511,6 +522,10 @@ $('#results').onclick =
         return;
       }
       if (event.target.closest('#goal-open')) {
+        const options = JSON.parse(await call('import_options'));
+        $('#goal-account').innerHTML =
+          '<option value="">All owned stock</option>' +
+          options.accounts.map((account) => `<option>${esc(account)}</option>`).join('');
         $('#goal-path').innerHTML = sources
           .map((source) => `<option>${esc(source.path)}</option>`)
           .join('');
@@ -519,6 +534,49 @@ $('#results').onclick =
           horizon.result.bands.at(-1)?.day || dayNumber($('#today').value),
         );
         $('#goal-dialog').showModal();
+        return;
+      }
+      if (event.target.closest('#plan-open')) {
+        const expected = revision,
+          at = $('#today').value;
+        const options = JSON.parse(await call('import_options'));
+        if (revision !== expected || $('#today').value !== at || !planTable) return;
+        $('#plan-holding').innerHTML = options.accounts
+          .map((account) => `<option>${esc(account)}</option>`)
+          .join('');
+        $('#plan-path').innerHTML = sources
+          .map((source) => `<option>${esc(source.path)}</option>`)
+          .join('');
+        $('#plan-from').value = dateText(dayNumber($('#today').value) + 1);
+        $('#plan-unit').textContent =
+          tableRows(planTable).find((row) => row.cells[3].type === 'amount')?.cells[3].value.unit ||
+          '';
+        $('#plan-dialog').showModal();
+        planContext = { revision: expected, at };
+        return;
+      }
+      if (event.target.closest('#fi-open')) {
+        const expected = revision,
+          at = $('#today').value;
+        const options = JSON.parse(await call('import_options'));
+        if (revision !== expected || $('#today').value !== at || !planTable) return;
+        $('#fi-account').innerHTML =
+          '<option value="">All owned securities</option>' +
+          options.accounts.map((account) => `<option>${esc(account)}</option>`).join('');
+        $('#fi-path').innerHTML = sources
+          .map((source) => `<option>${esc(source.path)}</option>`)
+          .join('');
+        $('#fi-due').value = dateText(dayNumber(at) + 365 * 30);
+        planContext = { revision: expected, at };
+        $('#fi-dialog').showModal();
+        return;
+      }
+      if (event.target.closest('#plan-project')) {
+        forecastReturnView = view;
+        view = 'forecast';
+        updateNavigation();
+        $('#forecast-infer').value = 'explicit';
+        openForecast();
         return;
       }
       const goal = event.target.closest('[data-goal-inspect], [data-goal-archive]');
@@ -542,6 +600,46 @@ $('#results').onclick =
       const source = event.target.closest('[data-source-path]');
       if (source) await editor.open(source.dataset.sourcePath, Number(source.dataset.start));
     });
+$('#results').onsubmit = action(async (event) => {
+  const form = event.target.closest('[data-plan-edit], [data-growth-edit]');
+  if (!form || !planTable) return;
+  event.preventDefault();
+  const row = tableRows(planTable)[Number(form.dataset.planEdit ?? form.dataset.growthEdit)];
+  const path = sources[row.location.file]?.path;
+  if (!path) throw new Error('The plan source has changed. Refresh the view.');
+  if (planTable.revision !== revision)
+    throw new Error('The plan source changed. Refresh the view.');
+  if (form.dataset.growthEdit !== undefined) {
+    const yearly = new FormData(form).get('yearly');
+    const committed = sources[row.location.file].text;
+    await editor.propose(path, (before) => growthSource(before, row, yearly, committed));
+    return;
+  }
+  const addition = planAmendment(row, Object.fromEntries(new FormData(form)), $('#today').value);
+  await editor.propose(path, (before) => appendSource(before, addition));
+});
+$('#plan-form').onsubmit = action(async (event) => {
+  event.preventDefault();
+  if (!planContext || planContext.revision !== revision || planContext.at !== $('#today').value)
+    throw new Error('The book or financial date changed. Open the plan form again.');
+  const fields = Object.fromEntries(new FormData(event.target));
+  fields.unit = $('#plan-unit').textContent;
+  const path = $('#plan-path').value;
+  const id = crypto.randomUUID();
+  // Validate before closing the form; source admission then uses all drafts.
+  const addition = appendPlan('', fields, id);
+  $('#plan-dialog').close();
+  await editor.propose(path, (before) => appendSource(before, addition));
+});
+$('#fi-form').onsubmit = action(async (event) => {
+  event.preventDefault();
+  if (!planContext || planContext.revision !== revision || planContext.at !== $('#today').value)
+    throw new Error('The book or financial date changed. Open the FI form again.');
+  const addition = fiSource(Object.fromEntries(new FormData(event.target)), crypto.randomUUID());
+  const path = $('#fi-path').value;
+  $('#fi-dialog').close();
+  await editor.propose(path, (before) => appendSource(before, addition));
+});
 $('#git-open').onclick = () => $('#git-dialog').showModal();
 $('#git-close').onclick = () => $('#git-dialog').close();
 $('#git-reopen').onclick = action(async () => {
@@ -600,6 +698,7 @@ $('#goal-form').onsubmit = action(async (event) => {
     target: $('#goal-target').value,
     due: $('#goal-due').value,
     metric: $('#goal-metric').value,
+    account: $('#goal-account').value,
     unit: horizon.result.unit,
   };
   const path = $('#goal-path').value;
@@ -621,7 +720,7 @@ $('#forecast-form').onsubmit = action(async (event) => {
           until: dayNumber($('#forecast-until').value),
           paths: Number($('#paths').value),
           seed: 0,
-          infer: true,
+          infer: $('#forecast-infer').value === 'history',
           scenarios: [],
         }),
       ),
@@ -644,15 +743,20 @@ $('#forecast-form').onsubmit = action(async (event) => {
     submit.disabled = false;
   }
 });
-$('#cancel-forecast').onclick = action(async () => {
+async function cancelProjection(returnView) {
   $('#forecast-dialog').close();
-  view = forecastReturnView;
+  if (returnView) view = forecastReturnView;
   worker.terminate();
   for (const request of pending.values()) request.reject(new Error('Projection cancelled'));
   pending.clear();
   startWorker();
   await load(sources, true);
   notice('Projection cancelled.');
+}
+$('#cancel-forecast').onclick = action(() => cancelProjection(true));
+$('#cancel-draft-forecast').onclick = action(async () => {
+  await cancelProjection(false);
+  $('#draft-forecast').textContent = 'Projection cancelled. Source drafts retained.';
 });
 startWorker();
 const example = `base USD\nuse std\naccount checking : bank\naccount savings : bank\nentity acme : employer\nentity market #groceries\nopening 2026-01-01\n  checking 4200 USD\n  savings 1800 USD\nbudget groceries 400 USD monthly\n2026-01-05 checking <- acme 3200 USD #wages\n2026-01-08 checking -> market 84.20 USD\n2026-01-10 checking -> savings 500 USD\n`;

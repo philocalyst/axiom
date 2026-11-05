@@ -670,6 +670,47 @@ fn rename_local(
     Ok(edits)
 }
 
+// Compare role names and literal weights through the canonical roots. Name
+// substitutions also cover commodity names inside an amount weight.
+fn role_arguments(
+    book: &Book,
+    subject: Sym,
+    field: Sym,
+    map: impl Fn(Sym) -> String,
+) -> Vec<String> {
+    book.property_records(subject, field)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| book.arguments(row.record.value).ok())
+        .flat_map(|arguments| arguments.iter())
+        .map(|argument| {
+            let mut uses = Vec::new();
+            argument.visit_name_uses(|use_| {
+                if let Ok(Some(name)) = book.resolve_name(use_.text(), None) {
+                    uses.push((use_.span(), map(name)));
+                }
+            });
+            uses.sort_unstable_by_key(|(span, _)| span.start);
+            let text = argument.text();
+            let base = argument.span().start;
+            let mut normalized = String::new();
+            let mut offset = 0;
+            for (span, name) in uses {
+                let start = (span.start - base) as usize;
+                let end = (span.end - base) as usize;
+                if start < offset {
+                    continue;
+                }
+                normalized.push_str(&text[offset..start]);
+                normalized.push_str(&name);
+                offset = end;
+            }
+            normalized.push_str(&text[offset..]);
+            normalized
+        })
+        .collect()
+}
+
 fn quantity_equal(
     book: &Book,
     next: &Book,
@@ -1268,9 +1309,18 @@ fn validate(
                 },
                 (old, new) => std::mem::discriminant(old) == std::mem::discriminant(new),
             };
+            let weight = match (old.weight, new.weight) {
+                (None, None) => true,
+                (Some(old), Some(new)) => {
+                    book.text(old.name) == next.text(new.name)
+                        && old.unit.map(|unit| mapped(book, names, unit))
+                            == new.unit.map(|unit| key(next, unit))
+                }
+                _ => false,
+            };
             if book.text(old.name) != next.text(new.name)
-                || old.min != new.min
-                || old.max != new.max
+                || old.cardinality != new.cardinality
+                || !weight
                 || !range
             {
                 return Err(RenameError("rename changes a slot constraint"));
@@ -1319,29 +1369,13 @@ fn validate(
             if !role {
                 continue;
             }
-            let old = book.property(definition.name, text).unwrap_or("");
-            let new = next.property(new.name, text).unwrap_or("");
-            let expected: Vec<_> = old
-                .split(|c: char| c.is_whitespace() || c == ',')
-                .filter(|word| !word.is_empty())
-                .map(|word| {
-                    book.resolve_name(word, None).ok().flatten().map_or_else(
-                        || word.to_string(),
-                        |name| mapped(book, names, name).1.to_string(),
-                    )
-                })
-                .collect();
-            let actual: Vec<_> = new
-                .split(|c: char| c.is_whitespace() || c == ',')
-                .filter(|word| !word.is_empty())
-                .map(|word| {
-                    next.resolve_name(word, None)
-                        .ok()
-                        .flatten()
-                        .map_or(word, |name| next.text(name))
-                })
-                .collect();
-            if expected.iter().map(String::as_str).ne(actual) {
+            let expected = role_arguments(book, definition.name, field, |name| {
+                mapped(book, names, name).1.to_string()
+            });
+            let actual = next.names.get(text).map_or_else(Vec::new, |field| {
+                role_arguments(next, new.name, field, |name| next.text(name).to_string())
+            });
+            if expected != actual {
                 return Err(RenameError("rename changes a bound role"));
             }
         }

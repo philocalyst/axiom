@@ -3,11 +3,15 @@
 use anyhow::{Context, Result, bail};
 use git2::{Cred, FetchOptions, RemoteCallbacks, Repository, StatusOptions};
 use std::path::Path;
+mod command;
+mod document;
 mod source;
+pub use axiom_input::document::{SourceProposal, preview_source};
 pub use axiom_input::{
     Import, ImportOptions, InputMetadata, Record, Statement, StatementFormat, builtin_formats,
     import_options, import_statement, preview_statements, read_statement,
 };
+pub use document::{apply_source, source_proposal, source_proposals};
 pub use source::import_source;
 
 /// Compatibility adapter for callers supplying a CSV reader.

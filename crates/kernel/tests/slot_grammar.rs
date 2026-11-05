@@ -63,7 +63,7 @@ fn modifiers_are_not_enum_values_and_expected_alternatives_retain_their_names() 
             .collect::<Vec<_>>(),
         ["active", "inactive"]
     );
-    assert_eq!((state.min, state.max), (0, Some(1)));
+    assert_eq!((state.min(), state.max()), (0, Some(1)));
 }
 
 #[test]

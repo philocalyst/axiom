@@ -1,10 +1,6 @@
 //! Kinds declare slots rather than arbitrary metadata keys. Validation happens
 //! once after linking, and inherited slots can be narrowed but never widened.
-use crate::{
-    Day,
-    model::*,
-    scalar::{Span as CalendarSpan, decimal},
-};
+use crate::{Day, model::*};
 use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Range {
@@ -35,13 +31,58 @@ impl Range {
         }
     }
 }
+/// The four counts the slot grammar can declare. Arbitrary or contradictory
+/// integer bounds cannot enter the schema representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cardinality {
+    One,
+    Optional,
+    Some,
+    Many,
+}
+impl Cardinality {
+    pub const fn min(self) -> usize {
+        match self {
+            Self::One | Self::Some => 1,
+            Self::Optional | Self::Many => 0,
+        }
+    }
+    pub const fn max(self) -> Option<usize> {
+        match self {
+            Self::One | Self::Optional => Some(1),
+            Self::Some | Self::Many => None,
+        }
+    }
+    pub const fn repeating(self) -> bool {
+        matches!(self, Self::Some | Self::Many)
+    }
+    pub const fn accepts(self, count: usize) -> bool {
+        count >= self.min() && (self.repeating() || count <= 1)
+    }
+    pub const fn narrows(self, parent: Self) -> bool {
+        self.min() >= parent.min() && (parent.repeating() || !self.repeating())
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Weight {
+    pub name: Sym,
+    pub unit: Option<Sym>,
+}
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub name: Sym,
     pub range: Range,
-    pub min: usize,
-    pub max: Option<usize>,
+    pub cardinality: Cardinality,
+    pub weight: Option<Weight>,
     pub location: Location,
+}
+impl Slot {
+    pub const fn min(&self) -> usize {
+        self.cardinality.min()
+    }
+    pub const fn max(&self) -> Option<usize> {
+        self.cardinality.max()
+    }
 }
 /// One named-field selection serves execution and static property facts.
 /// Fallback retains ordinary property lookup for an inapplicable intrinsic;
@@ -94,11 +135,14 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
         for slot in &definition.slots {
             use crate::dimension::Dim;
             let known = |unit| book.commodities.contains_key(&unit);
-            let valid = match slot.range.dimension() {
-                Some(Dim::Of(unit) | Dim::Rate(unit, _)) => known(unit),
-                Some(Dim::Per(unit, per)) => known(unit) && known(per),
-                _ => true,
-            };
+            let valid = slot
+                .weight
+                .is_none_or(|weight| weight.unit.is_none_or(known))
+                && match slot.range.dimension() {
+                    Some(Dim::Of(unit) | Dim::Rate(unit, _)) => known(unit),
+                    Some(Dim::Per(unit, per)) => known(unit) && known(per),
+                    _ => true,
+                };
             if !valid {
                 diagnostics.push(Diagnostic::error(
                     Code::UnitMismatch,
@@ -120,11 +164,15 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
                     .get_in(Namespace::Value, "owner")
                     .and_then(|owner| book.own_property(definition.name, owner))
             {
-                for word in book
-                    .expression_text(property.value)
-                    .split(',')
-                    .filter_map(|word| word.split_whitespace().next())
+                for argument in book
+                    .arguments(property.value)
+                    .ok()
+                    .into_iter()
+                    .flat_map(|arguments| arguments.iter())
                 {
+                    let Some(word) = argument.atom_name() else {
+                        continue;
+                    };
                     if let Some(owner) = book.names.get_in(Namespace::Value, word)
                         && !allowed
                             .iter()
@@ -170,9 +218,9 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
             current = (d.kind != Sym(0)).then_some(d.kind);
         }
         for slot in slots.values() {
-            let property = book.property_record(definition.name, slot.name);
+            let property = book.property_records(definition.name, slot.name);
             if property.is_none()
-                && slot.min > 0
+                && slot.cardinality.min() > 0
                 && definition.sort != Sort::Kind
                 && !attempted.contains(&(definition.name, slot.name))
             {
@@ -191,57 +239,25 @@ pub(crate) fn validate_missing(book: &Book, attempted: &[(Sym, Sym)]) -> Vec<Dia
             let Some(property) = property else {
                 continue;
             };
-            let value = book.expression_text(property.value);
-            let wrong_kind = |value: &str| {
-                Diagnostic::error(
-                    Code::WrongKind,
-                    book.own_property(definition.name, slot.name)
-                        .map_or(definition.location, |p| p.location),
-                    format!(
-                        "`{value}` does not satisfy slot `{}` ({:?})",
-                        book.text(slot.name),
-                        slot.range
-                    ),
-                )
-            };
-            let arguments = match book.arguments(property.value) {
-                Ok(arguments) => arguments,
-                Err(_) => {
-                    diagnostics.push(wrong_kind(value));
-                    continue;
+            match records_filling(book, slot, property, Day::MIN) {
+                Ok(values) => {
+                    for value in values {
+                        if let Err(error) = value {
+                            diagnostics.push(error);
+                        }
+                    }
                 }
-            };
-            let values = arguments.comma_values();
-            let value_count = values.clone().count();
-            if value_count < slot.min || slot.max.is_some_and(|max| value_count > max) {
-                diagnostics.push(Diagnostic::error(
-                    Code::WrongKind,
-                    definition.location,
-                    format!(
-                        "{} expects {}..{:?} values",
-                        book.text(slot.name),
-                        slot.min,
-                        slot.max
-                    ),
-                ));
-            }
-            for (value, atom) in values {
-                if !atom.is_some_and(|word| literal(book, &slot.range, word).is_some())
-                    && !accepts(book, &slot.range, value)
-                {
-                    diagnostics.push(wrong_kind(value));
-                }
+                Err(error) => diagnostics.push(error),
             }
         }
     }
     diagnostics
 }
 fn narrows(book: &Book, child: &Slot, parent: &Slot) -> bool {
-    if child.min < parent.min
-        || parent
-            .max
-            .is_some_and(|max| child.max.is_none_or(|n| n > max))
-    {
+    if parent.weight.is_some() && child.weight != parent.weight {
+        return false;
+    }
+    if !child.cardinality.narrows(parent.cardinality) {
         return false;
     }
     match (&child.range, &parent.range) {
@@ -264,66 +280,6 @@ pub(crate) fn literal(book: &Book, range: &Range, word: &str) -> Option<crate::e
         _ => None,
     }
 }
-fn grouped_literal(book: &Book, range: &Range, id: ExprId) -> bool {
-    if !matches!(range, Range::Bool | Range::Words(_)) {
-        return false;
-    }
-    let Ok(arguments) = book.arguments(id) else {
-        return false;
-    };
-    let mut args = arguments.iter();
-    let Some(argument) = args.next() else {
-        return false;
-    };
-    args.next().is_none()
-        && argument
-            .atom_name()
-            .is_some_and(|word| literal(book, range, word).is_some())
-}
-
-fn accepts(book: &Book, range: &Range, value: &str) -> bool {
-    match range {
-        Range::Dimension(_) => crate::expr::Value::parse_scalar(value).is_ok(),
-        Range::Number => decimal(value).is_ok(),
-        Range::Percent => value.ends_with('%') && decimal(value).is_ok(),
-        Range::Date => value.parse::<Day>().is_ok(),
-        Range::Span => CalendarSpan::parse(value).is_some(),
-        Range::Text => serde_json::from_str::<String>(value).is_ok(),
-        Range::Bool | Range::Words(_) => literal(book, range, value).is_some(),
-        Range::Amount(unit) => {
-            if unit.is_some() && crate::expr::Value::parse_scalar(value).is_ok() {
-                return true;
-            }
-            let mut words = value.split_whitespace();
-            let number = words.next().is_some_and(|v| decimal(v).is_ok());
-            let found = words.next().and_then(|s| book.names.get(s));
-            number
-                && found.is_some_and(|s| {
-                    book.commodities.contains_key(&s) && unit.is_none_or(|u| u == s)
-                })
-                && words.next().is_none()
-        }
-        Range::Kinds(kinds) => value
-            .split_whitespace()
-            .next()
-            .and_then(|s| book.names.get_in(Namespace::Value, s))
-            .is_some_and(|name| kinds.iter().any(|kind| book.is_a(name, book.text(*kind)))),
-        Range::Thing => book
-            .names
-            .get_in(Namespace::Value, value)
-            .is_some_and(|s| book.definitions.contains_key(&s)),
-        Range::Unit => book
-            .names
-            .get(value)
-            .is_some_and(|s| book.commodities.contains_key(&s)),
-        Range::Purpose => book
-            .names
-            .get_in(Namespace::Purpose, value.trim_start_matches('#'))
-            .is_some(),
-        Range::Kind => book.names.get_in(Namespace::Kind, value).is_some(),
-    }
-}
-
 /// Resolve the most specific slot without allocating an inherited schema map.
 pub(crate) fn slot(book: &Book, subject: Sym, property: Sym) -> Option<&Slot> {
     let mut current = subject;
@@ -339,39 +295,439 @@ pub(crate) fn slot(book: &Book, subject: Sym, property: Sym) -> Option<&Slot> {
     }
     None
 }
-pub(crate) fn accepts_term(book: &Book, range: &Range, term: &Term) -> bool {
+fn accepts_value(book: &Book, range: &Range, value: crate::expr::Value) -> bool {
     use crate::expr::Value;
-    match term {
-        Term::Expression(id) => {
-            grouped_literal(book, range, *id) || accepts(book, range, book.expression_text(*id))
+    match (range, value) {
+        (
+            Range::Number | Range::Percent | Range::Amount(Some(_)) | Range::Dimension(_),
+            Value::Scalar(_),
+        ) => true,
+        (Range::Amount(unit), Value::Number(_, found, _)) => {
+            book.commodities.contains_key(&found) && unit.is_none_or(|unit| unit == found)
         }
-        Term::Value(Value::Scalar(_)) => matches!(
-            range,
-            Range::Number | Range::Percent | Range::Amount(Some(_)) | Range::Dimension(_)
-        ),
-        Term::Value(Value::Number(_, unit, _)) => match range {
-            Range::Amount(expected) => {
-                book.commodities.contains_key(unit)
-                    && expected.is_none_or(|expected| expected == *unit)
-            }
+        (Range::Dimension(_), Value::Zero) => true,
+        (Range::Dimension(expected), value) => value.dimension() == Some(*expected),
+        (Range::Date, Value::Date(_))
+        | (Range::Span, Value::Duration(_))
+        | (Range::Text, Value::Text(_))
+        | (Range::Bool, Value::Bool(_)) => true,
+        (Range::Amount(_), Value::Zero) => true,
+        (_, Value::Name(name) | Value::Subject(name) | Value::Unit(name, _)) => match range {
+            Range::Kinds(kinds) => kinds.iter().any(|kind| book.is_a(name, book.text(*kind))),
+            Range::Words(words) => words.contains(&name),
+            Range::Thing => book.definitions.contains_key(&name),
+            Range::Unit => book.commodities.contains_key(&name),
+            Range::Kind => book
+                .names
+                .get_in(Namespace::Kind, book.text(name))
+                .is_some(),
+            Range::Purpose => book
+                .names
+                .get_in(Namespace::Purpose, book.text(name).trim_start_matches('#'))
+                .is_some(),
             _ => false,
         },
-        Term::Value(Value::Date(_)) => matches!(range, Range::Date),
-        Term::Value(Value::Bool(_)) => matches!(range, Range::Bool),
-        Term::Value(Value::Text(_)) => matches!(range, Range::Text),
-        Term::Value(Value::Duration(_)) => matches!(range, Range::Span),
-        Term::Value(
-            Value::Flow
-            | Value::Age { .. }
-            | Value::Schedule { .. }
-            | Value::Per(..)
-            | Value::Rate(..)
-            | Value::Any(..),
-        ) => false,
-        Term::Value(Value::Name(name) | Value::Subject(name) | Value::Unit(name, _)) => {
-            accepts(book, range, book.text(*name))
+        _ => false,
+    }
+}
+
+/// One canonical property value, and its weight when the slot declares one.
+/// Generic weights carry no financial ownership or normalization semantics.
+#[derive(Clone, Copy, Debug)]
+pub struct FilledValue {
+    pub value: crate::expr::Value,
+    pub weight: Option<crate::expr::Value>,
+    pub location: Location,
+}
+#[derive(Clone)]
+enum Given<'a> {
+    Arguments(crate::expr::Arguments<'a>),
+    Rows(&'a [PropertyRow]),
+    Value(crate::expr::Value),
+}
+/// A borrowed filling over the existing expression roots. No parsed values,
+/// secondary syntax tree or persistent index are stored alongside the Book.
+#[derive(Clone)]
+pub struct Filling<'a> {
+    book: &'a Book,
+    slot: &'a Slot,
+    given: Given<'a>,
+    location: Location,
+    day: Day,
+    next: usize,
+    count: usize,
+    row: usize,
+    root: usize,
+}
+impl Iterator for Filling<'_> {
+    type Item = Result<FilledValue, Diagnostic>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next == self.count {
+            return None;
         }
-        Term::Value(Value::Zero) => matches!(range, Range::Amount(_) | Range::Dimension(_)),
-        Term::Value(Value::Empty | Value::Place(_) | Value::UnknownAmount(_)) => false,
+        let index = self.next;
+        self.next += 1;
+        let width = 1 + usize::from(self.slot.weight.is_some());
+        let (arguments, location, root) = match self.given {
+            Given::Value(value) => {
+                return Some(Ok(FilledValue {
+                    value,
+                    weight: None,
+                    location: self.location,
+                }));
+            }
+            Given::Arguments(arguments) => (arguments, self.location, index * width),
+            Given::Rows(rows) => loop {
+                let record = &rows[self.row].record;
+                let arguments = self
+                    .book
+                    .arguments(record.value)
+                    .expect("row formation checked by constructor");
+                if self.root < arguments.len() {
+                    if self.root == 0 {
+                        self.location = value_location(self.book, record.value, record.location);
+                    }
+                    let root = self.root;
+                    self.root += width;
+                    break (arguments, self.location, root);
+                }
+                self.row += 1;
+                self.root = 0;
+            },
+        };
+        let argument = arguments.get(root).unwrap();
+        let at = relative(location, argument.span());
+        let result = read_value(self.book, &self.slot.range, argument, self.day)
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    Code::WrongKind,
+                    at,
+                    format!(
+                        "`{}` does not satisfy slot `{}` ({:?})",
+                        argument.text(),
+                        self.book.text(self.slot.name),
+                        self.slot.range
+                    ),
+                )
+            })
+            .and_then(|value| {
+                let weight = if let Some(weight) = self.slot.weight {
+                    let argument = arguments.get(root + 1).unwrap();
+                    let measured =
+                        argument
+                            .literal(self.book)
+                            .filter(|value| match (value, weight.unit) {
+                                (crate::expr::Value::Scalar(rate), None) => {
+                                    *rate >= crate::expr::Scalar::from_integer(0)
+                                }
+                                (crate::expr::Value::Number(amount, unit, _), Some(expected)) => {
+                                    *unit == expected && *amount >= crate::scalar::Money::ZERO
+                                }
+                                _ => false,
+                            });
+                    Some(measured.ok_or_else(|| {
+                        Diagnostic::error(
+                            Code::WrongKind,
+                            relative(location, argument.span()),
+                            weight.unit.map_or_else(
+                                || {
+                                    format!(
+                                        "`{}` needs a nonnegative scalar weight",
+                                        self.book.text(self.slot.name)
+                                    )
+                                },
+                                |unit| {
+                                    format!(
+                                        "`{}` needs a nonnegative weight in {}",
+                                        self.book.text(self.slot.name),
+                                        self.book.text(unit)
+                                    )
+                                },
+                            ),
+                        )
+                    })?)
+                } else {
+                    None
+                };
+                Ok(FilledValue {
+                    value,
+                    weight,
+                    location: at,
+                })
+            });
+        Some(result)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.count - self.next;
+        (remaining, Some(remaining))
+    }
+}
+impl ExactSizeIterator for Filling<'_> {}
+fn relative(location: Location, span: crate::Span) -> Location {
+    Location {
+        file: location.file,
+        span: crate::Span {
+            start: location.span.start + span.start,
+            end: location.span.start + span.end,
+        },
+    }
+}
+/// Relocate through the actual use, including interned text written in another
+/// file. Property locations cover the line; expression spans begin at its value.
+pub(crate) fn value_location(book: &Book, id: ExprId, location: Location) -> Location {
+    let Some(source) = book.source(location.file) else {
+        return location;
+    };
+    let text = book.expression_text(id);
+    let Ok(length) = u32::try_from(text.len()) else {
+        return location;
+    };
+    let document = source.document();
+    let first = document
+        .lexemes
+        .partition_point(|token| token.span.start < location.span.start);
+    let end = document
+        .lexemes
+        .partition_point(|token| token.span.end <= location.span.end);
+    if first >= end {
+        return location;
+    }
+    let tokens = &document.lexemes[first..end];
+    for token in tokens.iter().rev() {
+        let Some(start) = token.span.end.checked_sub(length) else {
+            continue;
+        };
+        if start < location.span.start
+            || tokens
+                .binary_search_by_key(&start, |token| token.span.start)
+                .is_err()
+        {
+            continue;
+        }
+        let span = crate::Span {
+            start,
+            end: token.span.end,
+        };
+        if source.text().get(span.range()) == Some(text) {
+            return Location {
+                file: location.file,
+                span,
+            };
+        }
+    }
+    location
+}
+pub(crate) fn filling<'a>(
+    book: &'a Book,
+    slot: &'a Slot,
+    value: PropertyRef,
+    location: Location,
+    day: Day,
+) -> Result<Filling<'a>, Diagnostic> {
+    let (given, location, roots) = match value {
+        PropertyRef::Expression(id) => {
+            let at = value_location(book, id, location);
+            let arguments = book
+                .arguments(id)
+                .map_err(|error| Diagnostic::error(Code::WrongKind, at, error.to_string()))?;
+            (Given::Arguments(arguments), at, arguments.len())
+        }
+        PropertyRef::Value(value) => {
+            let value = match (value, &slot.range) {
+                (crate::expr::Value::Name(name), Range::Kind) => book
+                    .names
+                    .get_in(Namespace::Kind, book.text(name))
+                    .map(crate::expr::Value::Name)
+                    .unwrap_or(value),
+                (crate::expr::Value::Name(name), Range::Purpose) => book
+                    .names
+                    .get_in(Namespace::Purpose, book.text(name).trim_start_matches('#'))
+                    .map(crate::expr::Value::Name)
+                    .unwrap_or(value),
+                _ => value,
+            };
+            if slot.weight.is_some() || !accepts_value(book, &slot.range, value) {
+                return Err(Diagnostic::error(
+                    Code::WrongKind,
+                    location,
+                    "changed value does not satisfy its slot",
+                ));
+            }
+            (Given::Value(value), location, 1)
+        }
+    };
+    let width = 1 + usize::from(slot.weight.is_some());
+    if !roots.is_multiple_of(width) {
+        let Given::Arguments(arguments) = given else {
+            unreachable!()
+        };
+        return Err(Diagnostic::error(
+            Code::WrongKind,
+            relative(location, arguments.get(roots - 1).unwrap().span()),
+            format!(
+                "`{}` is weighed by {}, and this value has no weight",
+                book.text(slot.name),
+                book.text(slot.weight.unwrap().name)
+            ),
+        ));
+    }
+    let count = roots / width;
+    if !slot.cardinality.accepts(count) {
+        return Err(Diagnostic::error(
+            Code::WrongKind,
+            location,
+            format!(
+                "{} expects {}..{:?} values",
+                book.text(slot.name),
+                slot.min(),
+                slot.max()
+            ),
+        ));
+    }
+    Ok(Filling {
+        book,
+        slot,
+        given,
+        location,
+        day,
+        next: 0,
+        count,
+        row: 0,
+        root: 0,
+    })
+}
+pub(crate) fn records_filling<'a>(
+    book: &'a Book,
+    slot: &'a Slot,
+    rows: &'a [PropertyRow],
+    day: Day,
+) -> Result<Filling<'a>, Diagnostic> {
+    let mut count = 0usize;
+    for row in rows {
+        let parsed = filling(
+            book,
+            slot,
+            PropertyRef::Expression(row.record.value),
+            row.record.location,
+            day,
+        )?;
+        count = count.checked_add(parsed.len()).ok_or_else(|| {
+            Diagnostic::error(
+                Code::Overflow,
+                row.record.location,
+                "property filling exceeds addressable source values",
+            )
+        })?;
+    }
+    // Each row is a complete filling of this same repeating slot. Single slots
+    // have already retained their last authored row during normalization.
+    let location = rows
+        .first()
+        .map_or(slot.location, |row| row.record.location);
+    if !slot.cardinality.accepts(count) {
+        return Err(Diagnostic::error(
+            Code::WrongKind,
+            location,
+            format!(
+                "{} expects {}..{:?} values",
+                book.text(slot.name),
+                slot.min(),
+                slot.max()
+            ),
+        ));
+    }
+    Ok(Filling {
+        book,
+        slot,
+        given: Given::Rows(rows),
+        location,
+        day,
+        next: 0,
+        count,
+        row: 0,
+        root: 0,
+    })
+}
+fn read_value(
+    book: &Book,
+    range: &Range,
+    argument: crate::expr::ArgumentView<'_>,
+    day: Day,
+) -> Option<crate::expr::Value> {
+    use crate::expr::Value;
+    if let Some(word) = argument.atom_name() {
+        if let Some(value) = literal(book, range, word) {
+            return Some(value);
+        }
+        let name = match range {
+            Range::Kinds(_) | Range::Thing => book.bound_name(word, Some(day)).ok().flatten(),
+            Range::Kind => book.names.get_in(Namespace::Kind, word),
+            Range::Purpose => book
+                .names
+                .get_in(Namespace::Purpose, word.trim_start_matches('#')),
+            Range::Unit => book.names.get_in(Namespace::Value, word),
+            _ => None,
+        };
+        if let Some(name) = name {
+            let valid = match range {
+                Range::Kinds(kinds) => kinds.iter().any(|kind| book.is_a(name, book.text(*kind))),
+                Range::Thing => book.definitions.contains_key(&name),
+                Range::Kind | Range::Purpose => true,
+                Range::Unit => book.commodities.contains_key(&name),
+                _ => false,
+            };
+            if valid {
+                return Some(if matches!(range, Range::Unit) {
+                    Value::unit_value(name, book.precision(name) as u8)
+                } else {
+                    Value::Name(name)
+                });
+            }
+        }
+    }
+    let value = argument.literal(book)?;
+    accepts_value(book, range, value).then_some(value)
+}
+impl Book {
+    /// Read the effective inherited or dated filling with the slot's range,
+    /// multiplicity and weight semantics, borrowing the canonical roots.
+    pub fn filling_at(
+        &self,
+        subject: Sym,
+        property: &str,
+        day: Day,
+    ) -> Result<Option<Filling<'_>>, Diagnostic> {
+        let Some(key) = self.names.get(property) else {
+            return Ok(None);
+        };
+        let Some(slot) = slot(self, subject, key) else {
+            return Ok(None);
+        };
+        let mut current = subject;
+        for _ in 0..=self.definitions.len() {
+            if let Some(layer) = self
+                .terms
+                .get(&(current, key))
+                .and_then(|field| field.run_at(day).1)
+            {
+                let value = match layer.value {
+                    Term::Value(value) => PropertyRef::Value(value),
+                    Term::Expression(id) => PropertyRef::Expression(id),
+                };
+                return filling(self, slot, value, layer.location, day).map(Some);
+            }
+            let Some(definition) = self.definitions.get(&current) else {
+                break;
+            };
+            let rows = definition.own_property_rows(&self.properties, key);
+            if !rows.is_empty() {
+                return records_filling(self, slot, rows, day).map(Some);
+            }
+            if definition.kind == current || definition.kind == Sym(0) {
+                break;
+            }
+            current = definition.kind;
+        }
+        Ok(None)
     }
 }

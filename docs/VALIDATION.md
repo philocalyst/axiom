@@ -1,5 +1,7 @@
 # Verification checkpoint
 
+**Newer development checkpoint:** [Remaining work and retrospective](REMAINING-WORK.md) records the latest source, observed native/serial runs, incomplete strict/release checks, and current size miss. Results below retain their historical source boundaries.
+
 Current shipping source is `d35fe31` (kernel `091f8f2`, Winnow `ea2d44d`). The final parser/browser pass is committed and checked across native, serial and threaded WASM. Jiff remains the production calendar dependency. **Full Claude-branch parity, the half-size objective and complete demo interactions remain unfinished.**
 
 The [current evidence](evidence/parser-authority/checks.json) and its [checksum manifest](evidence/parser-authority/manifest.json) cover 42 text files totaling 378,237 bytes. [Canonical arguments](spikes/canonical-arguments.md) explains the structural change, preserved expression errors, layouts, measured allocations and remaining weight validation. Browser Git now retains session credentials, scopes actions to the open checkout and can reopen the saved repository after viewing plain files.

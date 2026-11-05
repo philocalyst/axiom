@@ -1,6 +1,7 @@
 //! Statements observe the ledger. Only an explicit `!` or `via` authorizes
 //! changing it; those changes use the ordinary parcel and law machinery.
 use super::*;
+mod loan;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Disposition {
@@ -138,6 +139,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             .unsolved
             .get(&key)
             .filter(|(day, _)| *day <= event.day);
+        let loan = self.loan_disagreement(event, expected)?;
         let disposition = if event.gap == Gap::Refused
             && let Some(&(_, location)) = unresolved
         {
@@ -200,7 +202,7 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             }
             Disposition::Adjusted { counter }
         } else {
-            if difference != carried {
+            if difference != carried && loan.as_ref().is_none_or(|(gap, _)| *gap != difference) {
                 let new = difference
                     .checked_sub(carried)
                     .ok_or_else(Fault::overflow)?;
@@ -238,6 +240,9 @@ impl<C: axiom_syntax::Control + Copy> Fold<'_, C> {
             }
             Disposition::Refused
         };
+        if let Some((_, diagnostic)) = loan {
+            self.state.run.diagnostics.push(diagnostic);
+        }
         let index = self.state.run.statements.len();
         self.state.run.statements.push(Statement {
             day: event.day,

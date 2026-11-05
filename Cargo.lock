@@ -109,6 +109,7 @@ dependencies = [
  "ropey",
  "serde",
  "serde_json",
+ "shlex",
  "stats_alloc",
  "tempfile",
  "url",

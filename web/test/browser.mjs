@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { checkStatementImport } from './browser-import.mjs';
 import { checkEditor, installEditorProbe } from './browser-editor.mjs';
 import { checkGoals } from './browser-goals.mjs';
+import { checkPlanning } from './browser-planning.mjs';
 let app;
 let address = process.env.AXIOM_TEST_URL;
 if (!address) {
@@ -96,6 +97,7 @@ try {
   await checkStatementImport(page);
   await checkEditor(page);
   await checkGoals(page);
+  await checkPlanning(page);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/tmp/axiom-web.png', fullPage: true });
   console.log(

@@ -1,6 +1,6 @@
 //! Source-owned intent observes the existing forecast; it never posts or reserves.
 use super::*;
-use crate::expr::{self, Constant, Environment, Value};
+use crate::expr::Value;
 use axiom_syntax::{Cancelled, Control};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -8,6 +8,8 @@ use axiom_syntax::{Cancelled, Control};
 pub enum GoalMetric {
     Liquid,
     Worth,
+    Account,
+    Invested,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,6 +45,12 @@ pub struct GoalRow {
     pub location: Location,
     pub anchor: Anchor,
     pub metric: GoalMetric,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withdrawal: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planned_monthly: Option<Money>,
     pub target: Money,
     pub due: Day,
     pub observed: Option<GoalObservation>,
@@ -77,22 +85,27 @@ pub(super) struct Observations {
     paths: usize,
 }
 impl Observations {
-    pub fn new(book: &Book, origin: Day, control: &impl Control) -> Self {
+    pub fn new(
+        book: &Book,
+        run: &Run,
+        origin: Day,
+        scope: crate::ownership::Scope<'_>,
+        control: &impl Control,
+    ) -> Self {
         let mut table = GoalTable::default();
-        if !control.cancelled()
-            && let Some(kind) = book.names().get_in(Namespace::Kind, "forecast-goal")
-        {
+        if !control.cancelled() {
             for definition in book.definitions().values() {
                 if control.cancelled() {
                     break;
                 }
                 if definition.sort == Sort::Kind
-                    || !book.is_a_sym(definition.name, kind)
+                    || !(book.is_a(definition.name, "forecast-goal")
+                        || book.is_a(definition.name, "forecast-fi-goal"))
                     || !book.active_at(definition.name, origin)
                 {
                     continue;
                 }
-                match row(book, definition, origin, control) {
+                match row(book, run, definition, origin, scope, control) {
                     Ok(Ok(row)) => table.rows.push(row),
                     Ok(Err(diagnostic)) => table.diagnostics.push(GoalDiagnostic {
                         path: book
@@ -114,6 +127,30 @@ impl Observations {
     pub fn observes(&self, metric: GoalMetric) -> bool {
         self.table.rows.iter().any(|row| row.metric == metric)
     }
+    pub fn selected(
+        &self,
+        position: projection::Position<'_>,
+        run: &Run,
+        day: Day,
+    ) -> Vec<projection::Valuation> {
+        self.table
+            .rows
+            .iter()
+            .filter(|row| matches!(row.metric, GoalMetric::Account | GoalMetric::Invested))
+            .map(|row| {
+                let account = row
+                    .account
+                    .as_deref()
+                    .and_then(|name| position.book.names().get_in(Namespace::Value, name));
+                position
+                    .at_selected(run, day, row.metric, true, account)
+                    .unwrap_or_else(|code| projection::Valuation {
+                        value: Money::ZERO,
+                        unavailable: Some(code),
+                    })
+            })
+            .collect()
+    }
     pub fn sampling(&mut self, paths: usize) {
         self.paths = paths;
         let liquid = self
@@ -130,8 +167,10 @@ impl Observations {
         liquid: projection::Valuation,
         worth: projection::Valuation,
         values: &[Money],
+        selected: &[projection::Valuation],
     ) {
         let mut offset = 0;
+        let mut selection = selected.iter();
         for row in &mut self.table.rows {
             let hits = if row.metric == GoalMetric::Liquid {
                 let start = offset;
@@ -140,13 +179,16 @@ impl Observations {
             } else {
                 &mut [][..]
             };
-            if day > row.due {
-                continue;
-            }
             let value = match row.metric {
                 GoalMetric::Liquid => liquid,
                 GoalMetric::Worth => worth,
+                GoalMetric::Account | GoalMetric::Invested => {
+                    *selection.next().expect("one selected valuation per goal")
+                }
             };
+            if day > row.due {
+                continue;
+            }
             row.observed = Some(GoalObservation {
                 day,
                 value: value.unavailable.is_none().then_some(value.value),
@@ -212,8 +254,10 @@ impl Observations {
 
 fn row(
     book: &Book,
+    run: &Run,
     definition: &Definition,
     origin: Day,
+    scope: crate::ownership::Scope<'_>,
     control: &impl Control,
 ) -> Result<Result<GoalRow, Diagnostic>, Cancelled> {
     // Schema admission belongs to the compiler; cancellation is administrative.
@@ -241,10 +285,6 @@ fn row(
         }
         current = book.definitions().get(&parent.kind);
     }
-    let constant = Closed {
-        inner: Constant(book),
-        control,
-    };
     let result = (|| {
         if definition.sort != Sort::Entity {
             return Err(Diagnostic::error(
@@ -265,14 +305,137 @@ fn row(
                 })?;
             let value = match property.value {
                 PropertyRef::Value(value) => Ok(value),
-                PropertyRef::Expression(id) => book.expression(id).evaluate(&constant),
+                PropertyRef::Expression(id) => run.expression_value(book, origin, id, control),
             }
             .map_err(|failure| {
                 Diagnostic::error(Code::WrongKind, property.location, failure.to_string())
             })?;
             Ok((value, property.location))
         };
-        let (value, location) = read("target")?;
+        let fi = book.is_a(definition.name, "forecast-fi-goal");
+        let mut withdrawal = None;
+        let mut planned_monthly = None;
+        let (value, location) = if fi {
+            let (fraction, location) = read("withdrawal")?;
+            let fraction = fraction.quantity(Sym(0), 28).map_err(|error| {
+                Diagnostic::error(Code::InvalidAmount, location, error.to_string())
+            })?;
+            if fraction.unit != Sym(0)
+                || fraction.value <= Money::ZERO
+                || fraction.value > Money::ONE
+            {
+                return Err(Diagnostic::error(
+                    Code::InvalidAmount,
+                    location,
+                    "withdrawal fraction must be greater than zero and at most 100%",
+                ));
+            }
+            let mut monthly = Money::ZERO;
+            for line in book.definitions().values().filter(|line| {
+                line.sort == Sort::Entity && book.is_a(line.name, "forecast-plan-line")
+            }) {
+                if control.cancelled() {
+                    return Err(Diagnostic::error(
+                        Code::Unsupported,
+                        line.location,
+                        "goal discovery cancelled",
+                    ));
+                }
+                let lane = book.property_at(line.name, "lane", origin);
+                if !matches!(lane, Some(PropertyRef::Value(Value::Name(lane))) if book.text(lane) == "spend")
+                {
+                    continue;
+                }
+                let contract = book
+                    .promises()
+                    .iter()
+                    .find(|contract| {
+                        book.text(contract.name).strip_suffix("/payment")
+                            == Some(book.text(line.name))
+                    })
+                    .ok_or_else(|| {
+                        Diagnostic::error(
+                            Code::MissingRole,
+                            line.location,
+                            "Spend line needs an ordinary <line>/payment contract",
+                        )
+                    })?;
+                let holding = book
+                    .promises()
+                    .streams(contract)
+                    .next()
+                    .map(|(_, stream)| stream.header.holding)
+                    .ok_or_else(|| {
+                        Diagnostic::error(
+                            Code::MissingRole,
+                            line.location,
+                            "Spend line needs an ordinary payment stream",
+                        )
+                    })?;
+                if !scope.owns(holding) {
+                    continue;
+                }
+                let property = book
+                    .property_at_source(line.name, "monthly", origin)
+                    .ok_or_else(|| {
+                        Diagnostic::error(
+                            Code::MissingRole,
+                            line.location,
+                            "Spend line needs a configured monthly amount",
+                        )
+                    })?;
+                let amount = match property.value {
+                    PropertyRef::Value(value) => Ok(value),
+                    PropertyRef::Expression(id) => run.expression_value(book, origin, id, control),
+                }
+                .and_then(|value| value.quantity(book.base(), book.precision(book.base()) as u8))
+                .map_err(|error| {
+                    Diagnostic::error(Code::InvalidAmount, property.location, error.to_string())
+                })?;
+                if amount.unit != book.base() || amount.value < Money::ZERO {
+                    return Err(Diagnostic::error(
+                        Code::InvalidAmount,
+                        property.location,
+                        "Spend amount needs a nonnegative base-currency amount",
+                    ));
+                }
+                let amount = scope.quantity(holding, amount).map_err(|code| {
+                    Diagnostic::error(
+                        code,
+                        property.location,
+                        "configured Spend cannot be allocated to the financial scope",
+                    )
+                })?;
+                monthly = monthly.checked_add(amount.value).ok_or_else(|| {
+                    Diagnostic::error(
+                        Code::Overflow,
+                        property.location,
+                        "planned spending exceeds decimal capacity",
+                    )
+                })?;
+            }
+            let target = monthly
+                .checked_mul(Money::from(12))
+                .and_then(|annual| annual.checked_div(fraction.value))
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        Code::Overflow,
+                        location,
+                        "FI target exceeds decimal capacity",
+                    )
+                })?;
+            withdrawal = Some(fraction.value);
+            planned_monthly = Some(monthly);
+            (
+                Value::amount(
+                    Quantity::new(target, book.base()).rounded(book.precision(book.base())),
+                    book.precision(book.base()) as u8,
+                ),
+                location,
+            )
+        } else {
+            read("target")?
+        };
         let target = value
             .quantity(book.base(), book.precision(book.base()) as u8)
             .map_err(|failure| {
@@ -300,24 +463,64 @@ fn row(
                 "forecast goal due precedes the forecast origin",
             ));
         }
-        let (metric, location) = read("metric")?;
-        let metric = match metric {
-            Value::Name(name) if book.text(name) == "liquid" => GoalMetric::Liquid,
-            Value::Name(name) if book.text(name) == "worth" => GoalMetric::Worth,
-            _ => {
-                return Err(Diagnostic::error(
-                    Code::WrongKind,
-                    location,
-                    "forecast goal metric needs liquid or worth",
-                ));
+        let metric = if fi {
+            GoalMetric::Invested
+        } else {
+            let (metric, location) = read("metric")?;
+            match metric {
+                Value::Name(name) if book.text(name) == "liquid" => GoalMetric::Liquid,
+                Value::Name(name) if book.text(name) == "worth" => GoalMetric::Worth,
+                Value::Name(name) if book.text(name) == "account" => GoalMetric::Account,
+                Value::Name(name) if book.text(name) == "invested" => GoalMetric::Invested,
+                _ => {
+                    return Err(Diagnostic::error(
+                        Code::WrongKind,
+                        location,
+                        "forecast goal metric needs liquid, worth, account or invested",
+                    ));
+                }
             }
+        };
+        let account = if book
+            .property_at(definition.name, "account", origin)
+            .is_some()
+        {
+            let (value, location) = read("account")?;
+            match value {
+                Value::Name(name) | Value::Subject(name)
+                    if book
+                        .definitions()
+                        .get(&name)
+                        .is_some_and(|definition| definition.sort == Sort::Account)
+                        && book.is_a(name, "asset") =>
+                {
+                    Some(book.text(name).to_owned())
+                }
+                _ => {
+                    return Err(Diagnostic::error(
+                        Code::WrongKind,
+                        location,
+                        "account goal needs a selected asset account",
+                    ));
+                }
+            }
+        } else if metric == GoalMetric::Account {
+            return Err(Diagnostic::error(
+                Code::MissingRole,
+                definition.location,
+                "account goal needs a selected asset account",
+            ));
+        } else {
+            None
         };
         let caption = book
             .property_at(definition.name, "name", origin)
             .and_then(|value| {
                 let value = match value {
                     PropertyRef::Value(value) => value,
-                    PropertyRef::Expression(id) => book.expression(id).evaluate(&constant).ok()?,
+                    PropertyRef::Expression(id) => {
+                        run.expression_value(book, origin, id, control).ok()?
+                    }
                 };
                 match value {
                     Value::Text(name) => Some(book.text(name).to_owned()),
@@ -334,6 +537,9 @@ fn row(
             location: definition.location,
             anchor: definition.anchor,
             metric,
+            account,
+            withdrawal,
+            planned_monthly,
             target: target.value,
             due,
             observed: None,
@@ -345,27 +551,4 @@ fn row(
     })();
     control.checkpoint()?;
     Ok(result)
-}
-
-/// The existing evaluator checks Environment::cancelled at each parsed node.
-struct Closed<'a, C> {
-    inner: Constant<'a>,
-    control: &'a C,
-}
-impl<C: Control> Environment for Closed<'_, C> {
-    fn cancelled(&self) -> bool {
-        self.control.cancelled()
-    }
-    fn lookup(&self, text: &str, role: expr::NameRole) -> Result<Option<Value>, expr::Error> {
-        self.inner.lookup(text, role)
-    }
-    fn call(&self, callee: expr::Callee<'_>, args: &[Value]) -> Result<Value, expr::Error> {
-        self.inner.call(callee, args)
-    }
-    fn symbol(&self, text: &str) -> Option<Sym> {
-        self.inner.symbol(text)
-    }
-    fn is_a(&self, name: Sym, kind: Sym) -> bool {
-        self.inner.is_a(name, kind)
-    }
 }

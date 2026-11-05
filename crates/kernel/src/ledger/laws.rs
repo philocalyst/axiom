@@ -2050,6 +2050,30 @@ pub(crate) struct BudgetReader<'a> {
     pub run: &'a Run,
     totals: purpose::Totals,
 }
+impl Run {
+    /// Read-only source observations use the same dated expression environment
+    /// as contract occurrences, without emitting a law or changing inventory.
+    pub(crate) fn expression_value<C: axiom_syntax::Control + Copy>(
+        &self,
+        book: &Book,
+        at: Day,
+        expression: ExprId,
+        control: C,
+    ) -> Result<Value, expr::Error> {
+        let event = Event::at(
+            at,
+            Sym(0),
+            Action::Keep,
+            Location::default(),
+            Anchor::default(),
+        );
+        book.expression(expression).evaluate(
+            &Context::at(book, self, None, &event)
+                .controlled(control)
+                .origin(self.observation_start(book)),
+        )
+    }
+}
 impl<'a> BudgetReader<'a> {
     pub fn new(book: &'a Book, run: &'a Run) -> Self {
         Self {
@@ -2352,9 +2376,9 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
                         let code = match &error {
                             expr::Error::Arithmetic | expr::Error::ScalarCapacity => Code::Overflow,
                             expr::Error::Unknown(_) => Code::UnknownName,
-                            expr::Error::Unavailable(_) | expr::Error::ExpectedKind => {
-                                Code::WrongKind
-                            }
+                            expr::Error::Unavailable(_)
+                            | expr::Error::UnavailableProperty(_)
+                            | expr::Error::ExpectedKind => Code::WrongKind,
                             expr::Error::UnknownAmount(_) => Code::Inference,
                             _ => Code::InvalidAmount,
                         };
@@ -2536,6 +2560,17 @@ impl<'a, C: axiom_syntax::Control + Copy> Context<'a, C> {
     }
 
     fn property(&self, subject: Sym, name: &str) -> Result<Value, expr::Error> {
+        if self
+            .book
+            .names
+            .get(name)
+            .and_then(|key| crate::schema::slot(self.book, subject, key))
+            .is_some_and(|slot| slot.cardinality.repeating())
+        {
+            return Err(expr::Error::UnavailableProperty(
+                format!("{}.{}", self.book.text(subject), name).into_boxed_str(),
+            ));
+        }
         if self.book.is_asset(subject) {
             let part = self.asset_part.filter(|part| part.asset == subject);
             if matches!(name, "cost" | "basis") {
@@ -3611,6 +3646,57 @@ impl<C: axiom_syntax::Control + Copy> Environment for Context<'_, C> {
         };
         use expr::Builtin;
         match function {
+            Builtin::Stock => {
+                let [
+                    Value::Name(account) | Value::Subject(account),
+                    Value::Unit(unit, precision),
+                ] = args
+                else {
+                    return Err(expr::Error::Type(
+                        "stock needs a declared account and a commodity",
+                    ));
+                };
+                if !self
+                    .book
+                    .definitions()
+                    .get(account)
+                    .is_some_and(|definition| definition.sort == Sort::Account)
+                {
+                    return Err(expr::Error::Type("stock needs a declared account"));
+                }
+                for posting in &self.run.postings {
+                    if self.control.cancelled() {
+                        return Err(expr::Error::Cancelled);
+                    }
+                    if posting.day > self.day() {
+                        continue;
+                    }
+                    if [
+                        (posting.from, posting.outgoing(self.run)),
+                        (posting.to, posting.incoming(self.run)),
+                    ]
+                    .into_iter()
+                    .any(|(place, amount)| {
+                        place.title() == *account
+                            && amount.unit() == *unit
+                            && amount.known().is_none()
+                    }) {
+                        return Err(expr::Error::Type("selected stock has an unknown quantity"));
+                    }
+                }
+                let mut quantity = Money::ZERO;
+                for holding in self.inventory.holdings(self.book) {
+                    if self.control.cancelled() {
+                        return Err(expr::Error::Cancelled);
+                    }
+                    if holding.place.title() == *account && holding.quantity.unit == *unit {
+                        quantity = quantity
+                            .checked_add(holding.quantity.value)
+                            .ok_or(expr::Error::Arithmetic)?;
+                    }
+                }
+                Ok(Value::amount(Quantity::new(quantity, *unit), *precision))
+            }
             Builtin::StraightLine => {
                 use crate::depreciation::{Convention, StraightLine};
                 let [

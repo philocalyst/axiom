@@ -72,6 +72,8 @@ mod overdue_probe;
 mod overdue_tests;
 mod realization;
 mod reconciliation;
+#[cfg(test)]
+mod reference_protocol_tests;
 mod returns;
 #[cfg(test)]
 mod selection_tests;

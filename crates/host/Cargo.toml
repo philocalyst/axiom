@@ -20,10 +20,11 @@ globset = "0.4"
 anyhow = "1"
 ariadne = "0.5"
 url = "2"
+shlex = "2.0.1"
+tempfile = "3"
 [dev-dependencies]
 blake3.workspace = true
 stats_alloc = "0.1"
-tempfile = "3"
 [[bin]]
 name = "axiom"
 path = "src/main.rs"

@@ -6,7 +6,7 @@ use crate::{
     model::*,
     schema::Range,
 };
-use axiom_syntax::{Document, Kind};
+use axiom_syntax::Document;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -243,42 +243,80 @@ pub(crate) fn resolve(
                     }
                     continue;
                 }
-                let words = slot.is_some_and(|s| matches!(s.range, Range::Words(_)));
+                let words = slot.is_some_and(|s| matches!(s.range, Range::Words(_) | Range::Bool));
                 let entity = matches!(field, "owner" | "member" | "via" | "at")
                     || slot.is_some_and(|s| matches!(s.range, Range::Kinds(_)));
-                if words || entity {
-                    let doc = &docs[location.file as usize];
-                    let start = doc
-                        .lexemes
-                        .partition_point(|t| t.span.start < location.span.start);
-                    let end = doc
-                        .lexemes
-                        .partition_point(|t| t.span.end <= location.span.end);
-                    for token in doc
-                        .tokens()
-                        .slice(start..end)
-                        .iter()
-                        .filter(|t| t.kind == Kind::Word)
-                    {
-                        let at = Location {
-                            file: location.file,
-                            span: token.span,
-                        };
-                        if words {
-                            add(&mut refs, None, ReferenceKind::Literal, at);
-                        } else if field == "owner"
-                            && context
-                                .receiver
-                                .is_some_and(|s| book.definitions[&s].sort == Sort::Kind)
-                        {
-                            add(
-                                &mut refs,
-                                book.names.get_in(Namespace::Kind, token.text),
-                                ReferenceKind::Use,
-                                at,
-                            );
-                        } else {
-                            endpoint(book, docs, &mut refs, at, &context);
+                if slot.is_some() || entity {
+                    if let Ok(arguments) = book.arguments(id) {
+                        let width = 1 + usize::from(slot.is_some_and(|slot| slot.weight.is_some()));
+                        for (index, argument) in arguments.iter().enumerate() {
+                            control.checkpoint()?;
+                            let value = index % width == 0;
+                            argument.visit_name_uses(|use_| {
+                                let span = use_.span();
+                                let at = Location {
+                                    file: location.file,
+                                    span: Span {
+                                        start: location.span.start + span.start,
+                                        end: location.span.start + span.end,
+                                    },
+                                };
+                                if value && words {
+                                    add(&mut refs, None, ReferenceKind::Literal, at);
+                                } else if value
+                                    && field == "owner"
+                                    && context
+                                        .receiver
+                                        .is_some_and(|s| book.definitions[&s].sort == Sort::Kind)
+                                {
+                                    add(
+                                        &mut refs,
+                                        book.names.get_in(Namespace::Kind, use_.text()),
+                                        ReferenceKind::Use,
+                                        at,
+                                    );
+                                } else if value && entity && argument.atom_name().is_some() {
+                                    endpoint(book, docs, &mut refs, at, &context);
+                                } else if use_
+                                    .value_kind(Some(&book.names))
+                                    .is_some_and(|(role, _)| role == crate::expr::NameRole::Unit)
+                                {
+                                    add(
+                                        &mut refs,
+                                        book.names.get_in(Namespace::Value, use_.text()),
+                                        ReferenceKind::Use,
+                                        at,
+                                    );
+                                } else if value
+                                    && slot.is_some_and(|slot| matches!(slot.range, Range::Kind))
+                                {
+                                    add(
+                                        &mut refs,
+                                        book.names.get_in(Namespace::Kind, use_.text()),
+                                        ReferenceKind::Use,
+                                        at,
+                                    );
+                                } else if value
+                                    && slot.is_some_and(|slot| matches!(slot.range, Range::Purpose))
+                                {
+                                    add(
+                                        &mut refs,
+                                        book.names.get_in(
+                                            Namespace::Purpose,
+                                            use_.text().trim_start_matches('#'),
+                                        ),
+                                        ReferenceKind::Use,
+                                        at,
+                                    );
+                                } else {
+                                    add(
+                                        &mut refs,
+                                        book.names.get_in(Namespace::Value, use_.text()),
+                                        ReferenceKind::Use,
+                                        at,
+                                    );
+                                }
+                            });
                         }
                     }
                 } else {
@@ -653,7 +691,7 @@ impl Resolver<'_> {
                 qualifiers(book, refs, name, whole, text);
             }
         });
-        let fact = program.analyze(facts, condition, control, |_, error| {
+        let fact = program.analyze(facts, condition, &book.names, control, |_, error| {
             let code = if matches!(error, crate::expr::Error::Syntax(_)) {
                 Code::Syntax
             } else {
@@ -673,6 +711,19 @@ impl Resolver<'_> {
         locals: &[(LocalOrigin, Fact)],
     ) -> Fact {
         let book = self.book;
+        // Source-role errors already have a precise authored diagnostic. Keep
+        // their facts invalid so a containing call does not repeat the error.
+        if matches!(
+            usage.kind,
+            NameUseKind::Value {
+                role: NameRole::Kind,
+                ..
+            }
+        ) && matches!(reference.target,
+                ReferenceTarget::Use(name) if name.namespace() != Namespace::Kind)
+        {
+            return Fact::Invalid;
+        }
         let fact = match reference.target {
             ReferenceTarget::LocalUse(declaration) => locals
                 .binary_search_by_key(
@@ -686,15 +737,7 @@ impl Resolver<'_> {
             ReferenceTarget::ParameterUse(name) => book
                 .parameters
                 .get(&name)
-                .filter(|parameter| {
-                    !parameter.rows.is_empty()
-                        && parameter
-                            .rows
-                            .iter()
-                            .all(|row| matches!(row, ParameterValue::Scalar(Term::Value(_))))
-                })
-                .and_then(|p| p.dimension)
-                .map_or(Fact::Deferred, Fact::Numeric),
+                .map_or(Fact::Deferred, Fact::parameter),
             ReferenceTarget::Use(name) if book.commodities.contains_key(&name) => {
                 if matches!(
                     usage.kind,
@@ -708,7 +751,15 @@ impl Resolver<'_> {
                     Fact::Unit(name)
                 }
             }
-            ReferenceTarget::Use(_) => Fact::Other,
+            ReferenceTarget::Use(name) => Fact::Name(name),
+            ReferenceTarget::Literal if matches!(usage.kind, NameUseKind::Lookup(_)) => {
+                let NameUseKind::Lookup(lookup) = usage.kind else {
+                    unreachable!()
+                };
+                lookup
+                    .get(&book.names, usage.text())
+                    .map_or(Fact::Deferred, Fact::Name)
+            }
             ReferenceTarget::Literal => match usage.text() {
                 "true" | "false"
                     if property_binding(book, context.receiver, usage.text()).is_none() =>
@@ -764,10 +815,9 @@ impl Resolver<'_> {
                         .names
                         .get_in(Namespace::Value, field)
                         .and_then(|key| crate::schema::slot(book, subject, key));
-                    slot.filter(|slot| slot.min > 0 && slot.max == Some(1))
-                        .and_then(|slot| slot.range.dimension())
+                    slot.filter(|slot| slot.cardinality == crate::schema::Cardinality::One)
                         .filter(|_| !(head == "self" && matches!(field, "cost" | "basis")))
-                        .map_or(Fact::Deferred, Fact::Numeric)
+                        .map_or(Fact::Deferred, |slot| Fact::range(&slot.range))
                 }
             }
         } else {
@@ -875,7 +925,7 @@ fn property_binding(book: &Book, receiver: Option<Sym>, field: &str) -> Option<R
     }
     let key = book.names.get_in(Namespace::Value, field)?;
     crate::schema::slot(book, receiver, key).map(|slot| {
-        if slot.min > 0 {
+        if slot.cardinality.min() > 0 {
             ReferenceKind::Literal
         } else {
             ReferenceKind::LateBound

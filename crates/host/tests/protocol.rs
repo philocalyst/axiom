@@ -1054,6 +1054,44 @@ fn quick_fixes_negotiate_versioned_document_changes_and_legacy_changes() {
 }
 
 #[test]
+fn loan_statement_actions_preserve_the_authored_file_range_and_buffer_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axiom.ax");
+    let source = "// lender 🦀\nuse std\naccount checking : bank\nopening 2025-01-01\n  checking 900000 USD\ncontract home-loan with lender\n  loan 120000 USD on 2025-01-15 at 6% over 3y\n  monthly on 1 from checking\n  from 2025-02-01\n2025-01-15 home-loan\n2025-02-01 home-loan\n2025-02-28 home-loan = 115000 USD\n";
+    std::fs::write(&path, source).unwrap();
+    let uri = url::Url::from_file_path(&path).unwrap().to_string();
+    let root = url::Url::from_directory_path(dir.path())
+        .unwrap()
+        .to_string();
+    let responses = exchange(vec![
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}},"rootUri":root}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"axiom","version":42,"text":source}}}),
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":uri},"range":{"start":{"line":11,"character":0},"end":{"line":11,"character":30}},"context":{"diagnostics":[]}}}),
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+        serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let actions = responses.iter().find(|value| value["id"] == 2).unwrap()["result"]
+        .as_array()
+        .unwrap();
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    let edit = &actions[0]["edit"]["documentChanges"][0];
+    assert_eq!(
+        edit["textDocument"],
+        serde_json::json!({"uri":uri,"version":42})
+    );
+    assert_eq!(
+        edit["edits"][0]["newText"],
+        "2025-02-28 checking -> home-loan 1949.37 USD\n"
+    );
+    assert_eq!(
+        edit["edits"][0]["range"],
+        serde_json::json!({"start":{"line":11,"character":0},"end":{"line":11,"character":0}})
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
 fn semantic_rename_selects_address_components_and_preserves_inferred_kind() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("axiom.ax");

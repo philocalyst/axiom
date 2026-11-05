@@ -1,0 +1,9 @@
+{
+  "scope": "working tree after c019e6c, including then-untracked shipping source; documentation and tests excluded by existing counter classification",
+  "base_commit": "c019e6c5658a873916be7a75bb86153342b976a8",
+  "shipping": { "physical": 60835, "nonblank": 60134 },
+  "reference": { "physical": 71765, "nonblank": 65756 },
+  "ratios": { "physical": 0.8476973455026824, "nonblank": 0.9145020986678022 },
+  "method": "source-counter-v3 over git ls-files --cached --others --exclude-standard, using working-tree content and reference totals from the pinned earlier inventory",
+  "limitations": "Reference not recounted for this handoff; this size measurement does not assert release qualification."
+}

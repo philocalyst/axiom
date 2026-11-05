@@ -317,6 +317,7 @@ pub(super) fn read<'a>(text: &'a str, format: &StatementFormat) -> Result<Statem
     Ok(Statement {
         format: format.name.clone(),
         date_layout: format.date_layout().map(str::to_owned),
+        categories: format.categories.clone(),
         account,
         unit,
         records,

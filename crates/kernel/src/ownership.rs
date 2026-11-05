@@ -213,13 +213,18 @@ fn declared(book: &Book, name: Sym, diagnostics: &mut Vec<Diagnostic>) -> Vec<Ed
     else {
         return Vec::new();
     };
-    let text = book.expression_text(property.value);
     let location = property.location;
     let mut declared: Vec<(Sym, Option<Rate>)> = Vec::new();
-    for word in text
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|word| !word.is_empty())
-    {
+    let Ok(arguments) = book.arguments(property.value) else {
+        diagnostics.push(Diagnostic::error(
+            Code::WrongKind,
+            location,
+            "owner needs names with optional percentages",
+        ));
+        return Vec::new();
+    };
+    for argument in arguments.iter() {
+        let word = argument.atom_name().unwrap_or_else(|| argument.text());
         if let Some(number) = word.strip_suffix('%') {
             let rate = crate::scalar::decimal(number).ok().and_then(|n| {
                 let den = 10_i128.checked_pow(n.scale())?.checked_mul(100)?;

@@ -309,7 +309,6 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         scenario = crate::compile(sources);
         &scenario
     };
-    let mut goals = goals::Observations::new(book, snapshot.at(), &control);
     if control.cancelled() {
         return Forecast {
             revision: snapshot.revision().to_owned(),
@@ -318,7 +317,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             bands: Vec::new(),
             diagnostics: Vec::new(),
             cancelled: true,
-            goals: goals.finish(None, true, None),
+            goals: GoalTable::default(),
         };
     }
     if spec.scenarios.is_empty() && snapshot.prepare_controlled(&control).is_err() {
@@ -329,7 +328,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             bands: Vec::new(),
             diagnostics: Vec::new(),
             cancelled: true,
-            goals: goals.finish(None, true, None),
+            goals: GoalTable::default(),
         };
     }
     let observed;
@@ -346,6 +345,22 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                 .is_some_and(|d| d.sort == Sort::Entity)
         })
     });
+    let scope = crate::ownership::Scope {
+        book,
+        owner: selected.flatten(),
+    };
+    let mut goals = goals::Observations::new(book, run, snapshot.at(), scope, &control);
+    if control.cancelled() {
+        return Forecast {
+            revision: snapshot.revision().to_owned(),
+            unit: book.text(book.base).into(),
+            paths: 0,
+            bands: Vec::new(),
+            diagnostics: Vec::new(),
+            cancelled: true,
+            goals: goals.finish(None, true, None),
+        };
+    }
     if selected.is_some_and(|name| name.is_none()) {
         return Forecast {
             revision: snapshot.revision().to_owned(),
@@ -365,10 +380,6 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
             ),
         };
     }
-    let scope = crate::ownership::Scope {
-        book,
-        owner: selected.flatten(),
-    };
     let inferred = if spec.infer {
         streams(book, run)
     } else {
@@ -429,6 +440,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
         return result;
     }
     let mut positions = Vec::with_capacity(dates.len());
+    let mut selected_positions = Vec::with_capacity(dates.len());
     let position = projection::Position {
         book,
         observed: run,
@@ -446,6 +458,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
     };
     let (diagnostics, obligations) = branch.with_events(
         projection().observe(&dates, &mut habits, |live, day| {
+            selected_positions.push(goals.selected(position, live, day));
             positions.push(
                 position
                     .at(live, day, GoalMetric::Liquid, liquid_goal)
@@ -563,7 +576,7 @@ pub fn forecast(snapshot: &Snapshot, spec: &Spec, cancel: &AtomicBool) -> Foreca
                 values.push(committed);
             }
             liquid.value = committed;
-            goals.observe(day, liquid, worth, &values);
+            goals.observe(day, liquid, worth, &values, &selected_positions[index]);
             values.sort_unstable();
             floats.clear();
             floats.extend(values.iter().filter_map(ToPrimitive::to_f64));

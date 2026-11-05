@@ -9,6 +9,7 @@ pub(crate) enum Fact {
     Deferred,
     Invalid,
     Numeric(Dim<Sym>),
+    Amount,
     ScalarZero,
     Zero,
     Empty,
@@ -17,6 +18,10 @@ pub(crate) enum Fact {
     Span,
     Age,
     Unit(Sym),
+    Name(Sym),
+    Nominal(crate::Namespace),
+    Text,
+    Schedule,
     Other,
 }
 impl Fact {
@@ -30,22 +35,120 @@ impl Fact {
             Value::Duration(_) => Self::Span,
             Value::Age { .. } => Self::Age,
             Value::Unit(unit, _) => Self::Unit(unit),
+            Value::Name(name) => Self::Name(name),
+            Value::Text(_) => Self::Text,
+            Value::Schedule { .. } => Self::Schedule,
             value => value.dimension().map_or(Self::Other, Self::Numeric),
         }
     }
-    pub(crate) fn condition(self) -> Result<(), Error> {
-        match self {
-            Self::Bool | Self::Empty | Self::Deferred | Self::Invalid => Ok(()),
-            _ => Err(Error::Type("expected a condition")),
+    pub(crate) fn parameter(parameter: &crate::Parameter) -> Self {
+        let mut rows = parameter.rows.iter().map(|row| match row {
+            crate::ParameterValue::Schedule(_) => Self::Schedule,
+            crate::ParameterValue::Scalar(crate::Term::Value(value)) => parameter
+                .dimension
+                .map_or_else(|| Self::value(*value), Self::Numeric),
+            _ => Self::Deferred,
+        });
+        let Some(first) = rows.next() else {
+            return Self::Deferred;
+        };
+        rows.fold(first, |fact, next| {
+            fact.join(next).unwrap_or(Self::Deferred)
+        })
+    }
+    pub(crate) fn range(range: &crate::schema::Range) -> Self {
+        use crate::{Namespace, schema::Range};
+        if let Some(dimension) = range.dimension() {
+            return Self::Numeric(dimension);
+        }
+        match range {
+            Range::Bool => Self::Bool,
+            Range::Date => Self::Date,
+            Range::Span => Self::Span,
+            Range::Text => Self::Text,
+            Range::Unit => Self::Unit(Sym(0)),
+            Range::Kind => Self::Nominal(Namespace::Kind),
+            Range::Purpose => Self::Nominal(Namespace::Purpose),
+            Range::Kinds(_) | Range::Thing => Self::Nominal(Namespace::Value),
+            Range::Words(words) => match words.as_slice() {
+                [name] => Self::Name(*name),
+                _ => Self::Nominal(Namespace::Value),
+            },
+            _ => Self::Deferred,
         }
     }
-    pub(crate) fn ordered(self) -> Result<(), Error> {
-        match self {
-            Self::Other | Self::Unit(_) | Self::Bool => {
-                Err(Error::Type("min/max needs ordered arguments"))
-            }
-            _ => Ok(()),
+    /// Pure shape checking: values, dates, prices and lexical lookup stay with
+    /// execution. In particular a scalar may be zero and a dynamic amount has
+    /// no statically chosen commodity.
+    pub(crate) fn expect(self, expected: builtin::Expectation) -> Result<(), Error> {
+        use Fact::*;
+        use builtin::Expectation as E;
+        if matches!(self, Deferred | Invalid | Unseeded) {
+            return Ok(());
         }
+        let accepts = match expected {
+            E::Any => true,
+            E::Numeric => matches!(self, Numeric(_) | Amount | ScalarZero | Zero | Empty),
+            E::Scalar => matches!(self, Numeric(Dim::Number) | ScalarZero),
+            E::Amount => matches!(self, Amount | Numeric(Dim::Of(_) | Dim::Any)),
+            // Nonzero scalar rejection requires a value; the fact deliberately
+            // does not execute it. Scalar-zero and empty policies remain local
+            // to the particular runtime builtin.
+            E::AmountOrZero => matches!(
+                self,
+                Amount | Numeric(Dim::Of(_) | Dim::Any | Dim::Number) | ScalarZero | Zero | Empty
+            ),
+            E::Date => self == Date,
+            E::Span => self == Span,
+            E::Name => matches!(self, Name(_) | Nominal(_) | Other),
+            E::Schedule => matches!(self, Schedule | Other),
+            E::Condition => matches!(self, Bool | Empty),
+            E::Ordered => !matches!(
+                self,
+                Other | Unit(_) | Name(_) | Nominal(_) | Text | Schedule | Bool
+            ),
+            E::Unit => matches!(self, Unit(_)),
+            E::Kind => {
+                matches!(self, Zero | Other | Nominal(crate::Namespace::Kind))
+                    || matches!(self, Name(name) if name.namespace() == crate::Namespace::Kind)
+            }
+            E::Window | E::Recognition | E::Period | E::Convention => {
+                matches!(self, Other | Nominal(crate::Namespace::Value))
+                    || matches!(self, Name(name) if name.namespace() == crate::Namespace::Value)
+            }
+        };
+        if accepts {
+            Ok(())
+        } else {
+            Err(Self::expectation_error(expected))
+        }
+    }
+    fn expectation_error(expected: builtin::Expectation) -> Error {
+        use builtin::Expectation as E;
+        Error::Type(match expected {
+            E::Any => unreachable!(),
+            E::Numeric => "expected a number or amount",
+            E::Scalar => "expected an exact integer",
+            E::Amount | E::AmountOrZero => "expected an amount",
+            E::Date => "expected a date",
+            E::Span => "expected a duration",
+            E::Name => "expected a name",
+            E::Schedule => "expected a parameter table",
+            E::Condition => "expected a condition",
+            E::Ordered => "min/max needs ordered arguments",
+            E::Unit => "expected a target unit",
+            E::Kind => "expected a kind in this total argument",
+            E::Window => "expected a window",
+            E::Recognition => "expected a recognition policy",
+            E::Period => "expected month or year",
+            E::Convention => "expected actual or mid-month",
+        })
+    }
+    pub(crate) fn condition(self) -> Result<(), Error> {
+        self.expect(builtin::Expectation::Condition)
+    }
+    pub(crate) fn ordered(self) -> Result<(), Error> {
+        self.expect(builtin::Expectation::Ordered)
     }
     fn join(self, other: Self) -> Result<Self, Error> {
         use Fact::*;
@@ -53,13 +156,20 @@ impl Fact {
             (Invalid, _) | (_, Invalid) => Invalid,
             (Deferred | Unseeded, _) | (_, Deferred | Unseeded) => Deferred,
             (a, b) if a == b => a,
+            (Amount, Numeric(_) | ScalarZero | Zero | Empty)
+            | (Numeric(_) | ScalarZero | Zero | Empty, Amount) => Deferred,
+            (Name(a), Name(b)) if a.namespace() == b.namespace() => Nominal(a.namespace()),
+            (Name(a), Nominal(b)) | (Nominal(b), Name(a)) if a.namespace() == b => Nominal(b),
+            (Name(_) | Nominal(_), Name(_) | Nominal(_)) => Deferred,
+            (Unit(Sym(0)), Unit(_)) | (Unit(_), Unit(Sym(0))) => Deferred,
             (Numeric(Dim::Any), Numeric(_)) | (Numeric(_), Numeric(Dim::Any)) => Deferred,
             (Zero | Empty, a @ Numeric(_)) | (a @ Numeric(_), Zero | Empty) => a,
             (Empty, Bool) | (Bool, Empty) => Bool,
             (ScalarZero, Numeric(Dim::Number)) | (Numeric(Dim::Number), ScalarZero) => {
                 Numeric(Dim::Number)
             }
-            (Zero | Empty, Other) | (Other, Zero | Empty) => Deferred,
+            (Zero | Empty, Other | Name(_) | Nominal(_) | Text | Schedule)
+            | (Other | Name(_) | Nominal(_) | Text | Schedule, Zero | Empty) => Deferred,
             // Runtime neutral scalar zero and contextual quantity coercion are
             // separate policies. An unproven scalar must not decide a unit.
             (Numeric(Dim::Number) | ScalarZero, Numeric(_))
@@ -82,6 +192,9 @@ impl Fact {
             return Ok(Invalid);
         }
         if matches!(self, Deferred | Unseeded) || matches!(other, Deferred | Unseeded) {
+            return Ok(Deferred);
+        }
+        if matches!(self, Amount) || matches!(other, Amount) {
             return Ok(Deferred);
         }
         let dimension = |fact| match fact {
@@ -142,6 +255,7 @@ impl ProgramView<'_> {
         &self,
         facts: &mut [Fact],
         condition: bool,
+        names: &crate::Names,
         control: &impl Control,
         mut issue: impl FnMut(u32, Error),
     ) -> Result<Fact, axiom_syntax::Cancelled> {
@@ -168,7 +282,7 @@ impl ProgramView<'_> {
             if facts[node as usize] == Fact::Pending {
                 facts[node as usize] = Fact::Unseeded;
             }
-            facts[node as usize] = self.infer(node, facts).unwrap_or_else(|error| {
+            facts[node as usize] = self.infer(node, facts, names).unwrap_or_else(|error| {
                 issue(node, error);
                 Fact::Invalid
             });
@@ -183,7 +297,7 @@ impl ProgramView<'_> {
         facts.clear();
         facts.resize(self.nodes.len(), Fact::Unseeded);
     }
-    fn infer(&self, node: u32, facts: &[Fact]) -> Result<Fact, Error> {
+    fn infer(&self, node: u32, facts: &[Fact], names: &crate::Names) -> Result<Fact, Error> {
         let child = |node: u32| facts[node as usize];
         match &self.nodes[node as usize] {
             Node::Name(_) | Node::Supplied(_) | Node::Number(..) => {
@@ -201,7 +315,7 @@ impl ProgramView<'_> {
             Node::Scalar(value) => Ok(Fact::value(Value::Scalar(*value))),
             Node::Date(_) => Ok(Fact::Date),
             Node::Duration(_) => Ok(Fact::Span),
-            Node::Text(_) => Ok(Fact::Other),
+            Node::Text(_) => Ok(Fact::Text),
             Node::If { condition, yes, no } => {
                 let (condition, yes, no) = (child(*condition), child(*yes), child(*no));
                 condition.condition().and_then(|()| yes.join(no))
@@ -212,15 +326,9 @@ impl ProgramView<'_> {
                 if matches!(op, Operator::Not) {
                     fact.condition().map(|()| Fact::Bool)
                 } else {
-                    match fact {
-                        Fact::Other
-                        | Fact::Bool
-                        | Fact::Date
-                        | Fact::Span
-                        | Fact::Age
-                        | Fact::Unit(_) => Err(Error::Type("negation needs a numeric operand")),
-                        _ => Ok(fact),
-                    }
+                    fact.expect(Expectation::Numeric)
+                        .map_err(|_| Error::Type("negation needs a numeric operand"))
+                        .map(|()| fact)
                 }
             }
             Node::IsAny { .. } | Node::Resides { .. } => Ok(Fact::Bool),
@@ -229,23 +337,30 @@ impl ProgramView<'_> {
                     let plan = self.call_plan(builtin, args);
                     plan.check_arity(args.len()).and_then(|()| {
                         for (index, &arg) in args.iter().enumerate() {
-                            match plan.expectation(index) {
-                                super::builtin::Expectation::Condition => {
-                                    facts[arg as usize].condition()?
-                                }
-                                super::builtin::Expectation::Ordered => {
-                                    facts[arg as usize].ordered()?
-                                }
-                                _ => {}
+                            let expected = plan.expectation(index);
+                            let fact = facts[arg as usize];
+                            fact.expect(expected)?;
+                            if let Fact::Name(name) = fact
+                                && expected.matches_symbol(names, name) == Some(false)
+                            {
+                                return Err(Fact::expectation_error(expected));
                             }
                         }
                         let first = args.first().map_or(Fact::Deferred, |&a| facts[a as usize]);
                         match builtin {
                             Builtin::Date => Ok(Fact::Date),
-                            Builtin::Value => Ok(match facts[args[1] as usize] {
+                            Builtin::Value | Builtin::Stock => Ok(match facts[args[1] as usize] {
                                 Fact::Unit(unit) if unit != Sym(0) => Fact::Numeric(Dim::Of(unit)),
-                                _ => Fact::Deferred,
+                                _ => Fact::Amount,
                             }),
+                            Builtin::StraightLine => Ok(match first {
+                                Fact::Numeric(_) => first,
+                                _ => Fact::Amount,
+                            }),
+                            Builtin::Total
+                            | Builtin::Open
+                            | Builtin::Tally
+                            | Builtin::Progressive => Ok(Fact::Amount),
                             Builtin::Days => Ok(Fact::Numeric(Dim::Number)),
                             Builtin::Min | Builtin::Max => {
                                 let mut result = first;
@@ -265,7 +380,6 @@ impl ProgramView<'_> {
                             | Builtin::Ceil
                             | Builtin::Peak
                             | Builtin::Low => Ok(first),
-                            _ => Ok(Fact::Deferred),
                         }
                     })
                 } else {
@@ -331,6 +445,43 @@ mod tests {
         assert_eq!(size_of::<crate::references::SourceKind>(), 12);
     }
     #[test]
+    fn nominal_unions_and_unknown_units_keep_only_proven_shapes() {
+        let mut names = crate::Names::default();
+        let alice = names.intern("alice");
+        let bob = names.intern("bob");
+        let bank = names.intern_in(crate::Namespace::Kind, "bank");
+        let card = names.intern_in(crate::Namespace::Kind, "card");
+        let nominal = Fact::Name(bank).join(Fact::Name(card)).unwrap();
+        assert_eq!(nominal, Fact::Nominal(crate::Namespace::Kind));
+        assert!(nominal.expect(Expectation::Kind).is_ok());
+        assert!(nominal.expect(Expectation::Numeric).is_err());
+        assert_eq!(
+            Fact::Name(alice).join(Fact::Name(bob)).unwrap(),
+            Fact::Nominal(crate::Namespace::Value)
+        );
+        assert_eq!(
+            Fact::Name(alice).join(Fact::Name(bank)).unwrap(),
+            Fact::Deferred
+        );
+        assert_eq!(
+            Fact::Unit(Sym(0)).join(Fact::Unit(alice)).unwrap(),
+            Fact::Deferred
+        );
+        assert_eq!(
+            Fact::Amount.join(Fact::Numeric(Dim::Of(alice))).unwrap(),
+            Fact::Deferred
+        );
+        assert_eq!(
+            Fact::Amount
+                .binary(Operator::Add, Fact::Numeric(Dim::Of(bob)))
+                .unwrap(),
+            Fact::Deferred
+        );
+        assert!(Fact::Amount.expect(Expectation::Amount).is_ok());
+        assert!(Fact::Amount.expect(Expectation::Scalar).is_err());
+        assert_eq!(size_of::<Fact>(), 12);
+    }
+    #[test]
     fn only_reachable_storage_nodes_are_checked() {
         let program = Program {
             source: "abs".into(),
@@ -346,9 +497,13 @@ mod tests {
         };
         let mut facts = Vec::new();
         program.view().fact_storage(&mut facts);
-        let result = program
-            .view()
-            .analyze(&mut facts, false, &Never, |_, error| panic!("{error}"));
+        let result = program.view().analyze(
+            &mut facts,
+            false,
+            &crate::Names::default(),
+            &Never,
+            |_, error| panic!("{error}"),
+        );
         assert_eq!(result.unwrap(), Fact::Numeric(Dim::Number));
         assert_eq!(facts[1], Fact::Unseeded);
     }
@@ -371,7 +526,13 @@ mod tests {
         assert!(
             program
                 .view()
-                .analyze(&mut facts, false, &control, |_, e| panic!("{e}"))
+                .analyze(
+                    &mut facts,
+                    false,
+                    &crate::Names::default(),
+                    &control,
+                    |_, e| panic!("{e}")
+                )
                 .is_err()
         );
         assert_eq!(control.0.load(Ordering::Relaxed), 1235);
@@ -379,7 +540,13 @@ mod tests {
         assert_eq!(
             program
                 .view()
-                .analyze(&mut facts, false, &Never, |_, e| panic!("{e}"))
+                .analyze(
+                    &mut facts,
+                    false,
+                    &crate::Names::default(),
+                    &Never,
+                    |_, e| panic!("{e}")
+                )
                 .unwrap(),
             Fact::Numeric(Dim::Number)
         );

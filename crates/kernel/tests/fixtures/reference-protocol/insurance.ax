@@ -1,0 +1,13 @@
+base USD
+commodity USD
+  precision 2
+purpose insurance : spending
+budget insurance 1_200 USD yearly
+purpose rent : spending
+budget rent 100 USD monthly
+account assets/checking
+entity insurer
+entity landlord
+
+opening 2025-09-01
+  checking 5_000 USD

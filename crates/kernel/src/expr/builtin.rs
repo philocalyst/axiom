@@ -10,12 +10,22 @@ pub struct Signature {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Expectation {
     Any,
+    Numeric,
+    Scalar,
+    Amount,
+    AmountOrZero,
+    Date,
+    Span,
+    Name,
+    Schedule,
     Condition,
     Ordered,
     Unit,
     Kind,
     Window,
     Recognition,
+    Period,
+    Convention,
 }
 impl Expectation {
     /// Whether this bare global name matches; expressions and lexical shadows
@@ -23,7 +33,28 @@ impl Expectation {
     pub fn matches_name(self, book: &crate::Book, name: crate::Sym) -> Option<bool> {
         match self {
             Self::Unit => Some(book.commodities().contains_key(&name)),
+            _ => self.matches_symbol(book.names(), name),
+        }
+    }
+    pub(crate) fn matches_symbol(self, names: &crate::Names, name: crate::Sym) -> Option<bool> {
+        let text = names.text(name);
+        match self {
             Self::Kind => Some(name.namespace() == crate::Namespace::Kind),
+            Self::Window => Some(
+                name.namespace() == crate::Namespace::Value
+                    && matches!(text, "week" | "month" | "year" | "ever"),
+            ),
+            Self::Recognition => Some(
+                name.namespace() == crate::Namespace::Value
+                    && text.parse::<crate::recognition::Recognition>().is_ok(),
+            ),
+            Self::Period => Some(
+                name.namespace() == crate::Namespace::Value && matches!(text, "month" | "year"),
+            ),
+            Self::Convention => Some(
+                name.namespace() == crate::Namespace::Value
+                    && matches!(text, "actual" | "mid-month"),
+            ),
             _ => None,
         }
     }
@@ -120,15 +151,15 @@ macro_rules! builtins {
 }
 builtins! {
     Abs: "abs", "abs(value)", [
-        ("value", Any, Required)
+        ("value", Numeric, Required)
     ],
         "Absolute value of a scalar or amount; the unit is retained.";
     Floor: "floor", "floor(value)", [
-        ("value", Any, Required)
+        ("value", Numeric, Required)
     ],
         "Round a scalar or amount toward minus infinity. Scalars remain exact.";
     Ceil: "ceil", "ceil(value)", [
-        ("value", Any, Required)
+        ("value", Numeric, Required)
     ],
         "Round a scalar or amount toward plus infinity. Scalars remain exact.";
     Min: "min", "min(first, ...values)", [
@@ -142,13 +173,13 @@ builtins! {
     ],
         "The largest matching scalar or amount. Requires at least one value.";
     Date: "date", "date(year, month, day)", [
-        ("year", Any, Required),
-        ("month", Any, Required),
-        ("day", Any, Required)
+        ("year", Scalar, Required),
+        ("month", Scalar, Required),
+        ("day", Scalar, Required)
     ],
         "Construct a valid calendar date from three exact integers.";
     Value: "value", "value(amount, unit)", [
-        ("amount", Any, Required),
+        ("amount", AmountOrZero, Required),
         ("unit", Unit, Required)
     ],
         "Convert an amount into the target commodity using prices at the event date. Missing prices are errors.";
@@ -159,12 +190,12 @@ builtins! {
     ],
         "Sum a purpose or gain over week, month, year or ever. Recognition is cash, accrual or accrual-rounded; amounts are valued at occurrence dates. Physical in/out totals take an optional Kind before recognition.";
     Peak: "peak", "peak(value, window)", [
-        ("value", Any, Required),
+        ("value", Ordered, Required),
         ("window", Window, Required)
     ],
         "The greatest value observed in a month, year or ever, including intraday changes.";
     Low: "low", "low(value, window)", [
-        ("value", Any, Required),
+        ("value", Ordered, Required),
         ("window", Window, Required)
     ],
         "The least value observed in a month, year or ever, including intraday changes.";
@@ -173,26 +204,31 @@ builtins! {
         ("window", Window, Required)
     ],
         "Count inclusive days whose final state satisfies a condition in a month, year or ever.";
+    Stock: "stock", "stock(account, unit)", [
+        ("account", Name, Required),
+        ("unit", Unit, Required)
+    ],
+        "Read the account's exact quantity of one commodity in the current inventory phase, without valuing other holdings. Unknown selected quantities are errors.";
     Open: "open", "open(code)", [
         ("code", Any, Required)
     ],
         "Read remaining receivable and payable claims bearing one exact source code, allocated per claim into the current owner's currency.";
     Tally: "tally", "tally(line, year = year)", [
-        ("line", Any, Required),
-        ("year", Any, Optional)
+        ("line", Name, Required),
+        ("year", Scalar, Optional)
     ],
         "Read the owner's counted total for a line and year; the current recognition year is the default.";
     Progressive: "progressive", "progressive(schedule, amount)", [
-        ("schedule", Any, Required),
-        ("amount", Any, Required)
+        ("schedule", Schedule, Required),
+        ("amount", AmountOrZero, Required)
     ],
         "Apply a parameter table's marginal tax brackets to an amount, rounding each bracket's tax to its commodity quantum.";
     StraightLine: "straight-line", "straight-line(cost, life, in_service, period, convention = actual)", [
-        ("cost", Any, Required),
-        ("life", Any, Required),
-        ("in_service", Any, Required),
-        ("period", Any, Required),
-        ("convention", Any, Optional)
+        ("cost", Amount, Required),
+        ("life", Span, Required),
+        ("in_service", Date, Required),
+        ("period", Period, Required),
+        ("convention", Convention, Optional)
     ],
         "Straight-line depreciation over the current window. Life is a whole-month span, period is month or year, and convention is actual or mid-month.";
 }
@@ -472,6 +508,7 @@ mod tests {
             (Peak, None, 2, 2),
             (Low, None, 2, 2),
             (Days, None, 2, 2),
+            (Stock, None, 2, 2),
             (Open, None, 1, 1),
             (Tally, None, 1, 2),
             (Progressive, None, 2, 2),

@@ -13,7 +13,7 @@ mod arena;
 mod argument_tests;
 pub use arena::ExpressionView;
 use arena::{ARGUMENT_EXPRESSION_ERROR, Argument};
-pub(crate) use arena::{Arena, Arguments, ExpressionSource, Parsed, Record};
+pub(crate) use arena::{Arena, ArgumentView, Arguments, ExpressionSource, Parsed, Record};
 mod builtin;
 mod context;
 pub(crate) use context::{Availability, ContextName, EvaluationSite};
@@ -167,6 +167,7 @@ impl Value {
     }
     pub fn integer(self) -> Result<i64, Error> {
         self.require_known()?;
+        Fact::value(self).expect(Expectation::Scalar)?;
         match self {
             Self::Scalar(value) if value.is_integer() => Ok(*value.numer()),
             _ => Err(Error::Type("expected an exact integer")),
@@ -174,6 +175,7 @@ impl Value {
     }
     pub fn money(self) -> Result<Money, Error> {
         self.require_known()?;
+        Fact::value(self).expect(Expectation::Amount)?;
         match self {
             Self::Number(value, _, _) | Self::Any(value, _, _) => Ok(value),
             _ => Err(Error::Type("expected an amount")),
@@ -239,6 +241,7 @@ impl Value {
     }
     pub fn abs(self) -> Result<Self, Error> {
         self.require_known()?;
+        Fact::value(self).expect(Expectation::Numeric)?;
         if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
@@ -263,6 +266,7 @@ impl Value {
     }
     fn integral(self, ceil: bool) -> Result<Self, Error> {
         self.require_known()?;
+        Fact::value(self).expect(Expectation::Numeric)?;
         if matches!(self, Self::Zero | Self::Empty) {
             return Ok(self);
         }
@@ -355,6 +359,8 @@ pub enum Error {
     Unknown(Box<str>),
     #[error("`{0}` is not available in this context")]
     Unavailable(Box<str>),
+    #[error("property `{0}` holds several values and is unavailable as a scalar")]
+    UnavailableProperty(Box<str>),
     #[error("numeric amount is not available")]
     UnknownAmount(Sym),
     #[error("a physical total needs a kind or written empty before recognition")]

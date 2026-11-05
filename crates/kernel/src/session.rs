@@ -162,6 +162,13 @@ pub struct Change {
     pub after: String,
     pub remap: Vec<(Anchor, Anchor)>,
 }
+/// One complete authored document in an atomic, revision-checked project edit.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectEdit {
+    pub path: String,
+    pub before: Option<String>,
+    pub after: String,
+}
 #[derive(Debug)]
 pub struct Session {
     current: Arc<Snapshot>,
@@ -170,11 +177,41 @@ pub struct Session {
 }
 impl Session {
     pub fn new(sources: Vec<Source>, at: Day) -> Self {
+        Self::from_snapshot(Arc::new(Snapshot::new(sources, at)))
+    }
+    /// Fork an immutable compiled snapshot without recompiling its sources.
+    /// The new session starts with independent, empty editor history.
+    pub fn from_snapshot(snapshot: Arc<Snapshot>) -> Self {
         Self {
-            current: Arc::new(Snapshot::new(sources, at)),
+            current: snapshot,
             undo: VecDeque::new(),
             redo: VecDeque::new(),
         }
+    }
+    /// Install a validated candidate without recompiling it. Its financial date
+    /// follows this session; all authored changes occupy one undo step.
+    pub fn adopt_checked(
+        &mut self,
+        expected: &str,
+        candidate: &Snapshot,
+    ) -> Result<Change, EditError> {
+        self.check_revision(expected)?;
+        if candidate
+            .book()
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::Syntax && d.severity == Severity::Error)
+        {
+            return Err(EditError::Syntax);
+        }
+        if candidate.revision() == self.current.revision() {
+            return Ok(Change {
+                before: expected.into(),
+                after: expected.into(),
+                remap: Vec::new(),
+            });
+        }
+        Ok(self.install(candidate.on(self.current.at)))
     }
     pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&self.current)
@@ -227,6 +264,48 @@ impl Session {
             });
         }
         Ok(())
+    }
+    /// Replace or create every document together, validating before installation.
+    /// The complete operation occupies one undo step.
+    pub fn replace_project_checked(
+        &mut self,
+        expected: &str,
+        edits: &[ProjectEdit],
+    ) -> Result<Change, EditError> {
+        self.check_revision(expected)?;
+        if edits.is_empty() {
+            return Ok(Change {
+                before: expected.into(),
+                after: expected.into(),
+                remap: Vec::new(),
+            });
+        }
+        let mut seen = BTreeSet::new();
+        let mut sources = self.current.book().sources.clone();
+        for edit in edits {
+            if !seen.insert(&edit.path) {
+                return Err(EditError::Invalid("duplicate project edit path"));
+            }
+            let existing = sources.iter_mut().find(|s| s.path() == edit.path);
+            if existing.as_ref().map(|s| s.text()) != edit.before.as_deref() {
+                return Err(EditError::Invalid("project document changed since preview"));
+            }
+            if let Some(source) = existing {
+                source.set_text(edit.after.as_str());
+            } else {
+                sources.push(Source::new(edit.path.as_str(), edit.after.as_str()));
+            }
+        }
+        let next = Snapshot::new(sources, self.current.at);
+        if next
+            .book()
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::Syntax && d.severity == Severity::Error)
+        {
+            return Err(EditError::Syntax);
+        }
+        Ok(self.install(next))
     }
     /// Replace or create one editor document only while its preview is current.
     /// Like `replace`, this permits incomplete text and records one undo step.

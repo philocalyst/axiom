@@ -67,6 +67,34 @@ impl Analysis {
         })
         .map_err(error)
     }
+    /// Propose caller-supplied output against this immutable authored draft.
+    pub fn source_preview(&self, name: &str, outputs: &str) -> Result<String, JsValue> {
+        let outputs: Vec<String> = serde_json::from_str(outputs).map_err(error)?;
+        let mut proposal =
+            axiom_input::document::preview_source(&self.snapshot, name, &outputs).map_err(error)?;
+        let final_snapshot = axiom_input::document::preview(&self.snapshot, &proposal);
+        proposal.revision = self.base.revision().into();
+        proposal.changes = final_snapshot
+            .book()
+            .sources()
+            .iter()
+            .filter_map(|source| {
+                let before = self
+                    .base
+                    .book()
+                    .sources()
+                    .iter()
+                    .find(|s| s.path() == source.path())
+                    .map(|s| s.text());
+                (before != Some(source.text())).then(|| axiom_kernel::session::ProjectEdit {
+                    path: source.path().into(),
+                    before: before.map(str::to_owned),
+                    after: source.text().into(),
+                })
+            })
+            .collect();
+        serde_json::to_string(&proposal).map_err(error)
+    }
     pub fn definition(&self, path: &str, offset: u32) -> Result<String, JsValue> {
         let at = self.location(path, offset)?;
         let definition = editor::definition(self.snapshot.book(), at);

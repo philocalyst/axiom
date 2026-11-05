@@ -330,6 +330,14 @@ impl Parsed {
         let mut input = &line[indent..];
         let mut brackets = [0_u8; 128];
         let mut depth = 0_usize;
+        let source_field = stack
+            .iter()
+            .rev()
+            .find(|&&n| self.nodes[n].indent < indent as u32)
+            .is_some_and(|&n| {
+                let first = &self.lexemes[self.nodes[n].tokens.start as usize];
+                &source[first.span.range()] == "sync"
+            });
         while !input.is_empty() {
             control.checkpoint()?;
             input = input.trim_start_matches(char::is_whitespace);
@@ -381,6 +389,32 @@ impl Parsed {
                         kind,
                         span: Span::new(at, at + text.len()),
                     });
+                    if source_field
+                        && self.lexemes.len() == first + 1
+                        && matches!(text, "run" | "into")
+                    {
+                        // Commands and sink paths are raw text. Their punctuation,
+                        // quotes and URL slashes belong to the host, not expressions.
+                        let rest = input.trim_end();
+                        let stop = rest
+                            .char_indices()
+                            .find(|&(at, _)| {
+                                rest[at..].starts_with("//")
+                                    && at.checked_sub(1).is_some_and(|before| {
+                                        rest.as_bytes()[before].is_ascii_whitespace()
+                                    })
+                            })
+                            .map_or(rest.len(), |(at, _)| at);
+                        let raw = rest[..stop].trim();
+                        if !raw.is_empty() {
+                            let offset = end - input.len() + rest.find(raw).unwrap();
+                            self.lexemes.push(Lexeme {
+                                kind: Kind::Word,
+                                span: Span::new(offset, offset + raw.len()),
+                            });
+                        }
+                        break;
+                    }
                 }
                 Err(_) => {
                     self.issues.push(Issue {

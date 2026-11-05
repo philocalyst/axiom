@@ -193,6 +193,7 @@ pub enum Code {
     Insufficient,
     AmbiguousLot,
     Assertion,
+    LoanBalance,
     Inference,
     Law,
     Cycle,
@@ -337,6 +338,16 @@ pub(crate) struct PropertyRow {
 impl Definition {
     fn property_rows<'a>(&self, rows: &'a [PropertyRow]) -> &'a [PropertyRow] {
         &rows[self.properties.start as usize..self.properties.end as usize]
+    }
+    pub(crate) fn own_property_rows<'a>(
+        &self,
+        rows: &'a [PropertyRow],
+        key: Sym,
+    ) -> &'a [PropertyRow] {
+        let rows = self.property_rows(rows);
+        let first = rows.partition_point(|row| row.key < key);
+        let end = rows.partition_point(|row| row.key <= key);
+        &rows[first..end]
     }
     pub(crate) fn own_property<'a>(
         &self,
@@ -1154,6 +1165,8 @@ pub use crate::schedule::Schedule;
 pub struct SourceFormat {
     pub name: Sym,
     pub fields: BTreeMap<String, String>,
+    pub categories: Vec<(String, Sym)>,
+    pub inline: Option<Box<SourceFormat>>,
     pub location: Location,
 }
 #[derive(Clone, Debug)]
@@ -1777,6 +1790,7 @@ impl Book {
     pub fn text(&self, name: Sym) -> &str {
         self.names.text(name)
     }
+    /// A scalar property's source. Repeating slots are read with `filling_at`.
     pub fn property(&self, name: Sym, key: &str) -> Option<&str> {
         self.property_record(name, self.names.get(key)?)
             .map(|property| self.expression_text(property.value))
@@ -1809,15 +1823,21 @@ impl Book {
     }
     /// Compiler writes batch before readers resume. Ranges index these same rows.
     pub(crate) fn normalize_properties(&mut self) {
-        self.properties.sort_by_key(|row| (row.subject, row.key));
-        self.properties.dedup_by(|later, earlier| {
-            if later.subject == earlier.subject && later.key == earlier.key {
+        let mut rows = std::mem::take(&mut self.properties);
+        rows.sort_by_key(|row| (row.subject, row.key));
+        rows.dedup_by(|later, earlier| {
+            if later.subject == earlier.subject
+                && later.key == earlier.key
+                && !crate::schema::slot(self, earlier.subject, earlier.key)
+                    .is_some_and(|slot| slot.cardinality.repeating())
+            {
                 std::mem::swap(later, earlier);
                 true
             } else {
                 false
             }
         });
+        self.properties = rows;
         let mut at = 0;
         for (&name, definition) in &mut self.definitions {
             let start = at;
@@ -1833,19 +1853,29 @@ impl Book {
         }
         assert_eq!(at, self.properties.len(), "property without a definition");
     }
-    pub(crate) fn property_record(&self, name: Sym, key: Sym) -> Option<&Property> {
+    pub(crate) fn property_records(&self, name: Sym, key: Sym) -> Option<&[PropertyRow]> {
         let mut current = name;
         for _ in 0..=self.definitions.len() {
-            let def = self.definitions.get(&current)?;
-            if let Some(value) = def.own_property(&self.properties, key) {
-                return Some(value);
+            let definition = self.definitions.get(&current)?;
+            let rows = definition.own_property_rows(&self.properties, key);
+            if !rows.is_empty() {
+                return Some(rows);
             }
-            if def.kind == current || def.kind == Sym(0) {
+            if definition.kind == current || definition.kind == Sym(0) {
                 break;
             }
-            current = def.kind;
+            current = definition.kind;
         }
         None
+    }
+    pub(crate) fn property_record(&self, name: Sym, key: Sym) -> Option<&Property> {
+        // A repeating slot has a row run, not a representative scalar record.
+        if crate::schema::slot(self, name, key).is_some_and(|slot| slot.cardinality.repeating()) {
+            return None;
+        }
+        self.property_records(name, key)?
+            .last()
+            .map(|row| &row.record)
     }
     pub fn property_at(&self, name: Sym, key: &str, day: Day) -> Option<PropertyRef> {
         self.property_at_source(name, key, day)
@@ -1853,7 +1883,11 @@ impl Book {
     }
     /// Borrow the same dated winner with its declaration or amendment source.
     pub fn property_at_source(&self, name: Sym, key: &str, day: Day) -> Option<PropertyView> {
-        self.property_run(name, self.names.get(key), day).1
+        let key = self.names.get(key)?;
+        if crate::schema::slot(self, name, key).is_some_and(|slot| slot.cardinality.repeating()) {
+            return None;
+        }
+        self.property_run(name, Some(key), day).1
     }
     pub(crate) fn property_expression(
         &self,
@@ -1863,9 +1897,13 @@ impl Book {
         day: Day,
     ) -> PropertyRef {
         let literal = crate::schema::slot(self, subject, key)
-            .filter(|slot| slot.max == Some(1) || matches!(slot.range, crate::schema::Range::Bool))
+            .filter(|slot| !slot.cardinality.repeating())
             .and_then(|slot| {
-                let word = self.expression(id).program().ok()?.single_name()?;
+                let arguments = self.arguments(id).ok()?;
+                if arguments.len() != 1 {
+                    return None;
+                }
+                let word = arguments.get(0)?.atom_name()?;
                 crate::schema::literal(self, &slot.range, word).or_else(|| match &slot.range {
                     crate::schema::Range::Kinds(kinds)
                         if kinds.iter().all(|&kind| self.is_a(kind, "entity")) =>
@@ -1934,7 +1972,9 @@ impl Book {
         from: Day,
         until: Day,
     ) -> impl Iterator<Item = (Day, Day, Option<PropertyRef>)> + Clone + 'a {
-        let key = self.names.get(key);
+        let key = self.names.get(key).filter(|key| {
+            !crate::schema::slot(self, name, *key).is_some_and(|slot| slot.cardinality.repeating())
+        });
         let mut next = Some(from).filter(|day| *day <= until);
         std::iter::from_fn(move || {
             let from = next?;
@@ -2013,8 +2053,12 @@ impl Book {
         if self.owners.contains(&name) {
             return name;
         }
-        self.property(name, "owner")
-            .and_then(|value| value.split_whitespace().next())
+        self.names
+            .get("owner")
+            .and_then(|key| self.property_record(name, key))
+            .and_then(|property| self.arguments(property.value).ok())
+            .and_then(|arguments| arguments.get(0))
+            .and_then(|argument| argument.atom_name())
             .and_then(|name| self.names.get_in(Namespace::Value, name))
             .unwrap_or_else(|| self.names.get_in(Namespace::Value, "me").unwrap())
     }

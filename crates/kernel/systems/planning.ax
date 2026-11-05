@@ -4,5 +4,25 @@ system planning
 kind forecast-goal
   has target amount
   has due date
-  has metric one of liquid | worth
+  has metric one of liquid | worth | account | invested
+  has account asset optional
+  has active bool optional
+
+// A configured amount is inert until an ordinary contract reads it.
+// Its ordinary contract is named <line>/payment.
+kind forecast-plan-line
+  has lane one of income | spend | keep | match
+  has monthly amount
+  has policy one of fixed | emergency | residual optional
+  policy fixed
+  has threshold amount optional
+  has floor amount optional
+  has security commodity optional
+
+// The withdrawal fraction is an authored scenario assumption, not a legal or
+// safe-withdrawal claim. Only configured Spend feeds the annual denominator.
+kind forecast-fi-goal
+  has due date
+  has withdrawal percent
+  has account asset optional
   has active bool optional
