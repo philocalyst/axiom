@@ -1,0 +1,346 @@
+/// Georgia individual income tax.
+///
+/// Everyone who `lives us/ga` files a Georgia return (Form 500) on top of the federal one. Georgia starts from federal
+/// adjusted gross income, the `agi` tally of `us`, takes off the Georgia standard deduction for the filing status and a
+/// deduction for each dependent (the return's dependents), and taxes the rest at one flat rate that the General
+/// Assembly lowers by statute: 5.39% for 2024, 5.19% for 2025 and 4.99% for 2026. Tax withheld from pay, or paid to the
+/// Department of Revenue, is credited to the year it is `for`, and what is left is owed by April 15 of the next year.
+///
+/// The figures are the ones the Department of Revenue prints for each year:
+/// the 2024 and 2025 Individual Income Tax Booklets (IT-511) and Form 500, and
+/// for 2026 the Department's employer withholding guide and the text of House
+/// Bill 463 (2026), which lowered the rate to 4.99% and raised the standard
+/// deduction and the dependent deduction, all from tax years beginning on or
+/// after January 1, 2026, although it was signed on May 11, 2026. The
+/// withholding of the first months of 2026 was made at the old 5.19%: that is
+/// withheld tax, and this return settles the difference. Georgia's later cuts
+/// (0.125 points a year from 2027 toward 3.99%) and the later increases of the
+/// deductions are conditional on revenue tests and are not enacted figures yet,
+/// so nothing past 2026 is written.
+///
+/// The return takes three subtractions from federal adjusted gross income (Schedule 1, lines 4 and 5 and the retirement
+/// income exclusion of page 2): interest on obligations of the United States, Social Security and railroad retirement
+/// benefits that federal income includes, and up to 35,000 USD (a filer 62 to 64, or younger and permanently disabled) or
+/// 65,000 USD (65 or older) of retirement income, of which no more than 5,000 USD may be earned income. The retirement
+/// income is interest, dividends, capital gains, pensions and IRA distributions and the net of the rents of `us/rental`.
+/// It follows the federal choice between the standard deduction and the itemized deductions ("If you use the standard
+/// deduction on your Federal return, you must use the Georgia standard deduction on your Georgia return", and one who
+/// itemizes federally "must itemize deductions on your Georgia return"): the itemized deductions are the federal ones less
+/// the income taxes of other states, and are taken when `itemizes` says the federal return itemized.
+///
+/// The tax is cut by three credits of the family, which together may not pass it (Form 500 lines 17 to 22): the low income
+/// credit, a sum for each exemption (the taxpayer, the spouse, the children, and one for a filer 65 or older) that falls as
+/// the federal adjusted gross income rises to 20,000 USD; the credit for child and dependent care (IND-CR, credit code
+/// 202), a share of the federal credit, 30% for 2024 and 50% from 2025 (House Bill 136 of 2025); and the child tax credit
+/// (O.C.G.A. §48-7-29.27, House Bill 136), 250 USD for each child under six from 2026. Georgia has no earned income credit
+/// (the credit lines of Form 500 and the IND-CR forms of the booklets name none); a dependent is worth the deduction of
+/// 4,000 USD (5,000 USD from 2026) and the credits above.
+///
+/// Georgia's forms round every line to the dollar; these laws compute to the
+/// cent, so a return here can differ from the printed one by under a dollar.
+///
+/// What is NOT modeled, and so is not in the return:
+/// - additions to and subtractions from federal adjusted gross income (Schedule
+///   1) beyond Social Security, interest on obligations of the United States and the retirement income exclusion:
+///   military retirement, interest on Georgia bonds, the refund of another
+///   state's income tax, the new subtractions for qualified overtime and cash
+///   tips, and every other difference from the federal return;
+/// - the retirement income exclusion's alimony (line 8 of page 2: `us` has no line for alimony received, Schedule 1 line 2a,
+///   so there is nothing to read), the royalty, partnership and S corporation income of line 13 (only the rents of
+///   `us/rental` are told), the other income of line 10, the other earned income of line 2 (the profit of a trade: only the
+///   pay of line 1 is earned income here), and the earned and unearned income of each spouse told apart: the book does not say
+///   whose income each is, so a couple's is shared equally between the spouses ("Income from property that is jointly owned
+///   should be allocated to each taxpayer at 50%"). The rents are the net of Schedule E as the tallies of `us/rental` have it
+///   (rents less costs and depreciation), which is the federal return's only when the book counts that net into
+///   `total-income` (the passive loss limit, which `us` does not figure, is not applied);
+/// - that a married person filing separately whose spouse itemizes must itemize too, and the investment interest of income
+///   exempt from Georgia tax, which line 12b takes off;
+/// - dependents counted as unborn, and the rule that only one spouse claims a
+///   dependent on separate returns (the dependents are the people the book claims);
+/// - the credits but the three above: the credit for taxes paid to another state, the Georgia Eligible Itemizer Tax
+///   Credit of line 19 ("up to $300 per taxpayer", O.C.G.A. §48-7-27.1: the booklets do not say whether a joint return's is
+///   one or two, and the statute could not be read), the Georgia Pass-Through Entity and other business credits (Schedule 2
+///   and the other IND-CR forms), and the surplus tax refund. The low income credit leaves out the rule that a separate
+///   return has only the credit a joint return would have had (such a return has none here, as the spouse's income is not
+///   in the book), that the taxpayer may not be claimed as a dependent of another, and that the dependents counted are the
+///   children ("natural or legally adopted") and not the other dependents, which the book cannot tell; and the child tax
+///   credit leaves out the rule that the custodial parent's claim and not the other's counts for a child of parents who do
+///   not file together (O.C.G.A. §48-7-29.27(c)), and that of a nonresident or part-year resident whose credit is
+///   prorated;
+/// - the tax on nonresident or part-year income, local taxes (Georgia has no
+///   local income tax on individuals), and penalties and interest.
+///
+/// A part-year resident is governed by these laws on the days of the residence
+/// (`lives us/ga from … until …`), but the year's income is not apportioned:
+/// the whole year's income and the full-year deductions are used, where Georgia
+/// prorates them on Schedule 3.
+///
+/// The `surviving-spouse` standard deduction of 2026 was not read: Georgia's
+/// statute and the Department's 2026 notices name only the joint and the
+/// single, head of household and separate figures, and the 2024 and 2025
+/// booklets give a qualifying surviving spouse the single figure, so the 2026
+/// row repeats it.
+system us/ga
+
+use us
+use us/rental
+use std
+
+
+/// The Georgia Department of Revenue.
+entity ga-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Georgia for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `ga-dor`, and say what year it is
+/// for with `for 2025`.
+law credit-ga-payments
+  on in
+  when to is ga-dor
+  count amount as ga-withheld
+
+/// The subtractions from federal adjusted gross income of Schedule 1 that the tallies know: Social Security and Tier 1
+/// railroad retirement benefits that federal income includes (line 5), and interest and dividends on obligations of the
+/// United States (line 4; "interest received from the Federal National Mortgage Association, Government National Mortgage
+/// Association, and Federal Home Loan Mortgage Association, and/or from a repurchase agreement is taxable and should not be
+/// subtracted").
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law ga-subtractions
+  each year closing 04-15
+  count value(tally(taxable-social-security), USD) + value(tally(us-obligation-interest), USD) as ga-subtractions
+
+/// The retirement income exclusion (Form 500, Schedule 1, page 2; IT-511 instructions, Subtractions, 1, and page 24): for
+/// each filer, the smaller of the maximum for the filer's age (35,000 USD from 62 to 64, or younger and permanently disabled;
+/// 65,000 USD from 65) and the earned income, up to 5,000 USD, with the retirement income: interest, dividends, capital gains,
+/// pensions and IRA distributions, and rent (Schedule 1, page 2, lines 6, 7, 9, 11, 12 and 13: Social Security and the income
+/// not taxable to Georgia are left out, and "if zero or less" the sum of the lines is nothing). The rent is the net rent
+/// federal income holds (`rental-net`, Schedule E line 26 after the limit on passive losses), a loss lowering the other
+/// income as the form's "(Losses)" says. The book does not say whose each income is, so the incomes are shared equally among
+/// the filers ("Income from property that is jointly owned should be allocated to each taxpayer at 50%"). A filer's age is
+/// the one reached on December 31.
+///
+/// To fix: set `born` on each person who files, and `disabled true` on a filer who is permanently disabled so that no gainful
+/// employment is possible; the rent is what `axiom why rental-net` lists.
+law ga-retirement-exclusion
+  each year closing 04-15
+  let people = filers(true)
+  let rents = value(tally(rental-net), USD)
+  let old = filers(self.born < date(year - 64, 1, 1))
+  let middle = filers(self.born < date(year - 61, 1, 1)) - old
+  let disabled = filers(self.disabled and self.born >= date(year - 61, 1, 1))
+  let earned = min(max(value(tally(wages), USD) - value(tally(pretax), USD), empty) / people, earned-allowed[year])
+  let unearned = max(value(tally(interest), USD) - value(tally(us-obligation-interest), USD) + value(tally(dividends), USD) + max(value(tally(capital-gain), USD), empty) + value(tally(distributions), USD) + rents, empty) / people
+  count min(exclusion-from-65[year], earned + unearned) * old + min(exclusion-from-62[year], earned + unearned) * (middle + disabled) as ga-retirement-exclusion
+
+/// The itemized deductions of Schedule 1 (Form 500, lines 12a to 12c): the federal ones, less "adjustments for income taxes
+/// other than Georgia". Georgia's own income tax stays, and what the federal cap on state and local taxes left is shared
+/// between the Georgia tax and the other states' by their parts ("Other state income taxes divided by the total taxes on
+/// Line 5d of Schedule A multiplied by the lesser of the amount on Line 5d of Schedule A or" the cap).
+///
+/// To fix: write what the return itemizes as for the federal return; the deduction taken is these when the federal return
+/// itemized (`itemizes`) and the standard deduction when it did not.
+law ga-itemized-deductions
+  each year closing 04-15
+  let other = max(value(tally(state-income-taxes), USD) - value(tally(ga-withheld), USD), empty)
+  let disallowed = if value(tally(salt), USD) > empty then value(tally(salt-capped), USD) * (other / value(tally(salt), USD)) else empty
+  count max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - disallowed, empty) as ga-itemized
+
+/// Georgia taxable income (Form 500 lines 8 to 15c): federal adjusted gross income less the subtractions above, the
+/// standard deduction or the itemized deductions, and the deduction for each dependent. The deduction follows the federal
+/// return: the itemized deductions when it itemized, the standard deduction when it did not (IT-511, Line 11 and Lines
+/// 12a-c).
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or household that lives here, and declare each
+/// dependent as a person `claimed-by` that household or person.
+law ga-taxable-income
+  each year closing 04-15
+  let deduction = if tally(itemizes) > 0 then value(tally(ga-itemized), USD) else standard-deduction[year, owner.filing]
+  let taxable = max(value(tally(agi), USD) - value(tally(ga-subtractions), USD) - value(tally(ga-retirement-exclusion), USD) - deduction - dependent-deduction[year] * dependents(true), empty)
+  count taxable as ga-taxable-income
+
+/// The low income credit (Form 500 line 17; IT-511, the Low Income Credit Worksheet): for a federal adjusted gross income
+/// under 20,000 USD, a sum for each exemption, which is each of the taxpayer and the spouse, each child, and one more when a
+/// filer is 65 or older, two when both are: 26 USD under 6,000 USD of income, 20 USD from 6,000 to 7,999, 14 USD from 8,000 to
+/// 9,999, 8 USD from 10,000 to 14,999 and 5 USD from 15,000 to 19,999. The credit cannot pass the tax.
+///
+/// To fix: set `born` on each person who files, and declare each dependent as a person `claimed-by` that household or
+/// person; a married person who files a separate return has none here.
+law ga-low-income-credit
+  each year closing 04-15
+  unless owner.filing is separate
+  let income = value(tally(agi), USD)
+  when income < low-income-limit[year]
+  let share = if income < 6_000 USD then low-income[year, first] else if income < 8_000 USD then low-income[year, second] else if income < 10_000 USD then low-income[year, third] else if income < 15_000 USD then low-income[year, fourth] else low-income[year, fifth]
+  let exemptions = (if owner.filing is joint then 2 else 1) + dependents(true) + tally(aged-filers)
+  count share * exemptions as ga-low-income-credit
+
+/// The credit for child and dependent care expenses (O.C.G.A. §48-7-29.10; Form IND-CR, credit code 202): a share of the
+/// credit "claimed and allowed under Internal Revenue Code § 21", 30% for 2024 and 50% from 2025 (House Bill 136 of 2025,
+/// section 1-1). It is the federal credit that the federal tax limits (`child-care-credit`), and cannot pass the Georgia tax.
+///
+/// To fix: the federal credit is `axiom why child-care-credit`: write the care `#childcare` and set `born` on the people
+/// cared for.
+law ga-child-care
+  each year closing 04-15
+  count care-share[year] * value(tally(child-care-credit), USD) as ga-child-care-credit
+
+/// The child tax credit (O.C.G.A. §48-7-29.27, added by House Bill 136 of 2025, for taxable years beginning on or after
+/// January 1, 2026): 250 USD "for each qualifying child of the taxpayer", a qualifying child being a child of IRC §24(c)
+/// "that has not yet attained age six", here a dependent who is not yet six at the end of the year. Not more than one taxpayer
+/// has the credit for a child, and it cannot pass the tax.
+///
+/// To fix: set `born` on each dependent, and declare each as a person `claimed-by` the household or the person whose return
+/// claims them.
+law ga-child-tax-credit
+  each year closing 04-15
+  let children = dependents(self.born > date(year - 6, 12, 31))
+  count child-credit[year] * children as ga-child-tax-credit
+
+/// Georgia income tax for the year (O.C.G.A. §48-7-20, §48-7-26, §48-7-27; Form 500 lines 16 to 23): the flat rate of the
+/// year on the taxable income, less the credits above, which together cannot pass it. What was paid by the end of the year is
+/// set against it, and the rest is owed by April 15 (Form 500). When more was paid than is due, the amount is negative: a
+/// refund.
+///
+/// To fix: a result that is lower than the rate on the taxable income is the credits: `axiom why ga-credits` says what they
+/// are.
+law ga-income-tax
+  each year closing 04-15
+  let tax = progressive(rate[year], value(tally(ga-taxable-income), USD))
+  let credits = min(tax, value(tally(ga-low-income-credit), USD) + value(tally(ga-child-care-credit), USD) + value(tally(ga-child-tax-credit), USD))
+  count credits as ga-credits
+  let liability = tax - credits
+  count liability as ga-income-tax
+  owe liability - value(tally(ga-withheld), USD) to ga-dor by date(year + 1, 4, 15) as ga-income-tax
+
+// The flat rate (O.C.G.A. §48-7-20): one bracket from zero.
+// 2024: 5.39%, "Multiply the amount on Line 15c by 5.39%", 2024 Georgia
+//   Individual Income Tax Booklet IT-511 and 2024 Form 500,
+//   https://dor.georgia.gov/document/document/2024-it-511-individual-income-tax-booklet/download
+//   https://apps.dor.ga.gov/FillableForms/webpdf/examples/2024GA500.pdf
+// 2025: 5.19% (House Bill 111 of 2025), "Multiply Line 15c by 5.19%", 2025 Form
+//   500 and 2025 IT-511 booklet,
+//   https://dor.georgia.gov/document/document/2025-it-511-individual-income-tax-booklet/download
+//   https://apps.dor.ga.gov/FillableForms/webpdf/examples/2025GA500.pdf
+// 2026: 4.99% (House Bill 463 of 2026, section 2-1, O.C.G.A. §48-7-20(a.1)),
+//   Georgia DOR, "Employer's Withholding Tax Guide 2026, revised September
+//   2026", "What's new for tax year 2026",
+//   https://dor.georgia.gov/document/document/2026-employers-tax-guide-updated-september-2026/download
+//   and the signed act, https://gov.georgia.gov/document/2026-signed-legislation/hb-463/download
+param rate
+  2024  0 USD 5.39%
+  2025  0 USD 5.19%
+  2026  0 USD 4.99%
+
+// The standard deduction (O.C.G.A. §48-7-27(a)(1)(B)): the joint figure for a
+// married couple filing jointly, the other for a single taxpayer, a head of
+// household or a married taxpayer filing a separate return. A qualifying
+// surviving spouse has the single figure (2024 and 2025 IT-511 booklets: "Line
+// 11: Standard Deductions"; the 2026 row repeats it, see the system's doc).
+// 2024 and 2025: 24,000 joint, 12,000 the others. 2024 booklet,
+//   https://dor.georgia.gov/document/document/2024-it-511-individual-income-tax-booklet/download
+//   and the Department's page,
+//   https://dor.georgia.gov/georgia-standard-deductions-increases
+//   2025 booklet,
+//   https://dor.georgia.gov/document/document/2025-it-511-individual-income-tax-booklet/download
+// 2026: 30,000 joint, 15,000 the others (House Bill 463, section 2-3), the
+//   Department's page https://dor.georgia.gov/taxes/important-tax-updates and
+//   its 2026 withholding guide (url above).
+param standard-deduction
+  2024 single               12_000 USD
+  2024 joint                24_000 USD
+  2024 separate             12_000 USD
+  2024 head-of-household    12_000 USD
+  2024 surviving-spouse     12_000 USD
+  2025 single               12_000 USD
+  2025 joint                24_000 USD
+  2025 separate             12_000 USD
+  2025 head-of-household    12_000 USD
+  2025 surviving-spouse     12_000 USD
+  2026 single               15_000 USD
+  2026 joint                30_000 USD
+  2026 separate             15_000 USD
+  2026 head-of-household    15_000 USD
+  2026 surviving-spouse     15_000 USD
+
+// The deduction for each dependent (O.C.G.A. §48-7-26(b)); Georgia has no
+// personal exemption for the taxpayer or the spouse.
+// 2024 and 2025: 4,000, "Multiply the number of dependents on Line 7c by
+//   $4,000" (the 2024 and 2025 IT-511 booklets, urls above).
+// 2026: 5,000 (House Bill 463, section 2-2: "$4,000.00 $5,000.00 for each
+//   dependent"), and the Department's 2026 withholding guide: "The dependent
+//   deduction was raised from $4,000 to $5,000" (url above).
+param dependent-deduction
+  2024 4_000 USD
+  2025 4_000 USD
+  2026 5_000 USD
+
+// The most of retirement income that a filer 65 or older excludes: "The maximum retirement income exclusion is $65,000 for
+// taxpayers who are 65 years of age or older", the 2024 and 2025 IT-511 instructions (Subtractions, 1, and Form 500,
+// Schedule 1, page 2, line 16), https://dor.georgia.gov/document/document/2024-it-511-individual-income-tax-booklet/download
+// and https://dor.georgia.gov/document/document/2025-it-511-individual-income-tax-booklet/download (O.C.G.A. §48-7-27(a)(5);
+// the statute does not index it). The 2026 booklet is not published (checked 2026-11-05): 2026 has no row, so the 2025
+// amount applies (the lookup takes the latest earlier row).
+param exclusion-from-65
+  2024 65_000 USD
+  2025 65_000 USD
+
+// The most that a filer 62 to 64 excludes, or one younger who is permanently disabled "to such an extent that they are unable
+// to perform any type of gainful employment": "$35,000" (the same instructions and line 16). Same note for 2026.
+param exclusion-from-62
+  2024 35_000 USD
+  2025 35_000 USD
+
+// The earned income that may be part of the exclusion: "Up to $5,000 of the maximum allowable exclusion may be earned
+// income" (the 2024 instructions, which add it as a change of the year: "Taxpayers can now exclude up to $5,000 of earned
+// income when they claim the retirement income exclusion"; the 2025 booklet and Form 500, Schedule 1, page 2, line 4, say
+// the same). Same note for 2026.
+param earned-allowed
+  2024 5_000 USD
+  2025 5_000 USD
+
+// The credit for each exemption of the low income credit, by the federal adjusted gross income (IT-511, Low Income Credit
+// Worksheet, line 5 and the Credit Table): "Under $6,000 $26; $6,000 but not more than $7,999 $20; $8,000 but not more than
+// $9,999 $14; $10,000 but not more than $14,999 $8; $15,000 but not more than $19,999 $5", the same in the 2024 and 2025
+// booklets (urls above). The 2026 booklet is not published (checked 2026-11-06): 2026 has no row and the 2025 amounts apply
+// (the lookup takes the latest earlier row).
+param low-income
+  2024 first  26 USD
+  2024 second 20 USD
+  2024 third  14 USD
+  2024 fourth  8 USD
+  2024 fifth   5 USD
+  2025 first  26 USD
+  2025 second 20 USD
+  2025 third  14 USD
+  2025 fourth  8 USD
+  2025 fifth   5 USD
+
+// The federal adjusted gross income that the low income credit stops at: "You may claim the low income credit if your Federal
+// adjusted gross income is less than $20,000" (IT-511, Line 17, the 2024 and 2025 booklets). Same note for 2026.
+param low-income-limit
+  2024 20_000 USD
+  2025 20_000 USD
+
+// The share of the federal credit for child and dependent care that Georgia allows (O.C.G.A. §48-7-29.10): 30% for 2024, "x
+// .30" on Form IND-CR 202 of the 2024 booklet; 50% from 2025, "Georgia allowable rate 50%" on Form IND-CR 202 of the 2025
+// booklet and "The amount of such credit shall be equal to 50 percent of the amount of the credit provided for in Section 21"
+// in House Bill 136 of 2025, section 1-1, applicable to taxable years beginning on or after January 1, 2025 (section 3-1(b)),
+// https://gov.georgia.gov/document/2025-signed-legislation/hb-136/download. The statute stands for 2026, whose booklet is not
+// published (the 2025 share applies by the lookup of the latest earlier row).
+param care-share
+  2024 30%
+  2025 50%
+
+// The child tax credit for each child under six (O.C.G.A. §48-7-29.27(b)): "For taxable years beginning on or after January 1,
+// 2026, a taxpayer shall be allowed a credit ... in an amount equal to $250.00 for each qualifying child of the taxpayer"
+// (House Bill 136 of 2025, section 1-2, applicable to taxable years beginning on or after January 1, 2026, section 3-1(a),
+// url above): none for 2024 and 2025.
+param child-credit
+  2024 0 USD
+  2025 0 USD
+  2026 250 USD

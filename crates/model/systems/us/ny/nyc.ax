@@ -1,0 +1,323 @@
+/// New York City resident income tax.
+///
+/// Everyone who `lives us/ny/nyc` pays city income tax on top of New York State
+/// and federal tax, so this is the third link of the chain `us`, `us/ny`,
+/// `us/ny/nyc`. The city taxes the same base as the state: federal adjusted
+/// gross income, less the New York standard deduction and the dependent
+/// exemption (both declared by `us/ny`, which this system includes). Tax
+/// withheld or paid to the city during the year is credited to the year it is
+/// `for`, and what is left is owed by April 15 of the next year (Form IT-201).
+///
+/// All five filing statuses have figures for 2024 and 2025 (`separate` on the
+/// single schedule, `surviving-spouse` on the joint one, as the IT-201-I
+/// does). The figures are read from the Department of Taxation and Finance;
+/// the source is above the param. For city taxable income under 65,000 USD the tax is the New York City Tax Table, the tax
+/// at the middle of its line, from the base amount of its bracket, to the dollar; from there the rate schedule with its
+/// printed base amounts, to the dollar.
+///
+/// Besides the tax the return takes off the city household credit (Administrative
+/// Code §11-1706(b); line 48), which cannot take the tax below nothing, and
+/// adds the city school tax credit (Tax Law §606(i-1); lines 69 and 69a), a
+/// credit paid even beyond the tax: a fixed amount for an income of 250,000 USD
+/// or less, and an amount of 0.171% of the city taxable income and 0.228% of
+/// what is over the first bracket, for an income of 500,000 USD or less. The
+/// income of both is federal adjusted gross income; the form takes the
+/// distributions from individual retirement accounts out of it, which the tallies
+/// do not tell from other distributions, so a filer with IRA money has an income
+/// here that is too high by that money.
+///
+/// What is NOT in it:
+///
+///   - the rounding of every line to the dollar, but the tax, the taxable income of the state
+///     and the credits, which are whole dollars here;
+///   - the household credit of a married filer on a separate return (it is
+///     figured on the income of both returns), and the city credits of a filer
+///     who can be claimed as a dependent;
+///   - the city earned income credit (a share of the state's, which a later round
+///     adds), the income tax elimination credit, the child and dependent care
+///     credit, the unincorporated business tax credit and every other credit;
+///   - the city's rules for a part-year resident (the laws govern on the days
+///     of the residence, but the year's income is not apportioned and the
+///     school tax credit is not prorated by the months); a joint return of which
+///     only one spouse lives in the city;
+///   - the additions and subtractions the state system also leaves out (see
+///     `us/ny`).
+///
+/// 2026 has no row of the brackets: the Department has not published the 2026
+/// IT-201-I (checked 2026-11-05) and the city schedule's statute could not be
+/// read. A year with no row of its own takes the latest earlier row, and the laws
+/// say so in a note: the 2025 schedule, which the NYC Comptroller reports unchanged since
+/// tax year 2017
+/// (https://comptroller.nyc.gov/reports/the-nyc-personal-income-tax-before-and-after-the-pandemic/),
+/// applies to 2026 until the Department's schedule is written here.
+system us/ny/nyc
+
+use us/ny
+use std
+
+
+/// The New York City Department of Finance.
+entity nyc-dof : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the city
+/// tax owed for the year the payment is `for`. It is also a local tax paid (the
+/// Department of Finance's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to a place of kind `nyc-tax`, and say what year it is
+/// for with `for 2025`.
+law credit-nyc-payments
+  on in
+  when to is nyc-dof
+  count amount as nyc-withheld
+
+/// New York City resident income tax for the year (Administrative Code
+/// §11-1701), on the same taxable income as the state. The household credit
+/// (§11-1706(b)) comes off the tax, never below nothing, and the school tax credit
+/// (Tax Law §606(i-1)) comes off whatever the tax is: it is paid even when it is
+/// more than the tax. What was paid by the end of the year is set against what
+/// is left, and the rest is owed by April 15 (Form IT-201). When more was paid than
+/// is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here; the household credit counts the dependents claimed and, on a
+/// joint return, the spouse.
+law city-income-tax
+  each year closing 04-15
+  let taxable = value(tally(ny-taxable-income), USD)
+  let e2 = city-edge[year, owner.filing, tier-2]
+  let e3 = city-edge[year, owner.filing, tier-3]
+  let e4 = city-edge[year, owner.filing, tier-4]
+  let b2 = city-base[year, owner.filing, tier-2]
+  let b3 = city-base[year, owner.filing, tier-3]
+  let b4 = city-base[year, owner.filing, tier-4]
+  let at = if taxable < 65_000 USD then (if taxable < 18 USD then 9 USD else if taxable < 25 USD then 21.5 USD else if taxable < 50 USD then 37.5 USD else round-down(taxable, 50 USD) + 25 USD) else taxable
+  let schedule = if at <= e2 then progressive(brackets[year, owner.filing], at) else if at <= e3 then b2 + progressive(brackets[year, owner.filing], at) - progressive(brackets[year, owner.filing], e2) else if at <= e4 then b3 + progressive(brackets[year, owner.filing], at) - progressive(brackets[year, owner.filing], e3) else b4 + progressive(brackets[year, owner.filing], at) - progressive(brackets[year, owner.filing], e4)
+  let liability = round(schedule, 1 USD)
+  count liability as nyc-income-tax
+  let federal = value(tally(agi), USD)
+  let people = dependents(true) + (if owner.filing is joint then 2 else 1)
+  let single-credit = max(household-single[year] - progressive(household-single-steps[year], federal), empty)
+  let each-credit = max(household-each[year] - progressive(household-each-steps[year], federal), empty)
+  let credit = if owner.filing is separate then empty else if owner.filing is single then single-credit else people * each-credit
+  let allowed = min(credit, liability)
+  count allowed as nyc-household-credit
+  let fixed = if federal <= 250_000 USD then school-fixed[year, owner.filing] else empty
+  let edge = school-edge[year, owner.filing]
+  let reduction = if federal > 500_000 USD then empty else if taxable <= edge then school-low-rate[year] * taxable else school-base[year, owner.filing] + school-high-rate[year] * (taxable - edge)
+  count fixed + reduction as nyc-school-tax-credit
+  owe liability - allowed - fixed - reduction - value(tally(nyc-withheld), USD) to nyc-dof by date(year + 1, 4, 15) as nyc-income-tax
+
+/// The marginal rate above each threshold (Administrative Code §11-1701): one
+/// schedule for single and married filing separately, one for married filing
+/// jointly and qualifying surviving spouse, one for head of household. The
+/// "New York City resident tax rate schedule" of the IT-201-I instructions,
+/// https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm and
+/// https://www.tax.ny.gov/forms/current-forms/it/it201i.htm (the same table in
+/// both years).
+param brackets
+  2024 single            0 USD 3.078% | 12_000 USD 3.762% | 25_000 USD 3.819% | 50_000 USD 3.876%
+  2024 joint             0 USD 3.078% | 21_600 USD 3.762% | 45_000 USD 3.819% | 90_000 USD 3.876%
+  2024 separate          0 USD 3.078% | 12_000 USD 3.762% | 25_000 USD 3.819% | 50_000 USD 3.876%
+  2024 head-of-household 0 USD 3.078% | 14_400 USD 3.762% | 30_000 USD 3.819% | 60_000 USD 3.876%
+  2024 surviving-spouse  0 USD 3.078% | 21_600 USD 3.762% | 45_000 USD 3.819% | 90_000 USD 3.876%
+
+  2025 single            0 USD 3.078% | 12_000 USD 3.762% | 25_000 USD 3.819% | 50_000 USD 3.876%
+  2025 joint             0 USD 3.078% | 21_600 USD 3.762% | 45_000 USD 3.819% | 90_000 USD 3.876%
+  2025 separate          0 USD 3.078% | 12_000 USD 3.762% | 25_000 USD 3.819% | 50_000 USD 3.876%
+  2025 head-of-household 0 USD 3.078% | 14_400 USD 3.762% | 30_000 USD 3.819% | 60_000 USD 3.876%
+  2025 surviving-spouse  0 USD 3.078% | 21_600 USD 3.762% | 45_000 USD 3.819% | 90_000 USD 3.876%
+
+/// The start of each bracket after the first of the city's schedule (Administrative Code §11-1701): tiers 2 to 4, the
+/// thresholds of `brackets`, kept here because the schedule prints a base amount at each. Sources of `brackets`.
+param city-edge
+  2024 single             tier-2 12_000 USD
+  2024 single             tier-3 25_000 USD
+  2024 single             tier-4 50_000 USD
+  2024 joint              tier-2 21_600 USD
+  2024 joint              tier-3 45_000 USD
+  2024 joint              tier-4 90_000 USD
+  2024 separate           tier-2 12_000 USD
+  2024 separate           tier-3 25_000 USD
+  2024 separate           tier-4 50_000 USD
+  2024 head-of-household  tier-2 14_400 USD
+  2024 head-of-household  tier-3 30_000 USD
+  2024 head-of-household  tier-4 60_000 USD
+  2024 surviving-spouse   tier-2 21_600 USD
+  2024 surviving-spouse   tier-3 45_000 USD
+  2024 surviving-spouse   tier-4 90_000 USD
+
+  2025 single             tier-2 12_000 USD
+  2025 single             tier-3 25_000 USD
+  2025 single             tier-4 50_000 USD
+  2025 joint              tier-2 21_600 USD
+  2025 joint              tier-3 45_000 USD
+  2025 joint              tier-4 90_000 USD
+  2025 separate           tier-2 12_000 USD
+  2025 separate           tier-3 25_000 USD
+  2025 separate           tier-4 50_000 USD
+  2025 head-of-household  tier-2 14_400 USD
+  2025 head-of-household  tier-3 30_000 USD
+  2025 head-of-household  tier-4 60_000 USD
+  2025 surviving-spouse   tier-2 21_600 USD
+  2025 surviving-spouse   tier-3 45_000 USD
+  2025 surviving-spouse   tier-4 90_000 USD
+
+/// The base amount the schedule prints at the start of tiers 2 to 4 ("$369 plus 3.762% of the excess over $12,000", "$858",
+/// "$1,813"; joint "$665", "$1,545", "$3,264"; head of household "$443", "$1,030", "$2,176"), each the tax of the bracket before
+/// it rounded to a whole dollar. The rows of the New York City Tax Table up to 65,000 USD (1,302 lines, checked) are the
+/// schedule's from these bases. Sources of `brackets`, and https://www.tax.ny.gov/pit/file/tax-tables/it201i-2025.htm and
+/// https://www.tax.ny.gov/pit/file/tax-tables/it201i-2024.htm for the tables. 2026 has no row of its own: the 2025 one applies.
+param city-base
+  2024 single             tier-2 369 USD
+  2024 single             tier-3 858 USD
+  2024 single             tier-4 1_813 USD
+  2024 joint              tier-2 665 USD
+  2024 joint              tier-3 1_545 USD
+  2024 joint              tier-4 3_264 USD
+  2024 separate           tier-2 369 USD
+  2024 separate           tier-3 858 USD
+  2024 separate           tier-4 1_813 USD
+  2024 head-of-household  tier-2 443 USD
+  2024 head-of-household  tier-3 1_030 USD
+  2024 head-of-household  tier-4 2_176 USD
+  2024 surviving-spouse   tier-2 665 USD
+  2024 surviving-spouse   tier-3 1_545 USD
+  2024 surviving-spouse   tier-4 3_264 USD
+
+  2025 single             tier-2 369 USD
+  2025 single             tier-3 858 USD
+  2025 single             tier-4 1_813 USD
+  2025 joint              tier-2 665 USD
+  2025 joint              tier-3 1_545 USD
+  2025 joint              tier-4 3_264 USD
+  2025 separate           tier-2 369 USD
+  2025 separate           tier-3 858 USD
+  2025 separate           tier-4 1_813 USD
+  2025 head-of-household  tier-2 443 USD
+  2025 head-of-household  tier-3 1_030 USD
+  2025 head-of-household  tier-4 2_176 USD
+  2025 surviving-spouse   tier-2 665 USD
+  2025 surviving-spouse   tier-3 1_545 USD
+  2025 surviving-spouse   tier-4 3_264 USD
+
+/// The city household credit of a single filer (Administrative Code §11-1706(b);
+/// household credit table 4): 15 USD at federal adjusted gross income of 10,000
+/// USD or less, 10 USD to 12,500 USD, nothing over it. Written as the credit at
+/// the start and the steps it falls by (see `us/ny` for the form of a step).
+/// The Department of Taxation and Finance's Form IT-201-I, lines 48, 69 and 69a,
+/// https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm and
+/// https://www.tax.ny.gov/forms/current-forms/it/it201i.htm (the same tables in
+/// both years).
+param household-single
+  2024 15 USD
+  2025 15 USD
+  2026 15 USD
+
+/// The steps `household-single` falls by: 5 USD over 10,000 USD, 10 USD over 12,500.
+param household-single-steps
+  2024 0 USD 0% | 10_000 USD 50_000% | 10_000.01 USD 0% | 12_500 USD 100_000% | 12_500.01 USD 0%
+  2025 0 USD 0% | 10_000 USD 50_000% | 10_000.01 USD 0% | 12_500 USD 100_000% | 12_500.01 USD 0%
+  2026 0 USD 0% | 10_000 USD 50_000% | 10_000.01 USD 0% | 12_500 USD 100_000% | 12_500.01 USD 0%
+
+/// What each exemption adds to the city household credit of a head of household,
+/// qualifying surviving spouse or joint filer (household credit table 5: the
+/// table's columns are this amount times the number of exemptions, the filer, the
+/// spouse and each dependent): 30 USD at 15,000 USD or less, 25 USD to 17,500,
+/// 15 USD to 20,000, 10 USD to 22,500, nothing over it. Sources of
+/// `household-single`.
+param household-each
+  2024 30 USD
+  2025 30 USD
+  2026 30 USD
+
+/// The steps `household-each` falls by: 5 USD over 15,000 USD, 10 over 17,500, 5
+/// over 20,000 and 10 over 22,500.
+param household-each-steps
+  2024 0 USD 0% | 15_000 USD 50_000% | 15_000.01 USD 0% | 17_500 USD 100_000% | 17_500.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 22_500 USD 100_000% | 22_500.01 USD 0%
+  2025 0 USD 0% | 15_000 USD 50_000% | 15_000.01 USD 0% | 17_500 USD 100_000% | 17_500.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 22_500 USD 100_000% | 22_500.01 USD 0%
+  2026 0 USD 0% | 15_000 USD 50_000% | 15_000.01 USD 0% | 17_500 USD 100_000% | 17_500.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 22_500 USD 100_000% | 22_500.01 USD 0%
+
+/// The fixed amount of the city school tax credit (Tax Law §606(i-1); line 69):
+/// 63 USD for a single filer, a married filer filing separately and a head of
+/// household, 125 USD for a joint return and a qualifying surviving spouse ("the
+/// statutory credit amounts have been rounded", Table 1). Sources of
+/// `household-single`.
+param school-fixed
+  2024 single             63 USD
+  2024 joint              125 USD
+  2024 separate           63 USD
+  2024 head-of-household  63 USD
+  2024 surviving-spouse   125 USD
+
+  2025 single             63 USD
+  2025 joint              125 USD
+  2025 separate           63 USD
+  2025 head-of-household  63 USD
+  2025 surviving-spouse   125 USD
+
+  2026 single             63 USD
+  2026 joint              125 USD
+  2026 separate           63 USD
+  2026 head-of-household  63 USD
+  2026 surviving-spouse   125 USD
+
+/// The city taxable income up to which the rate reduction amount of the school
+/// tax credit is `school-low-rate` of it (line 69a): the first bracket of the city
+/// schedule, 12,000 USD, 21,600 USD joint and 14,400 USD head of household.
+/// Sources of `household-single`.
+param school-edge
+  2024 single             12_000 USD
+  2024 joint              21_600 USD
+  2024 separate           12_000 USD
+  2024 head-of-household  14_400 USD
+  2024 surviving-spouse   21_600 USD
+
+  2025 single             12_000 USD
+  2025 joint              21_600 USD
+  2025 separate           12_000 USD
+  2025 head-of-household  14_400 USD
+  2025 surviving-spouse   21_600 USD
+
+  2026 single             12_000 USD
+  2026 joint              21_600 USD
+  2026 separate           12_000 USD
+  2026 head-of-household  14_400 USD
+  2026 surviving-spouse   21_600 USD
+
+/// The rate reduction amount at the edge: "$21 plus .228% of the excess over
+/// $12,000" (37 USD and 21,600 USD joint, 25 USD and 14,400 USD head of
+/// household). Sources of `household-single`.
+param school-base
+  2024 single             21 USD
+  2024 joint              37 USD
+  2024 separate           21 USD
+  2024 head-of-household  25 USD
+  2024 surviving-spouse   37 USD
+
+  2025 single             21 USD
+  2025 joint              37 USD
+  2025 separate           21 USD
+  2025 head-of-household  25 USD
+  2025 surviving-spouse   37 USD
+
+  2026 single             21 USD
+  2026 joint              37 USD
+  2026 separate           21 USD
+  2026 head-of-household  25 USD
+  2026 surviving-spouse   37 USD
+
+/// The rate reduction amount of the school tax credit, up to the first bracket:
+/// 0.171% of city taxable income (line 69a). Sources of `household-single`.
+param school-low-rate
+  2024 0.171%
+  2025 0.171%
+  2026 0.171%
+
+/// The rate reduction amount, over the first bracket: 0.228% of the excess
+/// (line 69a). Sources of `household-single`.
+param school-high-rate
+  2024 0.228%
+  2025 0.228%
+  2026 0.228%

@@ -1,0 +1,18 @@
+$ axiom check --on 2026-04-16
+note[stale-figure]: no row of `capital-loss-limit` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3396
+     │
+3396 │ param capital-loss-limit
+     │       ━━━━━━━━━━━━━━━━━━ `capital-loss-limit` of us
+     │
+help: add a row for 2025 once the figure is published
+
+note[stale-figure]: no row of `investment-threshold` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3406
+     │
+3406 │ param investment-threshold
+     │       ━━━━━━━━━━━━━━━━━━━━ `investment-threshold` of us
+     │
+help: add a row for 2025 once the figure is published
+
+409 flows through 2025-12-31 read cleanly.

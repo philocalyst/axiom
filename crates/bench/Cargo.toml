@@ -1,0 +1,17 @@
+[package]
+name = "axiom-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Times each stage of the engine on a large synthetic book: read, laws, positions, forecast"
+
+[[bin]]
+name = "axiom-bench"
+path = "src/main.rs"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true
+axiom-laws = { path = "../laws" }

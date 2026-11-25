@@ -1,0 +1,397 @@
+/// United States individual retirement accounts: traditional and Roth.
+///
+/// Both are tax-deferred and share a yearly contribution limit and the 10%
+/// tax on early withdrawals. They differ in when tax is paid. A deducted
+/// traditional contribution is untaxed, so everything that comes out is income.
+/// A Roth contribution was taxed already, so only its earnings can ever be.
+///
+/// The kind says what money arriving in the account is: a traditional IRA takes
+/// it with no basis (`basis zero`), and a Roth takes it at cost. The deduction
+/// for a traditional contribution is figured when the return closes, from the
+/// year's income and from whether the owner, or the owner's spouse, was an
+/// active participant in a workplace plan (IRC §219(g)); it is no longer
+/// taken in full as the money arrives. What it leaves out is not deductible, and
+/// has basis (Form 8606): write it `basis 6_000 USD` when it goes in, as a
+/// contribution that was never meant to be deducted is, and mark that one
+/// `#nondeductible`.
+///
+/// A contribution for last year, made before the tax filing deadline, says
+/// `for 2025` and counts toward that year's limit.
+///
+/// The tallies this system counts, for each person who owns an account, are declared below; the deduction is counted
+/// into `ira-deduction`, a tally of `us`, so that the return reads it whether or not a book uses this system.
+///
+/// The figures are the IRS's yearly "COLA" notice (Notices 2023-75, 2024-80 and
+/// 2025-67), each sourced above its `param`.
+///
+/// Not modelled, and why:
+///
+///   - Modified adjusted gross income is the return's adjusted gross income (before this
+///     deduction, and for a Roth IRA with the deduction added back). The other additions
+///     of IRC §219(g)(3)(A) and §408A(c)(3)(C) (student loan interest, the foreign earned
+///     income exclusion, savings bond interest) and the subtraction of a Roth conversion
+///     are not made: `us` has no such lines.
+///   - A married person filing separately who lived apart from the spouse all year files
+///     as if single (IRC §219(g)(4)); `separate` here is always the one that lived
+///     together, with the range of 0 to 10,000 USD.
+///   - Excess contributions that stay in an IRA from year to year: the 6% tax (IRC §4973(a))
+///     is figured for the year they were made, and a later year's tax on an excess
+///     still in the account, reduced by the room an under-contributing year leaves
+///     (IRC §4973(b)(2)), is not carried forward. A corrective distribution of the excess and
+///     its earnings by the due date (IRC §408(d)(4)) is not recognized: it is a distribution.
+///   - The tax cannot exceed 6% of the account (IRC §4973(a)), and a simplified employee
+///     pension or SIMPLE IRA, whose contributions an employer makes and caps, is not a
+///     kind here.
+///   - The qualified first-time homebuyer exceptions (IRC §72(t)(2)(F), §408A(d)(5)),
+///     whose 10,000 USD is for a lifetime, the 10% on a conversion taken out within five
+///     years (IRC §72(t)(6)), the exceptions of the other kinds of account (see
+///     `us/401k`), a qualified charitable distribution (IRC §408(d)(8)), and the five
+///     years of each conversion being counted apart from those of the contributions.
+///   - The required distribution is figured with the plans' in `us/401k`.
+system us/ira
+
+use us
+use us/401k
+use std
+
+// ─── The tallies of the accounts ────────────────────────────────────────────
+
+/// Everything put into any of the person's IRAs in the year, traditional and Roth: the yearly limit is on them together
+/// (IRC §219(b)).
+tally ira-contributions
+
+/// Of `ira-contributions`, what was put into traditional IRAs and is a candidate for the deduction. What is not deducted
+/// has basis (Form 8606).
+tally traditional-contributions
+
+/// Of `ira-contributions`, what was put into Roth IRAs.
+tally roth-contributions
+
+/// Slot: what the year's contributions may not exceed (IRC §219(b)(1)(B)): pay after what was deferred, to which a
+/// project adds earnings from self-employment.
+tally ira-compensation
+
+/// What a person put into IRAs, or into health savings accounts, over the limits, which the 6% tax is on (IRC §4973;
+/// Form 5329, Part III). A closing law of each system counts its own.
+tally excess-contributions
+
+
+/// An individual retirement account of either kind (IRC §408, §408A).
+kind ira : tax-deferred
+  liquidity 3d
+
+  /// Contributions to IRAs are capped for each person and calendar year, with
+  /// a catch-up from the year of turning 50 (IRC §219(b)(5)). This deposit took
+  /// the year over the cap. The limit is shared between a person's traditional and
+  /// Roth IRAs, which is why it is counted per person rather than per account.
+  /// Excess contributions are charged 6% for every year they stay (IRC §4973),
+  /// and the limits the year's income puts on them are checked when the return
+  /// closes.
+  ///
+  /// To fix: withdraw the excess and its earnings before the tax filing
+  /// deadline.
+  law contribution-limit
+    on in
+    when from is asset
+    when not from is tax-deferred
+    count amount as ira-contributions
+    count amount as retirement-savings
+    let age = year - owner.born.year
+    let cap = limit[year] + (if age >= 50 then catch-up[year] else empty)
+    warn value(tally(ira-contributions), USD) <= cap "IRA contributions over the yearly limit"
+
+  /// Money taken out before age 59½ carries an additional 10% tax on the part
+  /// that is taxable (IRC §72(t)(1)). This withdrawal is priced at that 10%,
+  /// unless the owner is disabled (IRC §72(t)(2)(A)(iii)) or it paid for higher
+  /// education (IRC §72(t)(2)(E)): a withdrawal with `#education` for its
+  /// purpose, or sent to a place of kind `education`.
+  ///
+  /// To fix: if another exception applies (a first home up to 10,000 USD, and
+  /// the others in §72(t)(2)), keep the withdrawal and mark it `!` with the
+  /// reason.
+  law early-withdrawal
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    require owner.age >= 59y6m or owner.disabled or purpose is #education or to is education else owe 10% * gain to irs by date(year + 1, 4, 15) as early-withdrawal-penalty "IRA withdrawal before age 59½"
+
+  /// What leaves an IRA for a place outside the retirement accounts is a
+  /// distribution for the saver's credit's testing period (IRC §25B(d)(2)), and,
+  /// unless it comes from a Roth IRA, counts toward the required minimum
+  /// distribution (IRC §401(a)(9)). A move to another retirement account is a
+  /// rollover, which is neither.
+  ///
+  /// To fix: a transfer between your own retirement accounts goes to a place of a
+  /// retirement kind, not to checking.
+  law distributions
+    on out
+    when not to is market | tax-deferred
+    count amount as retirement-distributions
+    unless self is roth-ira
+    count amount as rmd-taken
+
+  /// What an IRA holds at the end of each year is what the next year's required
+  /// minimum distribution is figured from (Treas. Reg. §1.408-8, §1.401(a)(9)-5). It
+  /// is kept for an owner who reaches 73 in the next year or has already. A Roth IRA
+  /// has none during the owner's life (IRC §408A(c)(5)).
+  ///
+  /// To fix: the balance is the book's: it must reach back to the last day of the
+  /// year before the first one an owner is asked for, with an `opening` dated then.
+  law year-end
+    each year
+    unless self is roth-ira
+    when year + 1 - owner.born.year >= 73
+    count self.balance as rmd-balance
+
+/// A traditional IRA (IRC §408): what comes out is ordinary income, except the
+/// part that is basis, what you put in without a deduction.
+kind traditional-ira : ira
+  basis zero
+  select prorata
+
+  /// What goes into a traditional IRA is deducted, up to a limit that falls with
+  /// the year's income when the owner or the owner's spouse is covered by a
+  /// workplace plan (IRC §219(g)). This law counts what is a candidate for the
+  /// deduction, and the closing law `ira-deduction` figures it. A contribution
+  /// marked `#nondeductible` is not one.
+  ///
+  /// To fix: a contribution that was never meant to be deducted (Form 8606) is
+  /// marked `#nondeductible` and written with `basis`.
+  law traditional-contribution
+    on in
+    when from is asset
+    when not from is tax-deferred
+    when not purpose is #nondeductible
+    count amount as traditional-contributions
+
+/// A Roth IRA (IRC §408A): contributions are taxed already, so only earnings
+/// can be taxed. Set `established` to the day of the first contribution.
+kind roth-ira : ira
+  basis cost
+  select hifo
+  taxed-by-kind true
+  has established date
+
+  /// What goes into a Roth IRA is not deducted (IRC §408A(c)(1)), and the amount
+  /// a person may put in falls with the year's income (IRC §408A(c)(3)).
+  ///
+  /// To fix: money moved in from another retirement account is a conversion,
+  /// and goes from a place of a retirement kind.
+  law roth-contribution
+    on in
+    when from is asset
+    when not from is tax-deferred
+    count amount as roth-contributions
+
+  /// A Roth withdrawal is tax-free when it is qualified (IRC §408A(d)(2)): the
+  /// owner is 59½ or older, or disabled, and five taxable years have passed since
+  /// the first contribution, a period that begins on January 1 of its year.
+  /// Contributions come out first and always tax-free (they are the basis,
+  /// which is why this account relieves its highest-basis money first), so only
+  /// the earnings in a withdrawal are tested. These earnings were not
+  /// qualified, so they count as income.
+  ///
+  /// To fix: `established` must be the day of the first contribution to any Roth
+  /// IRA. If a withdrawal is qualified for another reason (a first home,
+  /// death), keep it and count nothing.
+  law count-taxable-earnings
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    let qualified = (owner.age >= 59y6m or owner.disabled) and year >= self.established.year + 5
+    when not qualified
+    count gain as distributions
+    count gain as total-income
+
+/// Money moved from a retirement account that has not been taxed to a Roth IRA or
+/// a Roth 401(k) is a conversion, and its taxable part is income of the year it is
+/// moved (IRC §408A(d)(3)(A), §402A(c)(4)): all of it from a pre-tax account, and
+/// the earnings from a traditional IRA with basis. It owes no additional tax.
+/// Moving it from one Roth account to another is a rollover and counts for nothing.
+///
+/// To fix: a rollover to another traditional IRA or to a 401(k) is not a conversion:
+/// send it to an account of a kind that is not Roth.
+law roth-conversion
+  on gain
+  when from is 401k | traditional-ira
+  when not from.taxed-by-kind
+  when gain > empty
+  when to is roth-ira | roth-401k
+  count gain as distributions
+  count gain as total-income
+  count gain as roth-conversions
+
+/// What a person's contributions may not exceed is their compensation (IRC
+/// §219(b)(1)(B)): pay after what was deferred or set aside before tax, which is
+/// what the W-2 shows as wages. A project adds the earnings from self-employment
+/// by counting them into `ira-compensation`.
+///
+/// To fix: count what `us` does not know of into `ira-compensation`.
+law count-compensation
+  each year closing 04-15
+  count value(tally(wages), USD) - value(tally(pretax), USD) as ira-compensation
+
+/// The deduction for contributions to traditional IRAs (IRC §219(a), Form 1040,
+/// Schedule 1, line 20; Publication 590-A, Worksheet 1-2). Each filer's limit is the
+/// year's (with the catch-up in the year of turning 50), not over compensation. It is
+/// reduced when the filer is an active participant in a workplace plan for the year,
+/// or the filer's spouse is (IRC §219(g)(1)): by the part of the limit that the
+/// modified adjusted gross income over a starting amount is of 10,000 USD (20,000 USD
+/// for an active participant on a joint return), rounded down to 10 USD (IRC
+/// §219(g)(2)(C)), but to no less than 200 USD until it is reduced to nothing
+/// (IRC §219(g)(2)(B)). A spouse who is not an active participant starts at a higher
+/// amount (IRC §219(g)(7)). An active participant is a person for whom a plan
+/// received a contribution in the year (`plan-contributions`: IRC §219(g)(5)), which
+/// the book reads. The income that limits it is the modified adjusted gross income
+/// of Publication 590-A, Worksheet 1-1: the total income and capital gain less the
+/// adjustments, before this deduction; the return's adjusted gross income takes it
+/// off.
+///
+/// To fix: a contribution that is not deductible is written with `basis`, and
+/// marked `#nondeductible`; the warning says how much of the year's the return could
+/// not deduct, and that much is the basis to write.
+law ira-deduction
+  each year closing 04-15
+  let status = owner.filing
+  // The modified adjusted gross income of Worksheet 1-1: adjusted gross income without this deduction. Two seams are
+  // wired where the laws that figure them are merged: the deduction for student loan interest, whose own income is
+  // adjusted gross income with this deduction but without itself, and is added back here; and the taxable part of Social
+  // Security (`taxable-social-security`), which Publication 590-A, Appendix B, figures once without this deduction.
+  let magi = value(tally(total-income), USD) + value(tally(capital-gain), USD) + value(tally(rental-net), USD) - value(tally(adjustments), USD)
+  let covered = filers(tally(plan-contributions) > empty)
+  let young = limit[year]
+  let old = limit[year] + catch-up[year]
+  let who = min(max(magi - deduction-start[year, status], empty) / deduction-width[status], 1)
+  let spouse = min(max(magi - spouse-start[year, status], empty) / 10_000 USD, 1)
+  let young-who = if who >= 1 then empty else max(young - round-down(young * who, 10 USD), 200 USD)
+  let old-who = if who >= 1 then empty else max(old - round-down(old * who, 10 USD), 200 USD)
+  let young-spouse = if spouse >= 1 then empty else max(young - round-down(young * spouse, 10 USD), 200 USD)
+  let old-spouse = if spouse >= 1 then empty else max(old - round-down(old * spouse, 10 USD), 200 USD)
+  let deductible = filers-total(min(tally(traditional-contributions), if covered == 0 then (if year - self.born.year >= 50 then old else young) else if tally(plan-contributions) > empty then (if year - self.born.year >= 50 then old-who else young-who) else (if year - self.born.year >= 50 then old-spouse else young-spouse)))
+  let deduction = min(deductible, max(value(tally(ira-compensation), USD), empty))
+  count deduction as ira-deduction
+  warn value(tally(traditional-contributions), USD) - deduction == empty "traditional IRA contributions that are not deductible"
+
+/// The tax on contributions over what a person may put into an IRA (IRC §4973(a),
+/// (b), (f); Form 5329, Part III): 6% of the excess of the year. For each person it is
+/// what they put in over the year's limit, and, for a Roth IRA, over the limit that
+/// falls with modified adjusted gross income (IRC §408A(c)(3); Publication 590-A,
+/// Worksheet 2-2), less what traditional contributions took of it; and over the
+/// return's compensation (IRC §219(b)(1)(B), (c)): a spouse's pay serves for the other
+/// on a joint return.
+///
+/// To fix: withdraw the excess and its earnings before the tax filing deadline, or
+/// recharacterize it as a contribution to the other kind of IRA; the law cannot see
+/// either, and the tax it prices is the price of leaving the excess in.
+law excess-ira-contributions
+  each year closing 04-15
+  let status = owner.filing
+  // The modified adjusted gross income of Worksheet 2-1: adjusted gross income with the IRA deduction added back, less the
+  // income of a Roth conversion. The same two seams as `ira-deduction`'s.
+  let magi = value(tally(total-income), USD) + value(tally(capital-gain), USD) + value(tally(rental-net), USD) - value(tally(adjustments), USD) - value(tally(roth-conversions), USD)
+  let roth = min(max(magi - roth-start[year, status], empty) / roth-width[status], 1)
+  let young = limit[year]
+  let old = limit[year] + catch-up[year]
+  let young-roth = if roth >= 1 then empty else max(young - round-down(young * roth, 10 USD), 200 USD)
+  let old-roth = if roth >= 1 then empty else max(old - round-down(old * roth, 10 USD), 200 USD)
+  let given = value(tally(ira-contributions), USD)
+  let over = filers-total(max(tally(ira-contributions) - (if year - self.born.year >= 50 then old else young), tally(roth-contributions) - max((if year - self.born.year >= 50 then old-roth else young-roth) - (tally(ira-contributions) - tally(roth-contributions)), empty), empty))
+  let excess = max(over, given - max(value(tally(ira-compensation), USD), empty))
+  count excess as excess-contributions
+  warn excess == empty "IRA contributions over what the year allows"
+  owe 6% * excess to irs by date(year + 1, 4, 15) as ira-excess-tax
+
+
+// The contribution limit for traditional and Roth IRAs combined (IRC §219(b)(5)(A)), indexed in 2024 and after.
+// Notice 2023-75 (2024), Notice 2024-80 (2025), Notice 2025-67 (2026), each in its list of "the amounts for" the year:
+// https://www.irs.gov/pub/irs-drop/n-23-75.pdf, https://www.irs.gov/pub/irs-drop/n-24-80.pdf,
+// https://www.irs.gov/pub/irs-drop/n-25-67.pdf
+param limit
+  2024 7_000 USD
+  2025 7_000 USD
+  2026 7_500 USD
+
+// The catch-up for those who reach 50 in the year (IRC §219(b)(5)(B)), indexed since 2024: 1,000 USD in 2024 and 2025
+// (the same notices, "remains $1,000"), "increased from $1,000 to $1,100" in 2026 (Notice 2025-67).
+param catch-up
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_100 USD
+
+// The amount of modified adjusted gross income at which the deduction of an active participant begins to fall (IRC
+// §219(g)(3)(B)): the joint return and the qualifying surviving spouse, then the others, and 0 for a married individual
+// filing a separate return (not indexed: "remains $0"). The same notices: Notice 2023-75 for 2024 ("between $77,000 and
+// $87,000", "between $123,000 and $143,000"), Notice 2024-80 for 2025 (79,000 to 89,000, 126,000 to 146,000), Notice
+// 2025-67 for 2026 (81,000 to 91,000, 129,000 to 149,000).
+param deduction-start
+  2024 single            77_000 USD
+  2024 joint            123_000 USD
+  2024 separate               0 USD
+  2024 head-of-household 77_000 USD
+  2024 surviving-spouse 123_000 USD
+  2025 single            79_000 USD
+  2025 joint            126_000 USD
+  2025 separate               0 USD
+  2025 head-of-household 79_000 USD
+  2025 surviving-spouse 126_000 USD
+  2026 single            81_000 USD
+  2026 joint            129_000 USD
+  2026 separate               0 USD
+  2026 head-of-household 81_000 USD
+  2026 surviving-spouse 129_000 USD
+
+// What the excess over the starting amount is divided by (IRC §219(g)(2)(A)(ii)): 10,000 USD, and 20,000 USD for a joint
+// return, which Publication 590-A, Worksheet 1-2, applies to a qualifying surviving spouse too ("$20,000 or more if
+// married filing jointly or qualifying surviving spouse and you are covered by an employer plan",
+// https://www.irs.gov/publications/p590a). Not indexed.
+param deduction-width
+  single            10_000 USD
+  joint             20_000 USD
+  separate          10_000 USD
+  head-of-household 10_000 USD
+  surviving-spouse  20_000 USD
+
+// The amount at which the deduction of someone who is not an active participant, whose spouse is, begins to fall (IRC
+// §219(g)(7)(A), indexed): "between $230,000 and $240,000" in 2024 (Notice 2023-75), "between $236,000 and $246,000" in
+// 2025 (Notice 2024-80), "between $242,000 and $252,000" in 2026 (Notice 2025-67). Only a married individual has a
+// spouse: on a separate return the range is that of an active participant, 0 to 10,000 USD (IRC §219(g)(3)(B)(iii)).
+param spouse-start
+  2024 joint    230_000 USD
+  2024 separate       0 USD
+  2025 joint    236_000 USD
+  2025 separate       0 USD
+  2026 joint    242_000 USD
+  2026 separate       0 USD
+
+// The amount of modified adjusted gross income at which the limit on a Roth IRA contribution begins to fall (IRC
+// §408A(c)(3)(B)): the joint return and the qualifying surviving spouse, then the others, and 0 for a married individual
+// filing a separate return. Notice 2023-75 for 2024 ("between $230,000 and $240,000", "between $146,000 and $161,000"),
+// Notice 2024-80 for 2025 (236,000 to 246,000, 150,000 to 165,000), Notice 2025-67 for 2026 (242,000 to 252,000,
+// 153,000 to 168,000).
+param roth-start
+  2024 single            146_000 USD
+  2024 joint             230_000 USD
+  2024 separate                0 USD
+  2024 head-of-household 146_000 USD
+  2024 surviving-spouse  230_000 USD
+  2025 single            150_000 USD
+  2025 joint             236_000 USD
+  2025 separate                0 USD
+  2025 head-of-household 150_000 USD
+  2025 surviving-spouse  236_000 USD
+  2026 single            153_000 USD
+  2026 joint             242_000 USD
+  2026 separate                0 USD
+  2026 head-of-household 153_000 USD
+  2026 surviving-spouse  242_000 USD
+
+// What the excess is divided by for a Roth IRA (IRC §408A(c)(3)(A)(ii)): 15,000 USD, and 10,000 USD for a joint return
+// and for a married individual filing a separate return (https://www.law.cornell.edu/uscode/text/26/408A). A qualifying
+// surviving spouse has the joint range in the notices ("or for taxpayers filing as a qualifying widow(er)"), so its
+// width is the joint one. Not indexed.
+param roth-width
+  single            15_000 USD
+  joint             10_000 USD
+  separate          10_000 USD
+  head-of-household 15_000 USD
+  surviving-spouse  10_000 USD

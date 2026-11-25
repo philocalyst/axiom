@@ -1,0 +1,17 @@
+$ axiom parts house --on 2026-04-16
+Parts of house through 2026-04-16
+
+part         bought      in service            cost           2025            left  written
+─────────────────────────────────────────────────────────────────────────────────────────────────────────
+purchase     2024-12-18  2025-01-15  376_850.00 USD  10_049.33 USD  366_800.67 USD  journal/2024/12.ax:11
+improvement  2025-09-15  2025-09-15   14_200.00 USD     129.09 USD   14_070.91 USD  journal/2025/09.ax:29
+─────────────────────────────────────────────────────────────────────────────────────────────────────────
+all                                  391_050.00 USD  10_178.42 USD  380_871.58 USD
+taken from the parts' basis by `depreciation` of us/rental
+
+Sold on 2025-12-29  (journal/2025/12.ax:21)
+  price       431_500.00 USD
+  selling     -26_968.75 USD
+  realized    404_531.25 USD
+  basis       380_871.58 USD, the parts' cost less what the laws had taken by then
+  gain        23_659.67 USD, on a purchase of 2024-12-18

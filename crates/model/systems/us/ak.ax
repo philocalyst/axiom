@@ -1,0 +1,23 @@
+/// Alaska: no individual income tax.
+///
+/// Everyone who `lives us/ak` files no state income tax return. Alaska does
+/// not tax wages, interest, dividends or capital gains of individuals, so this
+/// system has no law and no figure: it exists so that `lives us/ak` says where
+/// the resident lives, and the federal laws of `us` govern as they would anywhere.
+///
+/// The Alaska Department of Revenue, Tax Division: "The State of Alaska
+/// currently does not have an individual income tax, therefore no employee
+/// withholding for state income tax is required."
+/// https://tax.alaska.gov/programs/programs/index.aspx?10001
+/// (the Alaska Court System says the same, https://courts.alaska.gov/shc/probate/tax-matters.htm).
+///
+/// What Alaska taxes instead (motor fuel, tobacco, alcohol, business and
+/// resource taxes, and local sales and property taxes) is not modeled. The
+/// Permanent Fund Dividend, which Alaska pays its residents, is not modeled
+/// either: it is income on the federal return, and a project counts it as it
+/// would any other payment. A bill to bring an income tax (House Bill 152 of the
+/// 2025-26 session) was in committee at the latest status read and is not law.
+system us/ak
+
+use us
+use std

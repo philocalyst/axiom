@@ -1,0 +1,17 @@
+$ axiom register rental-bank --from 2025-12-01 --on 2026-04-16
+rental-bank from 2025-12-01 through 2026-04-16
+
+day         other end     for                     amount         balance
+────────────────────────────────────────────────────────────────────────
+2025-12-01  home-loan                        -254.07 USD    2_638.13 USD
+2025-12-01  lender        #interest        -1_555.52 USD    1_082.61 USD
+2025-12-01  tenant-b      #rent             2_500.00 USD    3_582.61 USD
+2025-12-05  hartwell-pm   #management        -200.00 USD    3_382.61 USD
+2025-12-29  buyer         #sale           431_500.00 USD  434_882.61 USD
+2025-12-29  buyer         #selling-cost   -26_968.75 USD  407_913.86 USD
+2025-12-29  home-loan                    -276_282.05 USD  131_631.81 USD
+2025-12-29  buyer         #deposit         -2_500.00 USD  129_131.81 USD
+2025-12-29  lender        #interest        -1_450.48 USD  127_681.33 USD
+2025-12-29  deposit-bank  #transfer         2_500.00 USD  130_181.33 USD
+2025-12-29  checking      #transfer      -129_981.33 USD      200.00 USD
+2025-12-29  hartwell-pm   #management        -200.00 USD        0.00 USD

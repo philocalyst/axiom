@@ -1,0 +1,16 @@
+$ axiom register checking --from 2026-03-01 --on 2026-03-31
+checking from 2026-03-01 through 2026-03-31
+
+day         other end   for                     amount        balance
+─────────────────────────────────────────────────────────────────────
+2026-03-01  greystar    #rent            -2_552.00 USD   8_979.34 USD
+2026-03-01  greystar    #rent              -348.00 USD   8_631.34 USD
+2026-03-01  greystar    #utilities          -18.60 USD   8_612.74 USD
+2026-03-01  mortgage                       -366.83 USD   8_245.91 USD
+2026-03-01  rocket      #interest        -1_526.09 USD   6_719.82 USD
+2026-03-01  escrow      #escrow-deposit    -410.00 USD   6_309.82 USD
+2026-03-01  dana        #rent             2_350.00 USD   8_659.82 USD
+2026-03-01  state-farm  #insurance       -1_140.00 USD   7_519.82 USD
+2026-03-15  me          #wages            3_054.70 USD  10_574.52 USD
+2026-03-20  market                         -500.00 USD  10_074.52 USD
+2026-03-31  me          #wages            3_054.70 USD  13_129.22 USD

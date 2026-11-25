@@ -1,0 +1,32 @@
+$ axiom flow --by month --on 2026-03-31
+Income and spending, 2026-01-01 to 2026-03-31
+
+                           2026-01        2026-02       2026-03          total
+──────────────────────────────────────────────────────────────────────────────
+income
+  #interest              49.73 USD      46.18 USD     51.14 USD     147.05 USD
+  #wages              8_000.00 USD   8_000.00 USD  8_000.00 USD  24_000.00 USD
+  #dividend                                            1.88 USD       1.88 USD
+  #grant                             1_200.00 USD                 1_200.00 USD
+total income          8_049.73 USD   9_246.18 USD  8_053.02 USD  25_348.93 USD
+spending
+  #food                 423.00 USD     681.00 USD    474.50 USD   1_578.50 USD
+    #groceries          313.85 USD     486.55 USD    331.50 USD   1_131.90 USD
+    #dining             109.15 USD     194.45 USD    143.00 USD     446.60 USD
+  #utilities            118.40 USD     121.75 USD    116.30 USD     356.45 USD
+  #transport             38.50 USD      41.20 USD                    79.70 USD
+  #home               2_850.00 USD   2_850.00 USD  2_850.00 USD   8_550.00 USD
+    #rent             2_850.00 USD   2_850.00 USD  2_850.00 USD   8_550.00 USD
+  #insurance             50.96 USD      46.03 USD     50.96 USD     147.95 USD
+  #repair                              350.00 USD                   350.00 USD
+  #tax-paid           1_862.00 USD   1_862.00 USD  1_862.00 USD   5_586.00 USD
+    #tax-paid itself    612.00 USD     612.00 USD    612.00 USD   1_836.00 USD
+    #federal-tax        880.00 USD     880.00 USD    880.00 USD   2_640.00 USD
+    #state-tax          370.00 USD     370.00 USD    370.00 USD   1_110.00 USD
+  #education                         4_800.00 USD                 4_800.00 USD
+    #tuition                         4_800.00 USD                 4_800.00 USD
+  to `?`                                              14.50 USD      14.50 USD
+total spending        5_342.86 USD  10_751.98 USD  5_368.26 USD  21_463.10 USD
+──────────────────────────────────────────────────────────────────────────────
+net                   2_706.87 USD  -1_505.80 USD  2_684.76 USD   3_885.83 USD
+flows that cover days (`covers the year`) count a little on each day they cover

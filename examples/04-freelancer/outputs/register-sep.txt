@@ -1,0 +1,15 @@
+$ axiom register sep --from 2025-01-01 --on 2026-04-16
+sep from 2025-01-01 through 2026-04-16
+
+day         other end          for         amount        balance
+────────────────────────────────────────────────────────────────
+2025-01-01  opening                 18_350.00 USD  18_350.00 USD
+2025-03-31  market                    -385.35 USD  17_964.65 USD
+2025-06-27  business-checking        2_000.00 USD  19_964.65 USD
+2025-06-30  market                   1_477.38 USD  21_442.03 USD
+2025-09-26  business-checking        2_000.00 USD  23_442.03 USD
+2025-09-30  market                     984.57 USD  24_426.60 USD
+2025-12-22  business-checking        2_000.00 USD  26_426.60 USD
+2025-12-31  market                     607.81 USD  27_034.41 USD
+2026-01-28  business-checking        2_000.00 USD  29_034.41 USD
+2026-03-31  market                     551.65 USD  29_586.06 USD

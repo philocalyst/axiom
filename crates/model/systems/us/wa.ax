@@ -1,0 +1,284 @@
+/// Washington: no tax on wages, and the capital gains excise tax.
+///
+/// Everyone who `lives us/wa` files no state income tax on wages, interest,
+/// dividends or business income: Washington is "long one of the few states
+/// without a personal income tax" (Morgan Lewis, March 2026, on Senate Bill 6346,
+/// https://www.morganlewis.com/pubs/2026/03/washington-adopts-9-9-tax-on-residents-earning-over-1-million).
+/// That Senate Bill 6346, signed March 30, 2026, imposes 9.9% on income over
+/// 1,000,000 USD "scheduled to take effect January 1, 2028", so it reaches none
+/// of the years of this system, and it is not modeled. What Washington does tax
+/// is the sale of some capital assets: the capital gains excise tax of RCW
+/// 82.87, an excise on the individual's Washington capital gains, which are the
+/// federal net long-term capital gain (assets held more than a year, RCW
+/// 82.87.020) less what the chapter exempts, less a standard deduction. This
+/// system models that tax.
+///
+/// The rate is 7% (RCW 82.87.040(1)(a)); from 2025 an additional 2.9% is
+/// imposed on the part of the gains over 1,000,000 USD, which makes 9.9% there
+/// (RCW 82.87.040(1)(b), Engrossed Substitute Senate Bill 5813 of 2025, applying to
+/// taxes of calendar year 2025 and after). The standard deduction is for the
+/// individual, or for spouses together, whether they file jointly or separately
+/// (RCW 82.87.060). The return, and the tax, are due by April 15 of the next
+/// year, and an extension to file is not one to pay (RCW 82.87.110). Payment made
+/// to the Department of Revenue is credited to the year it is `for`.
+///
+/// Gains counted: every sale of an asset held more than a year, except real
+/// estate (kinds `property` and `home`), equipment (the kind `equipment`:
+/// property depreciable under IRC §167(a)(1)), retirement accounts (their
+/// growth is not realized in a tax-deferred account) and what is kept for
+/// personal use at a loss. A loss on one sale reduces another's gain in the
+/// same year, and a net loss is not carried to another year (RCW 82.87.040(3)).
+///
+/// The deduction for charitable gifts (RCW 82.87.080) is modeled: the gifts of the
+/// year over a threshold (as large as the standard deduction), up to a limit,
+/// from the `charity-cash` and `charity-property` tallies of `us` (the gifts as
+/// given in the year, not `charity-gifts`, which is held to the federal share of
+/// adjusted gross income and carries gifts over from other years, as the statute
+/// does not), which do not say whether the organization is principally directed
+/// and managed in Washington, as the statute requires: every gift counts.
+///
+/// The working families' tax credit (RCW 82.08.0206) is modeled too: a remittance of sales tax to a household that qualifies
+/// for the federal earned income credit, 335 USD to 1,330 USD for 2025 by the number of qualifying children, less a
+/// reduction as the income nears the federal limit. It is claimed by an application to the Department of Revenue, not on
+/// a return, from February 1 of the next year; here it is a refund owed by April 15.
+///
+/// Not modeled: the credit's residence of 183 days and its requirement that sales or use tax was paid (RCW 82.08.0206(2)(a)),
+/// the filers with an ITIN (the federal earned income credit the book figures is for filers with a number), the
+/// deduction for family-owned small business gains
+/// (RCW 82.87.070), the other exemptions of RCW 82.87.050 (livestock, timber,
+/// commercial fishing privileges, a dealership's goodwill, condemnation), the
+/// credit for tax paid to another jurisdiction (RCW 82.87.100(2): the lesser of
+/// the Washington tax on the gains from assets within the other jurisdiction and
+/// the tax paid there on them; the book knows neither where an asset was nor
+/// the tax paid on its gain), the allocation of the gains from tangible
+/// property by where it was (RCW 82.87.100(1)(a): the gains of the days of
+/// residence are all counted, which is the allocation of intangible property by
+/// domicile at the sale, paragraph (b)), and the sharing of one standard deduction by spouses who file as two
+/// persons: each is given the whole. The gains and the tax are rounded to whole dollars, as the return is. It does not model Washington's other taxes: the business and occupation tax (on
+/// businesses), sales and use taxes, the real estate excise tax and property
+/// taxes, and the payroll premiums of the
+/// Paid Family and Medical Leave and WA Cares programs (withheld from pay, not
+/// income taxes).
+///
+/// Years: 2024 and 2025 are read from the Department of Revenue and the RCW.
+/// The Department has not published the 2026 standard deduction or the 2026
+/// amounts of the charitable gifts deduction (RCW 82.87.150 has them adjusted each
+/// October): there is no 2026 row, so the laws use the 2025 ones and say so
+/// (checked 2026-11-05 at the Department's capital gains pages). The same holds of the 2026 amounts and
+/// income limits of the working families' tax credit, which the Department has not published (they follow the
+/// federal earned income credit of 2026 and the Seattle price index).
+system us/wa
+
+use us
+use std
+
+
+/// The Washington Department of Revenue.
+entity wa-dor : government
+  purpose state-tax
+
+/// A payment to the Department of Revenue, or the estimate of it, is credited
+/// against the capital gains tax owed for the year the payment is `for`. It is
+/// also a state tax paid, which `us` counts toward the itemized deduction, up to
+/// its cap, once.
+///
+/// To fix: send the payment to `wa-dor`, and say what year it is for with
+/// `for 2025`.
+law credit-wa-payments
+  on in
+  when to is wa-dor
+  count amount as wa-paid
+
+/// A sale of an asset held more than a year makes a Washington long-term capital
+/// gain (RCW 82.87.020), except real estate, equipment and what a retirement
+/// account holds (RCW 82.87.050). A loss on one counts against other gains of the
+/// year. A loss on something kept for your own use is not counted.
+///
+/// To fix: if the sale was not a disposal, move the holding between your own
+/// accounts instead of out of them. A gain on an asset of a kind that is not
+/// `property`, `home` or `equipment`, but is exempt, is not recognized: reduce it
+/// by hand.
+law count-wa-gains
+  on gain
+  when gain != empty
+  when held > 1y
+  when amount.unit == USD or not amount.unit is currency
+  when not from is tax-deferred
+  when gain > empty or not from is personal-use
+  when not from is property | home | equipment
+  count value(gain, USD) as wa-long-term-gains
+
+/// The deduction for charitable gifts (RCW 82.87.080): what was given to
+/// qualified organizations during the year over the minimum qualifying donation
+/// amount, and no more than the limit of the year; it is taken from the
+/// Washington capital gains, and is not carried to another year.
+///
+/// To fix: write the gifts `#charity` (counted into `charity-cash` and
+/// `charity-property`); a gift to an organization that is not principally
+/// directed and managed in Washington is left out of them.
+law wa-charity-deduction
+  each year closing 04-15
+  count min(max(value(tally(charity-cash), USD) + value(tally(charity-property), USD) - charity-threshold[year], empty), charity-limit[year]) as wa-charity-deduction
+
+/// The capital gains excise tax for the year (RCW 82.87.040): 7% of the
+/// Washington capital gains over the standard deduction and the deduction for
+/// charitable gifts, and 9.9% of the part over 1,000,000 USD from 2025. What was
+/// paid for the year is set against it, and the rest is owed by April 15
+/// (Washington's capital gains return). When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the deduction is the year's: if the year has no row, the latest
+/// earlier one is used, and the laws say so.
+law capital-gains-tax
+  each year closing 04-15
+  let taxable = round(max(value(tally(wa-long-term-gains), USD) - deduction[year] - value(tally(wa-charity-deduction), USD), empty), 1 USD)
+  count taxable as wa-taxable-gains
+  let liability = round(progressive(brackets[year], taxable), 1 USD)
+  count liability as wa-capital-gains-tax
+  owe liability - value(tally(wa-paid), USD) to wa-dor by date(year + 1, 4, 15) as wa-capital-gains-tax
+
+/// The working families' tax credit (RCW 82.08.0206; the Department's "Working Families Tax Credit" pages): for a household
+/// that qualifies for the federal earned income credit (`earned-income-credit` is above nothing, which also tells
+/// the age of 25 to 64 or a qualifying child, the earned income and the investment income limit), the most for the number of
+/// qualifying children (the dependents the federal credit counts: under 19, under 24 and students, or disabled), less a
+/// reduction that begins 2,500 USD (no children) or 5,000 USD (one or more) below the federal limit of income and brings
+/// the credit down to the minimum of 50 USD at that limit (RCW 82.08.0206(3)(b), (c)); the result is rounded to the dollar. The
+/// statute sets the reduction at 18%, 12%, 15% and 18% of each dollar of income over the start and has the Department adjust the
+/// rates every year (subsection (3)(f)); the Department does not publish the rates of 2024 and 2025. The rates of 2022 in
+/// WAC 458-20-285 (12, 12, 18 and 24 cents) are the credit divided by the width of the reduction, so that it is gone at the
+/// limit, and the same rule is used here: `verify` against the Department's calculator. The income is the larger of
+/// the adjusted gross income and the earned income, as the federal credit's is. It is a refund, owed negative.
+///
+/// To fix: the credit is `axiom why wa-working-families-credit`; it follows the federal earned income credit, so set `born`
+/// on each filer and dependent and see `earned-income-credit`. A year with no figures uses the latest year before it.
+law working-families-credit
+  each year closing 04-15
+  when value(tally(earned-income-credit), USD) > empty
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let most = if kids >= 3 then credit-amount[year, three-children] else if kids == 2 then credit-amount[year, two-children] else if kids == 1 then credit-amount[year, one-child] else credit-amount[year, no-children]
+  let limit = if kids >= 3 then income-limit[year, owner.filing, three-children] else if kids == 2 then income-limit[year, owner.filing, two-children] else if kids == 1 then income-limit[year, owner.filing, one-child] else income-limit[year, owner.filing, no-children]
+  let width = if kids >= 1 then reduction-width[with-children] else reduction-width[no-children]
+  let income = max(value(tally(agi), USD), value(tally(earned-income), USD))
+  when income < limit
+  let credit = if income <= limit - width then most else max(round(most * ((limit - income) / width), 1 USD), minimum-credit[year])
+  count credit as wa-working-families-credit
+  owe -credit to wa-dor by date(year + 1, 4, 15) as wa-working-families-credit
+
+// The rates (RCW 82.87.040(1)): "Beginning January 1, 2022, an excise tax is imposed
+// ... which equals seven percent multiplied by an individual's Washington capital
+// gains"; "(b) Beginning January 1, 2025, an additional excise tax ... which equals
+// 2.90 percent multiplied by the portion of an individual's Washington capital
+// gains exceeding $1,000,000", https://app.leg.wa.gov/RCW/default.aspx?cite=82.87.040
+// The Department of Revenue: "Beginning with tax year 2025, Washington's long-term
+// capital gains tax has a tiered rate", "Your first $1 million in taxable Washington
+// capital gains is subject to tax at a rate of 7%", 2024 7% only,
+// https://dor.wa.gov/forms-publications/publications-subject/special-notices/new-tiered-rates-washingtons-capital-gains-tax
+// 2026: the statute has no end date: the 2025 rates.
+param brackets
+  2024 0 USD 7%
+  2025 0 USD 7% | 1_000_000 USD 9.9%
+  2026 0 USD 7% | 1_000_000 USD 9.9%
+
+// The standard deduction (RCW 82.87.060, indexed by RCW 82.87.150): "Standard
+// Deduction 250,000 262,000 270,000 278,000" for the tax years 2022 to 2025, and
+// "The standard deduction for 2025 is $278,000", the Department of Revenue,
+// https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax/do-you-owe-capital-gains-tax
+// 2026: not published when this was written: no row.
+param deduction
+  2024 270_000 USD
+  2025 278_000 USD
+
+// The minimum qualifying charitable donation amount (RCW 82.87.080(1): $250,000,
+// adjusted under RCW 82.87.150, https://app.leg.wa.gov/RCW/default.aspx?cite=82.87.080):
+// the Department of Revenue's table of the amounts by year, "Do you owe capital
+// gains tax?", https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax/do-you-owe-capital-gains-tax
+// (2024: 270,000 USD; 2025: 278,000 USD). 2026: not published, no row.
+param charity-threshold
+  2024 270_000 USD
+  2025 278_000 USD
+
+// The most the deduction for charitable gifts can be (RCW 82.87.080(2): $100,000,
+// adjusted under RCW 82.87.150): 108,000 USD for 2024 and 111,000 USD for 2025, "The
+// charitable donations deduction cannot exceed $111,000 for 2025 per year per
+// individual", https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax and the
+// table above. 2026: not published, no row.
+param charity-limit
+  2024 108_000 USD
+  2025 111_000 USD
+
+// The most the working families' tax credit is (RCW 82.08.0206(3)(a): 300 USD, 600 USD, 900 USD and 1,200 USD for no, one, two
+// and three or more qualifying children, adjusted for inflation every year from 2024 and rounded to 5 USD).
+// 2024: the Department's table "Tax Year 2024", https://workingfamiliescredit.wa.gov/node/1256 (maximum credit 325, 640, 965,
+//   1,290 USD).
+// 2025: the Department's table "Tax Year 2025", https://workingfamiliescredit.wa.gov/eligibility and
+//   https://dor.wa.gov/about/news-releases/2026/working-families-tax-credit-application-window-opens-feb-1 (335, 660, 995, 1,330 USD).
+// 2026: not published when this was written: no row.
+param credit-amount
+  2024 no-children     325 USD
+  2024 one-child       640 USD
+  2024 two-children    965 USD
+  2024 three-children 1_290 USD
+  2025 no-children     335 USD
+  2025 one-child       660 USD
+  2025 two-children    995 USD
+  2025 three-children 1_330 USD
+
+// The income under which the credit is given: the federal limit of the earned income credit of the year, which the Department
+// calls "the maximum federally adjusted gross income" (RCW 82.08.0206(2)(e)); "applicants must earn less than these amounts".
+// Single, head of household, surviving spouse and married filing separately have the first column of the Department's tables
+// (the WAC 458-20-285 table A lists them together), and married filing jointly the second. Sources as `credit-amount`.
+param income-limit
+  2024 single              no-children    18_591 USD
+  2024 single              one-child      49_084 USD
+  2024 single              two-children   55_768 USD
+  2024 single              three-children 59_899 USD
+  2024 separate            no-children    18_591 USD
+  2024 separate            one-child      49_084 USD
+  2024 separate            two-children   55_768 USD
+  2024 separate            three-children 59_899 USD
+  2024 head-of-household   no-children    18_591 USD
+  2024 head-of-household   one-child      49_084 USD
+  2024 head-of-household   two-children   55_768 USD
+  2024 head-of-household   three-children 59_899 USD
+  2024 surviving-spouse    no-children    18_591 USD
+  2024 surviving-spouse    one-child      49_084 USD
+  2024 surviving-spouse    two-children   55_768 USD
+  2024 surviving-spouse    three-children 59_899 USD
+  2024 joint               no-children    25_511 USD
+  2024 joint               one-child      56_004 USD
+  2024 joint               two-children   62_688 USD
+  2024 joint               three-children 66_819 USD
+  2025 single              no-children    19_104 USD
+  2025 single              one-child      50_434 USD
+  2025 single              two-children   57_310 USD
+  2025 single              three-children 61_555 USD
+  2025 separate            no-children    19_104 USD
+  2025 separate            one-child      50_434 USD
+  2025 separate            two-children   57_310 USD
+  2025 separate            three-children 61_555 USD
+  2025 head-of-household   no-children    19_104 USD
+  2025 head-of-household   one-child      50_434 USD
+  2025 head-of-household   two-children   57_310 USD
+  2025 head-of-household   three-children 61_555 USD
+  2025 surviving-spouse    no-children    19_104 USD
+  2025 surviving-spouse    one-child      50_434 USD
+  2025 surviving-spouse    two-children   57_310 USD
+  2025 surviving-spouse    three-children 61_555 USD
+  2025 joint               no-children    26_214 USD
+  2025 joint               one-child      57_554 USD
+  2025 joint               two-children   64_430 USD
+  2025 joint               three-children 68_675 USD
+
+// How far under the limit the reduction of the credit begins (RCW 82.08.0206(3)(b)): "beginning at $2,500 of income below the
+// federal phase-out income" with no children, "$5,000" with one or more; not indexed;
+// https://app.leg.wa.gov/RCW/default.aspx?cite=82.08.0206 and WAC 458-20-285 (Answer 10D),
+// https://app.leg.wa.gov/WAC/default.aspx?cite=458-20-285
+param reduction-width
+  no-children   2_500 USD
+  with-children 5_000 USD
+
+// The least credit (RCW 82.08.0206(3)(c): "greater than zero cents, but less than $50, the refund amount is $50"); "The minimum
+// credit is $50, regardless of the number of qualifying children", https://workingfamiliescredit.wa.gov/eligibility
+param minimum-credit
+  2024 50 USD
+  2025 50 USD

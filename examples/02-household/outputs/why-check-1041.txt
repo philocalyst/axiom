@@ -1,0 +1,11 @@
+$ axiom why ^check-1041 --on 2026-03-31
+^check-1041, a code
+
+Flows
+
+day         flow                      amount  state   written
+───────────────────────────────────────────────────────────────────────────
+2026-02-05  checking -> plumber   350.00 USD  maybe   journal/2026/02.ax:16
+2026-02-12  checking -> plumber  -350.00 USD  maybe   journal/2026/02.ax:25
+2026-02-12  checking -> plumber   350.00 USD  actual  journal/2026/02.ax:25
+

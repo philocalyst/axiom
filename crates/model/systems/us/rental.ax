@@ -1,0 +1,338 @@
+/// United States residential rental property: Schedule E, the limit on passive losses and the tax on a sale.
+///
+/// Rental homes are assets with a history of purchases and improvements. The residential rental law consumes each part
+/// over its own 27.5-year life, excluding land. The acquisition part carries the asset's land value; improvement parts
+/// have no land value and start their own recovery period when acquired. Income and costs attach to the home through
+/// `of`, so the return can explain which property each event belongs to.
+///
+/// Each rental's rents less its costs and depreciation is the income of Schedule E, Part I (IRC §61(a)(5), §212), and
+/// the net of all of them is `rental-net`, which `us` adds to adjusted gross income. A rental is a passive activity (IRC
+/// §469(c)(2)): its loss is deducted against the passive income of the year, and an owner who actively participates may
+/// deduct up to 25,000 USD more, phased out as income rises (IRC §469(i); Form 8582). What the year cannot use is
+/// suspended and carried into the next year's form, and is released when the last rental is sold (IRC §469(g)). A
+/// rental of a real estate professional (IRC §469(c)(7)) is not passive.
+///
+/// The sale of a rental is the sale of property used in a rental business: a gain on one held more than a year is a
+/// section 1231 gain, a long-term capital gain (IRC §1231(a)), and a net loss is an ordinary loss. The part of the gain
+/// that the depreciation allowed or allowable on a building comes to is unrecaptured section 1250 gain, taxed at 25% at
+/// most (IRC §1(h)(1)(E), (6); Schedule D Tax Worksheet, lines 35 to 40), and what an appliance or other equipment
+/// (`rental-equipment`, section 1245 property) took is ordinary income (IRC §1245; Form 4797, Part III). A rental held
+/// a year or less is sold for ordinary income or an ordinary loss. `us` taxes all of it; the laws here only say which
+/// part of the gain is which, from the depreciation the sale reads (`depreciation`, a law variable of a sale).
+///
+/// Not modeled, each with its reason:
+/// - The home that was a rental, and the home that became one. The depreciation taken after May 6, 1997 on a home sold
+///   as a residence is not excluded by IRC §121 (§121(d)(6)), and the part of the home that was a rental for a time is
+///   an allocation (§121(b)(5)). The book calls a house one kind of thing, `home` or `rental-home`, for its whole life,
+///   and its parts do not say when it was a rental, so `us` excludes the gain of a `home` whole.
+/// - Several rentals as separate activities. Form 8582 keeps each activity's loss apart and allocates the allowed loss
+///   and the suspended one among them (Worksheets 1 to 5); here the rentals are two classes, the ones the owner actively
+///   participates in and the others, and a tally is the owner's, not a property's, so a sale releases the suspended
+///   losses only when it leaves the owner no rental, not those of the property sold. The gain on a sale while the owner
+///   keeps another rental is passive income of Worksheet 4 and does not absorb that rental's loss.
+/// - Modified adjusted gross income adds back the deduction for half the self-employment tax (Form 8582 instructions,
+///   line 6): `us/business` counts it with the other adjustments, and a book with a business and a rental near the
+///   phase-out has a lower allowance than the form gives.
+/// - Active participation by an owner of less than 10% by value (IRC §469(i)(6)(A)): say `active-participation false`.
+/// - The sale to a related party, which does not release the suspended losses (IRC §469(g)(1)(B)); the installment sale
+///   (Form 6252); the like-kind exchange (IRC §1031, Form 8824); the net section 1231 losses of the five years before a
+///   gain, which make it ordinary (IRC §1231(c)); the gain of an asset that was not a rental all its life; and the
+///   section 1231 gains and losses of a business, which net with these.
+/// - The limit on a loss to the owner's basis and to what is at risk (IRC §704(d), §465, Form 6198), the limit on an
+///   excess business loss of a real estate professional (IRC §461(l), Form 461), and the qualified business income
+///   deduction for a rental that is a business (IRC §199A).
+/// - A rental of fewer than 7 days on average, or of a home the owner used personally more than 14 days or 10% of the
+///   days it was rented (IRC §280A), and royalties (Schedule E, Part I, lines 4 and 23). The expenses that attach to no
+///   property in a book (`rental-expenses` counted by a project's law) are of the class of an actively participated rental.
+/// - Depreciation by the modified accelerated cost recovery system's tables (the half-year convention and the declining
+///   balance of 5- and 7-year property), the section 179 expense and the special depreciation allowance. The
+///   `rental-equipment` kind recovers straight-line over its life in the mid-month convention of the residential rental.
+///
+/// The figures are the Internal Revenue Code's: each is sourced above its `param`.
+system us/rental
+
+use us
+use std
+
+// ─── The lines of a rental ──────────────────────────────────────────────────
+
+// `rental-income`, `rental-expenses` and `rental-depreciation`, the lines this system counts, are declared by `us`: a state
+// reads them for the rent of property inside it.
+
+/// Of the rentals' income, less their costs and depreciation, the net of those that are not passive: a real estate
+/// professional's (IRC §469(c)(7)). It is income or a loss as it is, and is no part of Form 8582.
+tally rental-professional
+
+/// Of the rentals' income, less their costs and depreciation, the net of the passive ones the owner does not actively
+/// participate in (Form 8582, Part V). The rest is Part IV's, the rentals the owner actively participates in.
+tally rental-inactive
+
+/// The loss of the rentals the owner actively participates in that Form 8582 did not allow, carried into the next year
+/// (Form 8582, line 1c of that year, Part IV, column (c)).
+tally active-loss-carried
+
+/// The loss of the other passive rentals that Form 8582 did not allow, carried into the next year (Form 8582, line 2c of
+/// that year, Part V, column (c)).
+tally inactive-loss-carried
+
+/// The gain or loss on rentals sold after more than a year: the net section 1231 gain of Form 4797, Part I (line 7),
+/// less the part of the gain on equipment that is ordinary income.
+tally rental-sales
+
+/// The gain on each building sold after more than a year, up to the depreciation taken on it: the smaller of Form 4797,
+/// line 22 and line 24, which line 6 of the Unrecaptured Section 1250 Gain Worksheet adds up.
+tally section-1250-gain
+
+/// How many rentals were in service at the end of the year, sold or not (counted by each rental).
+tally rentals-held number
+
+/// How many rentals were sold in the year.
+tally rentals-sold number
+
+/// How many rentals had been sold by the end of the year, in it and the years before.
+tally rentals-sold-through number
+
+/// Loan fees on rental property are amortized over the loan term and count as
+/// rental expenses as they are paid down.
+purpose loan-cost : transfer
+
+/// Something the owner rents out, with the facts about the owner's part in it that the passive activity rules ask.
+///
+///   active-participation       the owner takes part in the management decisions of the rental, such as approving
+///                              tenants, setting the rent and approving repairs (IRC §469(i)(6)), and owns at least 10%
+///                              of it by value. True unless said. A rental without it has no part of the special
+///                              allowance of 25,000 USD.
+///   real-estate-professional   the owner is a real estate professional (IRC §469(c)(7)): more than half of the personal
+///                              services of the year are in real property trades or businesses in which the owner
+///                              materially participates, and for more than 750 hours; and the owner materially
+///                              participates in this rental (or has elected to treat all rentals as one activity, which
+///                              this slot says of each). Its rentals are then not passive. False unless said.
+kind rental-property : property
+  has active-participation bool
+  has real-estate-professional bool
+  active-participation true
+  real-estate-professional false
+
+  /// Rent receipts are income when they reach one of the owner's holdings or
+  /// a claim. The `rental-property` host keeps this rule scoped to this property;
+  /// the endpoint check excludes receipts which pass straight through to a
+  /// third party. The rent counts into the class of the rental (a real estate professional's,
+  /// the active participant's or the other passive ones), for Form 8582 reads each apart.
+  ///
+  /// To fix: write the rent `#rent` and `of` the property; set `active-participation false` or
+  /// `real-estate-professional true` under it if either is so.
+  law rental-income
+    on flow
+    when purpose is #rent
+    when to is asset | claim
+    let inactive = not self.real-estate-professional and not self.active-participation
+    count amount as rental-income
+    count if self.real-estate-professional then amount else empty as rental-professional
+    count if inactive then amount else empty as rental-inactive
+
+  /// Repairs, insurance, property tax, loan costs and mortgage interest paid
+  /// from the owner's holdings or bills are rental costs, not income or basis.
+  /// Keep the endpoint broad enough for checking and savings positions too. The cost counts into the class of the
+  /// rental as the rent does.
+  ///
+  /// To fix: write the cost `of` the property, under one of the purposes above; a cost of another purpose is counted
+  /// by a project's law into `rental-expenses`, and is then the active participant's.
+  law rental-expenses
+    on flow
+    when purpose is #repair | #insurance | #property-tax | #interest | #loan-cost
+    when from is asset | debt-claim
+    let inactive = not self.real-estate-professional and not self.active-participation
+    count amount as rental-expenses
+    count if self.real-estate-professional then -amount else empty as rental-professional
+    count if inactive then -amount else empty as rental-inactive
+
+/// A rental home, which is residential rental property: the building is depreciated over 27.5 years (IRC §168(c)).
+kind rental-home : rental-property
+  has in-service date
+  has land amount
+  has area SQFT optional
+
+  /// Residential rental property is depreciated straight-line over 27.5 years
+  /// from the month it is placed in service, using the mid-month convention
+  /// (IRC §168(b)(3)(B), (c), (d)(2)).
+  /// Each purchase or improvement is a separate part with its own recovery period; land is never depreciated.
+  ///
+  /// To fix: set `in-service` to the day the home was first ready and available
+  /// to rent, and enter land separately from the building.
+  law depreciation
+    each month
+    let amount = straight-line(self.cost - self.land, 27.5y, self.in-service, month, mid-month)
+    let inactive = not self.real-estate-professional and not self.active-participation
+    consume amount
+    count amount as rental-depreciation
+    count if self.real-estate-professional then -amount else empty as rental-professional
+    count if inactive then -amount else empty as rental-inactive
+
+  /// The home counts once in each year from the year it went into service, sold or not: with the rentals sold by then,
+  /// it says whether the owner still has a rental (`schedule-e`).
+  ///
+  /// To fix: set `in-service` under the home.
+  law count-rental
+    each year
+    when self.in-service <= date(year, 12, 31)
+    count 1 as rentals-held
+
+  /// The sale of the home. After more than a year it is a section 1231 transaction (IRC §1231(a), Form 4797, Part I): the
+  /// gain or loss counts into `rental-sales`, where `net-section-1231` takes a net loss out of the capital losses to make it
+  /// ordinary, and as far as the gain is the depreciation taken (`depreciation`, whatever the laws had consumed from the
+  /// parts of the home by the day of the sale) it is unrecaptured section 1250 gain (IRC §1(h)(6)): straight-line
+  /// depreciation of a building is not recaptured as ordinary income (IRC §1250(a)), but it is taxed at 25% at most. A
+  /// home held a year or less is not a capital asset or a section 1231 asset, so all of its gain or loss is ordinary (IRC
+  /// §1221(a)(2)): `us` counted it short-term, and this takes it back.
+  ///
+  /// To fix: `axiom parts NAME` lists what was bought and what the laws consumed from each part, and the sale; a gain
+  /// the depreciation does not explain is the rise in price.
+  law rental-sale
+    on gain
+    let long = held > 1y
+    count if long then gain else empty as rental-sales
+    count if long then max(min(gain, depreciation), empty) else empty as section-1250-gain
+    count if long then empty else gain as total-income
+    count if long then empty else -gain as short-term-gains
+    count 1 as rentals-sold
+
+/// Something that was bought for a rental and wears out faster than the building: an appliance, a carpet, furniture
+/// (five-year property), or equipment (seven-year property). It is personal property, so it is section 1245 property
+/// (IRC §1245(a)(3)), and what it is sold for above its adjusted basis is ordinary income up to the depreciation taken
+/// on it. The book buys it as an asset of its own (`#purchase of stove`), as the form lists each item (Form 4797, Part
+/// III), and says its `life` and the day it went `in-service`.
+kind rental-equipment : rental-property
+  has in-service date
+  has life one of five-years | seven-years
+
+  /// Straight-line over the life of the class from the month the thing is placed in service, in the mid-month convention
+  /// of `rental-home`. The tables of the modified accelerated cost recovery system (200% declining balance in the
+  /// half-year convention) are not modeled; a book that follows them writes a law of its own that overrides this one and
+  /// consumes what its table says.
+  ///
+  /// To fix: set `life` and `in-service` under the thing.
+  law equipment-depreciation
+    each month
+    let amount = straight-line(self.cost, if self.life is five-years then 5y else 7y, self.in-service, month, mid-month)
+    let inactive = not self.real-estate-professional and not self.active-participation
+    consume amount
+    count amount as rental-depreciation
+    count if self.real-estate-professional then -amount else empty as rental-professional
+    count if inactive then -amount else empty as rental-inactive
+
+  /// The sale of the equipment. The gain up to the depreciation taken is ordinary income (IRC §1245(a)(1); Form 4797,
+  /// Part III, line 31), whatever the time it was held; the rest, after more than a year, is a section 1231 gain, and a
+  /// loss is a section 1231 loss, as for the building. A year or less makes all of it ordinary.
+  ///
+  /// To fix: `axiom parts NAME` lists the depreciation taken; a gain above it is the rise in price.
+  law equipment-sale
+    on gain
+    let long = held > 1y
+    let recaptured = if long then min(max(gain, empty), depreciation) else gain
+    count recaptured as total-income
+    count if long then -recaptured else empty as long-term-gains
+    count if long then empty else -recaptured as short-term-gains
+    count if long then gain - recaptured else empty as rental-sales
+
+// ─── Schedule E and Form 8582 ───────────────────────────────────────────────
+
+/// Rentals sold by the end of the year, the years before and this one: what is left of the rentals once the sales of the
+/// year are in.
+///
+/// To fix: `axiom why rentals-sold` lists the sales.
+law sold-rentals
+  each year closing 04-15
+  count tally(rentals-sold-through, year - 1) + tally(rentals-sold) as rentals-sold-through
+
+/// Schedule E, Part I (IRC §61(a)(5), §212) and Form 8582 (IRC §469). Each rental's rents less its costs and depreciation
+/// is its income or loss (Schedule E, line 21), and the net of all of them is the rental income of the return (Schedule 1,
+/// line 5), counted into `rental-net`. A real estate professional's rentals are in the return as they are. The passive
+/// rentals are the form's: they are two classes, those the owner actively participates in (Part IV) and the others (Part V),
+/// each with the loss the year before could not use (lines 1c and 2c). When the two together are a gain (line 3), all the
+/// losses are allowed. When they are a loss, the others' losses are allowed up to their income, and the owner who
+/// participates actively is allowed up to the smaller of the loss of Part IV and the special allowance (lines 4 to 9): 25,000
+/// USD, reduced by 50% of the modified adjusted gross income over 100,000 USD (line 6, the income of the return without the
+/// passive loss, the social security benefits, the IRA deduction and the student loan interest deduction, and with the
+/// gains of the year), so that it is gone at 150,000 USD (line 5). On a separate return it is 12,500 USD and the range
+/// 50,000 USD to 75,000 USD if the spouses lived apart all year (`lived-apart`), and nothing if they did not (IRC
+/// §469(i)(5)). The income the passive losses were set against and the allowance are lines 10 and 11; what is not allowed is
+/// suspended and carried into the next year's form (Part VII). When the sale of a rental leaves the owner no rental, all
+/// of the suspended loss and the loss of the year are allowed (IRC §469(g)(1)(A)); it is no longer passive.
+/// The net rent of the passive rentals is net investment income (IRC §1411(c)(1)(A)(i)), and that of the real estate
+/// professional's is not, for it is the income of a business.
+///
+/// To fix: `axiom why rental-net` lists the figures behind it; set `active-participation false` or `real-estate-professional
+/// true` under a property to which that is so; the loss that was not allowed is `active-loss-carried` and
+/// `inactive-loss-carried`; a rental sold is released when no other rental is in service (`rentals-held`).
+law schedule-e
+  each year closing 04-15
+  let profit = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let professional = value(tally(rental-professional), USD)
+  let inactive = value(tally(rental-inactive), USD)
+  let active = profit - professional - inactive
+  let line-1d = active - value(tally(active-loss-carried, year - 1), USD)
+  let line-2d = inactive - value(tally(inactive-loss-carried, year - 1), USD)
+  let line-3 = line-1d + line-2d
+  let loss = max(-line-3, empty)
+  let line-4 = min(max(-line-1d, empty), loss)
+  let together = owner.filing is separate and not owner.lived-apart
+  let line-6 = max(value(tally(total-income), USD) + value(tally(capital-gain), USD) - value(tally(excluded-income), USD) - value(tally(adjustments), USD) + max(professional, empty), empty)
+  let line-8 = min(50% * max(passive-allowance-end[owner.filing] - line-6, empty), passive-allowance[owner.filing])
+  let line-9 = if together then empty else min(line-4, line-8)
+  let released = tally(rentals-sold) > 0 and tally(rentals-held) <= tally(rentals-sold-through)
+  let allowed = line-3 >= empty or released
+  let passive = if allowed then line-3 else -line-9
+  let unallowed = if allowed then empty else loss - line-9
+  let active-loss = max(-line-1d - line-9, empty)
+  let inactive-loss = max(-line-2d, empty)
+  let active-share = if active-loss + inactive-loss > empty then unallowed * (active-loss / (active-loss + inactive-loss)) else empty
+  count professional + passive as rental-net
+  count passive as investment-income
+  count active-share as active-loss-carried
+  count unallowed - active-share as inactive-loss-carried
+
+/// A net loss on the sale of rentals held more than a year is an ordinary loss (IRC §1231(a)(2), Form 4797, Part II), not
+/// a capital loss limited to 3,000 USD a year: it is taken from `long-term-gains`, where `us` counted it, and counted
+/// into `total-income`. A net gain is a long-term capital gain as `us` counted it.
+///
+/// To fix: `axiom why rental-sales` lists the sales and what was ordinary.
+law net-section-1231
+  each year closing 04-15
+  let net = value(tally(rental-sales), USD)
+  when net < empty
+  count net as total-income
+  count -net as long-term-gains
+
+/// The unrecaptured section 1250 gain (IRC §1(h)(6); lines 6 to 9 of the Unrecaptured Section 1250 Gain Worksheet of the
+/// Instructions for Schedule D): the gains on buildings up to the depreciation taken on each, but no more than the net
+/// section 1231 gain of Form 4797, line 7. `us` takes the losses of Schedule D from it and taxes the rest at 25% at most.
+///
+/// To fix: `axiom why section-1250-gain` lists the buildings and what each had taken.
+law section-1250-gain-limit
+  each year closing 04-15
+  count max(min(value(tally(section-1250-gain), USD), value(tally(rental-sales), USD)), empty) as unrecaptured-gain
+
+// ─── Figures ────────────────────────────────────────────────────────────────
+
+// The special allowance for rental real estate with active participation (IRC §469(i)(2)): 25,000 USD, and 12,500 USD for
+// a married person filing separately who lived apart from the spouse all year (§469(i)(5)(B)); a person who lived with the
+// spouse has none, which the law decides from `lived-apart`. Not indexed. Form 8582 (2025), line 8 and its instructions
+// (https://www.irs.gov/pub/irs-pdf/f8582.pdf, https://www.irs.gov/instructions/i8582); statutory text:
+// https://www.law.cornell.edu/uscode/text/26/469
+param passive-allowance
+  single 25_000 USD
+  joint 25_000 USD
+  separate 12_500 USD
+  head-of-household 25_000 USD
+  surviving-spouse 25_000 USD
+
+// Where the special allowance is gone (IRC §469(i)(3)): it falls by 50% of the modified adjusted gross income over 100,000 USD,
+// so it is nothing at 150,000 USD; on a separate return of spouses who lived apart, over 50,000 USD and gone at 75,000 USD
+// (§469(i)(3)(B), (5)(B)). Form 8582 (2025), line 5 prints 150,000 USD ("if married filing separately, see instructions": 75,000
+// USD) (https://www.irs.gov/pub/irs-pdf/f8582.pdf, https://www.irs.gov/instructions/i8582). Not indexed.
+param passive-allowance-end
+  single 150_000 USD
+  joint 150_000 USD
+  separate 75_000 USD
+  head-of-household 150_000 USD
+  surviving-spouse 150_000 USD

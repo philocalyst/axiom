@@ -1,0 +1,17 @@
+$ axiom available --on 2025-06-05
+Available on 2025-06-05
+
+                              amount
+────────────────────────────────────
+money in hand          14_434.10 USD
+  checking              3_747.21 USD
+  savings               5_200.00 USD
+  wallet                  587.84 USD
+  collective-checking   4_790.05 USD
+  collective-cash         109.00 USD
+held back              -2_172.25 USD
+  for riverfront       -2_172.25 USD
+owed on cards            -635.89 USD
+  visa                   -635.89 USD
+────────────────────────────────────
+available to spend     11_625.96 USD

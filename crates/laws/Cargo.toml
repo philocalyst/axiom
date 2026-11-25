@@ -1,0 +1,15 @@
+[package]
+name = "axiom-laws"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The tax laws, written in the language itself: read, checked, and evaluated as stratified views"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true
+
+[dev-dependencies]
+axiom-testkit = { path = "../testkit" }

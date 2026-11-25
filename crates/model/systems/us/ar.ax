@@ -1,0 +1,353 @@
+/// Arkansas individual income tax.
+///
+/// Everyone who `lives us/ar` files the Arkansas full-year resident return
+/// (Form AR1000F) on top of the federal one, for tax years 2024, 2025 and 2026.
+/// The return starts from the federal adjusted gross income tally `agi` (the
+/// Arkansas form starts from its own total income; the two differ by the
+/// Arkansas additions and subtractions listed below, which are not modeled),
+/// subtracts the Arkansas standard deduction for the filing status, taxes the
+/// rest on the Arkansas rate table (Ark. Code Ann. § 26-51-201(a)), takes off the
+/// personal tax credits, and owes what is left, less what was withheld or paid to
+/// the Department of Finance and Administration, by April 15 of the next year.
+///
+/// The same rate table is used for every filing status; a joint return is taxed
+/// on the two spouses' income added together. Net income above the "table
+/// limit" (92,300 USD for 2024, 94,700 USD for 2025 and 2026) is taxed under the
+/// statute's second table, less the "bracket adjustment amount" that phases the
+/// benefit of the lower brackets out between the limit and about 3,000 USD
+/// above it (§ 26-51-201(a)(3)(B)-(C) and (a)(4)(B)-(C)); both are modeled.
+///
+/// The rates are 3.9% at the top for 2024 and 2025 (Act 1 of the Second
+/// Extraordinary Session of 2024) and 3.7% for 2026 (Act 1 of the First
+/// Extraordinary Session of 2026, HB 1001, approved May 6, 2026; Act 2, SB 1,
+/// is the same text).
+///
+/// The return takes out of federal adjusted gross income the interest of direct obligations of the United States and
+/// the Social Security benefits that federal income holds, and the first 6,000 USD of what a recipient is paid from an
+/// employer plan or, after 59 and a half, an IRA (line 18A). The deduction (line 27) is the larger of the standard
+/// deduction and the itemized deductions of Form AR3: medical and dental expenses over 10% of Arkansas adjusted gross
+/// income, real estate and personal property taxes (never the income tax of Arkansas or the sales tax), home mortgage
+/// interest, investment interest and gifts to charity. The credits are the personal credits (29 USD for each filer, for the
+/// second of a head of household or a surviving spouse, for each dependent, for each filer 65 or older and for each who is
+/// blind) and the credit for child and dependent care, 20% of the credit that the federal return would give under the
+/// 2013 law (Form AR2441). The deduction is the taxpayer's own choice and does not follow the federal return: "enter the
+/// larger of your itemized deductions (from Form AR3) or your Standard Deduction on line 27", and only a married person
+/// filing separately whose spouse itemizes must itemize too, so the larger of the two is taken here.
+///
+/// Arkansas has no earned income credit and no child tax credit: the credit lines of the AR1000F (lines 34 to 36 and 43) and
+/// the credits that line 36 lists for the AR1000TC name none, and a dependent is worth the personal credit and nothing else. The Arkansas
+/// credit for a child with a developmental disability is the AR1000TC's, and a certificate (AR1000-DD) says who has one,
+/// which a book cannot tell.
+///
+/// The tax is the Department's Regular Income Tax Table where the table is printed: the tax at the middle of its 100 USD
+/// line of net income (the lines are the hundreds up to 75,000 USD, one line of 101 USD, and the hundreds from 75,001
+/// USD), to a whole dollar, and from 100,001 USD "$3,809 + 3.9% of the excess over $100,000" (2025).
+///
+/// What is NOT modeled, so a reader can see what the return leaves out:
+///
+/// - the Arkansas differences from federal income beyond interest on United States obligations, Social Security and the
+///   6,000 USD retirement exemption (Form AR1000ADJ and AR-OI): the military-pay exemption, the tax-exempt interest of
+///   other states, capital gains treatment (Form AR1000D; the laws tax the federal AGI as it is);
+/// - the itemized deductions of casualty and theft losses, gambling losses, volunteer firefighters' expenses and the
+///   miscellaneous deductions over 2% of income, and the proration of a separate return's deductions between spouses
+///   (line 31);
+/// - the additional personal credit for deafness (29 USD each, per taxpayer or spouse): there is no slot for it; the
+///   credit for each taxpayer, the second one of a head of household or surviving spouse, one for each dependent and those
+///   for age 65 and blindness are taken;
+/// - the Low Income Tax Tables, which a filer under the income limits may use
+///   instead of the standard deduction and the regular table, and the
+///   Additional Tax Credit for Qualified Individuals (net income of 27,600 USD
+///   or less in 2025; 26,900 USD in 2024; up to 60 USD): both lower the tax of a
+///   small return, so the laws overstate it there;
+/// - the Early Childhood Program credit (AR1000F line 43, Form AR2441 with the certificate AR1000EC): the same 20% of the
+///   same federal credit, but paid beyond the tax, for care at a facility that the Department of Education approves, which a
+///   book cannot tell from any other care; the credit of line 35 is taken here for all care, and the form lets the two
+///   together not pass what AR2441 allows. The AR2441's own rules that the book cannot tell are not checked either: the care
+///   provider's name and number (Part I) and a married person filing separately on the same return (status 4), who is
+///   taken as filing on different returns;
+/// - the other credits (Form AR1000TC: the credit for a developmentally disabled person, the political contribution
+///   credit, the credit for adoption expenses, the credit for tax paid to another state, the stillborn child credit and the
+///   business credits), pass-through entity tax, the lump-sum distribution tax (AR1000TD) and the early withdrawal tax;
+/// - the printed Regular Income Tax Table for 2026, which the Department has not published: the 2026 rows are the 2026
+///   statute's rates read as the table of 2024 and 2025 reads them (verify);
+/// - part-year and nonresident filing (AR1000NR). A part-year resident is taxed
+///   on the days of the residence (`lives us/ar from ... until ...`), but the
+///   year's income is not apportioned: the whole year's federal AGI is taxed;
+/// - the 2026 indexing. Ark. Code § 26-51-201(d) raises the thresholds and
+///   the standard deduction each year by the cost of living, rounded to 100 USD
+///   (that is why the 2024 thresholds differ from the 2025 ones). The
+///   Department had not published indexed 2026 tables when this was written, so
+///   the 2026 rows are the enacted table of Act 1 of 2026 as it was printed
+///   (its figures equal the 2025 indexed ones), and the 2026 standard deduction
+///   has no row: the 2025 row applies by the lookup rule (latest earlier row).
+///   When the Department publishes the 2026 tables, add the 2026 rows.
+///
+/// Amounts are figured to the cent; the Arkansas form rounds to whole dollars, and so does the table.
+system us/ar
+
+use us
+use std
+
+
+/// The Arkansas Department of Finance and Administration.
+entity ar-dfa : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments or with an extension, is
+/// credited against the tax owed to Arkansas for the year the payment is `for`
+/// (lines 39 to 41 of Form AR1000F). It is also a state tax paid, which `us`
+/// counts toward the federal itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the place of the entity `ar-dfa`, and say what year it is
+/// for with `for 2025`.
+law credit-ar-payments
+  on in
+  when to is ar-dfa
+  count amount as ar-withheld
+
+/// What Arkansas does not tax of the income federal adjusted gross income holds (Form AR1000F instructions, "Income not
+/// taxable", 7 and 8): interest from direct obligations of the United States, and Social Security benefits.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law ar-subtractions
+  each year closing 04-15
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) as ar-subtractions
+
+/// The first 6,000 USD of what a recipient is paid from an employer pension plan or after 59 and a half from a traditional
+/// IRA (Form AR1000F instructions, line 18A), which is what `distributions` counts. The IRA must have waited for the age
+/// and the plan need not (the recipient does not have to be retired), and the book does not say which a distribution is, so
+/// the exemption is allowed for each filer who was 59 and a half by the end of the year (a person born before July 1
+/// fifty-nine years before it); the book does not say whose a distribution is, so the cap is 6,000 USD for each such filer.
+///
+/// To fix: set `born` on each person who files.
+law ar-retirement-exemption
+  each year closing 04-15
+  count min(value(tally(distributions), USD), retirement-exemption[year] * filers(self.born < date(year - 59, 7, 1))) as ar-retirement-exemption
+
+/// The personal tax credits for each filer who is 65 or older and for each who is blind (Ark. Code Ann. § 26-51-501; Form
+/// AR1000F, line 7A), 29 USD each. A filer is 65 if born before January 2 sixty-four years before the year ("On January 1,
+/// 2026, were you age 65 or over?"), the federal count `aged-filers`, and blind on December 31. "Any taxpayer age 65 or
+/// over not claiming a retirement income exemption on line 18 is eligible": the credit for age is not given on a return
+/// that has the retirement exemption above, a distribution being the sign of it.
+///
+/// To fix: set `born` on each person who files, and `blind true` on a filer who is blind.
+law ar-age-blind
+  each year closing 04-15
+  let aged = if value(tally(ar-retirement-exemption), USD) > empty then 0 else tally(aged-filers)
+  count personal-credit[year] * (aged + tally(blind-filers)) as ar-age-blind-credits
+
+/// The credit for child and dependent care expenses (Ark. Code Ann. § 26-51-502; AR1000F line 35, Form AR2441): 20% of what
+/// the federal credit would be under the federal law of January 2, 2013, which is the table the form prints and not the
+/// federal return's own (the percentage of the expenses is 35% for an adjusted gross income of 15,000 USD or less and falls
+/// by one point for each 2,000 USD, or part of it, over it, to 20%, and the expenses count up to 3,000 USD for one person and
+/// 6,000 USD for two or more, less the benefits left out of income and no more than the earned income of the filer who earned
+/// less: lines 3 to 10). It is a credit against the tax and is not paid beyond it. The people cared for, the expenses, the
+/// benefits and the earned income are the federal return's (`care-persons`, `care-expenses`, `dependent-care-exclusion`,
+/// `care-earned-income`), and a separate return has none unless the spouses lived apart, as the form says.
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` and `disabled` on the people cared for, and write each
+/// filer's pay `for` them.
+law ar-child-care
+  each year closing 04-15
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let base = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  let counted = max(min(base, value(tally(care-earned-income), USD)), empty)
+  let steps = round-up(max(value(tally(agi), USD) - 15_000 USD, empty), 2_000 USD) / 2_000 USD
+  let decimal = max(35% - 1% * steps, 20%)
+  count counted * decimal * care-share[year] as ar-child-care-credit
+
+/// The itemized deductions of Form AR3 (instructions, lines 1 to 30): medical and dental expenses over 10% of Arkansas
+/// adjusted gross income (line 3); real estate taxes and personal property taxes (lines 5 and 6), with "Arkansas income
+/// taxes" and "Sales taxes" among the taxes you CANNOT deduct; the home mortgage interest (line 8); investment interest;
+/// and gifts to charity.
+///
+/// To fix: write what the return itemizes as `#medical`, `#property-tax`, `#charity` and the interest of the home `of`
+/// it, as for the federal return; the larger of this and the standard deduction is taken.
+law ar-itemized-deductions
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(ar-subtractions), USD) - value(tally(ar-retirement-exemption), USD)
+  let medical = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD) - 10% * max(income, empty), empty)
+  count medical + value(tally(property-taxes), USD) + value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD) as ar-itemized
+
+/// Arkansas income tax for the year (Ark. Code Ann. § 26-51-201, Form AR1000F),
+/// on federal adjusted gross income less the standard deduction. A net income up
+/// to the table limit is taxed on the first table (0%, 2%, 3%, 3.4% and the top
+/// rate by slices); above it, 2% of the first slice and the top rate on the rest,
+/// less the bracket adjustment amount of the statute's third table, which is a
+/// step of 10 USD for each 100 USD of net income and zero beyond about 3,100 USD
+/// above the limit, each at the middle of the 100 USD line of the Department's table
+/// and to a whole dollar, and over 100,000 USD the tax of the last line plus the top
+/// rate of the income over 100,000 USD. The personal credits (§ 26-51-501) and the credit for child and dependent care
+/// (§ 26-51-502) come off the tax, to no less than nothing. What was paid by the end of the year is set against it,
+/// and the rest is owed by April 15. When more was paid than is due, the amount
+/// is negative: a refund.
+///
+/// To fix: the credits depend on `filing`: set `filing single`, `joint`, `separate`, `head-of-household` or
+/// `surviving-spouse` on the person or household that lives here, and declare each dependent as a person `claimed-by`
+/// that household or person.
+law ar-income-tax
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(ar-subtractions), USD) - value(tally(ar-retirement-exemption), USD)
+  let taxable = max(income - max(standard-deduction[year, owner.filing], value(tally(ar-itemized), USD)), empty)
+  count taxable as ar-taxable-income
+  let adjustment-2024 = if taxable <= 92_400 USD then 310 USD else if taxable <= 92_500 USD then 300 USD else if taxable <= 92_600 USD then 290 USD else if taxable <= 92_700 USD then 280 USD else if taxable <= 92_800 USD then 270 USD else if taxable <= 92_900 USD then 260 USD else if taxable <= 93_000 USD then 250 USD else if taxable <= 93_100 USD then 240 USD else if taxable <= 93_200 USD then 230 USD else if taxable <= 93_300 USD then 220 USD else if taxable <= 93_400 USD then 210 USD else if taxable <= 93_500 USD then 200 USD else if taxable <= 93_600 USD then 190 USD else if taxable <= 93_700 USD then 180 USD else if taxable <= 93_800 USD then 170 USD else if taxable <= 93_900 USD then 160 USD else if taxable <= 94_000 USD then 150 USD else if taxable <= 94_100 USD then 140 USD else if taxable <= 94_200 USD then 130 USD else if taxable <= 94_300 USD then 120 USD else if taxable <= 94_500 USD then 110 USD else if taxable <= 94_600 USD then 100 USD else if taxable <= 94_700 USD then 90 USD else if taxable <= 94_800 USD then 80 USD else if taxable <= 94_900 USD then 70 USD else if taxable <= 95_000 USD then 60 USD else if taxable <= 95_100 USD then 50 USD else if taxable <= 95_200 USD then 40 USD else if taxable <= 95_300 USD then 30 USD else if taxable <= 95_400 USD then 20 USD else if taxable <= 95_500 USD then 10 USD else empty
+  let adjustment-2025 = if taxable <= 94_800 USD then 310 USD else if taxable <= 94_900 USD then 300 USD else if taxable <= 95_000 USD then 290 USD else if taxable <= 95_100 USD then 280 USD else if taxable <= 95_200 USD then 270 USD else if taxable <= 95_300 USD then 260 USD else if taxable <= 95_400 USD then 250 USD else if taxable <= 95_500 USD then 240 USD else if taxable <= 95_600 USD then 230 USD else if taxable <= 95_700 USD then 220 USD else if taxable <= 95_800 USD then 210 USD else if taxable <= 95_900 USD then 200 USD else if taxable <= 96_000 USD then 190 USD else if taxable <= 96_100 USD then 180 USD else if taxable <= 96_200 USD then 170 USD else if taxable <= 96_300 USD then 160 USD else if taxable <= 96_400 USD then 150 USD else if taxable <= 96_500 USD then 140 USD else if taxable <= 96_600 USD then 130 USD else if taxable <= 96_700 USD then 120 USD else if taxable <= 96_800 USD then 110 USD else if taxable <= 96_900 USD then 100 USD else if taxable <= 97_000 USD then 90 USD else if taxable <= 97_100 USD then 80 USD else if taxable <= 97_200 USD then 70 USD else if taxable <= 97_300 USD then 60 USD else if taxable <= 97_400 USD then 50 USD else if taxable <= 97_500 USD then 40 USD else if taxable <= 97_600 USD then 30 USD else if taxable <= 97_700 USD then 20 USD else if taxable <= 97_800 USD then 10 USD else empty
+  let adjustment-2026 = if taxable <= 94_800 USD then 290 USD else if taxable <= 94_900 USD then 280 USD else if taxable <= 95_000 USD then 270 USD else if taxable <= 95_100 USD then 260 USD else if taxable <= 95_200 USD then 250 USD else if taxable <= 95_300 USD then 240 USD else if taxable <= 95_400 USD then 230 USD else if taxable <= 95_500 USD then 220 USD else if taxable <= 95_600 USD then 210 USD else if taxable <= 95_700 USD then 200 USD else if taxable <= 95_800 USD then 190 USD else if taxable <= 95_900 USD then 180 USD else if taxable <= 96_000 USD then 170 USD else if taxable <= 96_100 USD then 160 USD else if taxable <= 96_200 USD then 150 USD else if taxable <= 96_300 USD then 140 USD else if taxable <= 96_400 USD then 130 USD else if taxable <= 96_500 USD then 120 USD else if taxable <= 96_600 USD then 110 USD else if taxable <= 96_700 USD then 100 USD else if taxable <= 96_800 USD then 90 USD else if taxable <= 96_900 USD then 80 USD else if taxable <= 97_000 USD then 70 USD else if taxable <= 97_100 USD then 60 USD else if taxable <= 97_200 USD then 50 USD else if taxable <= 97_300 USD then 40 USD else if taxable <= 97_400 USD then 30 USD else if taxable <= 97_500 USD then 20 USD else if taxable <= 97_600 USD then 10 USD else empty
+  let adjustment = if year <= 2024 then adjustment-2024 else if year == 2025 then adjustment-2025 else adjustment-2026
+  let line = if taxable < 75_001 USD then min(round-down(taxable, 100 USD), 74_900 USD) else 75_001 USD + round-down(taxable - 75_001 USD, 100 USD)
+  let middle = min(line + 50 USD, table-end[year] - 49 USD)
+  let through-limit = progressive(brackets[year], middle)
+  let above-limit = max(progressive(upper-brackets[year], middle) - adjustment, empty)
+  let in-table = round(if taxable <= table-limit[year] then through-limit else above-limit, 1 USD)
+  let before-credits = in-table + table-rate[year] * max(taxable - table-end[year], empty)
+  let credits = personal-credit[year] * (personal-credits[year, owner.filing] + dependents(true)) + value(tally(ar-age-blind-credits), USD) + value(tally(ar-child-care-credit), USD)
+  count credits as ar-credits
+  let liability = max(before-credits - credits, empty)
+  count liability as ar-income-tax
+  owe liability - value(tally(ar-withheld), USD) to ar-dfa by date(year + 1, 4, 15) as ar-income-tax
+
+// The first table of Ark. Code Ann. § 26-51-201(a): the marginal rate above each
+// threshold, for net income up to the table limit. Each threshold is the last
+// dollar taxed at the rate before it (the statute's "$5,600 to $11,199 at 2%"
+// taxes the income above 5,599 USD), as the DFA's "Minus Adjustment"
+// constants show (2% x net income - 111.98 USD is 2% of net income over 5,599 USD).
+// 2024 and 2025: the Department's "State of Arkansas Indexed Tax Brackets",
+// https://www.dfa.arkansas.gov/wp-content/uploads/2024_TaxBrackets.pdf and
+// https://www.dfa.arkansas.gov/wp-content/uploads/2025_TaxBrackets.pdf (top rate
+// 3.9%: Act 1 of the Second Extraordinary Session of 2024,
+// https://www.arkleg.state.ar.us/Home/FTPDocument?path=%2FACTS%2F2024S2%2FPublic%2FACT1.pdf).
+// 2026: the table enacted by Act 1 of the First Extraordinary Session of 2026
+// (HB 1001; top rate 3.7%),
+// https://www.arkleg.state.ar.us/Home/FTPDocument?path=%2FACTS%2F2026S1%2FPublic%2FACT1.pdf
+// (unindexed: see the system doc).
+param brackets
+  2024  0 USD 0% | 5_499 USD 2% | 10_899 USD 3% | 15_599 USD 3.4% | 25_699 USD 3.9%
+  2025  0 USD 0% | 5_599 USD 2% | 11_199 USD 3% | 15_999 USD 3.4% | 26_399 USD 3.9%
+  2026  0 USD 0% | 5_599 USD 2% | 11_199 USD 3% | 15_999 USD 3.4% | 26_399 USD 3.7%
+
+// The second table, for net income above the table limit: 2% of the first slice
+// (4,600 USD in 2024, 4,700 USD in 2025 and 2026), the top rate on the rest. The
+// DFA's constants "3.9% x net income - 87.40 USD" (2024) and "- 89.30 USD" (2025)
+// are this table with the slice taken out (2% x 4,600 - 3.9% x 4,600 = -87.40).
+// Sources as for `brackets`: the DFA's indexed brackets for 2024 and 2025, and
+// Act 1 of the First Extraordinary Session of 2026, § 26-51-201(a)(4)(B).
+param upper-brackets
+  2024  0 USD 2% | 4_600 USD 3.9%
+  2025  0 USD 2% | 4_700 USD 3.9%
+  2026  0 USD 2% | 4_700 USD 3.7%
+
+// The greatest net income taxed on the first table ("net income less than or
+// equal to"). 2024 and 2025: the DFA's indexed brackets (the row where the
+// "Minus Adjustment" starts to fall is the next dollar); 2026: Act 1 of the
+// First Extraordinary Session of 2026, § 26-51-201(a)(4)(A). Sources as above.
+param table-limit
+  2024  92_300 USD
+  2025  94_700 USD
+  2026  94_700 USD
+
+// Where the Regular Income Tax Table ends: "For $100,001 and over, your tax is $3,809 + 3.9% of the excess over $100,000"
+// (2025; $3,811 + 3.9% in 2024), page 30 of the instructions, the two URLs of `standard-deduction`; its last line is
+// 99,901 to 100,001 USD. The 2026 table is not published (verify).
+param table-end
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 100_000 USD
+
+// The rate the table's note multiplies the income over 100,000 USD by: the top rate of the year (3.9% in 2024 and 2025
+// and 3.7% in 2026, `brackets`). Sources of `table-end`.
+param table-rate
+  2024 3.9%
+  2025 3.9%
+  2026 3.7%
+
+// The Arkansas standard deduction of each filing status (Ark. Code Ann. Title
+// 26, Chapter 51, Subchapter 4): "Standard Deduction" of the Form AR1000F
+// instructions, 2024 (2,410 USD, 4,820 USD for a married couple filing jointly):
+// https://www.dfa.arkansas.gov/wp-content/uploads/2024_AR1000F_and_AR1000NR_Instructions.pdf
+// and 2025 (2,470 USD, 4,940 USD):
+// https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR1000F_and_AR1000NR_Instructions.pdf
+// The form gives the same amount to every status but joint: filing statuses 4
+// and 5 (married filing separately) each take the single amount, a head of
+// household (3) and a surviving spouse (6) too. The Department has not
+// published a 2026 figure (the 2026 withholding formula, https://www.dfa.arkansas.gov/wp-content/uploads/whformula_2026.pdf,
+// uses 2,470 USD, the 2025 amount): there is no 2026 row, and the 2025 row applies.
+param standard-deduction
+  2024 single             2_410 USD
+  2024 joint              4_820 USD
+  2024 separate           2_410 USD
+  2024 head-of-household  2_410 USD
+  2024 surviving-spouse   2_410 USD
+  2025 single             2_470 USD
+  2025 joint              4_940 USD
+  2025 separate           2_470 USD
+  2025 head-of-household  2_470 USD
+  2025 surviving-spouse   2_470 USD
+
+// The value of each personal tax credit (Ark. Code Ann. § 26-51-501): 29 USD
+// for 2024 and 2025 ("Multiply the number by $29", Form AR1000F instructions,
+// line 7A and 7B, the two URLs of `standard-deduction`) and for 2026 (the DFA's
+// 2026 withholding formula, step 4: "Withholding Exemptions ... by $29.00",
+// https://www.dfa.arkansas.gov/wp-content/uploads/whformula_2026.pdf).
+param personal-credit
+  2024 29 USD
+  2025 29 USD
+  2026 29 USD
+
+// How many personal credits the status itself brings (Form AR1000F, line 7A): one for the taxpayer and one for the
+// spouse of a joint return, plus one more for a head of household or a surviving spouse ("Is your filing status Head of
+// Household or Surviving Spouse?"). Married filing separately (statuses 4 and 5) takes one each. Dependents bring one
+// each (line 7B): the return's dependents are counted on top of this. Instructions of 2024 and 2025 as for
+// `standard-deduction`; the credit has not changed in the 2026 withholding formula.
+param personal-credits
+  2024 single             1
+  2024 joint              2
+  2024 separate           1
+  2024 head-of-household  2
+  2024 surviving-spouse   2
+  2025 single             1
+  2025 joint              2
+  2025 separate           1
+  2025 head-of-household  2
+  2025 surviving-spouse   2
+  2026 single             1
+  2026 joint              2
+  2026 separate           1
+  2026 head-of-household  2
+  2026 surviving-spouse   2
+
+// The retirement income a recipient may exempt: "You are entitled to a $6,000
+// exemption from the taxable amount" of an employer pension or a qualified
+// traditional IRA after 59 and a half (Form AR1000F instructions, line 18A), the
+// 2024 and 2025 booklets,
+// https://www.dfa.arkansas.gov/wp-content/uploads/2024_AR1000F_and_AR1000NR_Instructions.pdf and
+// https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR1000F_and_AR1000NR_Instructions.pdf
+// The 2026 booklet is not published (checked 2026-11-05):
+// 2026 has no row, so the 2025 amount applies, and the laws say so in a note.
+param retirement-exemption
+  2024 6_000 USD
+  2025 6_000 USD
+
+// The most of the expenses of care that the credit is for: "Do not enter more than $3,000 for one qualifying person or $6,000
+// for two or more persons" (AR2441 line 3, the forms of 2024 and 2025,
+// https://www.dfa.arkansas.gov/wp-content/uploads/2024_AR2441_Child_andDependentCareExpenses.pdf and
+// https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR2441_Child_andDependentCareExpenses.pdf). The statute takes the
+// federal credit of January 2, 2013, so the figures stand for 2026, for which the Department has not published the form.
+param care-limit
+  one 3_000 USD
+  two 6_000 USD
+
+// The share of the credit the table gives that Arkansas allows: "Multiply line 9 by .20" (AR2441 line 10, the forms of 2024
+// and 2025, urls above): 20% of the federal credit "as allowed under 26 U.S.C. § 21, as in effect on January 2, 2013" (Ark.
+// Code Ann. § 26-51-502, as the FindLaw page copies it, https://codes.findlaw.com/ar/title-26-taxation/ar-code-sect-26-51-502/;
+// the rule 1.26 Ark. Code R. 51-502(c)(1),
+// https://www.law.cornell.edu/regulations/arkansas/1-26-Ark-Code-R-51-502(c-parens-1)). The decimal amounts of line 8, by
+// the adjusted gross income of line 7, are .35 up to 15,000 USD and fall by .01 for each 2,000 USD over, to .20 at 43,000
+// USD (the table of both years' forms). The 2026 form is not published (checked 2026-11-06): the 2026 row is the statute's
+// (verify).
+param care-share
+  2024 20%
+  2025 20%
+  2026 20%

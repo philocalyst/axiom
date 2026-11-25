@@ -1,0 +1,342 @@
+/// West Virginia personal income tax.
+///
+/// Everyone who `lives us/wv` pays West Virginia tax on top of federal tax. West
+/// Virginia starts from federal adjusted gross income (Form IT-140 line 1, the
+/// same `agi` tally), takes off a personal exemption of 2,000 USD for each
+/// exemption claimed, and taxes the rest on the state's rate schedule. West
+/// Virginia has no standard deduction and does not recognize most itemized
+/// deductions. Tax withheld or paid to the State Tax Department is credited to
+/// the year it is `for`, and what is left is owed by April 15 of the next year.
+///
+/// Exemptions follow the form's box (e): 1 for the filer, 1 more for the spouse on a joint return, 1 for each
+/// dependent, and, for a `surviving-spouse` (the federal "qualifying surviving spouse", which is the two years after
+/// the year of death that the form's box (d) names), 1 more. A `separate` filer claims only themself.
+///
+/// Rates: 2024 are those of W. Va. Code 11-21-4g, 2025 those of 11-21-4i, and
+/// 2026 those of 11-21-4j, enacted by Senate Bill 392 (signed March 31, 2026,
+/// retroactive to January 1, 2026): a 5% cut of every rate. West Virginia's
+/// statute allows later cuts by a revenue trigger (11-21-4h, for taxable years
+/// from 2027); none is modeled.
+///
+/// The return takes three subtractions from federal adjusted gross income (Schedule M, lines 29, 34 and 38): interest and
+/// dividends on obligations of the United States, the taxable part of Social Security benefits (all of it for an income up to
+/// 50,000 USD, or 100,000 USD joint; over that income 35% of it for 2024, 65% for 2025 and all of it for 2026, House Bill
+/// 4880 of 2024), and a refund of state and local income taxes; and the senior citizen or disability modification of line 47,
+/// up to 8,000 USD for each filer who is 65 or older or certified permanently and totally disabled. For taxable income under
+/// 100,000 USD (other than a married person filing separately) the tax is the State Tax Department's Tax Table: the tax at
+/// the middle of its line, which is 25 USD wide under 100 USD, 100 USD wide to 25,000 USD, 60 USD wide to 40,000 USD and 50 USD wide
+/// from there, to a whole dollar.
+///
+/// The credits for families are the family tax credit (Schedule FTC-1, the tax less a share that falls as income rises over
+/// the poverty guideline of the family's size; nonrefundable) and the credit for child and dependent care (half of the federal
+/// credit; nonrefundable), the low-income earned income exclusion of line 5 (the least of the income, the earned income and
+/// 10,000 USD, for an income of 10,000 USD or less) standing where an earned income credit would. West Virginia has no earned income
+/// credit, no child tax credit and no itemized deductions to follow the federal choice in, as far as the booklets of 2024 and 2025
+/// list their credits and lines.
+///
+/// Simplified on purpose, and not in this return: the other additions to and
+/// subtractions from federal adjusted gross income of Schedule M (military and
+/// public pensions, the 8,000 USD modification of a surviving spouse, the additions, and the
+/// division of a couple's income between its spouses, which the senior modification needs: the book does not say whose
+/// each income is, so a couple's income, and the subtractions, are shared equally); the increasing West Virginia modifications that
+/// the family tax credit adds to its income (Schedule M, line 2: they are not modeled, so they are none); the
+/// 500 USD exemption of a filer who can be claimed as a dependent, and the
+/// 500 USD allowed for no exemptions; the senior citizen tax credit, the
+/// homestead excess property tax credit, the non-family adoption credit and the other credits of the Tax Credit Recap Schedule
+/// (the credit for tax paid to another state, and the credits of business and of property); the
+/// itemizing (only gambling losses are allowed); local
+/// municipal service fees and city taxes (not income taxes filed on this
+/// return); and the tax of a nonresident or part-year resident on West Virginia
+/// sources: the whole year's income is taxed, with no apportionment, whatever
+/// days the residence covers. The 2026 tables of the family tax credit and the 2026 booklet are not published: the credit's limits
+/// are the 2026 federal poverty guidelines, which the statute makes them (verify). The laws compute to the cent; the form rounds
+/// to the whole dollar.
+system us/wv
+
+use us
+use std
+
+
+/// The West Virginia State Tax Department.
+entity wv-tax-dept : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to West Virginia for the year the payment is `for`. It is also a state
+/// tax paid (the Department's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `wv-tax-dept`, and say what year it is for with
+/// `for 2025`.
+law credit-wv-payments
+  on in
+  when to is wv-tax-dept
+  count amount as wv-withheld
+
+/// The subtractions from federal adjusted gross income of Schedule M: interest and dividends on obligations of the United
+/// States (line 29), the taxable part of Social Security benefits (line 34: "100 percent ... when the federal adjusted
+/// gross income of a married couple filing a joint return does not exceed $100,000, or $50,000 in the case of a single,
+/// head of household, widow(er), or a married individual filing a separate return"; over it 35% in 2024, 65% in 2025, and in
+/// 2026 all of it, as West Virginia Code §11-21-12 phases it out) and a refund of state and local income taxes included in
+/// federal income (line 38: the part federal income holds, `taxable-state-refunds`).
+///
+/// To fix: the limit depends on `filing`: set `filing` on the person or household that lives here.
+law wv-subtractions
+  each year closing 04-15
+  let share = if value(tally(agi), USD) <= social-security-limit[owner.filing] then 100% else social-security-share[year]
+  count value(tally(us-obligation-interest), USD) + share * value(tally(taxable-social-security), USD) + value(tally(taxable-state-refunds), USD) as wv-subtractions
+
+/// The senior citizen or disability deduction (Schedule M, line 47): each filer who is 65 or older (the federal count,
+/// `aged-filers`) or certified permanently and totally disabled subtracts the income not reported on lines 35 to 46, up to
+/// 8,000 USD, less that filer's subtractions of lines 29 to 34 ("Subtract BOX (d) from BOX (c) for each. If BOX (d) is
+/// larger than BOX (c), enter zero"). The income of a joint return is divided between its spouses "with regard to their
+/// respective percentage of ownership", which the book does not say, so the income and the subtractions are shared equally
+/// among the filers, and only the filers who qualify have the modification.
+///
+/// To fix: set `born` on each person who files, and `disabled true` on a filer who is certified permanently and totally
+/// disabled.
+law wv-senior-modification
+  each year closing 04-15
+  let qualifying = filers(self.born < date(year - 64, 1, 2) or self.disabled)
+  let each = min(value(tally(agi), USD) / filers(true), senior-maximum[year]) - value(tally(wv-subtractions), USD) / filers(true)
+  count max(each, empty) * qualifying as wv-senior-modification
+
+/// The low-income earned income exclusion (IT-140 line 5; the worksheet of the instructions): a filer whose federal adjusted gross
+/// income is 10,000 USD or less (5,000 USD on a separate return) and who earned income (wages, tips and other employee
+/// compensation, and the net earnings of a trade) excludes the least of the adjusted gross income, the earned income and 10,000 USD
+/// (5,000 USD on a separate return), "even if you are claimed as a dependent on someone else's return".
+///
+/// To fix: the earned income is `axiom why earned-income`.
+law wv-earned-income-exclusion
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  when income <= earned-income-limit[owner.filing]
+  count max(min(income, value(tally(earned-income), USD), earned-income-limit[owner.filing]), empty) as wv-earned-income-exclusion
+
+/// West Virginia personal income tax for the year (W. Va. Code 11-21-3 and 11-21-4g, 4i, 4j), on federal adjusted gross income
+/// less the low-income earned income exclusion and the personal exemptions of 11-21-16 (2,000 USD each). Long-term gains are taxed
+/// as ordinary income here. West Virginia has no itemized deductions to follow the federal choice to itemize in (only gambling
+/// losses are allowed), and no credit for a child beyond the exemption.
+///
+/// Two nonrefundable credits come off the tax (the Tax Credit Recap Schedule, lines 2 and 18, which IT-140 line 9 carries), together
+/// no further than the tax (line 10 is "If line 9 is greater than line 8, enter 0"). The family tax credit (Schedule FTC-1;
+/// W. Va. Code 11-21-22 to 11-21-22c) is the tax times a percentage that falls from 100% by 10 points for each 300 USD (150 USD on a
+/// separate return) of modified federal adjusted gross income (the adjusted gross income and the tax-exempt interest) over a limit
+/// of the family size: the number of exemptions of boxes a, b and c, no more than 8, the "family size", which is the federal poverty
+/// guideline for it (half of it on a separate return); a return that pays the alternative minimum tax has none. The credit for child
+/// and dependent care (§11-21-26) is 50% of the federal credit allowed (Form 2441).
+///
+/// What was paid for the year is set against what is left, and the rest is owed by April 15 (Form IT-140). When more was paid than
+/// is due, the amount is negative: a refund.
+///
+/// To fix: the exemptions and the schedule depend on `filing`: set `filing single`, `joint`, `separate`,
+/// `head-of-household` or `surviving-spouse` on the person or household that lives here, and declare each dependent as
+/// a person `claimed-by` that household or person; the credits are shares of the federal ones (`axiom why child-care-credit`).
+law wv-income-tax
+  each year closing 04-15
+  let exemptions = filer-exemptions[year, owner.filing] + dependent-exemption[year] * dependents(true)
+  let taxable = max(value(tally(agi), USD) - value(tally(wv-subtractions), USD) - value(tally(wv-senior-modification), USD) - value(tally(wv-earned-income-exclusion), USD) - exemptions, empty)
+  count taxable as wv-taxable-income
+  let width = if taxable < 100 USD then 25 USD else if taxable < 25_000 USD then 100 USD else if taxable < 40_000 USD then 60 USD else 50 USD
+  let start = if taxable < 25_000 USD then 0 USD else if taxable < 40_000 USD then 25_000 USD else 40_000 USD
+  let middle = start + round-down(taxable - start, width) + width / 2
+  let liability = if taxable < table-end[year] and not owner.filing is separate then round(progressive(rates[year, owner.filing], middle), 1 USD) else progressive(rates[year, owner.filing], taxable)
+  count liability as wv-income-tax
+  let modified = value(tally(agi), USD) + value(tally(tax-exempt-interest), USD)
+  let size = min((if owner.filing is joint then 2 else 1) + dependents(true), 8)
+  let limit = family-base[year, owner.filing] + family-step[year, owner.filing] * (size - 1)
+  let steps = round-up(max(modified - limit, empty), family-width[year, owner.filing]) / family-width[year, owner.filing]
+  let family = if value(tally(alternative-minimum-tax), USD) == empty then liability * max(1 - 10% * steps, 0) else empty
+  count family as wv-family-credit
+  let care = care-share[year] * value(tally(child-care-credit), USD)
+  count care as wv-child-care-credit
+  owe liability - min(family + care, liability) - value(tally(wv-withheld), USD) to wv-tax-dept by date(year + 1, 4, 15) as wv-income-tax
+
+// The most of income a filer 65 or older or disabled can subtract: "NOT TO EXCEED $8000" (Schedule M, line 47, column (c)),
+// the 2024 and 2025 booklets (URLs at `social-security-limit`); W. Va. Code §11-21-12. No 2026 row: the 2025 one applies
+// (the lookup takes the latest earlier row).
+param senior-maximum
+  2024 8_000 USD
+  2025 8_000 USD
+
+// The taxable income under which the Tax Table is used and over which the rate schedules are (IT-140 instructions, line 8,
+// "... than $100,000, apply the amount of taxable income shown on line 7 to the Tax Table", 2024 and 2025 booklets, URLs at
+// `social-security-limit`). No 2026 row: the 2025 one applies.
+param table-end
+  2024 100_000 USD
+  2025 100_000 USD
+
+// The personal exemption of the filer (and spouse): 2,000 USD each (W. Va.
+// Code 11-21-16, https://code.wvlegislature.gov/11-21-16/), as the IT-140
+// instructions count them for 2024 and 2025
+// (https://tax.wv.gov/Documents/PIT/2024/it140.PersonalIncomeTaxFormsAndInstructions.2024.pdf,
+// https://tax.wv.gov/Documents/PIT/2025/it140.PersonalIncomeTaxFormsAndInstructions.2025.pdf,
+// "EXEMPTIONS"): box (a) yourself 1; box (b) spouse 1, only on a joint return;
+// box (d) one more for a surviving spouse in the two years after the year of
+// death. A married filer on a separate return claims themself only. The
+// statute's amount is unchanged for 2026.
+param filer-exemptions
+  2024 single              2_000 USD
+  2024 joint               4_000 USD
+  2024 separate            2_000 USD
+  2024 head-of-household   2_000 USD
+  2024 surviving-spouse    4_000 USD
+  2025 single              2_000 USD
+  2025 joint               4_000 USD
+  2025 separate            2_000 USD
+  2025 head-of-household   2_000 USD
+  2025 surviving-spouse    4_000 USD
+  2026 single              2_000 USD
+  2026 joint               4_000 USD
+  2026 separate            2_000 USD
+  2026 head-of-household   2_000 USD
+  2026 surviving-spouse    4_000 USD
+
+// The exemption for each dependent: 2,000 USD (11-21-16; IT-140 instructions, box (c)). The 500 USD exemption of
+// someone another return can claim is not modeled.
+param dependent-exemption
+  2024 2_000 USD
+  2025 2_000 USD
+  2026 2_000 USD
+
+// The marginal rate above each threshold. Rate Schedule I (single, head of
+// household, married filing jointly, widow(er) with dependent child) and Rate
+// Schedule II (married filing separately: the thresholds halved), as the
+// brackets of the cumulative formulas in the statute.
+// 2024: W. Va. Code 11-21-4g, https://code.wvlegislature.gov/11-21-4G/, and
+// "2024 Tax Rate Schedules", IT-140 instructions page 35,
+// https://tax.wv.gov/Documents/PIT/2024/it140.PersonalIncomeTaxFormsAndInstructions.2024.pdf
+// 2025: W. Va. Code 11-21-4i (Senate Bill 2033, 2024 Second Extraordinary
+// Session), https://code.wvlegislature.gov/11-21-4I/, and "2025 Tax Rate
+// Schedules", https://tax.wv.gov/Documents/PIT/2025/it140.TaxRateSchedules.2025.pdf
+// 2026: W. Va. Code 11-21-4j (Senate Bill 392, 2026 Regular Session),
+// https://code.wvlegislature.gov/11-21-4J/, and the State Tax Department's
+// notice of the reduction, https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx
+param rates
+  2024 single              0 USD 2.36% | 10_000 USD 3.15% | 25_000 USD 3.54% | 40_000 USD 4.72% | 60_000 USD 5.12%
+  2024 joint               0 USD 2.36% | 10_000 USD 3.15% | 25_000 USD 3.54% | 40_000 USD 4.72% | 60_000 USD 5.12%
+  2024 head-of-household   0 USD 2.36% | 10_000 USD 3.15% | 25_000 USD 3.54% | 40_000 USD 4.72% | 60_000 USD 5.12%
+  2024 surviving-spouse    0 USD 2.36% | 10_000 USD 3.15% | 25_000 USD 3.54% | 40_000 USD 4.72% | 60_000 USD 5.12%
+  2024 separate            0 USD 2.36% |  5_000 USD 3.15% | 12_500 USD 3.54% | 20_000 USD 4.72% | 30_000 USD 5.12%
+  2025 single              0 USD 2.22% | 10_000 USD 2.96% | 25_000 USD 3.33% | 40_000 USD 4.44% | 60_000 USD 4.82%
+  2025 joint               0 USD 2.22% | 10_000 USD 2.96% | 25_000 USD 3.33% | 40_000 USD 4.44% | 60_000 USD 4.82%
+  2025 head-of-household   0 USD 2.22% | 10_000 USD 2.96% | 25_000 USD 3.33% | 40_000 USD 4.44% | 60_000 USD 4.82%
+  2025 surviving-spouse    0 USD 2.22% | 10_000 USD 2.96% | 25_000 USD 3.33% | 40_000 USD 4.44% | 60_000 USD 4.82%
+  2025 separate            0 USD 2.22% |  5_000 USD 2.96% | 12_500 USD 3.33% | 20_000 USD 4.44% | 30_000 USD 4.82%
+  2026 single              0 USD 2.11% | 10_000 USD 2.81% | 25_000 USD 3.16% | 40_000 USD 4.22% | 60_000 USD 4.58%
+  2026 joint               0 USD 2.11% | 10_000 USD 2.81% | 25_000 USD 3.16% | 40_000 USD 4.22% | 60_000 USD 4.58%
+  2026 head-of-household   0 USD 2.11% | 10_000 USD 2.81% | 25_000 USD 3.16% | 40_000 USD 4.22% | 60_000 USD 4.58%
+  2026 surviving-spouse    0 USD 2.11% | 10_000 USD 2.81% | 25_000 USD 3.16% | 40_000 USD 4.22% | 60_000 USD 4.58%
+  2026 separate            0 USD 2.11% |  5_000 USD 2.81% | 12_500 USD 3.16% | 20_000 USD 4.22% | 30_000 USD 4.58%
+
+// The federal adjusted gross income up to which all of the taxable Social
+// Security benefits are subtracted: 100,000 USD for a joint return, 50,000 USD
+// for a single filer, a head of household, a surviving spouse and a married
+// filer on a separate return (Schedule M, line 34, and its instructions in the
+// 2024 and 2025 booklets,
+// https://tax.wv.gov/Documents/PIT/2024/it140.PersonalIncomeTaxFormsAndInstructions.2024.pdf and
+// https://tax.wv.gov/Documents/PIT/2025/it140.PersonalIncomeTaxFormsAndInstructions.2025.pdf).
+param social-security-limit
+  single             50_000 USD
+  joint             100_000 USD
+  separate           50_000 USD
+  head-of-household  50_000 USD
+  surviving-spouse   50_000 USD
+
+// The part of the taxable Social Security benefits that is subtracted over that
+// income: 35% for 2024 and 65% for 2025 (the booklets above, line 34), and all
+// of it for 2026: "Tax Year 2026 ... will become a 100% decreasing modification"
+// (the Tax Division,
+// https://tax.wv.gov/Individuals/SeniorCitizens/Pages/SeniorCitizenSocialSecurityModification.aspx,
+// House Bill 4880 of 2024). The 2026 booklet is not published (checked 2026-11-05).
+param social-security-share
+  2024 35%
+  2025 65%
+  2026 100%
+
+// The federal adjusted gross income, and the least of it, earned income and this amount, that is the low-income earned income
+// exclusion: "your filing status is single, married filing jointly, head of household or widow(er) with a dependent child and your
+// federal adjusted gross income is $10,000 or less; or ... married filing separately and ... $5,000 or less", and "Maximum
+// exclusion. Enter $5,000 if your filing status is married filing separately; otherwise enter $10,000" (the Low-Income Earned Income
+// Exclusion Worksheet, IT-140 instructions, the 2024 and 2025 booklets, URLs at `social-security-limit`). The amounts carry no year
+// in the booklets (and the 2026 booklet is not published: checked 2026-11-05), and are the same in both.
+param earned-income-limit
+  single             10_000 USD
+  joint              10_000 USD
+  separate            5_000 USD
+  head-of-household  10_000 USD
+  surviving-spouse   10_000 USD
+
+// The income up to which the family tax credit is the whole tax, for a family of one: the federal poverty guideline for the size
+// (W. Va. Code 11-21-22a(a), "the U. S. Department of Health and Human Services poverty guidelines", and 11-21-22b(b) and (c), where the
+// credit is the whole tax at or below the guideline, then falls by 10 points of it for each further 300 USD, to none over 2,700 USD
+// above it, https://code.wvlegislature.gov/11-21-22A/ and https://code.wvlegislature.gov/11-21-22B/); half of the guideline, and bands
+// of 150 USD, for married persons filing separately. The tables the Tax Commissioner publishes each year have it: the Family Tax Credit
+// Tables of the 2024 and 2025 IT-140 booklets (URLs at `social-security-limit`) print 15,060 USD and 15,650 USD for one person and 5,380
+// and 5,500 for each further one (7,530 and 7,825, and 2,690 and 2,750, on a separate return); every limit of all eight family sizes of
+// both tables of each year is that base and those steps. 2026: the 2026 guidelines of the Department of Health and Human Services,
+// 15,960 USD and 5,680 USD for each further person (https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines); the
+// 2026 tables are not published (checked 2026-11-05): verify.
+param family-base
+  2024 single             15_060 USD
+  2024 joint              15_060 USD
+  2024 head-of-household  15_060 USD
+  2024 surviving-spouse   15_060 USD
+  2024 separate           7_530 USD
+  2025 single             15_650 USD
+  2025 joint              15_650 USD
+  2025 head-of-household  15_650 USD
+  2025 surviving-spouse   15_650 USD
+  2025 separate           7_825 USD
+  2026 single             15_960 USD
+  2026 joint              15_960 USD
+  2026 head-of-household  15_960 USD
+  2026 surviving-spouse   15_960 USD
+  2026 separate           7_980 USD
+
+// The most each further person of the family adds to the family tax credit's limit (see `family-base`): the guideline's step, or half of
+// it on a separate return.
+param family-step
+  2024 single             5_380 USD
+  2024 joint              5_380 USD
+  2024 head-of-household  5_380 USD
+  2024 surviving-spouse   5_380 USD
+  2024 separate           2_690 USD
+  2025 single             5_500 USD
+  2025 joint              5_500 USD
+  2025 head-of-household  5_500 USD
+  2025 surviving-spouse   5_500 USD
+  2025 separate           2_750 USD
+  2026 single             5_680 USD
+  2026 joint              5_680 USD
+  2026 head-of-household  5_680 USD
+  2026 surviving-spouse   5_680 USD
+  2026 separate           2_840 USD
+
+// The width of each band over the limit in which the family tax credit falls by 10 points of the tax: 300 USD, or 150 USD on a
+// separate return (W. Va. Code 11-21-22b(b) and (c); the tables, as above).
+param family-width
+  2024 single             300 USD
+  2024 joint              300 USD
+  2024 head-of-household  300 USD
+  2024 surviving-spouse   300 USD
+  2024 separate           150 USD
+  2025 single             300 USD
+  2025 joint              300 USD
+  2025 head-of-household  300 USD
+  2025 surviving-spouse   300 USD
+  2025 separate           150 USD
+  2026 single             300 USD
+  2026 joint              300 USD
+  2026 head-of-household  300 USD
+  2026 surviving-spouse   300 USD
+  2026 separate           150 USD
+
+// The share of the federal credit for child and dependent care that is West Virginia's: "50 percent of the federal child and dependent
+// care tax credit allowed to the person under the provisions of 26 U.S.C. § 21" (W. Va. Code 11-21-26, for tax years from 2024,
+// https://code.wvlegislature.gov/11-21-26/; the IT-140 instructions of 2024 and 2025, "The allowable credit is 50% of the credit
+// taken on Form 2441 of the federal return"). 2026: the statute, which sets no year.
+param care-share
+  2024 50%
+  2025 50%
+  2026 50%

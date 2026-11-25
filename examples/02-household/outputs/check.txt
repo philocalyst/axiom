@@ -1,0 +1,41 @@
+$ axiom check --on 2026-03-31
+warning[budget]: food: 681.00 USD spent in 2026-02, 31.00 USD over its budget of 650.00 USD
+   ┌─ journal/2026/02.ax:46
+   │
+12 │ 04 visa     -> trader-joes 118.40 USD
+   │ ───────────────────────────────────── 118.40 USD of it
+   ┆
+24 │ 11 visa -> trader-joes 143.25 USD
+   │ ───────────────────────────────── 143.25 USD of it
+   ┆
+46 │ 25 visa    -> trader-joes 128.10 USD
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this crossed it, on 2026-02-25
+   ├─ accounts.ax:8
+   │
+ 8 │ budget food 650 USD monthly
+   │ ─────────────────────────── 650.00 USD a month
+   │
+   = crossed with 3 days of the month still to go
+   = 7 flows counted, from 2026-02-01 to 2026-02-28
+help: a budget only warns; to make room, raise it (`budget food 681 USD monthly`) or spend less under `#food`
+
+note[priced]: 529 withdrawal that did not pay an education expense: 34.94 USD owed to irs as nonqualified-529-penalty, due 2027-04-15
+   ┌─ journal/2026/03.ax:28
+   │
+28 │ 25 college -> checking 1_500 USD
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this priced it, in 2026
+   ├─ <us/529>:93
+   │
+93 │   law nonqualified-529-penalty
+   │       ──────────────────────── law `nonqualified-529-penalty` of us/529
+   │
+   = A withdrawal that did not pay a qualified education expense owes an additional 10% of its earnings (IRC §529(c)(6), §530(d)(4)(A)), and the earnings are income (`us` counts them). This withdrawal paid for nothing the plan pays (`taking is paid`: a place of kind `education`, or a purpose under it), so it is priced at that 10%. A move to another plan or to a Roth IRA is a rollover, not a withdrawal.
+help: To fix: to reimburse yourself for something the plan should have paid, or when an exception applies (a scholarship, a death or disability of the beneficiary), keep the withdrawal and mark it `!` with the reason.
+
+note[gap]: cash differs from its statement by 14.50 USD, accepted with `!`
+   ┌─ journal/2026/03.ax:34
+   │
+34 │ 31 cash =  63.00 USD !
+   │ ━━━━━━━━━━━━━━━━━━━━━━ 14.50 USD went to `?`
+
+0 errors, 1 warning in 76 flows through 2026-03-31, 212 planned after.

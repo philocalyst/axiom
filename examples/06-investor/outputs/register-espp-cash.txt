@@ -1,0 +1,18 @@
+$ axiom register espp-cash --from 2025-01-01 --on 2026-04-16
+espp-cash from 2025-01-01 through 2026-04-16
+
+day         other end  for            amount       balance
+──────────────────────────────────────────────────────────
+2025-01-31  me         #wages   1_400.00 USD  1_400.01 USD
+2025-02-28  me         #wages   1_400.00 USD  2_800.01 USD
+2025-03-31  me         #wages   1_400.00 USD  4_200.01 USD
+2025-04-30  me         #wages   1_400.00 USD  5_600.01 USD
+2025-05-31  me         #wages   1_400.00 USD  7_000.01 USD
+2025-06-30  me         #wages   1_400.00 USD  8_400.01 USD
+2025-06-30  market             -8_400.01 USD      0.00 USD
+2025-07-31  me         #wages   1_400.00 USD  1_400.00 USD
+2025-08-31  me         #wages   1_400.00 USD  2_800.00 USD
+2025-09-30  me         #wages   1_400.00 USD  4_200.00 USD
+2025-10-31  me         #wages   1_400.00 USD  5_600.00 USD
+2025-11-30  me         #wages   1_400.00 USD  7_000.00 USD
+2025-12-31  me         #wages   1_400.00 USD  8_400.00 USD

@@ -1,0 +1,58 @@
+$ axiom tax 2026 --on 2027-04-16
+Taxes 2026 for me
+
+Counted
+  us
+    pretax                 2_400.00 USD
+    total-income          22_098.30 USD
+    wages                 24_000.00 USD
+    interest                 147.05 USD
+    investment-income        290.48 USD
+    dividends                  1.88 USD
+    short-term-gains         141.55 USD
+    distributions            349.37 USD
+    payments               2_640.00 USD
+    state-income-taxes     1_110.00 USD
+    salt                   1_110.00 USD
+    salt-capped            1_110.00 USD
+    itemized               1_110.00 USD
+    capital-gain             141.55 USD
+    agi                   22_239.85 USD
+    deductions            16_100.00 USD
+    credits                  613.98 USD
+    education-expenses     4_800.00 USD
+    education-credit         613.98 USD
+    taxable-income         6_139.85 USD
+    income-tax               613.98 USD
+    earned-income         21_600.00 USD
+    education-assistance   1_200.00 USD
+  us/401k
+    elective-deferrals  2_400.00 USD
+    retirement-savings  2_400.00 USD
+    plan-contributions  2_400.00 USD
+  us/529
+    529-contributions  900.00 USD
+  us/ca
+    ca-withheld                1_110.00 USD
+    ca-exemption-credits         158.00 USD
+    ca-rent-january            2_850.00 USD
+    ca-rent-february           2_850.00 USD
+    ca-rent-march              2_850.00 USD
+    ca-adjusted-gross-income  22_240.00 USD
+    ca-deduction               5_900.00 USD
+    ca-taxable-income         16_340.00 USD
+    ca-income-tax                211.00 USD
+    ca-amt-income             22_240.00 USD
+    ca-amt-exemption          95_902.00 USD
+    ca-net-tax                    53.00 USD
+    ca-total-tax                  53.00 USD
+  us/ira
+    ira-compensation  21_600.00 USD
+
+Owed
+  ca-income-tax             to ftb  by 2027-04-15  -1_057.00 USD  refund
+  federal-income-tax        to irs  by 2027-04-15  -2_640.00 USD  refund
+  nonqualified-529-penalty  to irs  by 2027-04-15      34.94 USD  penalty
+  total  -3_662.06 USD
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

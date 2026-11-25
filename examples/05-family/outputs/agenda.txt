@@ -1,0 +1,11 @@
+$ axiom agenda --on 2026-04-16
+Due from 2026-04-16 to 2026-05-16
+
+day         what        with                  amount  state
+─────────────────────────────────────────────────────────────
+2026-04-24  jordan-pay  bluefin         3_803.08 USD  planned
+2026-04-30  alex-pay    acme            5_750.00 USD  planned
+2026-05-01  mortgage    lender         -2_487.48 USD  planned
+2026-05-05  car-loan    honda-finance    -602.42 USD  planned
+2026-05-08  jordan-pay  bluefin         3_803.08 USD  planned
+2026-05-15  alex-pay    acme            5_750.00 USD  planned

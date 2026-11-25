@@ -1,0 +1,5 @@
+$ axiom ../01-first-steps.ax check
+note[no-resident]: no entity lives in a system, so no system's laws apply
+help: write `lives us` under the entity whose return this is
+
+2 flows through 2026-01-31 read cleanly.

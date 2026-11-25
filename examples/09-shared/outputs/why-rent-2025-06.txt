@@ -1,0 +1,13 @@
+$ axiom why ^rent-2025-06 --on 2026-04-16
+^rent-2025-06, a code
+  claim       ben owes you 1_050.00 USD, due 2025-06-08; 0.00 USD open at the end of 2026-04-16  (journal/2025/06.ax:3)
+  claim       cleo owes you 1_050.00 USD, due 2025-06-08; 0.00 USD open at the end of 2026-04-16  (journal/2025/06.ax:4)
+
+Flows
+
+day         flow                    amount  state   written
+─────────────────────────────────────────────────────────────────────────
+2025-06-02  ben -> checking     500.00 USD  actual  journal/2025/06.ax:7
+2025-06-05  cleo -> checking  1_050.00 USD  actual  journal/2025/06.ax:15
+2025-07-08  ben -> checking     550.00 USD  actual  journal/2025/07.ax:18
+

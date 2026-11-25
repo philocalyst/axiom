@@ -1,0 +1,14 @@
+$ axiom contracts
+Contracts on 2025-12-31
+
+contract             with                    amount  kept  owed  next due
+───────────────────────────────────────────────────────────────────────────
+mortgage             lender            2_487.48 USD     0        2026-01-01
+car-loan             honda-finance       602.42 USD     0        2026-01-05
+property-tax-spring  county            3_300.00 USD     0        2026-04-10
+property-tax-fall    county            3_300.00 USD     0        2026-11-10
+home-insurance       homeguard         1_870.00 USD     0        2026-06-20
+riley-tuition        st-annes-school   4_800.00 USD     0        2026-01-10
+alex-pay             acme              5_750.00 USD     0        2026-01-15
+jordan-pay           bluefin           3_803.08 USD     0        2026-01-02
+alex-bonus           acme             12_000.00 USD     0        2026-03-14

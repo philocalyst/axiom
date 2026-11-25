@@ -1,0 +1,13 @@
+[package]
+name = "axiom-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the tests of the laws share: books read from the examples or written inline, run through a day, and their tallies as text"
+publish = false
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-laws = { path = "../laws" }

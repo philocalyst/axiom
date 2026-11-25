@@ -1,0 +1,20 @@
+$ axiom tax 2026 --on 2026-04-16
+Taxes 2026 for me
+
+The 2026 return closes on 2027-04-15; tallies counted so far.
+
+Counted
+  us
+    total-income           119.41 USD
+    interest               119.41 USD
+    investment-income      119.41 USD
+    payments             3_000.00 USD
+    estimated-payments   3_000.00 USD
+    business-expenses    2_390.63 USD
+    gross-receipts      17_600.00 USD
+  us/business
+    home-office-expenses  1_149.56 USD
+    health-premiums       1_700.00 USD
+
+Owed
+  not figured yet

@@ -1,0 +1,313 @@
+/// Montana individual income tax.
+///
+/// Everyone who `lives us/mt` files Montana Form 2. Montana starts from federal
+/// adjusted gross income (line 1) less the standard or itemized deduction as the
+/// federal return took it, with the additional deductions of Schedule 1-A (line
+/// 2), and has no standard deduction or exemption of its own; it does not allow
+/// the qualified business income deduction, which comes back into income (the
+/// instructions for line 2). The tax is two rates on ordinary
+/// income, with the lower rate up to an amount that depends on the filing
+/// status, and net long-term capital gains at 3% up to the same amount less the
+/// ordinary income and 4.1% above (MCA §15-30-2103). For 2024 and 2025 the rates
+/// are 4.7% and 5.9%; House Bill 337 of 2025 makes the top rate 5.65% from 2026
+/// and raises the amount taxed at the lower rate. A separate return uses the
+/// single amounts, as a surviving spouse uses the joint ones. Tax withheld or paid
+/// to Montana is credited to the year it is `for`, and what is left is owed by
+/// April 15.
+///
+/// Schedule I, the Montana adjustments, is modeled where the book knows the
+/// item: the addback of the state income tax deducted (line 4), the subtractions of
+/// state income tax refunds (line 8), of interest on US obligations (line 9) and
+/// of deposits to a 529 plan, any state's (line 16), and the 65-and-older
+/// subtraction of Form 2 line 6. The Elderly Homeowner/Renter Credit (line 16,
+/// Schedule 2EC) is refundable and figured from the rent paid and the property tax, and so is the earned income credit
+/// (line 15: a share of the federal credit). The deduction follows the federal return ("You must use the same type of
+/// deduction taken on your federal return to determine Montana taxable income", the 2025 instructions, line 2): the
+/// return reads the `deductions` the federal return took, and the addback of the state income tax reads `itemizes`.
+///
+/// Reads the tallies of other systems of `us`: `salt-capped`,
+/// `property-taxes`, `state-income-taxes`, `sales-taxes`, `itemized`,
+/// `taxable-state-refunds`, `us-obligation-interest`, `529-contributions`,
+/// `social-security-benefits`, `taxable-social-security`, `tax-exempt-interest`
+/// and `total-income`.
+///
+/// Not modeled: the other Montana differences from federal taxable income
+/// (interest on the bonds of other states, line 1; the tax benefit recapture of
+/// lines 2 and 10; nonqualified withdrawals from a Montana medical savings or
+/// first-time homebuyer account; the expenses of a Montana credit; exempt tribal
+/// income; military pay; the Montana medical savings, first-time homebuyer, ABLE
+/// and business deductions; railroad retirement benefits; the net operating loss
+/// of Montana and every other adjustment of the schedule: the book cannot tell
+/// them from federal ones), the part of the earned income credit that a part-year resident, a tribal member or a servicemember does not get, every other credit (the credit for tax paid
+/// to another state, which needs the income by the state it came from, and the
+/// qualified endowment, recycling, college contribution, energy and other credits), and the
+/// taxing of a part-year resident on only the part of the year: the whole year's income is
+/// taxed, nothing is apportioned. There is no state exemption or credit for dependents, and the credit for dependent care
+/// assistance was repealed from 2022 ("This credit was repealed beginning in tax year 2022", the 2025 Form 2 instructions).
+/// The elderly credit takes the property tax paid (the tally `property-taxes`) for the property tax
+/// billed on the residence and up to one acre, the rent of the tenant (15% of it
+/// stands for the tax) from the payments for `#rent` to a `landlord`, and a gross
+/// household income of the filers' return and what the book knows of the
+/// nontaxable income; it is the filers' income, not the whole household's.
+///
+/// Years: 2024 and 2025 are read from the Department of Revenue's Form 2
+/// instructions and tax tables, whose 2025 edition also prints the 2026 and 2027
+/// rates and brackets; 2026 from its pages on House Bill 337 and on the 2026
+/// withholding changes. The Department's 2026 Form 2 is not published: the
+/// amounts of the 65-and-older subtraction, of the 529 limit and of the elderly
+/// credit have no 2026 row (the laws use 2025's and say so).
+system us/mt
+
+use us
+use us/529
+use std
+
+
+/// The Montana Department of Revenue.
+entity mt-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Montana for the year the payment is `for`. It is also a state tax
+/// paid, which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `mt-dor`, and say what year it is for with
+/// `for 2025`.
+law credit-mt-payments
+  on in
+  when to is mt-dor
+  count amount as mt-withheld
+
+/// Rent paid for the residence, to a landlord (`#rent`): the tenant's side of the
+/// Elderly Homeowner/Renter Credit (Schedule 2EC, line 24). Rent that arrives in
+/// the owner's own account is rental income, not rent paid.
+///
+/// To fix: book the rent to an entity of kind `landlord`, with the purpose `#rent`.
+law mt-rent-paid
+  on in
+  when purpose is #rent
+  when to is landlord
+  count amount as mt-rent
+
+/// The addback of the state income tax deducted (Form 2 Schedule I, Part I, line 4,
+/// Worksheet B of the 2025 instructions; the 2024 Worksheet A takes it off the itemized
+/// deduction the same way): the state income tax among the state and local taxes that
+/// Schedule A allowed, which is what the cap leaves of them after the property taxes,
+/// and no more than the itemized deduction is over the federal standard deduction.
+/// An election of the general sales tax adds nothing back. The tax of a
+/// pass-through entity (line 10 of the worksheet) is not modeled.
+///
+/// To fix: the amount depends on what was itemized: count the Schedule A parts into
+/// their tallies, or take the standard deduction.
+law mt-state-tax-addback
+  each year closing 04-15
+  let income-taxes = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  let standard = standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let above = if tally(itemizes) > 0 then max(value(tally(itemized), USD) - standard, empty) else empty
+  count if value(tally(state-income-taxes), USD) >= value(tally(sales-taxes), USD) then min(income-taxes, above) else empty as mt-additions
+
+/// What Montana subtracts from federal taxable income of the items the book knows
+/// (Form 2 Schedule I, Part I): a state income tax refund that the federal return
+/// included (line 8), interest on US obligations (line 9, not that of Ginnie Mae or Fannie
+/// Mae, which the book cannot tell apart) and deposits to a 529 plan of any state
+/// (line 16), up to the limit of the year, which is doubled on a joint return.
+///
+/// To fix: count refunds, treasury interest and deposits into their tallies by their
+/// purposes; the deposit must be to a place of kind `529-plan`.
+law mt-subtractions
+  each year closing 04-15
+  let deposits = min(value(tally(529-contributions), USD), deposit-limit[year, owner.filing])
+  count round(value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD), 1 USD) + deposits as mt-subtractions
+
+/// The subtraction for each filer 65 or older (Form 2 line 6: 5,500
+/// USD for 2024, 5,660 USD for 2025, indexed): twice that on a joint return when both
+/// are 65 or older. A person is 65 for the year if born before January 2, sixty-four
+/// years before it, as for the federal return. The filers are the person the return is for
+/// and, on a joint return, the spouse.
+///
+/// To fix: set `born` on each person who files.
+law mt-aged-subtraction
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  count aged-subtraction[year] * aged as mt-aged-subtraction
+
+/// The Elderly Homeowner/Renter Credit (Form 2 line 16, Schedule 2EC), a
+/// refundable credit for a household of a person 62 or older by the end of the year, a birthday
+/// on or before December 31 (one of the spouses, on a joint return) whose gross income is under 45,000 USD. The gross household income
+/// (line 18) is taken as the income of the return before adjustments, with the interest
+/// that is exempt and the part of Social Security that is not taxed; 12,600 USD of it is
+/// set aside and the rest multiplied by a rate that grows with it, to the net household income
+/// (lines 19 to 22); the credit is the property tax, with 15% of the rent for a tenant, less
+/// the net household income, up to 1,150 USD (lines 23 to 28), by the share that falls
+/// with the gross income (the credit multiplier table, line 29). Gross income under 35,000 USD
+/// takes all of it, to 37,500 USD 40%, to 40,000 USD 30%, to 42,500 USD 20% and to 44,999
+/// USD 10%; the rates of the household income reduction table are 0 under 2,000 USD of
+/// the excess and then 0.6%, 1.6%, 2.4%, 2.8%, 3.2%, 3.5%, 3.9%, 4.2%, 4.5%, 4.8% and 5%
+/// from 12,000 USD, each rate from its thousand. The form takes whole dollars.
+///
+/// To fix: set `born` on each person who files; book the rent as `#rent` to a `landlord`.
+law mt-elderly-credit
+  each year closing 04-15
+  let elders = filers(self.born < date(year - 61, 1, 1))
+  when elders > 0
+  let gross = value(tally(total-income), USD) + value(tally(rental-net), USD) + value(tally(tax-exempt-interest), USD) + value(tally(social-security-benefits), USD) - value(tally(taxable-social-security), USD)
+  when gross < elderly-limit[year]
+  let excess = max(gross - elderly-exclusion[year], empty)
+  let rate = if excess >= 12_000 USD then 5% else if excess >= 11_000 USD then 4.8% else if excess >= 10_000 USD then 4.5% else if excess >= 9_000 USD then 4.2% else if excess >= 8_000 USD then 3.9% else if excess >= 7_000 USD then 3.5% else if excess >= 6_000 USD then 3.2% else if excess >= 5_000 USD then 2.8% else if excess >= 4_000 USD then 2.4% else if excess >= 3_000 USD then 1.6% else if excess >= 2_000 USD then 0.6% else 0%
+  let net = round(excess * rate, 1 USD)
+  let relief = round(min(max(value(tally(property-taxes), USD) + 15% * value(tally(mt-rent), USD) - net, empty), elderly-maximum[year]), 1 USD)
+  let share = if gross < 35_000 USD then 100% else if gross <= 37_500 USD then 40% else if gross <= 40_000 USD then 30% else if gross <= 42_500 USD then 20% else 10%
+  count relief * share as mt-elderly-credit
+
+/// The Montana earned income tax credit (Form 2 line 15): 10% of the federal earned income credit, 20%
+/// from 2026 (House Bill 337 of 2025), refundable. A nonresident has none; a part-year resident, an enrolled tribal member
+/// living on the reservation, a member of an agricultural organization and a resident servicemember have it in the share of
+/// the earned income that is Montana's (Worksheet A), which is not modeled: the whole credit is given to a resident, as
+/// the whole year's income is taxed.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit` lists what it is figured on.
+law mt-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(earned-income-rate[year] * federal, 1 USD) as mt-earned-income-credit
+
+/// Montana income tax for the year (MCA §15-30-2103), on federal adjusted gross
+/// income less the federal deduction (the standard or itemized one, with the
+/// additional deductions of Schedule 1-A, but not the qualified business income
+/// deduction, which `us` keeps apart: line 3), plus the Montana additions, less the Montana
+/// subtractions and the subtraction for age (lines 4 to 7). Ordinary income is
+/// taxed on the ordinary rates; net long-term gains are stacked on top of it and
+/// taxed at the capital gains rates, as the federal return does. What was paid by
+/// the end of the year is set against it, with the refundable elderly and earned income credits, and
+/// the rest is owed by April 15 (Form 2). When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here.
+law state-income-tax
+  each year closing 04-15
+  let deduction = value(tally(deductions), USD)
+  let income = round(value(tally(agi), USD), 1 USD)
+  let federal = max(income - deduction, empty)
+  let changes = value(tally(mt-additions), USD) - value(tally(mt-subtractions), USD) - value(tally(mt-aged-subtraction), USD)
+  let taxable = max(federal + changes, empty)
+  let ordinary-income = income + changes - round(value(tally(net-long-term-gains), USD), 1 USD)
+  let taxable-ordinary = min(max(ordinary-income - deduction, empty), taxable)
+  count taxable as mt-taxable-income
+  let liability = round(progressive(ordinary[year, owner.filing], taxable-ordinary) + progressive(capital-gains[year, owner.filing], taxable) - progressive(capital-gains[year, owner.filing], taxable-ordinary), 1 USD)
+  count liability as mt-income-tax
+  owe liability - value(tally(mt-elderly-credit), USD) - value(tally(mt-earned-income-credit), USD) - value(tally(mt-withheld), USD) to mt-dor by date(year + 1, 4, 15) as mt-income-tax
+
+// The ordinary rates (MCA §15-30-2103): 4.7% up to an amount that depends on the
+// filing status, and the top rate above it.
+// 2024: single and separate 20,500 USD, joint and surviving spouse 41,000 USD,
+// head of household 30,750 USD, top rate 5.9% ("$0 $20,500 4.7% $0 / $20,500 or
+// greater 5.9% $246"), the 2024 Form 2 instructions, "2024 Montana Ordinary
+// Income Tax Rates", https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2024_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf
+// and https://revenue.mt.gov/taxes/tax-tables-and-deductions/2024
+// 2025: 21,100, 42,200 and 31,700 USD, 5.9%, the 2025 Form 2 instructions, page
+// 12, https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2025_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf
+// and https://revenue.mt.gov/taxes/tax-tables-and-deductions/2025
+// 2026: House Bill 337 (2025), "Beginning January 1, 2026, the highest marginal
+// tax rate will decrease from 5.9% to 5.65%", "the 4.7% lower rate will apply to
+// income up to $95,000 for joint filers ... $71,250 for Head of Household, and
+// $47,500 for all other statuses", https://revenue.mt.gov/news/recent-news/2026-withholding-updates
+// and https://revenue.mt.gov/news/recent-news/HB-337
+// verify: the 2026 rows against the 2026 Form 2 instructions when published.
+param ordinary
+  2024 single              0 USD 4.7% |  20_500 USD 5.9%
+  2024 separate            0 USD 4.7% |  20_500 USD 5.9%
+  2024 joint               0 USD 4.7% |  41_000 USD 5.9%
+  2024 surviving-spouse    0 USD 4.7% |  41_000 USD 5.9%
+  2024 head-of-household   0 USD 4.7% |  30_750 USD 5.9%
+  2025 single              0 USD 4.7% |  21_100 USD 5.9%
+  2025 separate            0 USD 4.7% |  21_100 USD 5.9%
+  2025 joint               0 USD 4.7% |  42_200 USD 5.9%
+  2025 surviving-spouse    0 USD 4.7% |  42_200 USD 5.9%
+  2025 head-of-household   0 USD 4.7% |  31_700 USD 5.9%
+  2026 single              0 USD 4.7% |  47_500 USD 5.65%
+  2026 separate            0 USD 4.7% |  47_500 USD 5.65%
+  2026 joint               0 USD 4.7% |  95_000 USD 5.65%
+  2026 surviving-spouse    0 USD 4.7% |  95_000 USD 5.65%
+  2026 head-of-household   0 USD 4.7% |  71_250 USD 5.65%
+
+// The capital gains rates (MCA §15-30-2103): 3% on net long-term capital gains up
+// to the amount of the lower ordinary rate less the ordinary income, 4.1%
+// above ("$0 $21,100 minus ordinary income 3% / $21,100 minus ordinary income
+// 4.1%", the 2025 Form 2 instructions; the same in 2024; for 2026 "The rates on
+// long-term capital gains remain at 3.0% and 4.1%; however, the bill does adjust
+// the brackets to match the new ranges for ordinary income", House Bill 337, URLs
+// above). The amounts are those of `ordinary`.
+param capital-gains
+  2024 single              0 USD 3% |  20_500 USD 4.1%
+  2024 separate            0 USD 3% |  20_500 USD 4.1%
+  2024 joint               0 USD 3% |  41_000 USD 4.1%
+  2024 surviving-spouse    0 USD 3% |  41_000 USD 4.1%
+  2024 head-of-household   0 USD 3% |  30_750 USD 4.1%
+  2025 single              0 USD 3% |  21_100 USD 4.1%
+  2025 separate            0 USD 3% |  21_100 USD 4.1%
+  2025 joint               0 USD 3% |  42_200 USD 4.1%
+  2025 surviving-spouse    0 USD 3% |  42_200 USD 4.1%
+  2025 head-of-household   0 USD 3% |  31_700 USD 4.1%
+  2026 single              0 USD 3% |  47_500 USD 4.1%
+  2026 separate            0 USD 3% |  47_500 USD 4.1%
+  2026 joint               0 USD 3% |  95_000 USD 4.1%
+  2026 surviving-spouse    0 USD 3% |  95_000 USD 4.1%
+  2026 head-of-household   0 USD 3% |  71_250 USD 4.1%
+
+// The limit of the deduction for deposits to a 529 plan (Form 2 Schedule I, Part I, line 16): 3,000 USD, "($6,000 if married filing jointly and both spouses separately
+// make deposits)" for 2024, 4,500 USD ("$9,000 if married filing jointly") for 2025.
+// 2024: the 2024 Form 2 instructions, line 18 of the schedule,
+// https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2024_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf
+// 2025: the 2025 Form 2 instructions, line 16 of the schedule (URL above, at `ordinary`).
+// 2026: not published (no row).
+param deposit-limit
+  2024 single              3_000 USD
+  2024 separate            3_000 USD
+  2024 head-of-household   3_000 USD
+  2024 surviving-spouse    3_000 USD
+  2024 joint               6_000 USD
+  2025 single              4_500 USD
+  2025 separate            4_500 USD
+  2025 head-of-household   4_500 USD
+  2025 surviving-spouse    4_500 USD
+  2025 joint               9_000 USD
+
+// The subtraction of a taxpayer 65 and older (Form 2 line 6): "$5,500 subtraction"
+// in the 2024 instructions (line 6), "$5,660" in the 2025 instructions (line 6), "adjusted annually for
+// inflation" (URLs at `deposit-limit`). 2026: not published (no row).
+param aged-subtraction
+  2024 5_500 USD
+  2025 5_660 USD
+
+// The Elderly Homeowner/Renter Credit (Form 2 Schedule 2EC): the gross household
+// income under which a household qualifies, the amount set aside from it (line 19, "Your standard
+// exclusion is entered here for you": 12,600) and the most the credit can be (line 28, "the lesser of
+// line 27 or $1,150"). The same in the 2024 and 2025 editions: 2024 Form 2 page 9,
+// https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2024_Montana_Individual_Income_Tax_Return_Form_2.pdf
+// and 2025 Form 2 page 9, https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2025_Montana_Individual_Income_Tax_Return_Form_2.pdf
+// with the instructions of Schedule 2EC (URLs at `deposit-limit`; "less than $45,000", "up to $1,150").
+param elderly-limit
+  2024 45_000 USD
+  2025 45_000 USD
+
+param elderly-exclusion
+  2024 12_600 USD
+  2025 12_600 USD
+
+param elderly-maximum
+  2024 1_150 USD
+  2025 1_150 USD
+
+// The share of the federal earned income credit that Montana's is.
+// 2024: "a Montana earned income tax credit (EITC) of 10 percent of the federal EITC claimed on your federal return",
+// the 2024 Form 2 instructions, line 15,
+// https://revenuefiles.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2024_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf
+// 2025: the same, the 2025 Form 2 instructions, line 15 (URL at `ordinary`).
+// 2026: "the bill increases the Montana earned income tax credit to 20% of the federal earned income tax credit, beginning
+// in tax year 2026", House Bill 337, https://revenue.mt.gov/news/recent-news/HB-337
+param earned-income-rate
+  2024 10%
+  2025 10%
+  2026 20%

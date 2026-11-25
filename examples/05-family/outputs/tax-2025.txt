@@ -1,0 +1,77 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for family
+
+Counted
+  std
+    mortgage-balance  409_560.12 USD
+  us
+    pretax                          36_946.36 USD
+    total-income                   213_985.67 USD
+    dependent-care-benefits          5_000.00 USD
+    pretax-benefits                 16_100.00 USD
+    home-interest-paid              24_077.32 USD
+    wages                          247_440.07 USD
+    interest                         2_479.02 USD
+    investment-income                2_479.02 USD
+    distributions                    1_012.94 USD
+    payments                        27_594.00 USD
+    charity-cash                     3_900.00 USD
+    medical-paid                       620.00 USD
+    state-income-taxes              14_427.75 USD
+    property-taxes                   6_480.00 USD
+    salt                            20_907.75 USD
+    salt-capped                     20_907.75 USD
+    itemized                        48_885.07 USD
+    home-interest                   24_077.32 USD
+    charity-gifts                    3_900.00 USD
+    agi                            213_985.67 USD
+    deductions                      48_885.07 USD
+    itemizes                                    1
+    care-expenses                   16_760.00 USD
+    care-persons                                1
+    care-earned-income              91_593.71 USD
+    dependent-care-exclusion         5_000.00 USD
+    credits                          2_200.00 USD
+    qualifying-children                         1
+    child-credit-allowed             2_200.00 USD
+    child-credit-refundable-limit    1_700.00 USD
+    child-credit-reserved              500.00 USD
+    child-tax-credit                 2_200.00 USD
+    taxable-income                 165_100.60 USD
+    income-tax                      26_150.13 USD
+    total-tax                       23_950.13 USD
+    earned-income                  210_493.71 USD
+  us/401k
+    elective-deferrals  20_846.36 USD
+    retirement-savings  20_846.36 USD
+    plan-contributions  29_769.54 USD
+  us/529
+    529-contributions  6_000.00 USD
+  us/ca
+    ca-withheld                11_239.60 USD
+    ca-exemption-credits          781.00 USD
+    ca-hsa-addition             7_000.00 USD
+    ca-additions                7_000.00 USD
+    ca-itemized-deductions     34_457.00 USD
+    ca-adjusted-gross-income  220_986.00 USD
+    ca-deduction               34_457.00 USD
+    ca-taxable-income         186_529.00 USD
+    ca-income-tax              10_224.00 USD
+    ca-amt-income             193_009.00 USD
+    ca-amt-exemption          123_667.00 USD
+    ca-tentative-minimum-tax    4_854.00 USD
+    ca-net-tax                  9_443.00 USD
+    ca-total-tax                9_443.00 USD
+  us/hsa
+    hsa-contributions  7_000.00 USD
+    hsa-excluded       7_000.00 USD
+  us/ira
+    ira-compensation  210_493.71 USD
+
+Owed
+  ca-income-tax             to ftb  by 2026-04-15  -1_796.60 USD  refund
+  federal-income-tax        to irs  by 2026-04-15  -3_643.87 USD  refund
+  nonqualified-529-penalty  to irs  by 2026-04-15      39.29 USD  penalty
+  total  -5_401.18 USD
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

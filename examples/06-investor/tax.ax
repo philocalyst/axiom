@@ -1,0 +1,23 @@
+// Staking rewards and the ESPP discount are counted here; `us/securities` carries a wash sale's loss itself.
+
+/// Staking rewards are ordinary income at their value on the day they arrive
+/// (Rev. Rul. 2023-14), and the reward's basis is that same value.
+///
+/// To fix: if a coin arrives that is not a reward, book it from another place.
+law count-staking
+  on in
+  when purpose is #staking
+  count value(amount, USD) as staking
+  count value(amount, USD) as total-income
+
+/// Northwind reports these ESPP discounts as wages. They are recognized on the
+/// purchase dates, while the acquisition records employee cash price and fair-market basis.
+law espp-discount-2024
+  by 2024-12-31
+  count 4_315.92 USD as wages
+  count 4_315.92 USD as total-income
+
+law espp-discount-2025
+  by 2025-06-30
+  count 3_325.45 USD as wages
+  count 3_325.45 USD as total-income

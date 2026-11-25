@@ -1,0 +1,46 @@
+$ axiom flow --by month --on 2026-04-16
+Income and spending, 2026-01-01 to 2026-04-16
+
+                              2026-01        2026-02       2026-03     2026-04          total
+─────────────────────────────────────────────────────────────────────────────────────────────
+income
+  #transfer                276.00 USD     276.00 USD    276.00 USD                 828.00 USD
+    #contribution          276.00 USD     276.00 USD    276.00 USD                 828.00 USD
+      #match               276.00 USD     276.00 USD    276.00 USD                 828.00 USD
+  #wages                 9_200.00 USD   9_200.00 USD  9_200.00 USD              27_600.00 USD
+  #dividend                                             223.21 USD                 223.21 USD
+    #dividend itself                                     25.09 USD                  25.09 USD
+    #qualified-dividend                                 198.12 USD                 198.12 USD
+  #business-income                      3_800.00 USD                             3_800.00 USD
+    #design                             3_800.00 USD                             3_800.00 USD
+total income             9_476.00 USD  13_276.00 USD  9_699.21 USD    0.00 USD  32_451.21 USD
+spending
+  (no purpose said)        600.00 USD    -200.00 USD                               400.00 USD
+  #capital               1_739.13 USD   1_480.00 USD                             3_219.13 USD
+    #improvement                        1_480.00 USD                             1_480.00 USD
+    #purchase            1_739.13 USD                                            1_739.13 USD
+  #food                    247.87 USD     120.05 USD     23.00 USD                 390.92 USD
+    #groceries             229.37 USD     120.05 USD     23.00 USD                 372.42 USD
+    #dining                 18.50 USD                                               18.50 USD
+  #utilities                                             18.60 USD                  18.60 USD
+  #interest              1_529.66 USD   1_527.88 USD  1_526.09 USD               4_583.63 USD
+  #home                    657.40 USD     595.00 USD    595.00 USD               1_847.40 USD
+    #rent                  550.00 USD     550.00 USD    550.00 USD               1_650.00 USD
+    #phone                  45.00 USD      45.00 USD     45.00 USD                 135.00 USD
+    #household              62.40 USD                                               62.40 USD
+  #insurance               368.40 USD     368.40 USD    465.22 USD   49.97 USD   1_251.99 USD
+    #insurance itself                                    96.82 USD   49.97 USD     146.79 USD
+    #premium               368.40 USD     368.40 USD    368.40 USD               1_105.20 USD
+  #repair                                 240.00 USD                               240.00 USD
+  #software                 15.00 USD      15.00 USD                                30.00 USD
+  #streaming                15.49 USD      15.49 USD                                30.98 USD
+  #fitness                 240.00 USD     240.00 USD    120.00 USD                 600.00 USD
+  #tax-paid              2_170.20 USD   2_170.20 USD  2_172.69 USD               6_513.09 USD
+    #tax-paid itself       781.60 USD     781.60 USD    781.60 USD               2_344.80 USD
+    #federal-tax           996.00 USD     996.00 USD    996.00 USD               2_988.00 USD
+    #state-tax             392.60 USD     392.60 USD    392.60 USD               1_177.80 USD
+    #foreign-tax                                          2.49 USD                   2.49 USD
+total spending           7_583.15 USD   6_572.02 USD  4_920.60 USD   49.97 USD  19_125.74 USD
+─────────────────────────────────────────────────────────────────────────────────────────────
+net                      1_892.85 USD   6_703.98 USD  4_778.61 USD  -49.97 USD  13_325.47 USD
+flows that cover days (`covers the year`) count a little on each day they cover

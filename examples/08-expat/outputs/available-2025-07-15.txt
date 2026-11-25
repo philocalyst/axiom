@@ -1,0 +1,21 @@
+$ axiom available --on 2025-07-15
+Available on 2025-07-15
+
+                                    amount
+──────────────────────────────────────────
+money in hand                65_465.25 USD
+  us-checking                20_339.17 USD
+  us-savings                 18_174.92 USD
+  girokonto (2_754.35 EUR)    3_215.15 USD
+  tagesgeld (20_334.11 EUR)  23_736.01 USD
+owed on cards                -2_253.61 USD
+  visa                       -2_253.61 USD
+──────────────────────────────────────────
+available to spend           63_211.64 USD
+
+Reach the rest
+
+holding                         value  takes
+────────────────────────────────────────────
+us-401k                 66_600.00 USD  5d
+kaution (3_600.00 EUR)   4_202.28 USD  700d

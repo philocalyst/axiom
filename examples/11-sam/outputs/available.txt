@@ -1,0 +1,30 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                                 amount
+───────────────────────────────────────
+money in hand             28_551.37 USD
+  cash                        22.15 USD
+  checking                13_129.22 USD
+  savings                 15_400.00 USD
+held back                   -400.00 USD
+  for emergency             -400.00 USD
+owed on cards               -640.71 USD
+  visa                      -640.71 USD
+due by 2026-05-16         -8_650.79 USD
+  2026-04-01 flat         -2_552.00 USD
+  2026-04-01 mortgage     -1_524.30 USD
+  2026-04-20 vti-monthly    -500.00 USD
+  2026-05-01 flat         -2_552.00 USD
+  2026-05-01 mortgage     -1_522.49 USD
+───────────────────────────────────────
+available to spend        18_859.87 USD
+
+Reach the rest
+
+holding                          value  takes
+─────────────────────────────────────────────
+brokerage (213.300 VTI)  65_030.90 USD  2d
+brokerage (60.000 VXUS)       no price  2d
+retirement               60_076.18 USD  5d
+escrow                    1_230.00 USD  365d

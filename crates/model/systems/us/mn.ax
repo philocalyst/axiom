@@ -1,0 +1,1431 @@
+/// Minnesota individual income tax for residents (Form M1).
+///
+/// Everyone who `lives us/mn` files a Minnesota return for tax years 2024, 2025
+/// and 2026. Minnesota starts from federal adjusted gross income (the `agi`
+/// tally; Form M1 line 1), takes the larger of the Minnesota standard deduction (line 4,
+/// Minn. Stat. 290.0123) and the itemized deductions of Schedule M1SA (Minn. Stat.
+/// 290.0122), the dependent exemption (line 5, Minn. Stat.
+/// 290.0121), the state income tax refund and the subtractions of Schedule M1M (lines 6 and 7), and taxes the rest
+/// (line 9) on the four brackets of Minn. Stat.
+/// 290.06, subd. 2c: 5.35%, 6.80%, 7.85% and 9.85%, by filing status. The alternative
+/// minimum tax (line 11, Schedule M1MT) and the net investment income tax (line 14a, Schedule NIIT) are added.
+/// What was withheld or paid to the Minnesota Department of Revenue is set against the
+/// tax, and the rest is owed by April 15.
+///
+/// Both deductions are cut down at high incomes, and this is modeled exactly:
+/// the standard deduction falls by 3% of the AGI over a first threshold (up to
+/// a second one) plus 10% of the AGI over the second, and by no more than 80% of
+/// it (Minn. Stat. 290.0123, subd. 5; Form M1 instructions, Worksheet A for
+/// line 4; the 80% cut that the instructions give for an AGI over 1,107,750 USD
+/// in 2026 is what the 80% ceiling already comes to long before then); the itemized
+/// deductions, without the medical expenses, fall in the same way (Minn. Stat. 290.0122, subd. 2; Schedule M1SA,
+/// Worksheets A and B for the line 26 of 2025, 28 of 2026); the
+/// dependent exemption falls by 2 percentage points for each 2,500 USD (1,250
+/// USD for a separate return), or part of it, of AGI over a threshold by status,
+/// to nothing at 50 steps (Minn. Stat. 290.0121, subd. 2; Worksheet for line 5).
+/// The thresholds, the deduction and the exemption are indexed every year; the
+/// Department of Revenue publishes them (and the brackets) for each year in
+/// December before it. `joint` and `surviving-spouse` use the same figures, as
+/// the Department does. Dependents are the people claimed by the person or
+/// household. The standard deduction includes the extra amount for each filer 65
+/// or older and for each who is blind (subd. 2), the members of a household being
+/// the filers: the table of the instructions, which Worksheet A starts from, has
+/// it, so it is cut down with the rest.
+///
+/// What the book knows of Schedules M1M, M1SA, M1R, M1529, M1MT and NIIT is read from tallies the income, federal
+/// tax and savings systems count: `us-obligation-interest`, `taxable-social-security`, `social-security-benefits`,
+/// `tax-exempt-interest`, `taxable-state-refunds`, `medical-paid` (with `long-term-care-premiums` and `medical-reimbursed`: the floor is 10%), `property-taxes`, `home-interest`, `charity-gifts`,
+/// `investment-income` and `529-contributions`. The 2026 schedules were final drafts (October 2026) when read: the
+/// figures that rest on them say `verify`. The lines of Form M1 are rounded to whole dollars, and the tax of a taxable
+/// income under the top of the Department's tax table is the table's: the tax of the schedule at the middle of the
+/// step, which is 100 USD wide from 300 USD (and 20 to 100 and 100 to 200 below it), rounded to the dollar.
+///
+/// NOT modeled (the return here is simpler than Form M1):
+/// - The additions of Schedule M1M (Form M1 line 2): interest of other states' bonds (`tax-exempt-interest` does not
+///   say whose bonds), expenses of income Minnesota does not tax, the capital gain of a lump-sum distribution, the first-time
+///   homebuyer account, 529 distributions for K-12 and credentialing expenses, disallowed educational assistance (from 2026),
+///   the Sinai Peninsula pay, the transportation fringe benefits above Minnesota's limit, the pass-through entity tax
+///   and bonus depreciation (Schedules M1MB, M1NC): the book has nothing to know them from.
+/// - The other subtractions of Schedule M1M: the K-12 education expenses (they need the children's grades), military pay and pensions, the Minnesota National Guard, reservation income, the public pension
+///   subtraction (Schedule M1QPEN: the book does not say which pension is public or earned Social Security credit), the
+///   Railroad Retirement Board benefits, the reciprocity income of Michigan and North Dakota residents, the organ donor,
+///   volunteer mileage, AmeriCorps awards, the first-time homebuyer account earnings, discharged education loans,
+///   damages for abuse, workforce grants and stipends, coerced debt, consumer restitution and foreign service pensions.
+///   `distributions` carry no age exclusion in Minnesota (only the qualified public pension subtraction, above, and
+///   the elderly subtraction, which is modeled).
+/// - The elderly and disabled subtraction for a person permanently and totally disabled (it needs federally taxable
+///   disability income), and the 529 plan withdrawals of the year, which Schedule M1529 line 2 takes from the
+///   contributions.
+/// - The itemized deductions the book has no tally for: investment interest (line 13), casualty and theft losses (line 19),
+///   unreimbursed employee expenses (line 23) and the miscellaneous deductions of line 26 (gambling losses, and so
+///   on); a separate return whose spouse itemizes must itemize too, and a nonresident alien cannot take the standard
+///   deduction; and the cases in which the standard deduction is zero (a short-period return).
+/// - The limited standard deduction of a person whom someone else can claim as
+///   a dependent (Minn. Stat. 290.0123, subd. 3): the full deduction for the
+///   status is given. A dependent's own exemption is not blocked either. The
+///   extra amount of a spouse on a separate return, who has none if the other
+///   spouse has income or can be claimed as a dependent, is not counted.
+/// - Who counts as a dependent (Schedule M1DQC): the people claimed are the count.
+/// - The alternative minimum tax without the adjustments and preferences of federal Form 6251 (line 2 of
+///   Schedule M1MT: incentive stock options, depreciation, private activity bond interest and the rest), the
+///   interest of other states' bonds, intangible drilling costs and depletion, and the credit for prior years' minimum
+///   tax (Schedule M1MTC). The net investment income tax without the deductions of federal Form 8960 line 11 (none in
+///   the book) and the gain of class 2a agricultural land.
+/// - The credits of Schedule M1C and M1REF that the book cannot know: the K-12 education credit (the book has no
+///   tally for what was paid for the books, tutoring and transportation of the children of a school year), the
+///   long-term care insurance credit (premiums are not in the book), the credit for tax paid to another state or to
+///   Wisconsin (the book knows no income by source state), the credit for past military service, the student loan credit,
+///   the SEED capital investment credit, the master's degree credit for teachers, and the property tax refund of Form
+///   M1PR (it is claimed apart from the return).
+///   The child and working family credits (Schedule M1CWFC) are modeled without the advance payments of the child tax
+///   credit (a payment a year earlier and the Minimum Credit Base that follows it: the book has no advance payment to
+///   reconcile), the part-year residents' share and the 2-year and 10-year bans from the federal credit; the
+///   dependent care credit (Schedule M1CD) without the expenses of the year before that were paid in this one, the
+///   licensed family day care home (the book does not tell the home) and the part-year residents' share, and, for 2026,
+///   without the deemed expenses of a child born in the year (the 2026 schedule gives them only to a licensed day care
+///   operator); the marriage credit (Schedule M1MA) without the part-year residents' share and without a spouse's
+///   self-employment income (line 2: the business belongs to a person, but `net-profit` is a tally of `us/business`, which
+///   a book that has no business does not have, so Minnesota cannot read it), with the pension of a spouse read from
+///   `distributions` (the book cannot tell a pension from other distributions) and each spouse's pay from the pay written
+///   `for` them. The renter's credit (Schedule M1RENT) is modeled from the rent paid
+///   (`#rent`), with the subtraction for dependents and without the cases of a care facility, overlapping leases, spouses
+///   living apart and a building that pays no property tax; its table is the Department's worksheet at the exact income
+///   and rent.
+/// - Estimated-tax penalties (Schedule M15) and interest, and local taxes
+///   (Minnesota levies no local income tax on individuals).
+/// - Part-year residence: the laws govern on the days of the residence (`lives
+///   us/mn from ... until ...`), but the year's income is not apportioned (the
+///   Minnesota Schedule M1NR is not modeled): the whole year's federal AGI is
+///   taxed.
+///
+/// All three years have published figures: 2024 (December 2023 notice), 2025
+/// (December 2024 notice) and 2026 (December 2025 notice). 2027 and later use
+/// the 2026 rows until the Department publishes new ones.
+system us/mn
+
+use us
+use us/529
+use std
+
+/// The Minnesota Department of Revenue.
+entity mn-revenue : government
+  purpose state-tax
+
+/// Tax withheld from pay in Minnesota, or paid to the Department of Revenue
+/// directly (estimated payments, a payment with the return), is credited against
+/// the Minnesota tax of the year the payment is `for` (Form M1, lines 20 and
+/// 21).
+///
+/// To fix: send the payment to `mn-revenue`, and say what year it is for with
+/// `for 2025`.
+law mn-withheld
+  on in
+  when to is mn-revenue
+  count amount as mn-withheld
+
+/// The extra standard deduction for each filer who is 65 or older and for each who is blind (Minn. Stat. 290.0123,
+/// subd. 2): a larger amount for a single filer and a head of household, a smaller for the others. The filers are the
+/// person the return is for and, on a joint return, the spouse; a household's members are its filers. Which of them are
+/// 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law mn-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year, owner.filing] * (aged + blind) as mn-age-blind-deduction
+
+/// The Minnesota itemized deductions (Schedule M1SA, Minn. Stat. 290.0122), from the tallies of Schedule A that the
+/// federal return already counts: medical and dental expenses over 10% of adjusted gross income (line 4: Minnesota did
+/// not take the federal 7.5%), real estate and personal property taxes up to 10,000 USD (5,000 USD on a separate return,
+/// line 8: state income and sales taxes are not deductible in Minnesota, so `state-income-taxes` and `sales-taxes`
+/// are not read), home mortgage interest (lines 11 to 12), and charitable gifts up to 60% of adjusted gross income
+/// (lines 15 to 18; from 2026 only the part over 1% of it). The sum, without the medical expenses, is cut when income is
+/// over the same thresholds as the standard deduction (line 26, Worksheets A and B: 3% of the income over the first
+/// threshold, up to the second, and 10% of the income over that, and by no more than 80%): the medical expenses,
+/// investment interest and casualty losses are not cut, and only the first is known here. The gifts are the federal
+/// `charity-gifts` with the federal 0.5% floor of 2026 added back (`charity-federal-floor`): Minnesota does not follow
+/// that floor and takes its own 1% from the gifts the 60% limit allows.
+///
+/// The itemized deductions are only what the return could choose; `mn-income-tax` takes them if they are larger than
+/// the standard deduction.
+///
+/// To fix: count the parts of Schedule A into `medical-expenses`, `property-taxes`, `home-interest` and `charity-gifts`
+/// (the federal return reads the same tallies); Minnesota allows itemizing when the federal return took the standard
+/// deduction.
+law mn-itemized-deductions
+  each year closing 04-15
+  let income = max(value(tally(agi), USD), empty)
+  let paid = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let medical = max(paid - 10% * income, empty)
+  let taxes = min(value(tally(property-taxes), USD), property-tax-cap[owner.filing])
+  let interest = value(tally(home-interest), USD)
+  let allowed = value(tally(charity-gifts), USD)
+  let given = if allowed > empty then allowed + charity-federal-floor[year] * income else empty
+  let gifts = max(min(given, 60% * income) - charity-floor[year] * income, empty)
+  let first = deduction-limit-start[year, owner.filing]
+  let second = deduction-limit-end[year, owner.filing]
+  let kept = taxes + interest + gifts
+  let cut = min(3% * min(max(income - first, empty), second - first) + 10% * max(income - second, empty), 80% * kept)
+  count medical as mn-medical-deduction
+  count taxes as mn-tax-deduction
+  count interest as mn-interest-deduction
+  count gifts as mn-charity-deduction
+  count cut as mn-itemized-limitation
+  count medical + kept - cut as mn-itemized-deductions
+
+/// The subtractions from federal adjusted gross income that the book can know (Form M1 lines 6 and 7, Schedule M1M,
+/// Minn. Stat. 290.0132), each counted into a tally of its own:
+///
+/// - interest on obligations of the United States (31 U.S.C. §3124; M1M line 14 of 2025, 16 of 2026), the tally
+///   `us-obligation-interest`, less no expenses (the book has none to relate to it);
+/// - the Social Security subtraction (subd. 26; M1M line 12 of 2025, 14 of 2026): the taxable benefits in full if income
+///   is under a threshold, else the greater of the simplified method (the benefits less 10% of them for each 4,000 USD,
+///   or part of it, of income over the threshold, 2,000 USD on a separate return) and the alternate method (a fixed
+///   maximum less 20% of the provisional income over a fixed threshold, but not more than the benefits). The provisional
+///   income is adjusted gross income without the taxable benefits, with half of all benefits and the tax-exempt interest;
+///   all benefits are read as Social Security, none as Railroad Retirement Board Tier 1;
+/// - the subtraction for a person 65 or older (subd. 5, §290.0802; Schedule M1R), the amount of the federal credit for
+///   the elderly figured as a deduction: 9,600 USD (12,000 USD on a joint return) less the nontaxable Social Security,
+///   less half the income over a base, if income and nontaxable benefits are under the limits. Only age qualifies (the
+///   disability test needs disability income, which the book does not know), and a separate return qualifies only if
+///   the spouses lived apart all year, which it does not know, so it has none;
+/// - the charitable contribution subtraction of a return that does not itemize (subd. 7; M1M line 11 of 2025, 13 of
+///   2026): half the allowable gifts over 500 USD, which `mn-income-tax` takes only if it does not itemize;
+/// - the state income tax refund that federal adjusted gross income includes (Form M1 line 6), `taxable-state-refunds`.
+///
+/// To fix: Treasury interest, benefits and refunds are tallies counted by the income systems; set `born` on each filer.
+law mn-subtractions
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let benefits = value(tally(taxable-social-security), USD)
+  let received = value(tally(social-security-benefits), USD)
+  let over = max(income - social-security-start[year, owner.filing], empty)
+  let step = social-security-step[owner.filing]
+  let steps = min(round-up(over / step, 1), 10)
+  let simplified = benefits - benefits * (10% * steps)
+  let provisional = income - benefits + 50% * received + value(tally(tax-exempt-interest), USD)
+  let alternate = min(benefits, max(social-security-maximum[owner.filing] - 20% * max(provisional - social-security-provisional[owner.filing], empty), empty))
+  let aged = tally(aged-filers)
+  let unpaid = max(received - benefits, empty)
+  let limit = if aged > 1 then elderly-limit-both[owner.filing] else elderly-limit[owner.filing]
+  let offset = if aged > 1 then elderly-offset-both[owner.filing] else elderly-offset[owner.filing]
+  let initial = elderly-base[owner.filing]
+  let qualifies = aged > 0 and not owner.filing is separate and income < limit and unpaid < initial
+  let elderly = if qualifies then max(initial - unpaid - 50% * max(income - offset, empty), empty) else empty
+  let gifts = max(value(tally(mn-charity-deduction), USD) - charity-subtraction-start[year], empty)
+  count value(tally(us-obligation-interest), USD) as mn-bond-interest-subtraction
+  count max(simplified, alternate) as mn-social-security-subtraction
+  count elderly as mn-elderly-subtraction
+  count 50% * gifts as mn-charity-subtraction
+  count value(tally(taxable-state-refunds), USD) as mn-state-refund-subtraction
+
+/// The rent paid in the year, the rent that the renter's credit reads (Schedule M1RENT line 11, from the Certificates of Rent
+/// Paid): every payment with the purpose `#rent`.
+///
+/// To fix: book the rent as `#rent`, paid to a landlord.
+law mn-rent-paid
+  on in
+  when purpose is #rent
+  count amount as mn-rent-paid
+
+/// The renter's credit (Minn. Stat. 290.0693; Schedule M1RENT, claimed on Schedule M1REF, refundable): 17% of the rent paid
+/// is taken as the property tax the rent includes (line 12; the Certificates of Rent Paid give the rent), the household
+/// income is federal adjusted gross income less 5,050 USD (5,200 USD for 2025, 5,300 USD for 2026) if a filer is 65 or older
+/// (line 6), and the credit is the property tax less a percentage of the household income (1% to 2% by income band), of which
+/// the claimant pays a share (5% to 50%), to a maximum, the three by band of income (the Department's "Renter's Credit"
+/// table and "Renter's Worksheet", of the yearly lists of inflation-adjusted amounts), and nothing at 79,330 USD (2026) or more. It is the
+/// Department's worksheet, not its table: the table rounds the property tax and the income to the middle of its steps (for a
+/// tax of under 2,500 USD) and the credit to the dollar; the worksheet is
+/// the formula itself, and is the form's for 2,500 USD and over. The rent is what was paid to a landlord (`#rent`) in
+/// the year. The dependents' subtraction of line 7 is the Department's table of the dependents claimed (1 to 5 or more).
+/// The rent of a care facility, an overlapping lease, spouses living apart and the buildings that pay no property tax
+/// are not known.
+///
+/// To fix: pay the rent to the landlord with the purpose `#rent`; set `born` on each person who files.
+law mn-renters-credit
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let claimed = dependents(true)
+  let for-dependents = if claimed == 0 then empty else if claimed == 1 then renter-dependents[year, one] else if claimed == 2 then renter-dependents[year, two] else if claimed == 3 then renter-dependents[year, three] else if claimed == 4 then renter-dependents[year, four] else renter-dependents[year, five]
+  let income = max(round(value(tally(agi), USD), 1 USD) - (if aged > 0 then renter-subtraction[year] else empty) - for-dependents, empty)
+  let property = renter-rent-share[year] * value(tally(mn-rent-paid), USD)
+  let b01-credit = if income >= renter-start[year, b01] and income < renter-start[year, b02] then min(renter-ceiling[year, b01], (100% - renter-share[year, b01]) * max(property - renter-income[year, b01] * income, empty)) else empty
+  let b02-credit = if income >= renter-start[year, b02] and income < renter-start[year, b03] then min(renter-ceiling[year, b02], (100% - renter-share[year, b02]) * max(property - renter-income[year, b02] * income, empty)) else empty
+  let b03-credit = if income >= renter-start[year, b03] and income < renter-start[year, b04] then min(renter-ceiling[year, b03], (100% - renter-share[year, b03]) * max(property - renter-income[year, b03] * income, empty)) else empty
+  let b04-credit = if income >= renter-start[year, b04] and income < renter-start[year, b05] then min(renter-ceiling[year, b04], (100% - renter-share[year, b04]) * max(property - renter-income[year, b04] * income, empty)) else empty
+  let b05-credit = if income >= renter-start[year, b05] and income < renter-start[year, b06] then min(renter-ceiling[year, b05], (100% - renter-share[year, b05]) * max(property - renter-income[year, b05] * income, empty)) else empty
+  let b06-credit = if income >= renter-start[year, b06] and income < renter-start[year, b07] then min(renter-ceiling[year, b06], (100% - renter-share[year, b06]) * max(property - renter-income[year, b06] * income, empty)) else empty
+  let b07-credit = if income >= renter-start[year, b07] and income < renter-start[year, b08] then min(renter-ceiling[year, b07], (100% - renter-share[year, b07]) * max(property - renter-income[year, b07] * income, empty)) else empty
+  let b08-credit = if income >= renter-start[year, b08] and income < renter-start[year, b09] then min(renter-ceiling[year, b08], (100% - renter-share[year, b08]) * max(property - renter-income[year, b08] * income, empty)) else empty
+  let b09-credit = if income >= renter-start[year, b09] and income < renter-start[year, b10] then min(renter-ceiling[year, b09], (100% - renter-share[year, b09]) * max(property - renter-income[year, b09] * income, empty)) else empty
+  let b10-credit = if income >= renter-start[year, b10] and income < renter-start[year, b11] then min(renter-ceiling[year, b10], (100% - renter-share[year, b10]) * max(property - renter-income[year, b10] * income, empty)) else empty
+  let b11-credit = if income >= renter-start[year, b11] and income < renter-start[year, b12] then min(renter-ceiling[year, b11], (100% - renter-share[year, b11]) * max(property - renter-income[year, b11] * income, empty)) else empty
+  let b12-credit = if income >= renter-start[year, b12] and income < renter-start[year, b13] then min(renter-ceiling[year, b12], (100% - renter-share[year, b12]) * max(property - renter-income[year, b12] * income, empty)) else empty
+  let b13-credit = if income >= renter-start[year, b13] and income < renter-start[year, b14] then min(renter-ceiling[year, b13], (100% - renter-share[year, b13]) * max(property - renter-income[year, b13] * income, empty)) else empty
+  let b14-credit = if income >= renter-start[year, b14] and income < renter-start[year, b15] then min(renter-ceiling[year, b14], (100% - renter-share[year, b14]) * max(property - renter-income[year, b14] * income, empty)) else empty
+  let b15-credit = if income >= renter-start[year, b15] and income < renter-start[year, b16] then min(renter-ceiling[year, b15], (100% - renter-share[year, b15]) * max(property - renter-income[year, b15] * income, empty)) else empty
+  let b16-credit = if income >= renter-start[year, b16] and income < renter-start[year, b17] then min(renter-ceiling[year, b16], (100% - renter-share[year, b16]) * max(property - renter-income[year, b16] * income, empty)) else empty
+  let b17-credit = if income >= renter-start[year, b17] and income < renter-start[year, b18] then min(renter-ceiling[year, b17], (100% - renter-share[year, b17]) * max(property - renter-income[year, b17] * income, empty)) else empty
+  let b18-credit = if income >= renter-start[year, b18] and income < renter-start[year, b19] then min(renter-ceiling[year, b18], (100% - renter-share[year, b18]) * max(property - renter-income[year, b18] * income, empty)) else empty
+  let b19-credit = if income >= renter-start[year, b19] and income < renter-start[year, b20] then min(renter-ceiling[year, b19], (100% - renter-share[year, b19]) * max(property - renter-income[year, b19] * income, empty)) else empty
+  let b20-credit = if income >= renter-start[year, b20] and income < renter-start[year, b21] then min(renter-ceiling[year, b20], (100% - renter-share[year, b20]) * max(property - renter-income[year, b20] * income, empty)) else empty
+  let b21-credit = if income >= renter-start[year, b21] and income < renter-start[year, b22] then min(renter-ceiling[year, b21], (100% - renter-share[year, b21]) * max(property - renter-income[year, b21] * income, empty)) else empty
+  let b22-credit = if income >= renter-start[year, b22] and income < renter-start[year, b23] then min(renter-ceiling[year, b22], (100% - renter-share[year, b22]) * max(property - renter-income[year, b22] * income, empty)) else empty
+  let sum-1 = b01-credit + b02-credit + b03-credit + b04-credit + b05-credit + b06-credit + b07-credit
+  let sum-2 = b08-credit + b09-credit + b10-credit + b11-credit + b12-credit + b13-credit + b14-credit
+  let sum-3 = b15-credit + b16-credit + b17-credit + b18-credit + b19-credit + b20-credit + b21-credit + b22-credit
+  count round(sum-1 + sum-2 + sum-3, 1 USD) as mn-renters-credit
+
+/// Minnesota income tax for the year (Minn. Stat. 290.06, subd. 2c; Form M1
+/// lines 1 to 11, 14a, 16 and 26). Federal AGI less the deduction, which is the larger of the standard deduction
+/// (reduced at high incomes, Minn. Stat. 290.0123, subd. 5) and the itemized deductions of `mn-itemized-deductions`;
+/// less the dependent exemption for each child (reduced at high incomes, Minn. Stat.
+/// 290.0121, subd. 2); less the state income tax refund and the subtractions of `mn-subtractions` (a return that
+/// itemizes has no charitable subtraction). The rest is taxed on the brackets of the filing status.
+///
+/// A contribution to any state's 529 plan is a subtraction of up to 1,500 USD (3,000 USD on a joint return, Minn. Stat.
+/// 290.0132, subd. 23) or a nonrefundable credit of half of it, up to 500 USD (Minn. Stat. 290.0684; Schedule M1529). The
+/// credit's maximum falls by 2% of the income over a threshold, or by 1% on a joint return, which stops at 250 USD until
+/// a second threshold, over which it falls again. A return cannot take both, so this takes the one that leaves the smaller
+/// tax. The withdrawals of the year, which the schedule takes from the contributions, are not known.
+///
+/// The alternative minimum tax (Minn. Stat. 290.091; Schedule M1MT) is 6.75% of the alternative minimum taxable income
+/// over an exemption, less the tax. That income is adjusted gross income less the medical and charitable itemized
+/// deductions, the state refund and the subtractions for Treasury interest, Social Security and gifts; the exemption
+/// falls by 25% of the income over a threshold. The other adjustments and preferences of federal Form 6251 (line 2 of the
+/// schedule) and the interest of other states' bonds are not known. The net investment income tax (Minn. Stat. 290.033;
+/// Schedule NIIT) is 1% of the net investment income over 1,000,000 USD: the `investment-income` tally, which is
+/// the federal Form 8960 line 8 for what the book counts, less the Treasury interest (the deductions of Form 8960
+/// line 11 are not in the book).
+///
+/// The tax of the brackets (`mn-income-tax`), the 529 credit, the minimum tax and the net investment income tax are counted
+/// here; `mn-marriage-credit` reads the tax and the taxable income, and `mn-return` adds the credits up and sets what was
+/// paid against the total.
+///
+/// The deduction is the larger of the standard deduction and the itemized deductions, as Form M1 line 4 has it: "You may
+/// itemize deductions on your Minnesota income tax return even if you claimed the standard deduction on your federal income
+/// tax return" (Form M1 instructions 2025, Itemized Deductions, page 12), so the choice is Minnesota's own and the
+/// federal `itemizes` is not read. A separate return whose spouse itemizes must itemize too (line 4), which the book of
+/// one return cannot see.
+///
+/// To fix: the deduction, the exemption and the brackets depend on `filing`: set it to `single`, `joint`, `separate`,
+/// `head-of-household` or `surviving-spouse` on the person or household that lives here, and declare each dependent as
+/// a person `claimed-by` that household or person.
+law mn-income-tax
+  each year closing 04-15
+  let start = round(value(tally(agi), USD), 1 USD)
+  let std = standard-deduction[year, owner.filing] + value(tally(mn-age-blind-deduction), USD)
+  let first = deduction-limit-start[year, owner.filing]
+  let second = deduction-limit-end[year, owner.filing]
+  let cut = round(min(3% * min(max(start - first, empty), second - first) + 10% * max(start - second, empty), 80% * std), 1 USD)
+  let deduction = std - cut
+  count deduction as mn-standard-deduction
+  let itemized = value(tally(mn-itemized-deductions), USD)
+  let charity = value(tally(mn-charity-subtraction), USD)
+  let itemizing = itemized > deduction + charity
+  let taken = if itemizing then itemized else deduction
+  count taken as mn-deduction
+  let step = exemption-step[owner.filing]
+  let over = max(start - exemption-limit[year, owner.filing], empty)
+  let disallowed = min(2% * round-up(over / step, 1), 100%)
+  let gross = exemption[year] * dependents(true)
+  let exemptions = round(gross - gross * disallowed, 1 USD)
+  count exemptions as mn-dependent-exemption
+  let refund = round(value(tally(mn-state-refund-subtraction), USD), 1 USD)
+  let bonds = round(value(tally(mn-bond-interest-subtraction), USD), 1 USD)
+  let benefits = round(value(tally(mn-social-security-subtraction), USD), 1 USD)
+  let elderly = round(value(tally(mn-elderly-subtraction), USD), 1 USD)
+  let gifts = if itemizing then empty else charity
+  count refund + bonds + benefits + elderly + gifts as mn-subtractions
+  let before = max(start - taken - exemptions - refund - bonds - benefits - elderly - gifts, empty)
+  let contributed = value(tally(529-contributions), USD)
+  let subtraction = min(contributed, plan-subtraction[owner.filing])
+  let slope = plan-slope[owner.filing]
+  let first-cap = max(plan-credit[year] - slope * max(start - plan-threshold[year], empty), plan-floor[owner.filing])
+  let cap = max(first-cap - slope * max(start - plan-second[year], empty), empty)
+  let credit = round(min(50% * contributed, cap), 1 USD)
+  let less = max(before - subtraction, empty)
+  let middle-plain = if before < 20 USD then empty else if before < 100 USD then 60 USD else if before < 200 USD then 150 USD else round-down(before, 100 USD) + 50 USD
+  let middle-less = if less < 20 USD then empty else if less < 100 USD then 60 USD else if less < 200 USD then 150 USD else round-down(less, 100 USD) + 50 USD
+  let tax-plain = round(progressive(brackets[year, owner.filing], if before < table-top[year] then middle-plain else before), 1 USD)
+  let tax-subtracted = round(progressive(brackets[year, owner.filing], if less < table-top[year] then middle-less else less), 1 USD)
+  let tax-credited = max(tax-plain - credit, empty)
+  let crediting = tax-credited < tax-subtracted
+  let taxable = if crediting then before else max(before - subtraction, empty)
+  let liability = if crediting then tax-plain else tax-subtracted
+  let credited = if crediting then tax-plain - tax-credited else empty
+  let subtracted = if crediting then empty else min(subtraction, before)
+  count subtracted as mn-529-subtraction
+  count credited as mn-529-credit
+  count taxable as mn-taxable-income
+  count liability as mn-income-tax
+  let amti = start - (if itemizing then value(tally(mn-medical-deduction), USD) + value(tally(mn-charity-deduction), USD) else empty) - refund - bonds - benefits - gifts
+  let exempt = round(max(amt-exemption[year, owner.filing] - 25% * max(amti - amt-threshold[owner.filing], empty), empty), 1 USD)
+  let minimum = max(round(amt-rate[year] * max(amti - exempt, empty), 1 USD) - liability, empty)
+  count minimum as mn-alternative-minimum-tax
+  let investment = max(value(tally(investment-income), USD) - value(tally(us-obligation-interest), USD), empty)
+  let niit = round(niit-rate[year] * max(investment - niit-threshold[year], empty), 1 USD)
+  count niit as mn-net-investment-income-tax
+  count liability - credited + minimum + niit as mn-tax-before-credits
+
+/// The marriage credit (Minn. Stat. 290.06, subd. 33; Schedule M1MA, carried to line 1 of Schedule M1C, nonrefundable): a
+/// joint return in which both spouses have at least a minimum of earned or retirement income and the joint taxable income is
+/// at least a minimum takes the difference between the tax of the joint return and the tax the two spouses would have paid
+/// alone on the same income, each with half of the joint standard deduction (the tax of the rate schedule for single persons
+/// on the lesser spouse's income less the half deduction, and on the rest of the joint taxable income; Part 2, lines 9 to
+/// 19). Each spouse's income (lines 1 to 5) is the taxable pay less what was taken before tax (`tally(wages)` less
+/// `tally(pretax)`, written `for` the spouse), the taxable retirement
+/// distributions (`distributions`) and the taxable Social Security benefits, shared by the benefits each received (line 4).
+/// The credit of a lesser-earning spouse under a limit is the Department's table, which is the same computation at the
+/// middle of the row of the lesser spouse's income and the middle of the column of the joint taxable income (the
+/// Department's "Computation of the Marriage Credit", tax year 2026: in the table's cents, rounded to the dollar at the end;
+/// every cell of the tables of 2024, 2025 and 2026 was checked against it); from the limit the lines are the exact
+/// computation, each tax in whole dollars, with a ceiling. The credit is no more than the tax that is left after the 529
+/// credit.
+///
+/// To fix: write each spouse's pay `for` them (`2026-03-01 joint-checking <- acme 40_000 USD #wages for jordan`); a
+/// return whose pay is written for no one has no spouse's pay to read, and has no credit.
+law mn-marriage-credit
+  each year closing 04-15
+  when owner.filing is joint
+  when filers(true) > 1
+  let received = value(tally(social-security-benefits), USD)
+  let benefits = value(tally(taxable-social-security), USD)
+  let lesser = round(filers-least(max(tally(wages) - tally(pretax), empty) + tally(distributions) + (if received > empty then benefits * (tally(social-security-benefits) / received) else empty)), 1 USD)
+  let taxable = value(tally(mn-taxable-income), USD)
+  when lesser >= marriage-spouse[year] and taxable >= marriage-joint[year]
+  let exact = lesser >= marriage-exact[year]
+  let row = marriage-row[year]
+  let column = marriage-column[year]
+  let income = if exact then lesser else round-down(lesser - marriage-spouse[year], row) + marriage-spouse[year] + row / 2
+  let together = if exact then taxable else round-down(taxable - marriage-joint[year], column) + marriage-joint[year] + column / 2
+  let half = standard-deduction[year, joint] / 2
+  let own = income - half
+  let rest = together - own
+  when rest > empty
+  let unit = if exact then 1 USD else 0.01 USD
+  let alone = round(progressive(brackets[year, single], own), unit) + round(progressive(brackets[year, single], rest), unit)
+  let shared = if exact then value(tally(mn-income-tax), USD) else round(progressive(brackets[year, joint], together), unit)
+  let difference = shared - alone
+  let credit = round(if exact then min(difference, marriage-maximum[year]) else difference, 1 USD)
+  let room = max(value(tally(mn-income-tax), USD) - value(tally(mn-529-credit), USD), empty)
+  count min(max(credit, empty), room) as mn-marriage-credit
+
+/// The Minnesota child and working family credits (Minn. Stat. 290.0661 and 290.0671; Schedule M1CWFC, carried to line 2 of
+/// Schedule M1REF, refundable: paid however small the tax). One schedule gives both, and they are phased out together.
+/// The working family credit is 4% of the earned income up to a limit, and a flat amount more for one, two, and three or
+/// more qualifying older children (the children who turned 18 in the year and are still qualifying children of the federal
+/// earned income credit: under 24 and students, or disabled); the child tax credit is a flat amount for each qualifying child
+/// under 18. The sum falls by 12% of the earned income or the adjusted gross income, whichever is larger, over 31,950 USD
+/// (2025; 37,910 USD on a joint return), or by 9% when there is a credit for older children and none for children under 18
+/// (lines 1 to 15; the lines are rounded to whole dollars). The credit is allowed to a filer who is eligible for the
+/// federal earned income credit except that the income limits do not apply, a filer with no children who is 19 to 64 (not 25
+/// to 64), and the Social Security numbers are not asked (`excluded-income` of Form 2555, the investment income limit and
+/// the rule of a separate return that lived apart with a child are the federal ones, §32(c)(1)(D), (i), (d)(2)(B)).
+/// A child is a qualifying child by the federal rules, as the federal earned income credit counts them: a dependent who was
+/// under 19, or under 24 and a student, or disabled at any age; that the child lived with the filer is not checked. The
+/// advance payments, part-year residents and the earned income not taxed by Minnesota (subd. 1(e)) are not modeled.
+///
+/// To fix: set `born` on each dependent and filer, `student true` or `disabled true` where they hold, claim the dependents
+/// with `claimed-by`, and check `axiom why earned-income`.
+law mn-family-credits
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let young = dependents(self.born > date(year - 18, 12, 31))
+  let older = kids - young
+  unless owner.filing is separate and (kids == 0 or not owner.lived-apart)
+  when value(tally(excluded-income), USD) == empty
+  when value(tally(investment-income), USD) + value(tally(tax-exempt-interest), USD) <= working-investment-limit[year]
+  when kids > 0 or filers(self.born < date(year - 18, 1, 2) and self.born > date(year - 64, 1, 1)) > 0
+  let earned = round(max(value(tally(earned-income), USD), empty), 1 USD)
+  let income = max(round(value(tally(agi), USD), 1 USD), earned)
+  let working = round(working-rate[year] * min(earned, working-earned[year]), 1 USD)
+  let for-older = if older >= 3 then working-older[year, three] else if older == 2 then working-older[year, two] else if older == 1 then working-older[year, one] else empty
+  let total = working + for-older + child-credit[year] * young
+  let start = family-start[year, owner.filing]
+  let rate = if for-older > empty and young == 0 then family-phase[older-only] else family-phase[children]
+  let reduction = round(rate * max(income - start, empty), 1 USD)
+  count max(total - reduction, empty) as mn-family-credit
+
+/// The credit for child and dependent care expenses (Minn. Stat. 290.067; Schedule M1CD, carried to line 1 of Schedule M1REF,
+/// refundable). It is a share of the expenses, not of the federal credit: the expenses of care that the federal return counts
+/// (`care-expenses`, no more than 3,000 USD for one person and 6,000 USD for two or more, less the dependent care benefits
+/// left out of income), no more than the earned income of the spouse who earned less (lines 1 to 4), times the decimal of
+/// Table 3, 35% for an adjusted gross income of 15,000 USD or less and one point less for each 2,000 USD, or part of it,
+/// over that, to 20% (line 6, subd. 1b). The credit is no more than a ceiling that falls as the income passes a limit: the
+/// 2024 and 2025 schedules take 600 USD for one qualifying person and 1,200 USD for two or more, less 5% of the income over
+/// the limit (line 8, Worksheet for Line 8, subd. 1(a): 62,410 USD in 2024, 64,150 USD in 2025); the 2026 schedule takes the
+/// credit itself less 5% of the income over 65,610 USD. A child born in the year, whose care costs less than 3,000 USD or
+/// whose parents earned less than 3,000 USD, counts for 3,000 USD of expenses (6,000 USD for more than one) in the schedules
+/// of 2024 and 2025, as the Worksheet for Child Born in the year has it (subd. 2c(b)): the earned income of the filers, no
+/// more than that, and what was paid for the other children, no more than what each filer earned, and altogether 6,000 USD.
+/// A separate return has no credit unless the spouses lived apart. Persons are counted as the federal return does:
+/// the dependents under 13 and those who cannot care for themselves, and a spouse who cannot.
+///
+/// To fix: the expenses are `axiom why care-expenses`, written `#childcare` (`for` the child when not all of the dependents are
+/// under 13); set `born` on each dependent, `disabled true` where a person cannot care for themselves, and write each
+/// filer's pay `for` them: the pay of the lesser earner is the limit.
+law mn-dependent-care-credit
+  each year closing 04-15
+  let persons = dependents(self.born > date(year - 13, 1, 1) or self.disabled) + (if filers(true) > 1 then filers(self.disabled) else 0)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let benefits = value(tally(dependent-care-benefits), USD)
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let paid = value(tally(care-expenses), USD)
+  let earned = value(tally(earned-income), USD)
+  let told = filers-total(tally(wages)) > empty
+  let couple = filers(true) > 1
+  let least = if couple and told then filers-least(max(tally(wages) - tally(pretax), empty)) else earned
+  let newborns = dependents(self.born > date(year - 1, 12, 31))
+  let newborn-paid = dependents-total(if self.born > date(year - 1, 12, 31) then tally(care-expenses) else empty)
+  let deemed = year <= 2025 and newborns > 0 and benefits == empty and (newborn-paid < care-limit[one] or least < care-limit[one])
+  let others = min(max(paid - newborn-paid, empty), least)
+  let newborn-line = min(min(earned, if newborns > 1 then care-limit[two] else care-limit[one]) + others, care-limit[two])
+  let usual = max(min(min(limit, paid) - value(tally(dependent-care-exclusion), USD), value(tally(care-earned-income), USD)), empty)
+  let counted = round(if deemed then newborn-line else usual, 1 USD)
+  let income = round(value(tally(agi), USD), 1 USD)
+  let steps = round-up(max(income - 15_000 USD, empty) / 2_000 USD, 1)
+  let decimal = max(35% - 1% * steps, 20%)
+  let before = round(decimal * counted, 1 USD)
+  let over = care-start[year]
+  let ceiling = if year >= 2026 then before else (if persons >= 2 then care-ceiling[year, two] else care-ceiling[year, one])
+  let allowed = if income <= over then before else min(before, max(ceiling - round(5% * (income - over), 1 USD), empty))
+  count allowed as mn-dependent-care-credit
+
+/// Minnesota's total tax and what is owed (Form M1 lines 10 to 26): the tax of `mn-income-tax` after the 529 credit, with
+/// the minimum tax and the net investment income tax added, less the marriage credit of Schedule M1C. What was paid by
+/// April 15 of the next year is set against it, and the rest is owed to the Department of Revenue by then. The refundable
+/// credits of Schedule M1REF are paid however small the tax, so they come off what is owed and are no part of
+/// `mn-total-tax`: the renter's credit, the child and working family credits and the credit for child and dependent care.
+/// When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: see `mn-income-tax` for the tax, and each credit's law for the credits.
+law mn-return
+  each year closing 04-15
+  let total = value(tally(mn-tax-before-credits), USD) - value(tally(mn-marriage-credit), USD)
+  count total as mn-total-tax
+  let refundable = value(tally(mn-renters-credit), USD) + value(tally(mn-family-credit), USD) + value(tally(mn-dependent-care-credit), USD)
+  owe total - refundable - value(tally(mn-withheld), USD) to mn-revenue by date(year + 1, 4, 15) as mn-income-tax
+
+/// The marginal rate above each threshold: 5.35%, 6.80%, 7.85% and 9.85%
+/// (Minn. Stat. 290.06, subd. 2c), the thresholds indexed every year. A
+/// surviving spouse uses the joint brackets, and the separate brackets are half
+/// the joint ones. Sources, the Department of Revenue's yearly notices of the
+/// inflation-adjusted brackets, standard deduction and dependent exemption:
+/// 2024, press release of December 12, 2023,
+/// https://www.revenue.state.mn.us/press-release/2023-12-12/minnesota-income-tax-brackets-standard-deduction-and-dependent-exemption
+/// 2025, press release of December 16, 2024,
+/// https://www.revenue.state.mn.us/mndor-pp/20636
+/// 2026, press release of December 16, 2025,
+/// https://www.revenue.state.mn.us/mndor-pp/21641
+/// and the list "Tax Year 2026 Inflation-Adjusted Amounts" (2019 as the
+/// statutory year),
+/// https://www.revenue.state.mn.us/sites/default/files/2025-12/inflation-adjusted-amounts-2026.pdf
+/// and the rate tables of
+/// https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets
+param brackets
+  2024 single              0 USD 5.35% | 31_690 USD 6.80% | 104_090 USD 7.85% | 193_240 USD 9.85%
+  2024 joint               0 USD 5.35% | 46_330 USD 6.80% | 184_040 USD 7.85% | 321_450 USD 9.85%
+  2024 separate            0 USD 5.35% | 23_165 USD 6.80% |  92_020 USD 7.85% | 160_725 USD 9.85%
+  2024 head-of-household   0 USD 5.35% | 39_010 USD 6.80% | 156_760 USD 7.85% | 256_880 USD 9.85%
+  2024 surviving-spouse    0 USD 5.35% | 46_330 USD 6.80% | 184_040 USD 7.85% | 321_450 USD 9.85%
+  2025 single              0 USD 5.35% | 32_570 USD 6.80% | 106_990 USD 7.85% | 198_630 USD 9.85%
+  2025 joint               0 USD 5.35% | 47_620 USD 6.80% | 189_180 USD 7.85% | 330_410 USD 9.85%
+  2025 separate            0 USD 5.35% | 23_810 USD 6.80% |  94_590 USD 7.85% | 165_205 USD 9.85%
+  2025 head-of-household   0 USD 5.35% | 40_100 USD 6.80% | 161_130 USD 7.85% | 264_050 USD 9.85%
+  2025 surviving-spouse    0 USD 5.35% | 47_620 USD 6.80% | 189_180 USD 7.85% | 330_410 USD 9.85%
+  2026 single              0 USD 5.35% | 33_310 USD 6.80% | 109_430 USD 7.85% | 203_150 USD 9.85%
+  2026 joint               0 USD 5.35% | 48_700 USD 6.80% | 193_480 USD 7.85% | 337_930 USD 9.85%
+  2026 separate            0 USD 5.35% | 24_350 USD 6.80% |  96_740 USD 7.85% | 168_965 USD 9.85%
+  2026 head-of-household   0 USD 5.35% | 41_010 USD 6.80% | 164_800 USD 7.85% | 270_060 USD 9.85%
+  2026 surviving-spouse    0 USD 5.35% | 48_700 USD 6.80% | 193_480 USD 7.85% | 337_930 USD 9.85%
+
+/// The Minnesota standard deduction before the high-income reduction (Minn.
+/// Stat. 290.0123, subd. 1; Form M1 line 4): the joint amount for a joint filer
+/// or surviving spouse, the head of household amount, and half the joint amount
+/// for anyone else. Sources: the Department of Revenue's yearly notices named at
+/// the brackets above, the list of inflation-adjusted amounts for 2024,
+/// https://www.revenue.state.mn.us/sites/default/files/2023-12/inflation-adjusted-amounts-ty-2024.pdf
+/// for 2025,
+/// https://revenue.state.mn.us/sites/default/files/2024-12/inflation-adjusted-amounts-2025.pdf
+/// and for 2026,
+/// https://www.revenue.state.mn.us/sites/default/files/2025-12/inflation-adjusted-amounts-2026.pdf
+/// and the Department's page
+/// https://www.revenue.state.mn.us/minnesota-standard-deduction
+param standard-deduction
+  2024 single              14_575 USD
+  2024 joint               29_150 USD
+  2024 separate            14_575 USD
+  2024 head-of-household   21_900 USD
+  2024 surviving-spouse    29_150 USD
+  2025 single              14_950 USD
+  2025 joint               29_900 USD
+  2025 separate            14_950 USD
+  2025 head-of-household   22_500 USD
+  2025 surviving-spouse    29_900 USD
+  2026 single              15_300 USD
+  2026 joint               30_600 USD
+  2026 separate            15_300 USD
+  2026 head-of-household   23_000 USD
+  2026 surviving-spouse    30_600 USD
+
+/// The extra standard deduction for each filer who is 65 or older and for each who is blind (Minn. Stat.
+/// 290.0123, subd. 2: "$1,450 if the taxpayer has attained age 65 before the close of the taxable year", "or
+/// $1,850 for such a taxpayer who is not married or a surviving spouse", the amounts of 2019, indexed; the
+/// same for blindness), https://www.revenue.state.mn.us/statutes/cite/290.0123. The married, separate and
+/// surviving spouse amount and the larger one of a single filer and a head of household are the Department's
+/// inflation-adjusted figures: 2024, 2024 Schedule M1SA, https://www.revenue.state.mn.us/sites/default/files/2024-12/m1sa-24.pdf
+/// (single 14,575, 16,525, 18,475; married filing separately 14,575, 16,125, ...); 2025, "Multiply the number of boxes
+/// checked ... by $2,000 ($1,550 if married or a qualifying surviving spouse)", the 2025 Form M1 instructions,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-25.pdf; 2026, "Additional Standard Deduction
+/// for Aged or Blind: Married or Surviving Spouse $1,600; Single, Head of Household $2,000", the list of 2026
+/// inflation-adjusted amounts (URL at `standard-deduction`) and the 2026 instructions (URL at `deduction-limit-start`).
+param age-blind-deduction
+  2024 single              1_950 USD
+  2024 joint               1_550 USD
+  2024 separate            1_550 USD
+  2024 head-of-household   1_950 USD
+  2024 surviving-spouse    1_550 USD
+  2025 single              2_000 USD
+  2025 joint               1_550 USD
+  2025 separate            1_550 USD
+  2025 head-of-household   2_000 USD
+  2025 surviving-spouse    1_550 USD
+  2026 single              2_000 USD
+  2026 joint               1_600 USD
+  2026 separate            1_600 USD
+  2026 head-of-household   2_000 USD
+  2026 surviving-spouse    1_600 USD
+
+/// The AGI above which the standard deduction starts to fall, 3% of the AGI
+/// over it (Minn. Stat. 290.0123, subd. 5, the "1st Phase-Out Threshold"); half
+/// of it for a separate return. Sources: "290.0123, Subd. 5 Standard Deduction
+/// Limitation" in the Department of Revenue's lists of inflation-adjusted
+/// amounts for 2024, 2025 and 2026 (URLs at `standard-deduction`), and the
+/// Form M1 instructions for 2026, Worksheet A for line 4,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-26.pdf
+param deduction-limit-start
+  2024 single              232_500 USD
+  2024 joint               232_500 USD
+  2024 separate            116_250 USD
+  2024 head-of-household   232_500 USD
+  2024 surviving-spouse    232_500 USD
+  2025 single              238_950 USD
+  2025 joint               238_950 USD
+  2025 separate            119_475 USD
+  2025 head-of-household   238_950 USD
+  2025 surviving-spouse    238_950 USD
+  2026 single              244_400 USD
+  2026 joint               244_400 USD
+  2026 separate            122_200 USD
+  2026 head-of-household   244_400 USD
+  2026 surviving-spouse    244_400 USD
+
+/// The AGI above which the standard deduction falls by 10% of the AGI over it
+/// (3% of the slice up to it, before) (Minn. Stat. 290.0123, subd. 5, the "2nd
+/// Phase-Out Threshold"); half of it for a separate return. Sources: as for
+/// `deduction-limit-start`.
+param deduction-limit-end
+  2024 single              321_350 USD
+  2024 joint               321_350 USD
+  2024 separate            160_675 USD
+  2024 head-of-household   321_350 USD
+  2024 surviving-spouse    321_350 USD
+  2025 single              330_300 USD
+  2025 joint               330_300 USD
+  2025 separate            165_150 USD
+  2025 head-of-household   330_300 USD
+  2025 surviving-spouse    330_300 USD
+  2026 single              337_800 USD
+  2026 joint               337_800 USD
+  2026 separate            168_900 USD
+  2026 head-of-household   337_800 USD
+  2026 surviving-spouse    337_800 USD
+
+/// The dependent exemption for each dependent (Minn. Stat. 290.0121, subd. 1;
+/// Form M1 line 5). Sources: the Department of Revenue's yearly notices named at
+/// `brackets` (5,050 USD for 2024, 5,200 USD for 2025, 5,300 USD for 2026), and
+/// the lists of inflation-adjusted amounts at `standard-deduction`.
+param exemption
+  2024 5_050 USD
+  2025 5_200 USD
+  2026 5_300 USD
+
+/// The AGI above which the dependent exemption falls, by filing status (the
+/// "Disallowed Exemption Amount", Minn. Stat. 290.0121, subd. 2). Sources: the
+/// Department of Revenue's lists of inflation-adjusted amounts for 2024, 2025
+/// and 2026 (URLs at `standard-deduction`), and the Form M1 instructions for
+/// 2026, Worksheet for line 5 ("Dependent Exemptions", steps 5 to 7),
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-26.pdf
+param exemption-limit
+  2024 single              232_550 USD
+  2024 joint               348_850 USD
+  2024 separate            174_425 USD
+  2024 head-of-household   290_700 USD
+  2024 surviving-spouse    348_850 USD
+  2025 single              239_050 USD
+  2025 joint               358_550 USD
+  2025 separate            179_275 USD
+  2025 head-of-household   298_800 USD
+  2025 surviving-spouse    358_550 USD
+  2026 single              244_500 USD
+  2026 joint               366_700 USD
+  2026 separate            183_350 USD
+  2026 head-of-household   305_600 USD
+  2026 surviving-spouse    366_700 USD
+
+/// The width of a step of the dependent exemption reduction: 2 percentage points
+/// for each 2,500 USD of AGI over the threshold, or part of it, and for each
+/// 1,250 USD on a separate return (Minn. Stat. 290.0121, subd. 2(b); Form M1
+/// instructions, Worksheet for line 5, step 7, which also gives 122,500 USD and
+/// 61,250 USD as the excess at which the exemption is gone; the statute is not
+/// indexed in this respect). Source: Minn. Stat. 290.0121,
+/// https://www.revisor.mn.gov/statutes/cite/290.0121
+param exemption-step
+  single              2_500 USD
+  joint               2_500 USD
+  separate            1_250 USD
+  head-of-household   2_500 USD
+  surviving-spouse    2_500 USD
+
+/// The most real estate and personal property taxes that Schedule M1SA deducts (line 8: "the lesser of line 7 or
+/// $10,000 ($5,000 if Married Filing Separately)"), the same on the forms of 2024, 2025 and 2026 (the federal cap
+/// that Minnesota follows as of its conformity date; Public Law 119-21's larger cap is not Minnesota law):
+/// 2024, https://www.revenue.state.mn.us/sites/default/files/2024-12/m1sa-24.pdf
+/// 2025, https://www.revenue.state.mn.us/sites/default/files/2025-12/m1sa-25_0.pdf
+/// 2026, https://www.revenue.state.mn.us/sites/default/files/2026-10/m1sa-26_0.pdf (a final draft of 10/22/26: verify)
+param property-tax-cap
+  single              10_000 USD
+  joint               10_000 USD
+  separate             5_000 USD
+  head-of-household   10_000 USD
+  surviving-spouse    10_000 USD
+
+/// The part of adjusted gross income that a charitable deduction must exceed (Schedule M1SA, 2026 lines 19 and 20:
+/// "Multiply line 1 by 1%", "Subtract line 19 from line 18"; the 2026 booklet's "What's new": "limited to
+/// contributions exceeding one percent of their contribution base"): none for 2024 and 2025, whose Schedule M1SA
+/// (URLs at `property-tax-cap`) has no such line, and 1% for 2026 (a final draft: verify).
+param charity-floor
+  2024 0%
+  2025 0%
+  2026 1%
+
+/// The part of adjusted gross income that the federal gifts of `charity-gifts` have already lost (IRC §170(b)(1)(I), from
+/// 2026: gifts count only over 0.5% of adjusted gross income, which `us` takes from the gifts it allows). Minnesota does not
+/// follow it: its gifts are the ones before that floor, over its own `charity-floor`, so the law above adds it back to the
+/// gifts the federal return allows (when they are more than nothing, the floor was taken whole).
+param charity-federal-floor
+  2024 0%
+  2025 0%
+  2026 0.5%
+
+/// The gifts that do not count toward the charitable subtraction of a return that does not itemize (Minn. Stat.
+/// 290.0132, subd. 7: "50 percent of the excess of charitable contributions over $500"; M1M, "Worksheet for Line 11"
+/// of 2025 and "Worksheet for Line 13" of 2026, https://www.revenue.state.mn.us/sites/default/files/2026-07/m1m-25.pdf and
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1m-26_1.pdf, a final draft of 10/23/26; the 2024
+/// Schedule M1M line 11, https://www.revenue.state.mn.us/sites/default/files/2025-10/m1m-24.pdf, says "more than $500").
+param charity-subtraction-start
+  2024 500 USD
+  2025 500 USD
+  2026 500 USD
+
+/// The income at which the Social Security subtraction (Minn. Stat. 290.0132, subd. 26) begins to fall under the
+/// simplified method, indexed from 2023 ("Simplified Subtraction, Phase-out Threshold", the Department of Revenue's
+/// yearly lists of inflation-adjusted amounts, 290.0132 subd. 26): 2024,
+/// https://www.revenue.state.mn.us/sites/default/files/2023-12/inflation-adjusted-amounts-ty-2024.pdf; 2025,
+/// https://revenue.state.mn.us/sites/default/files/2024-12/inflation-adjusted-amounts-2025.pdf; 2026,
+/// https://www.revenue.state.mn.us/sites/default/files/2025-12/inflation-adjusted-amounts-2026.pdf. A surviving spouse
+/// has the joint figure, a head of household the single one.
+param social-security-start
+  2024 single              82_190 USD
+  2024 joint              105_380 USD
+  2024 separate            52_690 USD
+  2024 head-of-household   82_190 USD
+  2024 surviving-spouse   105_380 USD
+  2025 single              84_490 USD
+  2025 joint              108_320 USD
+  2025 separate            54_160 USD
+  2025 head-of-household   84_490 USD
+  2025 surviving-spouse   108_320 USD
+  2026 single              86_410 USD
+  2026 joint              110_780 USD
+  2026 separate            55_390 USD
+  2026 head-of-household   86_410 USD
+  2026 surviving-spouse   110_780 USD
+
+/// The width of a step of the simplified method: 10% of the benefits for each 4,000 USD of income over the threshold
+/// or part of it, 2,000 USD on a separate return (Minn. Stat. 290.0132, subd. 26(b); Schedule M1M, "Worksheet for
+/// line 12" and "for line 14", step 4), https://www.revisor.mn.gov/statutes/cite/290.0132
+param social-security-step
+  single              4_000 USD
+  joint               4_000 USD
+  separate            2_000 USD
+  head-of-household   4_000 USD
+  surviving-spouse    4_000 USD
+
+/// The most of the alternate subtraction (Minn. Stat. 290.0132, subd. 26(e): 5,840 USD joint, 4,560 USD single and
+/// head of household, half the joint amount on a separate return), "Not Indexed" in the lists of inflation-adjusted
+/// amounts (URLs at `social-security-start`), and the same on the Schedule M1M of 2025 and 2026.
+param social-security-maximum
+  single              4_560 USD
+  joint               5_840 USD
+  separate            2_920 USD
+  head-of-household   4_560 USD
+  surviving-spouse    5_840 USD
+
+/// The provisional income over which the alternate subtraction falls by 20% of the excess (subd. 26(e): 88,630 USD
+/// joint, 69,250 USD single and head of household, half the joint amount separate), "Not Indexed", the same lists.
+param social-security-provisional
+  single              69_250 USD
+  joint               88_630 USD
+  separate            44_315 USD
+  head-of-household   69_250 USD
+  surviving-spouse    88_630 USD
+
+/// The amount from which the subtraction for a person 65 or older starts (Minn. Stat. 290.0802, Schedule M1R line 1:
+/// "If you are married and filing a joint federal income tax return, enter $12,000. If you are single, enter $9,600. If
+/// you are married and filing separately, enter $6,000"; the amount also limits the nontaxable Social Security and
+/// Railroad Retirement Board benefits a return may have). Not indexed; the same on the Schedule M1R of 2024, 2025 and 2026:
+/// https://www.revenue.state.mn.us/sites/default/files/2024-12/m1r-24.pdf,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-07/m1r-25.pdf and
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1r-26.pdf (a final draft of 10/1/26: verify).
+/// A qualifying surviving spouse is taxed as single, as the schedule's table has it.
+param elderly-base
+  single               9_600 USD
+  joint               12_000 USD
+  separate             6_000 USD
+  head-of-household    9_600 USD
+  surviving-spouse     9_600 USD
+
+/// The adjusted gross income under which the subtraction is allowed when one filer is 65 or older (Schedule M1R,
+/// "What are the income limitations?": 33,700 USD for a single filer, head of household or surviving spouse; 38,500 USD
+/// for a joint return with one spouse 65 or older; 21,000 USD for a separate return). Sources as `elderly-base`.
+param elderly-limit
+  single              33_700 USD
+  joint               38_500 USD
+  separate            21_000 USD
+  head-of-household   33_700 USD
+  surviving-spouse    33_700 USD
+
+/// The same when both spouses of a joint return are 65 or older: 42,000 USD (the other statuses have only one filer).
+param elderly-limit-both
+  single              33_700 USD
+  joint               42_000 USD
+  separate            21_000 USD
+  head-of-household   33_700 USD
+  surviving-spouse    33_700 USD
+
+/// The income over which half the excess reduces the subtraction (Schedule M1R, "Line 10": 14,500 USD for a single filer, a
+/// head of household, a surviving spouse and a joint return with one spouse 65 or older; 9,000 USD for a separate
+/// return). Sources as `elderly-base`.
+param elderly-offset
+  single              14_500 USD
+  joint               14_500 USD
+  separate             9_000 USD
+  head-of-household   14_500 USD
+  surviving-spouse    14_500 USD
+
+/// The same when both spouses of a joint return are 65 or older: 18,000 USD.
+param elderly-offset-both
+  single              14_500 USD
+  joint               18_000 USD
+  separate             9_000 USD
+  head-of-household   14_500 USD
+  surviving-spouse    14_500 USD
+
+/// The most contributions to 529 plans that the subtraction takes (Minn. Stat. 290.0132, subd. 23: "must not exceed
+/// $3,000 for married couples filing joint returns", 1,500 USD for the others; Schedule M1529 line 4 of 2024 and 2026,
+/// https://www.revenue.state.mn.us/sites/default/files/2024-12/m1529-24.pdf and
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1529-26.pdf, a final draft of 10/1/26: verify;
+/// 2025 has the same in the Department's page https://www.revenue.state.mn.us/education-savings-account-contribution-subtraction).
+/// Not indexed.
+param plan-subtraction
+  single              1_500 USD
+  joint               3_000 USD
+  separate            1_500 USD
+  head-of-household   1_500 USD
+  surviving-spouse    1_500 USD
+
+/// The most of the 529 plan credit (Minn. Stat. 290.0684, subd. 2: "50 percent of contributions", "not more than $500"),
+/// https://www.revisor.mn.gov/statutes/cite/290.0684 and the Worksheet for Line 5 of the Schedule M1529 (URLs at
+/// `plan-subtraction`: step 4, "enter $500").
+param plan-credit
+  2024 500 USD
+  2025 500 USD
+  2026 500 USD
+
+/// How fast the credit's maximum falls with income over the first threshold: 2% for a return that is not joint, 1% for a
+/// joint one (Schedule M1529, the table of the Worksheet for Line 5; Minn. Stat. 290.0684, subd. 2).
+param plan-slope
+  single              2%
+  joint               1%
+  separate            2%
+  head-of-household   2%
+  surviving-spouse    2%
+
+/// The least the maximum falls to over the first threshold: 250 USD for a joint return ("until the maximum credit amount
+/// equals $250", Minn. Stat. 290.0684, subd. 2), nothing for the others.
+param plan-floor
+  single                0 USD
+  joint               250 USD
+  separate              0 USD
+  head-of-household     0 USD
+  surviving-spouse      0 USD
+
+/// The adjusted gross income over which the 529 credit's maximum falls (Minn. Stat. 290.0684, subd. 2, statutory year
+/// 2019, indexed): "1st Phase-out Threshold" of the Department's lists of inflation-adjusted amounts (URLs at
+/// `social-security-start`): 93,610 USD for 2024, 96,220 USD for 2025, 98,410 USD for 2026.
+param plan-threshold
+  2024 93_610 USD
+  2025 96_220 USD
+  2026 98_410 USD
+
+/// The second threshold, over which a joint return's maximum of 250 USD falls again by 1% of the excess ("2nd
+/// Phase-out Threshold", the same lists): 168,500 USD, 173,200 USD, 177,140 USD.
+param plan-second
+  2024 168_500 USD
+  2025 173_200 USD
+  2026 177_140 USD
+
+/// The alternative minimum tax exemption (Minn. Stat. 290.091, subd. 3, statutory year 2019, indexed; "AMT Exemption" of
+/// the Department's lists of inflation-adjusted amounts, URLs at `social-security-start`; Schedule M1MT line 21 of
+/// 2026): joint (and surviving spouse) 92,710 USD, 95,300 USD, 97,470 USD; separate 46,360 USD, 47,660 USD, 48,740 USD;
+/// single and head of household 69,530 USD, 71,470 USD, 73,100 USD.
+param amt-exemption
+  2024 single              69_530 USD
+  2024 joint               92_710 USD
+  2024 separate            46_360 USD
+  2024 head-of-household   69_530 USD
+  2024 surviving-spouse    92_710 USD
+  2025 single              71_470 USD
+  2025 joint               95_300 USD
+  2025 separate            47_660 USD
+  2025 head-of-household   71_470 USD
+  2025 surviving-spouse    95_300 USD
+  2026 single              73_100 USD
+  2026 joint               97_470 USD
+  2026 separate            48_740 USD
+  2026 head-of-household   73_100 USD
+  2026 surviving-spouse    97_470 USD
+
+/// The alternative minimum taxable income over which the exemption falls by 25% of the excess (Schedule M1MT line 22:
+/// "If Married Filing Jointly or Qualifying Surviving Spouse: enter $150,000, If Married Filing Separately: enter
+/// $75,000, If Single or Head of Household: enter $112,500"), not indexed, the same on the schedules of 2024, 2025 and
+/// 2026: https://www.revenue.state.mn.us/sites/default/files/2025-07/m1mt-24.pdf,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-07/m1mt-25.pdf,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1mt-26.pdf (a final draft of 10/1/26: verify).
+param amt-threshold
+  single             112_500 USD
+  joint              150_000 USD
+  separate            75_000 USD
+  head-of-household  112_500 USD
+  surviving-spouse   150_000 USD
+
+/// The alternative minimum tax rate (Minn. Stat. 290.091, subd. 2(a): 6.75% of alternative minimum taxable income;
+/// Schedule M1MT line 27, "Multiply line 26 by 6.75% (.0675)", of 2025 and 2026; sources at `amt-threshold`).
+param amt-rate
+  2024 6.75%
+  2025 6.75%
+  2026 6.75%
+
+/// The net investment income tax rate and the income over which it is due (Minn. Stat. 290.033, from tax year 2024:
+/// 1% of the net investment income over 1,000,000 USD, not indexed; Schedule NIIT lines 11 and 12, "Subtract $1,000,000
+/// from line 10", "Multiply line 11 by one percent"): 2024, https://www.revenue.state.mn.us/sites/default/files/2025-03/niit-24_0.pdf;
+/// 2025, https://www.revenue.state.mn.us/sites/default/files/2025-12/niit-25.pdf; 2026,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/niit-26.pdf (a final draft of 10/1/26: verify).
+param niit-rate
+  2024 1%
+  2025 1%
+  2026 1%
+
+param niit-threshold
+  2024 1_000_000 USD
+  2025 1_000_000 USD
+  2026 1_000_000 USD
+
+/// The household income at which each band of the renter's credit begins ("Household Income" of the list, statutory year 2019, indexed). `b01`
+/// is the first band; `b23` is the income from which there is no credit (79,330 USD for 2026, 77,570 USD for 2025, 75,390 USD for 2024). Source: the Department of Revenue's lists of inflation-adjusted amounts, "290.0693, Renter's Credit, Subd. 3" (2024: https://www.revenue.state.mn.us/sites/default/files/2023-12/inflation-adjusted-amounts-ty-2024.pdf, "Tax Year 2024 Renter's Credit"; 2025: https://revenue.state.mn.us/sites/default/files/2024-12/inflation-adjusted-amounts-2025.pdf; 2026: https://www.revenue.state.mn.us/sites/default/files/2025-12/inflation-adjusted-amounts-2026.pdf), and the Renter's Worksheet of the Form M1 instructions (2025, https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-25.pdf, as the booklet of 2026, a draft of 10/14/26: verify, https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-26.pdf).
+param renter-start
+  2024 b01 0 USD
+  2024 b02 6_480 USD
+  2024 b03 8_610 USD
+  2024 b04 10_760 USD
+  2024 b05 15_090 USD
+  2024 b06 19_400 USD
+  2024 b07 21_540 USD
+  2024 b08 23_680 USD
+  2024 b09 28_010 USD
+  2024 b10 30_160 USD
+  2024 b11 32_310 USD
+  2024 b12 36_630 USD
+  2024 b13 38_770 USD
+  2024 b14 45_230 USD
+  2024 b15 51_690 USD
+  2024 b16 60_320 USD
+  2024 b17 62_460 USD
+  2024 b18 64_620 USD
+  2024 b19 66_790 USD
+  2024 b20 68_930 USD
+  2024 b21 71_090 USD
+  2024 b22 73_240 USD
+  2024 b23 75_390 USD
+  2025 b01 0 USD
+  2025 b02 6_670 USD
+  2025 b03 8_860 USD
+  2025 b04 11_070 USD
+  2025 b05 15_530 USD
+  2025 b06 19_960 USD
+  2025 b07 22_160 USD
+  2025 b08 24_360 USD
+  2025 b09 28_820 USD
+  2025 b10 31_030 USD
+  2025 b11 33_240 USD
+  2025 b12 37_690 USD
+  2025 b13 39_890 USD
+  2025 b14 46_540 USD
+  2025 b15 53_180 USD
+  2025 b16 62_060 USD
+  2025 b17 64_260 USD
+  2025 b18 66_480 USD
+  2025 b19 68_720 USD
+  2025 b20 70_920 USD
+  2025 b21 73_140 USD
+  2025 b22 75_350 USD
+  2025 b23 77_570 USD
+  2026 b01 0 USD
+  2026 b02 6_820 USD
+  2026 b03 9_060 USD
+  2026 b04 11_320 USD
+  2026 b05 15_880 USD
+  2026 b06 20_410 USD
+  2026 b07 22_670 USD
+  2026 b08 24_920 USD
+  2026 b09 29_470 USD
+  2026 b10 31_740 USD
+  2026 b11 34_000 USD
+  2026 b12 38_540 USD
+  2026 b13 40_800 USD
+  2026 b14 47_590 USD
+  2026 b15 54_390 USD
+  2026 b16 63_470 USD
+  2026 b17 65_720 USD
+  2026 b18 68_000 USD
+  2026 b19 70_280 USD
+  2026 b20 72_530 USD
+  2026 b21 74_810 USD
+  2026 b22 77_070 USD
+  2026 b23 79_330 USD
+
+/// The share of household income taken from the property tax in each band (the list's "Percent of Income", Renter's Worksheet step 3). Source as `renter-start`.
+param renter-income
+  2024 b01 1.0%
+  2024 b02 1.0%
+  2024 b03 1.1%
+  2024 b04 1.2%
+  2024 b05 1.3%
+  2024 b06 1.4%
+  2024 b07 1.4%
+  2024 b08 1.5%
+  2024 b09 1.6%
+  2024 b10 1.7%
+  2024 b11 1.8%
+  2024 b12 1.9%
+  2024 b13 2.0%
+  2024 b14 2.0%
+  2024 b15 2.0%
+  2024 b16 2.0%
+  2024 b17 2.0%
+  2024 b18 2.0%
+  2024 b19 2.0%
+  2024 b20 2.0%
+  2024 b21 2.0%
+  2024 b22 2.0%
+  2025 b01 1.0%
+  2025 b02 1.0%
+  2025 b03 1.1%
+  2025 b04 1.2%
+  2025 b05 1.3%
+  2025 b06 1.4%
+  2025 b07 1.4%
+  2025 b08 1.5%
+  2025 b09 1.6%
+  2025 b10 1.7%
+  2025 b11 1.8%
+  2025 b12 1.9%
+  2025 b13 2.0%
+  2025 b14 2.0%
+  2025 b15 2.0%
+  2025 b16 2.0%
+  2025 b17 2.0%
+  2025 b18 2.0%
+  2025 b19 2.0%
+  2025 b20 2.0%
+  2025 b21 2.0%
+  2025 b22 2.0%
+  2026 b01 1.0%
+  2026 b02 1.0%
+  2026 b03 1.1%
+  2026 b04 1.2%
+  2026 b05 1.3%
+  2026 b06 1.4%
+  2026 b07 1.4%
+  2026 b08 1.5%
+  2026 b09 1.6%
+  2026 b10 1.7%
+  2026 b11 1.8%
+  2026 b12 1.9%
+  2026 b13 2.0%
+  2026 b14 2.0%
+  2026 b15 2.0%
+  2026 b16 2.0%
+  2026 b17 2.0%
+  2026 b18 2.0%
+  2026 b19 2.0%
+  2026 b20 2.0%
+  2026 b21 2.0%
+  2026 b22 2.0%
+
+/// The share of the remainder that the claimant pays in each band (the list's "Percent Paid by Claimant"; Renter's Worksheet step 6 is one less it). Source as `renter-start`.
+param renter-share
+  2024 b01 5%
+  2024 b02 10%
+  2024 b03 10%
+  2024 b04 10%
+  2024 b05 15%
+  2024 b06 15%
+  2024 b07 20%
+  2024 b08 20%
+  2024 b09 20%
+  2024 b10 25%
+  2024 b11 25%
+  2024 b12 30%
+  2024 b13 30%
+  2024 b14 35%
+  2024 b15 40%
+  2024 b16 45%
+  2024 b17 45%
+  2024 b18 45%
+  2024 b19 50%
+  2024 b20 50%
+  2024 b21 50%
+  2024 b22 50%
+  2025 b01 5%
+  2025 b02 10%
+  2025 b03 10%
+  2025 b04 10%
+  2025 b05 15%
+  2025 b06 15%
+  2025 b07 20%
+  2025 b08 20%
+  2025 b09 20%
+  2025 b10 25%
+  2025 b11 25%
+  2025 b12 30%
+  2025 b13 30%
+  2025 b14 35%
+  2025 b15 40%
+  2025 b16 45%
+  2025 b17 45%
+  2025 b18 45%
+  2025 b19 50%
+  2025 b20 50%
+  2025 b21 50%
+  2025 b22 50%
+  2026 b01 5%
+  2026 b02 10%
+  2026 b03 10%
+  2026 b04 10%
+  2026 b05 15%
+  2026 b06 15%
+  2026 b07 20%
+  2026 b08 20%
+  2026 b09 20%
+  2026 b10 25%
+  2026 b11 25%
+  2026 b12 30%
+  2026 b13 30%
+  2026 b14 35%
+  2026 b15 40%
+  2026 b16 45%
+  2026 b17 45%
+  2026 b18 45%
+  2026 b19 50%
+  2026 b20 50%
+  2026 b21 50%
+  2026 b22 50%
+
+/// The most the credit is in each band (the list's "Maximum Credit"; Renter's Worksheet step 8). Source as `renter-start`.
+param renter-ceiling
+  2024 b01 2_640 USD
+  2024 b02 2_640 USD
+  2024 b03 2_570 USD
+  2024 b04 2_510 USD
+  2024 b05 2_430 USD
+  2024 b06 2_370 USD
+  2024 b07 2_310 USD
+  2024 b08 2_240 USD
+  2024 b09 2_180 USD
+  2024 b10 2_180 USD
+  2024 b11 2_180 USD
+  2024 b12 2_180 USD
+  2024 b13 2_180 USD
+  2024 b14 2_180 USD
+  2024 b15 2_180 USD
+  2024 b16 1_980 USD
+  2024 b17 1_780 USD
+  2024 b18 1_510 USD
+  2024 b19 1_320 USD
+  2024 b20 1_190 USD
+  2024 b21 660 USD
+  2024 b22 260 USD
+  2025 b01 2_720 USD
+  2025 b02 2_720 USD
+  2025 b03 2_640 USD
+  2025 b04 2_580 USD
+  2025 b05 2_500 USD
+  2025 b06 2_440 USD
+  2025 b07 2_380 USD
+  2025 b08 2_300 USD
+  2025 b09 2_240 USD
+  2025 b10 2_240 USD
+  2025 b11 2_240 USD
+  2025 b12 2_240 USD
+  2025 b13 2_240 USD
+  2025 b14 2_240 USD
+  2025 b15 2_240 USD
+  2025 b16 2_040 USD
+  2025 b17 1_830 USD
+  2025 b18 1_550 USD
+  2025 b19 1_360 USD
+  2025 b20 1_220 USD
+  2025 b21 680 USD
+  2025 b22 270 USD
+  2026 b01 2_780 USD
+  2026 b02 2_780 USD
+  2026 b03 2_700 USD
+  2026 b04 2_640 USD
+  2026 b05 2_560 USD
+  2026 b06 2_490 USD
+  2026 b07 2_430 USD
+  2026 b08 2_360 USD
+  2026 b09 2_290 USD
+  2026 b10 2_290 USD
+  2026 b11 2_290 USD
+  2026 b12 2_290 USD
+  2026 b13 2_290 USD
+  2026 b14 2_290 USD
+  2026 b15 2_290 USD
+  2026 b16 2_080 USD
+  2026 b17 1_870 USD
+  2026 b18 1_590 USD
+  2026 b19 1_390 USD
+  2026 b20 1_250 USD
+  2026 b21 690 USD
+  2026 b22 270 USD
+
+/// The part of the rent that the credit takes as the property tax paid (Minn. Stat. 290.0693, subd. 1: "17 percent" of
+/// the rent; Schedule M1RENT line 12, "Multiply line 11 by 17% (0.17)"): the 2024 schedule,
+/// https://www.revenue.state.mn.us/sites/default/files/2025-04/m1rent-24.pdf, the 2025,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-07/m1rent-25.pdf, the 2026, https://www.revenue.state.mn.us/sites/default/files/2026-10/m1rent-26.pdf
+/// (a final draft of 10/1/26: verify).
+param renter-rent-share
+  2024 17%
+  2025 17%
+  2026 17%
+
+/// The subtraction from the household income of a filer 65 or older, or disabled (Schedule M1RENT line 6: "enter $5,050" in
+/// 2024, "$5,200" in 2025, "$5,300" in 2026); only age is known here. Sources as `renter-rent-share`.
+param renter-subtraction
+  2024 5_050 USD
+  2025 5_200 USD
+  2026 5_300 USD
+
+// The top of the Department's tax table (Form M1 line 10): "86,800 & over: Use tax rate schedules" in the 2025 Tax
+// Tables, "90,000 & over" in those of 2024 (the Department's 2024 Form M1 instructions, page 37) and 2026; 2025:
+// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-25.pdf, 2026 (a final draft of October 2026:
+// verify): https://www.revenue.state.mn.us/sites/default/files/2026-10/m1-inst-26.pdf. The table's rows are the schedule's tax at the middle of the step, rounded to the dollar: 2025
+// single, 6,100 to 6,200 is 329 USD (5.35% of 6,150), and 86,700 to 86,800 is 5,427 USD.
+param table-top
+  2024 90_000 USD
+  2025 86_800 USD
+  2026 90_000 USD
+
+// The dependent subtraction of the renter's credit (Schedule M1RENT line 7), by the dependents claimed on Schedule M1DQC:
+// 2024 7,070, 13,635, 19,695, 25,250 and 30,300 USD for one to five or more (m1rent-24); 2025 7,280, 14,040, 20,280,
+// 26,000 and 31,200 USD (m1rent-25); 2026 7,420, 14,310, 20,670, 26,500 and 31,800 USD (m1rent-26, a final draft of
+// 10/1/26: verify). Sources as `renter-rent-share`.
+param renter-dependents
+  2024 one    7_070 USD
+  2024 two   13_635 USD
+  2024 three 19_695 USD
+  2024 four  25_250 USD
+  2024 five  30_300 USD
+  2025 one    7_280 USD
+  2025 two   14_040 USD
+  2025 three 20_280 USD
+  2025 four  26_000 USD
+  2025 five  31_200 USD
+  2026 one    7_420 USD
+  2026 two   14_310 USD
+  2026 three 20_670 USD
+  2026 four  26_500 USD
+  2026 five  31_800 USD
+
+/// The share of the earned income that the working family credit is (Minn. Stat. 290.0671, subd. 1(b): "four percent of the
+/// first" amount of earned income; Schedule M1CWFC line 4, "Multiply line 3 by 4%"): the schedules of
+/// 2024, https://taxsim.nber.org/historical_state_tax_forms/MN/2024/m1cwfc-24.pdf, of 2025,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-07/m1cwfc-25.pdf and of 2026,
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1cwfc-26.pdf (a final draft of 10/1/26: verify).
+param working-rate
+  2024 4%
+  2025 4%
+  2026 4%
+
+/// The earned income of the working family credit's top (Schedule M1CWFC line 3: "If line 2 is greater than $9,220 [$9,480,
+/// $9,690], enter $9,220 [...]"; the statute's 8,750 USD of 2023, indexed, subd. 7; "Earned Income for Maximum Credit" of the
+/// Department's lists of inflation-adjusted amounts, 2024: https://www.revenue.state.mn.us/sites/default/files/2023-12/inflation-adjusted-amounts-ty-2024.pdf,
+/// 2025: https://revenue.state.mn.us/sites/default/files/2024-12/inflation-adjusted-amounts-2025.pdf, 2026:
+/// https://www.revenue.state.mn.us/sites/default/files/2025-12/inflation-adjusted-amounts-2026.pdf).
+param working-earned
+  2024 9_220 USD
+  2025 9_480 USD
+  2026 9_690 USD
+
+/// The credit added for qualifying older children (Schedule M1CWFC line 5; Minn. Stat. 290.0671, subd. 1(c): 925, 2,100 and
+/// 2,500 USD of 2023, indexed): one, two, and three or more of them. 970, 2,210 and 2,630 USD for 2024; 1,000, 2,270 and
+/// 2,710 USD for 2025; 1,020, 2,330 and 2,770 USD for 2026. Sources as `working-earned`.
+param working-older
+  2024 one   970 USD
+  2024 two   2_210 USD
+  2024 three 2_630 USD
+  2025 one   1_000 USD
+  2025 two   2_270 USD
+  2025 three 2_710 USD
+  2026 one   1_020 USD
+  2026 two   2_330 USD
+  2026 three 2_770 USD
+
+/// The child tax credit for each qualifying child under 18 (Minn. Stat. 290.0661, subd. 3, 1,750 USD, indexed from 2026,
+/// the statutory year 2025; Schedule M1CWFC line 8, "Multiply line 7 by $1,750" for 2024 and 2025, "$1,800" for 2026).
+/// Sources as `working-rate`, and the list of inflation-adjusted amounts of each year.
+param child-credit
+  2024 1_750 USD
+  2025 1_750 USD
+  2026 1_800 USD
+
+/// The income over which the child and working family credits fall (Minn. Stat. 290.0661, subd. 4, 35,000 USD joint and
+/// 29,500 USD for the others of 2023, indexed, subd. 7(b); Schedule M1CWFC line 11): 36,880 and 31,090 USD in 2024, 37,910
+/// and 31,950 USD in 2025, 38,770 and 32,680 USD in 2026. Only a joint return has the larger; a surviving spouse is
+/// "any other filing status". Sources as `working-rate`.
+param family-start
+  2024 single              31_090 USD
+  2024 joint               36_880 USD
+  2024 separate            31_090 USD
+  2024 head-of-household   31_090 USD
+  2024 surviving-spouse    31_090 USD
+  2025 single              31_950 USD
+  2025 joint               37_910 USD
+  2025 separate            31_950 USD
+  2025 head-of-household   31_950 USD
+  2025 surviving-spouse    31_950 USD
+  2026 single              32_680 USD
+  2026 joint               38_770 USD
+  2026 separate            32_680 USD
+  2026 head-of-household   32_680 USD
+  2026 surviving-spouse    32_680 USD
+
+/// How fast the child and working family credits fall (Minn. Stat. 290.0661, subd. 4: "reduced by 12 percent of earned
+/// income or adjusted gross income, whichever is greater, in excess of the phaseout threshold"; 290.0671, subd. 1(d): "nine
+/// percent" for a taxpayer with older children who did not qualify for the child credit; Schedule M1CWFC line 13), the same
+/// on the schedules of 2024, 2025 and 2026 (`working-rate`). `children` is the rate when there is a child under 18, and
+/// `older-only` when the credit for older children is all there is.
+param family-phase
+  children   12%
+  older-only  9%
+
+/// The investment income over which the working family credit is not allowed, the federal limit of the earned income credit
+/// that the schedule asks about ("You have investment income less than $11,950 ... if you have investment income greater
+/// than $11,950 complete step 2 in the instructions for line 27 of Form 1040"): 11,600 USD for 2024, 11,950 USD for 2025
+/// and 12,200 USD for 2026 (the schedules at `working-rate`; IRC §32(i); Rev. Proc. 2023-34, 2024-40 and 2025-32, as `us`
+/// reads them).
+param working-investment-limit
+  2024 11_600 USD
+  2025 11_950 USD
+  2026 12_200 USD
+
+/// The most of the expenses of care that the credit of Schedule M1CD is for, for one qualifying person and for two or more
+/// (Minn. Stat. 290.067, subd. 1a(b): 3,000 USD and 6,000 USD, not indexed; Schedule M1CD line 1 and Part 4 line 28). The
+/// 2025 schedule: https://www.revenue.state.mn.us/sites/default/files/2026-07/m1cd-25.pdf; the 2024:
+/// https://taxsim.nber.org/historical_state_tax_forms/MN/2024/m1cd-24.pdf; the 2026 (a final draft of 10/1/26: verify):
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1cd-26.pdf.
+param care-limit
+  one 3_000 USD
+  two 6_000 USD
+
+/// The income over which the credit for child and dependent care is cut (Minn. Stat. 290.067, subd. 1(a), 65,610 USD, the
+/// statutory year 2026, indexed, subd. 2b; Schedule M1CD line 8): 62,410 USD for 2024, 64,150 USD for 2025 and 65,610 USD
+/// for 2026 ("Phase-out Threshold" of the Department's lists, as the sources of `working-earned`). Schedules as `care-limit`.
+param care-start
+  2024 62_410 USD
+  2025 64_150 USD
+  2026 65_610 USD
+
+/// The ceiling of the credit for child and dependent care before the income takes its 5% (Schedule M1CD, Worksheet for Line
+/// 8 of 2024 and 2025, step 5: "If you have one qualifying dependent, enter $600. If you have two or more qualifying
+/// dependents, enter $1,200"): 20% of the expenses limit. The 2026 worksheet has no ceiling; its step 5 is the credit.
+/// Schedules as `care-limit`.
+param care-ceiling
+  2024 one 600 USD
+  2024 two 1_200 USD
+  2025 one 600 USD
+  2025 two 1_200 USD
+
+/// The lesser-earning spouse's income from which the marriage credit is allowed (Schedule M1MA line 6, "If less than $30,000
+/// [$31,000, $31,000], STOP HERE. You do not qualify"; Minn. Stat. 290.06, subd. 33). The schedules of
+/// 2024: https://taxsim.nber.org/historical_state_tax_forms/MN/2024/m1ma-24.pdf, 2025:
+/// https://www.revenue.state.mn.us/sites/default/files/2026-07/m1ma-25.pdf, 2026 (a final draft of 10/1/26: verify):
+/// https://www.revenue.state.mn.us/sites/default/files/2026-10/m1ma-26.pdf. The table's rows begin here.
+param marriage-spouse
+  2024 30_000 USD
+  2025 31_000 USD
+  2026 31_000 USD
+
+/// The joint taxable income from which the marriage credit is allowed (Schedule M1MA line 7: 47,000, 48,000 and 49,000 USD).
+/// Sources as `marriage-spouse`. The table's columns begin here.
+param marriage-joint
+  2024 47_000 USD
+  2025 48_000 USD
+  2026 49_000 USD
+
+/// The lesser spouse's income from which the exact computation of Part 2 replaces the table (Schedule M1MA line 8, "If line 6
+/// is less than $120,000 [$123,000, $125,000], determine the amount of your credit using lines 6 and 7 and the table").
+/// Sources as `marriage-spouse`.
+param marriage-exact
+  2024 120_000 USD
+  2025 123_000 USD
+  2026 125_000 USD
+
+/// The most of the marriage credit (Schedule M1MA line 19: "If the result is more than $1,801 [$1,851, $1,894], enter
+/// $1,801"). Sources as `marriage-spouse`.
+param marriage-maximum
+  2024 1_801 USD
+  2025 1_851 USD
+  2026 1_894 USD
+
+/// The width of a row of the marriage credit table, the lesser spouse's income (2,000 USD in the tables of 2024 and 2025,
+/// 1,000 USD in that of 2026): the credit is figured at the middle of the row ("Computation of the Marriage Credit, Tax Year
+/// 2026", https://www.revenue.state.mn.us/sites/default/files/2026-10/marriage-credit-computation-steps-ty2026.pdf; the
+/// tables of the 2024, 2025 and 2026 schedules, `marriage-spouse`, were each cell checked against it).
+param marriage-row
+  2024 2_000 USD
+  2025 2_000 USD
+  2026 1_000 USD
+
+/// The width of a column of the marriage credit table, the joint taxable income (20,000 USD in 2024 and 2025, 10,000 USD in
+/// 2026); the credit is figured at the middle of the column. Sources as `marriage-row`.
+param marriage-column
+  2024 20_000 USD
+  2025 20_000 USD
+  2026 10_000 USD

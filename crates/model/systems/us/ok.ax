@@ -1,0 +1,332 @@
+/// Oklahoma individual income tax.
+///
+/// Everyone who `lives us/ok` files the Oklahoma resident return (Form 511) on top of the federal one, for tax years
+/// 2024, 2025 and 2026. The return starts from federal adjusted gross income (Form 511, line 1: the tally `agi`),
+/// subtracts the Oklahoma standard deduction for the filing status and 1,000 USD for each exemption (the taxpayer, the
+/// spouse of a joint return, and each dependent), taxes the rest on the Oklahoma rate schedule, and owes what is left,
+/// less what was withheld or paid to the Oklahoma Tax Commission, by April 15 of the next year.
+///
+/// The rate schedule has two columns (68 O.S. § 2355): single filers and married
+/// persons filing separately, and married persons filing jointly, surviving
+/// spouses and heads of household. For 2024 and 2025 there are six brackets, from
+/// 0.25% to 4.75% (§ 2355(C)); for 2026 and later years four, from 0% to 4.5%
+/// (§ 2355(D), added by HB 2764 of 2025, effective November 1, 2025).
+///
+/// The return takes out of federal adjusted gross income the interest of the obligations of the United States, the Social
+/// Security benefits that federal income holds and up to 10,000 USD of retirement income for each filer (Schedule 511-A),
+/// and follows the federal choice, which the taxpayer does not make again: "If you claimed the standard deduction on your
+/// federal return, you must claim the Oklahoma standard deduction. If you claimed itemized deductions on your federal return,
+/// you must claim Oklahoma itemized deductions" (Form 511 instructions, Deductions, 2024 and 2025, and Schedule 511-D: "To claim
+/// the Oklahoma standard deduction, you must claim the standard deduction on your federal return"). The itemized deductions are
+/// those of Schedule 511-D: the federal Schedule A less the state and local income or sales tax, the whole not above 17,000
+/// USD apart from the medical expenses and the gifts to charity. Each filer 65 or older, if income is no more than a limit of
+/// the filing status, and each who is blind has 1,000 USD more of exemption.
+///
+/// The credits are two, neither by the age of a child beyond the federal credits' own: the child care and child tax
+/// credit (Form 511 line 15: the greater of 20% of the federal credit for child care and 5% of the federal child tax credit, for a
+/// federal adjusted gross income of 100,000 USD or less; not refundable), the earned income credit (line 28: 5% of the federal
+/// one, paid beyond the tax), and both prorated by the ratio of Oklahoma adjusted gross income to federal (Schedules 511-F and
+/// 511-G).
+///
+/// The tax is the Commission's Income Tax Table (Schedule 511-H) where it is printed: for taxable income under 100,000 USD
+/// the tax at the middle of its 50 USD line, to a whole dollar, and from 100,000 USD "$4,562 plus 0.0475 over $100,000"
+/// (2025; the second column $4,373).
+///
+/// What is NOT modeled, so a reader can see what the return leaves out:
+///
+/// - the Oklahoma adjustments to federal income beyond interest on United States obligations, Social Security and the
+///   10,000 USD retirement income exclusion (Schedule 511-A and 511-B): the exclusions of military pay, of the retirement
+///   pay of the federal and Oklahoma governments above that amount and of capital gains, and the additions (such as the
+///   interest on other states' bonds);
+/// - the itemized deductions of casualty losses and the like that the tallies do not carry;
+/// - the exemption for the spouse of a married person filing separately, and the additional exemption for age 65 of a filer
+///   whose return is a surviving spouse's (the Commission's list of income limits has no such status);
+/// - the credit for tax paid to another state (Form 511-TX), the sales tax relief credit (Form 538-S: 40 USD for each
+///   exemption of a household whose gross income, the nontaxable income of everyone in it included, is 20,000 USD or less, or 50,000
+///   USD with a dependent, a member 65 or older or disabled: the household's other members are not in a book), the Parental
+///   Choice Tax Credit for Homeschool Expenses (Form 591-D, up to 1,000 USD of expenses for each eligible student: the eligibility
+///   of the student is not in a book) and the other credits of Form 511-CR, the use tax of line 17, the 10% tax on a
+///   non-qualifying HSA withdrawal, and farm income averaging (Form 573);
+/// - the contingent rate reductions of 0.25 points at a time that 68 O.S.
+///   § 2355(E) allows after a certification by the State Board of Equalization:
+///   the 2026 rows are the rates as enacted, which are also the rates in the
+///   Commission's 2026 withholding tables;
+/// - the printed table for 2026, which the Commission has not published: the 2026 rows are the rates as enacted, read as
+///   the tables of 2024 and 2025 read theirs (verify);
+/// - part-year and nonresident filing (Form 511-NR). A part-year resident is
+///   taxed on the days of the residence (`lives us/ok from ... until ...`), but
+///   the year's income is not apportioned: the whole year's federal AGI is
+///   taxed;
+/// - the standard deduction for 2026, which has no row: the Commission had not
+///   published a 2026 Form 511 packet when this was written, so the 2025 row
+///   applies by the lookup rule (latest earlier row). The 2026 withholding
+///   tables are built on the same 6,350 USD and 12,700 USD (their zero-rate
+///   brackets, 10,100 USD and 20,200 USD, are those amounts plus 3,750 USD and
+///   7,500 USD). When the 2026 packet is published, add the 2026 rows.
+///
+/// Amounts are figured to the cent; the Oklahoma form rounds to whole dollars.
+system us/ok
+
+use us
+use std
+
+
+/// The Oklahoma Tax Commission.
+entity ok-otc : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments or with an extension, is
+/// credited against the tax owed to Oklahoma for the year the payment is `for`
+/// (Form 511, lines 24 to 26). It is also a state tax paid, which `us` counts
+/// toward the federal itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the place of the entity `ok-otc`, and say what year it is
+/// for with `for 2025`.
+law credit-ok-payments
+  on in
+  when to is ok-otc
+  count amount as ok-withheld
+
+/// What Oklahoma does not tax of the income federal adjusted gross income holds (Form 511 instructions, Schedule 511-A):
+/// interest on bonds, notes and other obligations of the United States, Social Security benefits included in it, and "other
+/// retirement income", up to 10,000 USD for each individual, from employee pension plans, deferred compensation plans, IRAs
+/// and the like (it takes the place of what a government retiree excludes up to the same 10,000 USD; neither the filer's
+/// kind of pension nor an age is asked). The retirement income is what `distributions` counts; the book does not say whose
+/// each distribution is, so the cap is 10,000 USD for each filer.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law ok-subtractions
+  each year closing 04-15
+  let pension = min(value(tally(distributions), USD), retirement-exclusion[year] * filers(true))
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) + pension as ok-subtractions
+
+/// The additional exemption for each filer who is 65 or older at the end of the year (the federal count `aged-filers`: "if
+/// you turned age 65 on January 1, 2026, you are considered to be age 65 at the end of 2025") when federal adjusted gross
+/// income is no more than the limit of the filing status, and for each filer who is legally blind, at any income (Form 511
+/// instructions, "Exemptions": Special and Legally Blind), of 1,000 USD each (68 O.S. §2358).
+///
+/// To fix: set `born` on each person who files, and `blind true` on a filer who is legally blind.
+law ok-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let allowed = if aged > 0 then (if value(tally(agi), USD) <= age-limit[owner.filing] then aged else 0) else 0
+  count exemption[year] * (allowed + tally(blind-filers)) as ok-age-blind-exemption
+
+/// The itemized deductions of Schedule 511-D: the federal itemized deductions (Schedule A, line 17) less the state and
+/// local sales or income tax in them ("may not be used to calculate Oklahoma itemized deductions and must be added back": the
+/// part of line 5a that the cap on state and local taxes left in line 5e, which is what the cap leaves above the property
+/// taxes), the whole, apart from the medical expenses (line 4) and the gifts to charity (line 14), limited to 17,000 USD.
+///
+/// To fix: write what the return itemizes as for the federal return; it is used when the federal return itemized, even when
+/// it is less than the standard deduction, and the standard deduction is used when it did not.
+law ok-itemized-deductions
+  each year closing 04-15
+  let medical = value(tally(medical-expenses), USD)
+  let gifts = value(tally(charity-gifts), USD)
+  let income-taxes = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  let others = value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - income-taxes - medical - gifts
+  count min(max(others, empty), itemized-limit[year]) + medical + gifts as ok-itemized
+
+/// The earned income credit (Form 511, line 28; Schedule 511-G; Form 511-EIC): 5% of the federal earned income credit, prorated
+/// by the ratio of Oklahoma adjusted gross income to federal adjusted gross income (not more than 100%; 1 when nothing was
+/// subtracted), to the dollar ("ROUND TO NEAREST WHOLE DOLLAR"). It is paid beyond the tax: line 28 is among the payments. The
+/// federal credit is "calculated using the same requirements ... in effect for the 2020 income tax year": the federal credit of
+/// `us` for the year is used, as no requirement of 2020 that the later law changed is in the figures.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit`.
+law ok-earned-income-credit
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let ratio = if income > empty then min(max(income - value(tally(ok-subtractions), USD), empty) / income, 1) else 1
+  count round(earned-income-share[year] * value(tally(earned-income-credit), USD) * ratio, 1 USD) as ok-earned-income-credit
+
+/// Oklahoma income tax for the year (68 O.S. § 2355, Form 511), on federal adjusted gross income less the Oklahoma standard
+/// deduction (68 O.S. § 2358) or the itemized deductions, whichever the federal return took ("If you claimed the standard
+/// deduction on your federal return, you must claim the Oklahoma standard deduction. If you claimed itemized deductions on your
+/// federal return, you must claim Oklahoma itemized deductions", Form 511 instructions, Deductions; the taxpayer does not
+/// choose: `itemizes`), and the exemptions (1,000 USD each: the taxpayer, the spouse of a joint return, and each dependent).
+/// Long-term gains are taxed as ordinary income here.
+///
+/// The child care and child tax credit (line 15; Schedule 511-F; 68 O.S. § 2357(B)(2)) comes off the tax: for a federal adjusted
+/// gross income of 100,000 USD or less, the greater of 20% of the federal credit for child care and 5% of the federal child tax
+/// credit, "the nonrefundable child tax credit and the refundable additional child tax credit" together (the credit for other
+/// dependents is in the federal line, and so in the credit), prorated by the ratio of Oklahoma adjusted gross income to federal
+/// adjusted gross income, and no more than the tax (line 18 is "Do not enter less than zero"). It is not refundable, and has
+/// no part by the age of the child beyond the federal credit's own. What was paid for the year and the earned income credit are
+/// set against what is left, and the rest is owed by April 15. When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets, the deduction and the exemptions depend on `filing`: set `filing single`, `joint`, `separate`,
+/// `head-of-household` or `surviving-spouse` on the person or household that lives here, and declare each dependent as
+/// a person `claimed-by` that household or person; the credit is a share of the federal ones (`axiom why child-care-credit`,
+/// `child-tax-credit` and `additional-child-tax-credit`), and Oklahoma's adjusted gross income is the federal one less
+/// `ok-subtractions`.
+law ok-income-tax
+  each year closing 04-15
+  let exemptions = exemption[year] * (exemptions-claimed[year, owner.filing] + dependents(true))
+  let deduction = if tally(itemizes) > 0 then value(tally(ok-itemized), USD) else standard-deduction[year, owner.filing]
+  let income = value(tally(agi), USD)
+  let taxable = max(income - value(tally(ok-subtractions), USD) - deduction - exemptions - value(tally(ok-age-blind-exemption), USD), empty)
+  count taxable as ok-taxable-income
+  let schedule = brackets[year, owner.filing]
+  let line = if taxable < 100_000 USD then round-down(taxable, 50 USD) + 25 USD else 100_000 USD
+  let liability = round(progressive(schedule, line), 1 USD) + table-rate[year] * max(taxable - 100_000 USD, empty)
+  count liability as ok-income-tax
+  let ratio = if income > empty then min(max(income - value(tally(ok-subtractions), USD), empty) / income, 1) else 1
+  let care = care-share[year] * value(tally(child-care-credit), USD)
+  let child = child-share[year] * (value(tally(child-tax-credit), USD) + value(tally(additional-child-tax-credit), USD))
+  let credit = if income <= child-credit-limit[year] then min(round(max(care, child) * ratio, 1 USD), liability) else empty
+  count credit as ok-child-credit
+  owe liability - credit - value(tally(ok-earned-income-credit), USD) - value(tally(ok-withheld), USD) to ok-otc by date(year + 1, 4, 15) as ok-income-tax
+
+// The marginal rate above each threshold (68 O.S. § 2355). Single filers and
+// married persons filing separately take the first column; married persons
+// filing jointly, surviving spouses "to the extent and in the manner that a
+// surviving spouse is permitted to file a joint return" and heads of household
+// take the second.
+// 2024 and 2025: § 2355(C), "tax years 2024 and 2025", as amended by HB 2764,
+// https://www.oklegislature.gov/cf_pdf/2025-26%20ENR/hB/HB2764%20ENR.PDF; the
+// Tax Commission's 2025 tax table and its computation above 100,000 USD (4,562
+// USD, or 4,373 USD for the second column, plus 4.75%) are the same schedule:
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511-Pkt.pdf
+// and for 2024
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/past-year/2024/511-Pkt-2024.pdf
+// 2026: § 2355(D), "tax year 2026 and for subsequent tax years", by the same
+// bill (effective November 1, 2025); the Commission lists it in its 2025
+// Legislative Update:
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/resources/publications/legislation/2025LegislativeUpdate.pdf
+param brackets
+  2024 single             0 USD 0.25% |  1_000 USD 0.75% |  2_500 USD 1.75% | 3_750 USD 2.75% |  4_900 USD 3.75% |  7_200 USD 4.75%
+  2024 joint              0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2024 separate           0 USD 0.25% |  1_000 USD 0.75% |  2_500 USD 1.75% | 3_750 USD 2.75% |  4_900 USD 3.75% |  7_200 USD 4.75%
+  2024 head-of-household  0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2024 surviving-spouse   0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2025 single             0 USD 0.25% |  1_000 USD 0.75% |  2_500 USD 1.75% | 3_750 USD 2.75% |  4_900 USD 3.75% |  7_200 USD 4.75%
+  2025 joint              0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2025 separate           0 USD 0.25% |  1_000 USD 0.75% |  2_500 USD 1.75% | 3_750 USD 2.75% |  4_900 USD 3.75% |  7_200 USD 4.75%
+  2025 head-of-household  0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2025 surviving-spouse   0 USD 0.25% |  2_000 USD 0.75% |  5_000 USD 1.75% | 7_500 USD 2.75% |  9_800 USD 3.75% | 14_400 USD 4.75%
+  2026 single             0 USD 0%    |  3_750 USD 2.5%  |  4_900 USD 3.5%  | 7_200 USD 4.5%
+  2026 joint              0 USD 0%    |  7_500 USD 2.5%  |  9_800 USD 3.5%  | 14_400 USD 4.5%
+  2026 separate           0 USD 0%    |  3_750 USD 2.5%  |  4_900 USD 3.5%  | 7_200 USD 4.5%
+  2026 head-of-household  0 USD 0%    |  7_500 USD 2.5%  |  9_800 USD 3.5%  | 14_400 USD 4.5%
+  2026 surviving-spouse   0 USD 0%    |  7_500 USD 2.5%  |  9_800 USD 3.5%  | 14_400 USD 4.5%
+
+// The Oklahoma standard deduction (68 O.S. § 2358), "Standard Deduction" of the
+// Form 511 instructions: 6,350 USD for single and married filing separately,
+// 9,350 USD for head of household, 12,700 USD for married filing jointly and
+// qualifying surviving spouse. The same in 2024 and 2025:
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/past-year/2024/511-Pkt-2024.pdf
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511-Pkt.pdf
+// There is no 2026 row: see the system doc, and the 2025 row applies.
+param standard-deduction
+  2024 single             6_350 USD
+  2024 joint             12_700 USD
+  2024 separate           6_350 USD
+  2024 head-of-household  9_350 USD
+  2024 surviving-spouse  12_700 USD
+  2025 single             6_350 USD
+  2025 joint             12_700 USD
+  2025 separate           6_350 USD
+  2025 head-of-household  9_350 USD
+  2025 surviving-spouse  12_700 USD
+
+// The limit of Oklahoma itemized deductions: "Oklahoma itemized deductions are limited to, and may not exceed, $17,000.
+// Charitable contributions and medical expenses are not subject to the $17,000 limit" (Form 511 instructions, Schedule
+// 511-D; the 2025 and the 2024 packets, URLs at `standard-deduction`). There is no 2026 row, and the 2025 one applies.
+param itemized-limit
+  2024 17_000 USD
+  2025 17_000 USD
+
+// The rate the Commission's computation multiplies the taxable income over 100,000 USD by: "$4,562 plus 0.0475 over
+// $100,000" (single, and "$4,373 plus 0.0475" for the other column), the top rate of the year; 2024 and 2025 from the two
+// packets (URLs at `standard-deduction`), 2026 the top rate of § 2355(D) (4.5%; the packet is not published: verify).
+param table-rate
+  2024 4.75%
+  2025 4.75%
+  2026 4.5%
+
+// "Oklahoma allows $1,000 for each exemption claimed on the top of the return"
+// (Form 511 instructions, "Exemptions"; the two packets above), and for 2026 the
+// Commission's 2026 withholding tables: "the Oklahoma individual income tax
+// personal exemption amount of $1,000.00":
+// https://oklahoma.gov/content/dam/ok/en/tax/documents/resources/publications/businesses/withholding-tables/WHTables-2026.pdf
+param exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+// The exemptions the status itself claims: the taxpayer, and the spouse of a joint return. Each dependent is one more.
+// The spouse of a married person filing separately is not counted. Sources as for `standard-deduction`.
+param exemptions-claimed
+  2024 single             1
+  2024 joint              2
+  2024 separate           1
+  2024 head-of-household  1
+  2024 surviving-spouse   1
+  2025 single             1
+  2025 joint              2
+  2025 separate           1
+  2025 head-of-household  1
+  2025 surviving-spouse   1
+  2026 single             1
+  2026 joint              2
+  2026 separate           1
+  2026 head-of-household  1
+  2026 surviving-spouse   1
+
+// The retirement income each individual may exclude: "Each individual may
+// exclude their retirement benefits up to $10,000, but not to exceed the amount
+// included in the Federal AGI" (Form 511 instructions, Schedule 511-A, Other
+// Retirement Income), the 2025 and the 2024 packets (URLs at `standard-deduction`).
+// The 2026 packet is not published (checked 2026-11-05): 2026 has no row, so the
+// 2025 amount applies (the lookup takes the latest earlier row).
+param retirement-exclusion
+  2024 10_000 USD
+  2025 10_000 USD
+
+// The federal adjusted gross income up to which a filer of 65 or older has the
+// additional exemption: 15,000 USD on a single return, 25,000 USD joint, 12,500
+// USD married filing separately and 19,000 USD head of household (Form 511
+// instructions, "Exemptions", Special; the same in the 2024 and the 2025 packets,
+// URLs at `standard-deduction`; the limits are those of the statute and no year
+// is written). There is no row for a surviving spouse: the list has none, and a
+// surviving spouse of 65 or older gets a fault, not a guess.
+param age-limit
+  single             15_000 USD
+  joint              25_000 USD
+  separate           12_500 USD
+  head-of-household  19_000 USD
+
+// The federal adjusted gross income over which the child care and child tax credit is not allowed: "If your Federal AGI is
+// greater than $100,000, no credit is allowed" (Form 511 instructions, Child Care/Child Tax Credit, the 2024 and 2025 packets,
+// URLs at `standard-deduction`); 68 O.S. § 2357(B)(2) says the same: "shall not be claimed by any taxpayer if the federal
+// adjusted gross income reflected on the Oklahoma return for the taxpayer is in excess of One Hundred Thousand Dollars"
+// (the text of the statute as the Senate floor version of Senate Bill 223 of 2025 reprints it,
+// https://oklegislature.gov/cf_pdf/2025-26%20FLR/SFLR/SB223%20SFLR.PDF). The 2026 packet is not published (checked
+// 2026-11-05): the statute's text, which has no year (verify).
+param child-credit-limit
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 100_000 USD
+
+// The share of the federal credit for child care expenses that is Oklahoma's: "20% of the credit for child care expenses allowed
+// by the IRC" (Form 511, Schedule 511-F, line 2; 68 O.S. § 2357(B)(2): "twenty percent (20%)"), the same sources as above.
+param care-share
+  2024 20%
+  2025 20%
+  2026 20%
+
+// The share of the federal child tax credit that is Oklahoma's: "5% of the child tax credit allowed by the IRC" (Schedule 511-F,
+// line 4; § 2357(B)(2): "five percent (5%)"), the same sources as above.
+param child-share
+  2024 5%
+  2025 5%
+  2026 5%
+
+// The share of the federal earned income credit that is Oklahoma's: "You are allowed a credit equal to 5% of the federal earned
+// income credit" (Form 511 instructions, Earned Income Credit, and Schedule 511-G, line 2: the 2024 and 2025 packets, URLs at
+// `standard-deduction`). The 2026 packet is not published (checked 2026-11-05): the same rate (verify).
+param earned-income-share
+  2024 5%
+  2025 5%
+  2026 5%

@@ -1,0 +1,6 @@
+$ axiom why vault --on 2026-04-16
+vault, a place
+  class       outside: another party's
+  kind        envelope
+  declared    accounts.ax:22
+

@@ -1,0 +1,30 @@
+$ axiom flow --on 2025-12-31
+Income and spending, 2025-12-01 to 2025-12-31
+
+                              amount
+────────────────────────────────────
+income
+  #capital            431_500.00 USD
+    #sale             431_500.00 USD
+  #home                    69.96 USD
+    #rent                 550.00 USD
+    #household           -480.04 USD
+  #wages                8_000.00 USD
+total income          439_569.96 USD
+spending
+  #transfer             2_740.00 USD
+    #deposit            2_500.00 USD
+    #loan-cost            240.00 USD
+  #management             400.00 USD
+  #food                   537.50 USD
+    #groceries            358.22 USD
+    #dining               179.28 USD
+  #interest             3_006.00 USD
+  #selling-cost        26_968.75 USD
+  #tax-paid             1_827.00 USD
+    #tax-paid itself      612.00 USD
+    #federal-tax        1_215.00 USD
+total spending         35_479.25 USD
+────────────────────────────────────
+net                   404_090.71 USD
+flows that cover days (`covers the year`) count a little on each day they cover

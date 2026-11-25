@@ -1,0 +1,10 @@
+$ axiom limits 2025 --on 2026-04-16
+Limits in 2025
+
+  Limit               On          Counted            Cap      Room left    Used
+  first-installment   on me  2_400.00 USD   2_513.67 USD    -113.67 USD  95.48%
+  third-installment   on me  7_200.00 USD   7_541.02 USD    -341.02 USD  95.48%
+  fourth-installment  on me  9_600.00 USD  10_054.69 USD    -454.69 USD  95.48%
+  second-installment  on me  2_400.00 USD   5_027.34 USD  -2_627.34 USD  47.74%
+
+A negative room is a limit crossed; `axiom check` names the flow that crossed it.

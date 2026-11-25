@@ -1,0 +1,24 @@
+$ axiom register riley-529 --from 2025-01-01 --on 2026-04-16
+riley-529 from 2025-01-01 through 2026-04-16
+
+day         other end        for                   amount        balance
+────────────────────────────────────────────────────────────────────────
+2025-01-08  joint-checking   #contribution     250.00 USD  24_850.00 USD
+2025-02-08  joint-checking   #contribution     250.00 USD  25_100.00 USD
+2025-03-08  joint-checking   #contribution     250.00 USD  25_350.00 USD
+2025-03-31  market                             101.40 USD  25_451.40 USD
+2025-04-08  joint-checking   #contribution     250.00 USD  25_701.40 USD
+2025-05-08  joint-checking   #contribution     250.00 USD  25_951.40 USD
+2025-05-16  grandma          #contribution   3_000.00 USD  28_951.40 USD
+2025-06-08  joint-checking   #contribution     250.00 USD  29_201.40 USD
+2025-06-30  market                           2_365.31 USD  31_566.71 USD
+2025-07-08  joint-checking   #contribution     250.00 USD  31_816.71 USD
+2025-08-08  joint-checking   #contribution     250.00 USD  32_066.71 USD
+2025-08-20  st-annes-school  #education     -4_800.00 USD  27_266.71 USD
+2025-09-08  joint-checking   #contribution     250.00 USD  27_516.71 USD
+2025-09-30  market                           1_540.94 USD  29_057.65 USD
+2025-10-08  joint-checking   #contribution     250.00 USD  29_307.65 USD
+2025-10-15  joint-checking                  -1_500.00 USD  27_807.65 USD
+2025-11-08  joint-checking   #contribution     250.00 USD  28_057.65 USD
+2025-12-08  joint-checking   #contribution     250.00 USD  28_307.65 USD
+2025-12-31  market                             594.46 USD  28_902.11 USD

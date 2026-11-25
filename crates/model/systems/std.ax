@@ -1,0 +1,433 @@
+/// Standard native kinds and purposes. The v4 roots are built in: `asset`,
+/// `debt`, `thing`, `commodity`, `measure`, and `entity`. This file declares
+/// the shared vocabulary below those roots.
+system std
+
+// ─── Accounts ───────────────────────────────────────────────────────────────
+
+kind deposit : asset
+  /// A deposit place balance below zero is an overdraft.
+  law overdraft
+    always
+    warn self.balance >= empty "bank balance below zero"
+kind cash : deposit
+
+kind card : debt
+kind credit-card : card
+kind brokerage : asset
+  select fifo
+kind escrow : asset
+  liquidity 365d
+kind loan : debt
+  has rate percent optional
+  has maturity date optional
+  law payoff
+    by self.maturity
+    require self.balance == empty "balance still owed at maturity"
+/// A loan secured by a home. `incurred` is the day it was taken, which sorts the debt into the one the tax limit of
+/// 1,000,000 USD applies to (taken on or before December 15, 2017) and the one the limit of 750,000 USD does (IRC
+/// §163(h)(3)): a mortgage is taken to be the newer one unless the book says otherwise.
+kind mortgage : loan
+  has incurred date
+  incurred 2018-01-01
+
+  /// What the mortgage owed on average over the year, for the limit on the interest of a home (IRC §163(h)(3), Publication
+  /// 936): the balance of the last day of the year and half the principal paid off in the year make the average of the
+  /// first and last balance, the method for a loan paid in level installments. A loan made during the year counts from
+  /// the day it was made, and one paid off during it to the day it was. The same average is counted again for a mortgage
+  /// taken on or before December 15, 2017.
+  ///
+  /// To fix: write `incurred 2016-05-01` under a mortgage taken before December 16, 2017; the default is 2018-01-01.
+  law average-balance
+    each year
+    let average = self.balance + 50% * total(in, year)
+    count average as mortgage-balance
+    when self.incurred < date(2017, 12, 16)
+    count average as older-mortgage-balance
+
+// ─── Identified things ──────────────────────────────────────────────────────
+
+kind thing-owned : thing
+/// Real property: land and what is built on it. Where it is decides which state taxes its rent and the gain on its sale
+/// (`located-in us/pa`): a state taxes a nonresident on what is earned from property inside it.
+kind property : thing
+  has located-in system optional
+/// A home, a car, what its owner uses. It has a place too: the gain on selling it is sourced to the state it is in.
+kind personal-use : thing
+  has located-in system optional
+kind vehicle : personal-use
+kind good : thing
+kind equipment : thing
+
+// ─── Traded units ────────────────────────────────────────────────────────────
+
+kind currency : commodity
+  select fifo
+kind security : commodity
+kind stock : security
+  liquidity 1d
+  pays dividend
+kind fund : security
+  liquidity 2d
+  pays dividend
+kind bond : security
+  liquidity 2d
+  pays interest
+/// A bill, note, bond or inflation-protected security of the United States Treasury. Its interest is taxed by the
+/// federal government and exempt from the tax of every state (31 U.S.C. §3124).
+kind treasury : bond
+  pays treasury-interest
+/// A bond of a state, city or district. Its interest is exempt from federal income tax (IRC §103).
+kind municipal : bond
+  pays exempt-interest
+kind crypto : commodity
+  liquidity 1d
+kind real-estate : commodity
+  liquidity 90d
+/// Securities of issuers outside the United States: what they pay is income from sources outside it (IRC §862(a)(1),
+/// (2)), which the limit on the foreign tax credit reads (IRC §904). A fund is foreign by where the companies it holds
+/// are, so the kind is the book's word that a fund pays foreign-source income.
+kind foreign-stock : stock
+kind foreign-fund : fund
+kind foreign-bond : bond
+/// Art, rugs, antiques, stamps, coins and bullion (IRC §408(m)): what a long-term gain on them is taxed at the
+/// 28% rate on, not the 15% or 20% of other gains (IRC §1(h)(4), §1(h)(5)(A)).
+kind collectible : commodity
+
+// ─── Common measured units ─────────────────────────────────────────────────
+
+commodity HR : measure
+commodity MI : measure
+commodity KWH : measure
+commodity SQFT : measure
+
+// ─── Shared purposes ────────────────────────────────────────────────────────
+
+purpose food
+purpose groceries : food
+purpose dining : food
+purpose utilities
+purpose transport
+purpose travel
+purpose interest
+/// Interest on the obligations of the United States Treasury, counted as interest and again by itself, because the states
+/// do not tax it (31 U.S.C. §3124). A payer that is not a `treasury` commodity says it with `purpose treasury-interest`.
+purpose treasury-interest : interest
+/// Interest on a state or local bond, which federal income tax leaves out (IRC §103). It is counted by itself and is no
+/// part of income.
+purpose exempt-interest : interest
+purpose home
+purpose rent : home
+purpose phone : home
+purpose household : home
+purpose fun
+purpose insurance
+purpose premium : insurance
+purpose repair
+  of asset
+purpose improvement : capital
+  of asset
+purpose purchase : capital
+/// What an asset was sold for: the other end of what it cost.
+purpose sale : capital
+  of asset
+/// What selling an asset cost (a commission, the closing costs): it comes off what the sale realized, and is no part
+/// of what the asset cost.
+purpose selling-cost
+  of asset
+purpose contribution : transfer
+purpose wages
+/// The tips an employee or a contractor received, which are wages and are told apart for the deduction of qualified tips
+/// (IRC §224).
+purpose tips : wages
+/// The premium part of overtime pay, the pay beyond the regular rate that the Fair Labor Standards Act requires (IRC §225).
+/// The book says the premium part alone: the rest of the pay is `#wages`.
+purpose overtime : wages
+purpose pre-tax-deferral : transfer
+purpose dividend
+/// A dividend that Form 1099-DIV, box 1b, reports as qualified (IRC §1(h)(11)): taxed at the lower rates of long-term
+/// gains, not as ordinary income. It is a dividend too, so everything that counts dividends counts it.
+purpose qualified-dividend : dividend
+purpose grant
+purpose claim-payout
+purpose software
+purpose streaming
+purpose fitness
+/// What is paid for the care of a child under 13, or of a person who cannot care for themselves, so that the payer can work
+/// or look for work: a day care, a nanny, a day camp, an after-school program (IRC §21(b)(2)). A dependent care account pays
+/// it. Written `for` the person cared for, or alone when it is for the dependents of the return.
+purpose childcare
+purpose gain : capital
+purpose tax-paid
+purpose federal-tax : tax-paid
+purpose state-tax : tax-paid
+/// Income tax a foreign country took at the source (Form 1099-DIV, box 7; Form 1099-INT, box 6): a credit against the
+/// federal tax, within a limit (IRC §901, §904), and written to the authority that took it.
+purpose foreign-tax : tax-paid
+
+// ─── Parties ────────────────────────────────────────────────────────────────
+
+kind org : entity
+kind merchant : org
+kind grocer : merchant
+  purpose groceries
+kind landlord : org
+  purpose rent
+kind phone-company : merchant
+  purpose phone
+kind utility : org
+  purpose utilities
+/// Whoever pays wages. `works-in us/ny` says the system the work is done in: pay from this employer is sourced there, and
+/// that state taxes it as a nonresident's income (Tax Law §631(b)(1) of New York, and the like). With none written the pay is
+/// sourced to wherever the employee lives. A dated line moves it: `2026-03-01 acme now works-in us/nj`.
+kind employer : org
+  pays wages
+  has works-in system optional
+kind government : org
+kind tax-authority : government
+  purpose tax-paid
+/// A state, city, county or district that borrows by bonds and pays their interest, which is exempt from federal income
+/// tax (IRC §103). `state` is the state that issued them, for the states that tax the interest of another state's bonds
+/// (the District of Columbia is `dc`).
+kind municipality : government
+  pays exempt-interest
+  has state one of al | ak | az | ar | ca | co | ct | de | dc | fl | ga | hi | id | il | in | ia | ks | ky | la | me | md | ma | mi | mn | ms | mo | mt | ne | nv | nh | nj | nm | ny | nc | nd | oh | ok | or | pa | ri | sc | sd | tn | tx | ut | vt | va | wa | wv | wi | wy
+kind store : merchant
+kind contractor : merchant
+kind software : merchant
+  purpose software
+kind streaming : merchant
+  purpose streaming
+kind gym : merchant
+  purpose fitness
+kind insurer : org
+  purpose insurance
+  pays claim-payout
+kind health-insurer : insurer
+kind client : org
+kind lender : org
+kind bank : org
+/// A bank outside the United States: its interest is income from sources outside it (IRC §862(a)(1)).
+kind foreign-bank : bank
+kind broker : org
+kind card-issuer : org
+kind tenant : org
+
+/// Someone who files a return. `filing` is the status the return is made under, the five of the Internal Revenue Code
+/// (IRC §1, §2): `single` (unmarried), `joint` (married filing jointly), `separate` (married filing separately),
+/// `head-of-household` and `surviving-spouse` (the qualifying surviving spouse of §2(a)). The state systems key their
+/// figures on the same words. A law compares the status with them: `owner.filing is separate`.
+///
+/// A person's `born` and `blind` are what the additional standard deduction for age 65 and for blindness reads (IRC
+/// §63(f)), and a household's members' are read for the household, which files the joint return. `blind` is false until
+/// the book says `blind true`.
+///
+/// `disabled` (disabled within the meaning of IRC §72(m)(7), permanently and totally) lifts the additional tax on early
+/// withdrawals from a retirement account and on an HSA's nonqualified ones, makes a child of any age the earned income
+/// credit's qualifying child (IRC §32(c)(3)(B)) and a dependent or a spouse the person the credit for child and dependent
+/// care is for (IRC §21(b)(1)(B), (C)); `student` (a full-time student for five months of the year, IRC §152(f)(2)) is
+/// no one's saver's credit, makes a child under 24 the earned income credit's qualifying child, and gives a spouse the
+/// earned income of 250 USD a month that the credit for child and dependent care presumes (IRC §21(d)(2)). Both are false
+/// until the book says `true`.
+///
+/// `lived-apart` is true for a married person filing separately who lived apart from the spouse for all of the year
+/// (IRC §86(c)(1)(C)(ii)); it is false until the book says `lived-apart true`, and decides how much of social security
+/// benefits is taxed. It is also the test of a separate return that is treated as unmarried for the earned income credit
+/// and the credit for child and dependent care, which need the last six months only (IRC §32(d)(2)(B), §21(e)(4)). `educator` is true for an eligible educator (IRC §62(d)(1)): a kindergarten through grade 12
+/// teacher, instructor, counselor, principal or aide who worked at least 900 hours of a school year.
+///
+/// What a person is changes on a day, and a dated line says so: `2026-03-01 me now blind true`, `2026-12-20 me now
+/// filing joint`. A law reads a slot as of its occasion: a flow law on the flow's day, a `by` law on the day it names,
+/// and a closing law (`each year closing 04-15`) on December 31 of the year it figures, because the code fixes the facts
+/// of a return at the close of its year: whether a person is married "as of the close of his taxable year" (IRC
+/// §7703(a)(1)), is blind "at the close of the taxable year" (§63(f)(2)(A)), and has "attained age 65 before the close
+/// of his taxable year" (§63(f)(1)(A)). So a person who became blind in 2026 is blind on the 2026 return and not on the
+/// 2025 one. Not modeled: that a spouse who dies during the year leaves the marital status as of the death (§7703(a)(1)),
+/// that a person legally separated is not married (§7703(a)(2)), and membership: `member` and `owner` have no date, so
+/// a marriage in the middle of a year is a new household from a day, and the year of the marriage is figured under the
+/// household that holds at its close.
+///
+/// A child, or anyone else claimed on a return, is a person with `claimed-by NAME`, the household or the person whose
+/// return claims them: `entity kid : person` with `born 2019-08-22` and `claimed-by family`. A dependent is no filer
+/// (its income and places are not the return's; it files its own), and a law counts the return's dependents, those
+/// claimed by its owner or by one of its filers, with `dependents(self.born > date(year - 17, 12, 31))`.
+///
+/// What a flow is `for` says whose it is: pay written `for jordan` is Jordan's earnings, tuition `for riley` is spent on
+/// Riley, and the laws that count it count it for the return and for that person as well, so that a law can ask what each
+/// filer earned (`filers-least(tally(wages))`) or what was spent on each student (`dependents-total(...)`). It restricts
+/// nothing: it is no envelope.
+///
+/// A student is a person who studies for a degree: `undergraduate true` is a student in the first four years of
+/// postsecondary education who takes at least half the normal load, whom the American opportunity credit is for (IRC
+/// §25A(b)(2)), and `aotc-years` is how many earlier tax years the credit was claimed for them, by anyone: four is all
+/// (§25A(b)(2)(A)). A person who was adopted has `adoption-final`, the day it became final; the book leaves it unwritten
+/// until then. `special-needs true` says a state determined that a child cannot be placed without help.
+kind taxpayer : entity
+  has filing one of single | joint | separate | head-of-household | surviving-spouse
+  has lived-apart bool
+  lived-apart false
+kind person : taxpayer
+  has born date optional
+  has blind bool
+  has disabled bool
+  has student bool
+  has educator bool
+  has undergraduate bool
+  has aotc-years number
+  has adoption-final date optional
+  has special-needs bool
+  filing single
+  blind false
+  disabled false
+  student false
+  educator false
+  undergraduate false
+  aotc-years 0
+  special-needs false
+kind household : taxpayer
+  filing joint
+
+kind envelope : entity
+  restricted
+kind grant : entity
+  restricted
+  pays grant
+  has grant-purpose purpose optional
+  has until date optional
+  law purpose
+    on spend
+    require purpose is self.grant-purpose "grant money spent outside its purpose"
+  law deadline
+    by self.until
+    require remaining == empty "grant money left unspent at the deadline"
+
+// ─── Currencies and exchange-file formats ───────────────────────────────────
+
+commodity USD : currency
+  name "United States dollar"
+  precision 2
+
+commodity EUR : currency
+  name "Euro"
+  precision 2
+
+commodity GBP : currency
+  name "Pound sterling"
+  precision 2
+
+commodity CAD : currency
+  name "Canadian dollar"
+  precision 2
+
+commodity AUD : currency
+  name "Australian dollar"
+  precision 2
+
+commodity NZD : currency
+  name "New Zealand dollar"
+  precision 2
+
+commodity CHF : currency
+  name "Swiss franc"
+  precision 2
+
+commodity SEK : currency
+  name "Swedish krona"
+  precision 2
+
+commodity NOK : currency
+  name "Norwegian krone"
+  precision 2
+
+commodity DKK : currency
+  name "Danish krone"
+  precision 2
+
+commodity PLN : currency
+  name "Polish zloty"
+  precision 2
+
+commodity CNY : currency
+  name "Chinese yuan"
+  precision 2
+
+commodity HKD : currency
+  name "Hong Kong dollar"
+  precision 2
+
+commodity SGD : currency
+  name "Singapore dollar"
+  precision 2
+
+commodity INR : currency
+  name "Indian rupee"
+  precision 2
+
+commodity MXN : currency
+  name "Mexican peso"
+  precision 2
+
+commodity BRL : currency
+  name "Brazilian real"
+  precision 2
+
+commodity ZAR : currency
+  name "South African rand"
+  precision 2
+
+commodity JPY : currency
+  name "Japanese yen"
+  precision 0
+
+commodity KRW : currency
+  name "South Korean won"
+  precision 0
+
+commodity VND : currency
+  name "Vietnamese dong"
+  precision 0
+
+commodity ISK : currency
+  name "Icelandic krona"
+  precision 0
+
+commodity BHD : currency
+  name "Bahraini dinar"
+  precision 3
+
+commodity KWD : currency
+  name "Kuwaiti dinar"
+  precision 3
+
+commodity OMR : currency
+  name "Omani rial"
+  precision 3
+
+commodity JOD : currency
+  name "Jordanian dinar"
+  precision 3
+
+// ─── Imported statements ───────────────────────────────────────────────────
+
+format ofx
+  records STMTTRN
+  date DTPOSTED "YYYYMMDD"
+  amount TRNAMT
+  memo NAME, MEMO
+  code CHECKNUM
+
+format camt053
+  records Ntry
+  date BookgDt/Dt
+  amount Amt, sign CdtDbtInd CRDT
+  pending Sts PDNG
+  memo AddtlNtryInf, RmtInf/Ustrd
+  code NtryDtls/TxDtls/RmtInf/Strd/CdtrRefInf/Ref
+  via NtryDtls/TxDtls/RltdPties/UltmtCdtr/Nm
+
+// ─── What a loan pays ───────────────────────────────────────────────────────
+
+/// What a loan's payment pays off of what is owed (LANGUAGE §7): a transfer from the owner's holding to the debt it pays
+/// down. The interest is `#interest`. A built-in name: a book that declares its own `principal` purpose collides with it.
+purpose principal : transfer
+purpose loan : transfer

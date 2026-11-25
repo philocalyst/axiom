@@ -1,0 +1,37 @@
+/// Florida: no individual income tax.
+///
+/// Everyone who `lives us/fl` is under the federal laws of `us` and under no
+/// state income tax. The Florida Department of Revenue says so in two places:
+/// "Florida does not impose a personal income tax, so there are no filing
+/// requirements" (https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466),
+/// and "Florida does not impose personal income tax, inheritance tax, gift
+/// taxes, or tax on intangible personal property" (Tax Information for New
+/// Residents, GT-800025, page 3,
+/// https://floridarevenue.com/Forms_library/current/brochure/gt800025.pdf).
+/// This system has no laws, no authority to pay and no figures, so a resident
+/// owes the state nothing on wages, interest, dividends, gains or any other
+/// income, in 2024, 2025 and 2026, and the return the book figures for the
+/// state is empty. For the same reason Florida has no earned income credit, no
+/// child tax credit and no credit for child and dependent care: they are credits
+/// against an income tax, and a family's federal credits are all it has.
+///
+/// What Florida does tax, and this system does not model: the sales and use
+/// tax (6% state rate and the counties' discretionary surtaxes), the documentary
+/// stamp tax on deeds, notes and mortgages and the nonrecurring intangible tax
+/// on a mortgage (same brochure, pages 1 and 2), local property taxes, the
+/// communications services tax, fuel taxes and the other fees that brochure
+/// lists. Florida's corporate income tax (Chapter 220, Florida Statutes,
+/// https://leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=0200-0299%2F0220%2F0220.html)
+/// falls on corporations and businesses, not on an individual's wages. A
+/// property tax paid to a county is counted by `us` (purpose `property-tax`) as
+/// any other is.
+///
+/// A resident who moves in or out of Florida during the year lives under this
+/// system only on the days of the residence (`lives us/fl from … until …`);
+/// since this system taxes nothing, the days decide nothing here, but they do
+/// decide which other state's laws govern the rest of the year, and that
+/// state's own apportionment rules are what that state's system models.
+system us/fl
+
+use us
+use std

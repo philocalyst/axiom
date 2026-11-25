@@ -1,0 +1,10 @@
+$ axiom available --on 2025-09-20
+Available on 2025-09-20
+
+                           amount
+─────────────────────────────────
+money in hand       46_350.92 USD
+  checking          44_749.54 USD
+  rental-bank        1_601.38 USD
+─────────────────────────────────
+available to spend  46_350.92 USD

@@ -1,0 +1,739 @@
+/// Oregon individual income tax.
+///
+/// Everyone who `lives us/or` files Oregon Form OR-40. Oregon starts from
+/// federal adjusted gross income (line 7), subtracts the federal income tax the
+/// resident owes (the federal tax subtraction, ORS 316.680, limited to an amount
+/// that falls to nothing as income rises), the Social Security benefits and the
+/// Oregon income tax refund that the federal return taxed (lines 11 and 12), the
+/// interest on United States obligations and the special medical subtraction
+/// (Schedule OR-ASC, codes 315 and 351), and the larger of the Oregon standard
+/// deduction (ORS 316.695) and the Oregon itemized deductions (Schedule OR-A),
+/// and taxes the rest on four rates (ORS 316.037; a joint return, a head of
+/// household and a surviving spouse use brackets twice as wide, ORS 316.042).
+/// A taxable income under 50,000 USD is taxed by the Tax Tables (the tax of the range of 100 USD it falls in, at its
+/// middle, each bracket's slice rounded to the dollar) and above it by the Tax Rate Charts (the same sum). Credits follow: for each personal exemption (ORS 316.085: the taxpayer, a
+/// spouse on a joint return, each dependent, the people claimed by the
+/// person or household, and one more for each filer with a severe disability); none
+/// when federal adjusted gross income is over 100,000 USD (200,000 USD on a
+/// joint, head of household or surviving spouse return; 100,000 USD for the
+/// severe disability exemption on every return), and the credit for retirement
+/// income of a filer 62 or older (ORS 316.157). Tax withheld or paid to Oregon is
+/// credited to the year it is `for`, with the refundable credits for
+/// contributions to Oregon's higher education savings plan (ORS 315.650), the
+/// earned income credit (ORS 315.266: a share of the federal credit), the Oregon Kids Credit (ORS 315.273: for each
+/// dependent younger than six, by income), the working family household and dependent care credit (ORS 315.264: a
+/// percentage of the care expenses by the household's size, income and the age of its youngest) and
+/// the kicker (ORS 291.349), and what is left is owed by April 15.
+///
+/// The federal tax of the subtraction is this system's federal `income-tax` less
+/// `credits`, not below nothing; Oregon's worksheet takes the tax after the
+/// credits the federal return allowed, and counts a few refundable ones, which
+/// are not modeled.
+///
+/// Reads the tallies of `us` named `us-obligation-interest`, `taxable-social-security`,
+/// `social-security-benefits`, `taxable-state-refunds` (of which the subtraction is for the refunds of Oregon's tax only),
+/// `tax-exempt-interest`, `distributions`, `medical-expenses` and `medical-paid`, `state-income-taxes`,
+/// `property-taxes`, `home-interest` and `charity-gifts`. A resident's
+/// 529 account of the kind `or-529-plan` (Embark or the MFS 529 Savings Plan) is
+/// the one the credit is for.
+///
+/// Not modeled: the standard deduction of a separate return that is nothing when
+/// the spouse itemizes, the standard deduction of a dependent filer, and the
+/// limits on gifts by a share of income (IRC §170(b)) and the federal reduction of
+/// the taxes cap above 500,000 USD (Schedule OR-A prints the flat cap); the choice
+/// of the sales tax in place of income taxes on the federal Schedule A, which
+/// sets line 5 to nothing; the federal pension subtraction (ORS 316.680(1)(e):
+/// it needs the months of federal service before October 1, 1991); the additions
+/// of Schedule OR-ASC (interest on the bonds of other states and the rest: the
+/// tally of tax-exempt interest does not say whose bonds they are) and its
+/// other subtractions (the new federal deductions for tips and overtime, the
+/// first-time home buyer savings account, Tier 2 railroad benefits and the rest);
+/// the credit for income taxes paid to another state (ORS 316.082: the book
+/// knows no income by the state it was earned in, so the mutually-taxed income
+/// the credit is figured on is not known); the credit for political
+/// contributions, the credit for contributions to an ABLE account, and every
+/// other credit of the schedule; the extra exemption credit for a child with a
+/// disability (it is for a child with an individualized education program, which the book cannot say); the Oregon
+/// Kids Credit's add-backs (losses over 20,000 USD and the new federal deductions for tips, overtime and car loan
+/// interest) and its 2026 amounts, which are not published; the student's alternative working family credit (Schedule
+/// OR-WFHDC-ST), the credit for care paid in a year after the one it was given (Schedule OR-WFHDC-PR), and the household
+/// size of that credit left smaller by a dependent who did not live with the filer or larger by a child whose exemption
+/// was released (the filers and every claimed dependent are counted); the earned income credit of a filer with an
+/// individual taxpayer identification number (Schedule OR-EIC-ITIN: the federal credit `us` figures does not check the
+/// numbers, so it is the same); the
+/// reduced rates for qualified business income; the whole-dollar rounding of the
+/// kicker, the retirement credit and the special medical subtraction, and the
+/// three-decimal ratio of the special medical worksheet, which is not rounded; and the
+/// taxing of a part-year resident on only the part of the year: the whole year's
+/// income is taxed, nothing is apportioned. Every dependent is
+/// counted for the exemption credit. The special medical
+/// subtraction and the retirement credit read the medical expenses and the
+/// pension income of the whole return, and so split them among the filers
+/// equally, as the instructions allow for shared costs, and take every
+/// distribution to be pension income of a filer old enough, when any is.
+///
+/// An age is reached by the end of the year as the federal return counts it (a
+/// filer born on January 1 of the year that many years before is that old on
+/// December 31): 65 for the standard deduction, 62 for the retirement credit,
+/// 66 for the special medical subtraction.
+///
+/// Years: 2024 and 2025 are read from the Department of Revenue's OR-40
+/// instructions, Schedule OR-A and OR-ASC instructions and Publication OR-17.
+/// Its 2026 return is not published; the 2026 figures that appear are read from
+/// its 2026 withholding formulas (Publication 150-206-436) or from the statutes,
+/// are provisional, and say so where they stand.
+system us/or
+
+use us
+use us/529
+use std
+
+
+/// The Oregon Department of Revenue.
+entity or-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Oregon for the year the payment is `for`. It is also a state tax
+/// paid, which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `or-dor`, and say what year it is for with
+/// `for 2025`.
+law credit-or-payments
+  on in
+  when to is or-dor
+  count amount as or-withheld
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (ORS 316.695(7);
+/// Form OR-40 line 17): 1,200 USD for a single filer and a head of household, 1,000 USD for the others. The filers are
+/// the person the return is for and, on a joint return, the spouse; a household's members are its filers. Which of them
+/// are 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`, which `us` counts
+/// once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law or-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year, owner.filing] * (aged + blind) as or-age-blind-deduction
+
+/// Oregon's own higher education savings plans, Embark and the MFS 529 Savings
+/// Plan (ORS 178.300 to 178.360): a 529 account of this kind is the one a
+/// contribution earns the credit for. An account of the kind `529-plan` that is
+/// another state's earns nothing here.
+///
+/// To fix: declare the account as `or-529-plan`.
+kind or-529-plan : 529-plan
+
+  /// Money paid into the plan, yours or another's, and not the market's growth
+  /// or a transfer from another plan; the credit is figured on the year's sum.
+  /// A rollover from an individual development account earns no credit (ORS
+  /// 315.650(5)), and a contribution made by the return's due date for the year
+  /// before counts for that year (ORS 315.650(4)): neither is modeled.
+  ///
+  /// To fix: a contribution that earns no credit is booked from outside the
+  /// plan's reach, or counted back out by hand.
+  law count-or-529
+    on in
+    when not from is market | tax-deferred
+    count amount as or-529-contributions
+
+/// The federal tax subtraction (ORS 316.680(1)(b), limited by ORS 316.695(3)):
+/// the federal income tax of the year, up to a limit that falls by a fifth for
+/// each 5,000 USD of federal adjusted gross income over 125,000 USD (250,000 USD
+/// on a joint, head of household or surviving spouse return) and is nothing from
+/// 145,000 USD (290,000 USD). On a separate return the limit is half (ORS 316.695(3)(d):
+/// "MFS uses 50% of the individual amounts", the 2024 and 2025 OR-40 instructions,
+/// the links of `first-limit` and `deduction`).
+///
+/// To fix: the subtraction reads the federal return: `axiom why income-tax`
+/// lists what is behind it.
+law federal-tax-subtraction
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let start = phase-start[owner.filing]
+  let share = if income < start then 100% else if income < start + 5_000 USD then 80% else if income < start + 10_000 USD then 60% else if income < start + 15_000 USD then 40% else if income < start + 20_000 USD then 20% else 0%
+  let cap = federal-tax-limit[year] * share
+  let limit = if owner.filing is separate then 50% * cap else cap
+  let federal-tax = max(value(tally(income-tax), USD) - value(tally(credits), USD), empty)
+  count min(federal-tax, limit) as or-federal-tax-subtraction
+
+/// A refund of Oregon income tax received: what Oregon takes out of income when the federal return taxed it (Form OR-40
+/// line 12). The federal law counts the refunds of every state together, and Oregon subtracts its own only.
+///
+/// To fix: book the refund as paid by `or-dor`, with the purpose `state-tax`.
+law or-refund-received
+  on in
+  when purpose is #state-tax
+  when from is or-dor
+  when to is asset
+  count amount as or-refunds
+
+/// The subtractions of Form OR-40 for what the federal return taxed and Oregon does
+/// not: interest on United States obligations (ORS 316.680(1)(a); Schedule OR-ASC,
+/// code 315, counted into line 13), the taxable Social Security and Tier 1
+/// railroad benefits (line 11), and the Oregon income tax refund (line 12, ORS
+/// 316.695: "Oregon doesn't allow a subtraction for an income tax refund from any
+/// other state").
+///
+/// To fix: a refund of Oregon tax is paid by `or-dor`, with the purpose `state-tax`.
+law or-subtractions
+  each year closing 04-15
+  count value(tally(us-obligation-interest), USD) as or-us-interest-subtraction
+  count value(tally(taxable-social-security), USD) as or-social-security-subtraction
+  count min(value(tally(or-refunds), USD), value(tally(taxable-state-refunds), USD)) as or-refund-subtraction
+
+/// The Oregon itemized deductions (Schedule OR-A, line 23), by the federal
+/// definitions and limits with the changes noted in the instructions: the medical
+/// expenses over 7.5% of federal adjusted gross income (lines 1 to 4); the
+/// income taxes paid to other states and localities (not Oregon's, which is the
+/// withholding and payments to the Department, line 5), real estate and personal
+/// property taxes (lines 6 and 7), together no more than the federal cap on state
+/// and local taxes (line 9: 10,000 USD, 40,000 USD from 2025, half on a separate
+/// return); the mortgage interest and points (lines 12 to 14); and the gifts to
+/// charity (lines 18 to 21). Sales tax is not deductible in Oregon. The Oregon
+/// tax taken out is the withholding and payments `for` the year, though
+/// `state-income-taxes` counts what was paid in the year, so a balance paid for
+/// the year before is taken out of the wrong year.
+///
+/// To fix: count into the parts the federal return itemizes: `axiom why
+/// or-itemized-deductions` lists what is behind this.
+law or-itemized
+  each year closing 04-15
+  let medical = round(value(tally(medical-expenses), USD), 1 USD)
+  let income-taxes = max(value(tally(state-income-taxes), USD) - value(tally(or-withheld), USD), empty)
+  let taxes = min(income-taxes + value(tally(property-taxes), USD), salt-cap[year, owner.filing])
+  count medical + taxes + value(tally(home-interest), USD) + value(tally(charity-gifts), USD) as or-itemized-deductions
+
+/// The Oregon standard deduction, raised for each filer 65 or older or blind (ORS
+/// 316.695), against the Oregon itemized deductions: the larger is taken (Form
+/// OR-40 lines 16 and 17: "In general, you can claim Oregon itemized deductions or the standard deduction, whichever is
+/// larger, but not both", Deductions, 2025 instructions, page 16). Oregon does not follow the federal choice: a return that
+/// took the federal standard deduction may itemize in Oregon, and the reverse. The additional amounts are for the standard
+/// deduction only, so an itemizer has no use for them.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law or-deduction
+  each year closing 04-15
+  let standard = deduction[year, owner.filing] + value(tally(or-age-blind-deduction), USD)
+  count standard as or-standard-deduction
+  count max(standard, value(tally(or-itemized-deductions), USD)) as or-deduction
+
+/// The special Oregon medical subtraction (ORS 316.693; Schedule OR-ASC, code 351):
+/// the medical expenses of a filer who turned 66 by the end of the year, no more
+/// than 1,800, 1,400 or 1,000 USD by federal adjusted gross income (nothing from
+/// 200,001 USD, 100,001 USD for a single or separate return). A filer who
+/// itemizes may subtract only what the 7.5% floor kept out of the itemized
+/// deduction, in the ratio of the filer's expenses to those claimed (worksheet
+/// lines 3 to 5); a filer who takes the standard deduction, all of the filer's
+/// expenses. The book has the expenses of the return, not of each filer, so
+/// they are split equally among the filers (the instructions' method for shared
+/// costs), and each filer old enough has the same share; a dependent's
+/// expenses cannot be told from the rest and are included.
+///
+/// To fix: set `born` on each person who files; count into `medical-expenses` only
+/// the expenses of the filers.
+law or-special-medical
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let first = medical-tier[owner.filing]
+  let limit = if income < first then 1_800 USD else if income < 2 * first then 1_400 USD else if income <= 4 * first then 1_000 USD else empty
+  let old = filers(self.born < date(year - 65, 1, 2))
+  let expenses = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let covered = if value(tally(or-itemized-deductions), USD) > value(tally(or-standard-deduction), USD) then min(expenses, 7.5% * income) else expenses
+  count min(covered / exemption-filers[owner.filing], limit) * old as or-medical-subtraction
+
+/// The credit for each personal exemption (ORS 316.085), the same for each filer
+/// with a severe disability (ORS 316.752, 316.758: permanently blind, or a
+/// permanent condition that limits earning a living, keeping a household or
+/// moving; the book says which with `blind true` and `disabled true`), and for
+/// each dependent. The credit is nothing above the income limit of the filing
+/// status (federal adjusted gross income of 100,000 USD, or 200,000 USD on a
+/// joint, head of household or surviving spouse return); the severe disability
+/// credit is nothing above 100,000 USD on every return (Form OR-40, exemption
+/// credit worksheet, lines 1 and 2).
+///
+/// To fix: declare each dependent as a person `claimed-by` the person or household, and set `blind true` and
+/// `disabled true` on those who qualify.
+law or-exemption-credit
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD)
+  let regular = if income <= credit-income-limit[owner.filing] then exemption-filers[owner.filing] + dependents(true) else 0
+  let severe = if income <= 100_000 USD then filers(self.blind or self.disabled) else 0
+  count exemption-credit[year] * (regular + severe) as or-exemption-credit
+
+/// The credit for retirement income (ORS 316.157; Schedule OR-ASC, code 811): 9%
+/// of the pension income of a filer 62 or older, no more than 7,500 USD (15,000
+/// USD on a joint return) less the Social Security benefits and less the
+/// household income over 15,000 USD (30,000 USD). Household income is
+/// federal adjusted gross income without the taxable Social Security and the
+/// Oregon refund, with the interest that is not taxed added (ORS 316.157(2)(c)).
+/// The pension income is the distributions of tax-deferred accounts. The credit
+/// is taken against the tax, with the exemption credit, and is lost beyond it.
+///
+/// To fix: set `born` on each person who files; a distribution that is not
+/// pension income is booked so that `distributions` does not count it.
+law or-retirement-credit
+  each year closing 04-15
+  let household = max(value(tally(agi), USD) - value(tally(taxable-social-security), USD) - value(tally(or-refund-subtraction), USD) + value(tally(tax-exempt-interest), USD), empty)
+  let room = max(retirement-ceiling[owner.filing] - value(tally(social-security-benefits), USD), empty) - max(household - retirement-base[owner.filing], empty)
+  let old = filers(self.born < date(year - 61, 1, 2))
+  let net = min(value(tally(distributions), USD), max(room, empty))
+  let credit = if old > 0 then 9% * net else empty
+  count credit as or-retirement-credit
+
+/// The credit for contributions to Oregon's higher education savings plan (ORS
+/// 315.650; Schedule OR-ASC, code 896): the contributions of the year, in the
+/// share that federal adjusted gross income allows (all up to 30,000 USD, half
+/// to 70,000 USD, a quarter to 100,000 USD, a tenth to 250,000 USD and a
+/// twentieth above), no more than 180 USD (360 USD on a joint return). It is
+/// refundable. On a separate return the instructions split the joint amount in
+/// the ratio of the spouses' income, which one return cannot know: the single
+/// limit is used.
+///
+/// To fix: the plan is an account of the kind `or-529-plan`.
+law or-529-credit
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let share = if income <= 30_000 USD then 100% else if income <= 70_000 USD then 50% else if income <= 100_000 USD then 25% else if income <= 250_000 USD then 10% else 5%
+  count min(share * value(tally(or-529-contributions), USD), savings-credit-limit[year, owner.filing]) as or-529-credit
+
+/// The Oregon earned income credit (ORS 315.266; Form OR-40 line 37 of 2025, 36 of 2024, Table 9 and the Earned income
+/// credit worksheet): 9% of the federal earned income credit, 12% when the return has a dependent younger than three at
+/// the end of the year. It is refundable. The credit of a filer who has no social security number valid for work (Schedule
+/// OR-EIC-ITIN, ORS 315.266(2)) is the same percentage of what the federal credit would have been; the federal credit this
+/// reads is the one `us` figures, which does not check the numbers, so it is the same.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit` lists what it is figured on; set
+/// `born` on each dependent, so that the younger rate is found.
+law or-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  let young = dependents(self.born > date(year - 3, 12, 31))
+  count round((if young > 0 then earned-income-rate[young-child] else earned-income-rate[ordinary]) * federal, 1 USD) as or-earned-income-credit
+
+/// The Oregon Kids Credit (ORS 315.273; Form OR-40 line 38 of 2025, 37 of 2024, Oregon Kids Credit worksheet): a refundable
+/// credit for each dependent who was younger than six at the end of the year, up to five of them, of 1,000 USD in 2024 and
+/// 1,050 USD in 2025 (the statute indexes it). The full credit is for a qualifying income of up to 25,750 USD (2024) or
+/// 26,550 USD (2025), and it falls to nothing over the next 5,000 USD by the share of that 5,000 USD that the income is
+/// over (the worksheet's line 7, rounded to two decimals, times the credit before it falls). The qualifying income is the
+/// income after the subtractions of the return (OR-40 line 15: federal adjusted gross income less the federal tax
+/// subtraction and the other subtractions) with the excluded foreign earned income added back. There is none on a separate
+/// return (ORS 315.273(3)(c)). The losses over 20,000 USD that the statute adds back (Part B) and the new federal
+/// deductions for tips, overtime and car loan interest that 2025 adds back (lines 2 and 3 of the worksheet) are not
+/// told, and a child whose exemption the other parent was released is counted if the book claims the child. The Department
+/// has not published the amounts for 2026 (no row: the laws use 2025's and say so).
+///
+/// To fix: set `born` on each dependent; the income the credit is on is `axiom why or-kids-income`.
+law or-kids-credit
+  each year closing 04-15
+  unless owner.filing is separate
+  let children = min(dependents(self.born > date(year - 6, 12, 31)), 5)
+  when children > 0
+  let income = max(value(tally(agi), USD) - value(tally(or-federal-tax-subtraction), USD) - value(tally(or-us-interest-subtraction), USD) - value(tally(or-social-security-subtraction), USD) - value(tally(or-refund-subtraction), USD) - value(tally(or-medical-subtraction), USD), empty) + value(tally(excluded-income), USD)
+  count income as or-kids-income
+  let full = kids-credit[year] * children
+  let start = kids-income-start[year]
+  let share = round(max(income - start, empty) / 5_000 USD, 0.01)
+  count (if share >= 1 then empty else full - round(share * full, 1 USD)) as or-kids-credit
+
+/// The Oregon working family household and dependent care credit (ORS 315.264; Schedule OR-WFHDC; Publication
+/// OR-WFHDC-TB): a refundable percentage of the care expenses of the qualifying individuals who let the filers work, look for
+/// work or attend school, as the federal credit for child and dependent care has them, but without the federal cap of
+/// 3,000 or 6,000 USD and limited instead to 12,000 USD, or 24,000 USD for two or more persons, less the dependent care
+/// benefits left out of income, to the pay of the filer who earned less and to the expenses paid (lines 16 to 22, the
+/// least of them). The percentage depends on the household's size (the filers and the dependents, not fewer than two), on
+/// the larger of the federal and the Oregon adjusted gross income (the same for a resident) as a share of the federal
+/// poverty guideline of the size in steps of a tenth (the Publication's "household size tables", whose rows A to Y are the
+/// steps; a household of more than eight uses eight), and on the age, on January 1, of the youngest qualifying individual,
+/// or, for one 13 or older, of a disabled one (Part B, the statute's table); nothing over three times the guideline. The
+/// credit is figured in whole dollars. A joint return of spouses, or a separate one of spouses who lived apart, is the
+/// filer of the credit; any other separate return has none. The student's alternative credit (Schedule OR-WFHDC-ST, ORS
+/// 315.264(5) and (6)), and so the imputed income of a student, is not figured; nor is the credit for the care of the year
+/// before that is paid in the year (Schedule OR-WFHDC-PR); nor are a household size lowered by a dependent who did not live
+/// with the filer or raised by one whose exemption was released, and the provider tests (not a parent or dependent, 19
+/// or older if a child). A person disabled and unable to care for themselves is `disabled true`; the spouse's imputed income
+/// is the federal rule's (the months are taken as twelve). There is no 2026 Publication yet: the 2026 guideline of the
+/// Department of Health and Human Services is used, with the statute's percentages, and the laws say `verify`.
+///
+/// To fix: the care is paid `#childcare` (`axiom why care-expenses`), `born` and `disabled` are set on those cared for, each
+/// filer's pay is written `for` them, and the household is the filers and the dependents the book claims.
+law or-working-family-care-credit
+  each year closing 04-15
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let size = exemption-filers[owner.filing] + dependents(true)
+  when size >= 2
+  let guideline = poverty-base[year] + poverty-step[year] * (min(size, 8) - 1)
+  let step = max(round-up(value(tally(agi), USD) / (guideline / 10), 1), 1)
+  let top = step * 1 USD
+  let low = (step - 1) * 1 USD
+  let under-three = dependents(self.born > date(year - 3, 1, 1)) > 0
+  let under-six = dependents(self.born > date(year - 6, 1, 1)) > 0
+  let under-thirteen = dependents(self.born > date(year - 13, 1, 1)) > 0
+  let under-eighteen = dependents(self.disabled and self.born > date(year - 18, 1, 1)) > 0
+  let gap = if under-three then progressive(care-percentage[youngest-under-three], top) - progressive(care-percentage[youngest-under-three], low) else if under-six then progressive(care-percentage[youngest-three-to-six], top) - progressive(care-percentage[youngest-three-to-six], low) else if under-thirteen then progressive(care-percentage[youngest-six-to-thirteen], top) - progressive(care-percentage[youngest-six-to-thirteen], low) else if under-eighteen then progressive(care-percentage[youngest-disabled-thirteen-to-eighteen], top) - progressive(care-percentage[youngest-disabled-thirteen-to-eighteen], low) else progressive(care-percentage[youngest-disabled-eighteen-or-older], top) - progressive(care-percentage[youngest-disabled-eighteen-or-older], low)
+  let percent = gap / 1 USD
+  let limit = (if persons >= 2 then 24_000 USD else 12_000 USD) - value(tally(dependent-care-exclusion), USD)
+  let deemed = 250 USD * 12 * (if persons >= 2 then 2 else 1)
+  let told = filers-total(tally(wages)) > empty
+  let joint = filers(true) > 1
+  let earned = if joint and told then filers-least(max(tally(wages) - tally(pretax), (if self.disabled then deemed else empty))) else max(value(tally(earned-income), USD), if filers(self.disabled) > 0 then deemed else empty)
+  count round(max(min(limit, value(tally(care-expenses), USD), earned), empty) * percent, 1 USD) as or-working-family-care-credit
+
+/// The Oregon surplus credit, the kicker (ORS 291.349): a percentage of the tax
+/// before credits of the year before, set when the budget of a biennium ends
+/// with revenues two percent over the estimate, and claimed on the return of the
+/// year that follows (Form OR-40, line 32). It is paid like a withholding.
+///
+/// To fix: the percentage is a fact of the year: `kicker-rate` has a row for it.
+law or-kicker
+  each year closing 04-15
+  count kicker-rate[year] * value(tally(or-tax-before-credits, year - 1), USD) as or-kicker
+
+/// Oregon income tax for the year (ORS 316.037), on federal adjusted gross
+/// income less the subtractions above, the federal tax subtraction and the
+/// deduction. Long-term gains are taxed as ordinary income. The exemption and
+/// retirement credits come off the tax, not below nothing. What was paid by the
+/// end of the year, the credit for the savings plan and the kicker are set
+/// against it, and the rest is owed by April 15 (Form OR-40). When more was paid
+/// than is due, the amount is negative: a refund.
+///
+/// To fix: the limits of the brackets and the deduction depend on `filing`: set `filing` on the person or household that lives here,
+/// and declare each dependent as a person `claimed-by` that household or person.
+law state-income-tax
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD)
+  let subtractions = round(value(tally(or-us-interest-subtraction), USD) + value(tally(or-social-security-subtraction), USD) + value(tally(or-refund-subtraction), USD) + value(tally(or-medical-subtraction), USD), 1 USD)
+  let taxable = max(income - value(tally(or-federal-tax-subtraction), USD) - subtractions - value(tally(or-deduction), USD), empty)
+  count taxable as or-taxable-income
+  let middle = if taxable < 20 USD then empty else if taxable < 50 USD then 35 USD else if taxable < 100 USD then 75 USD else round-down(taxable, 100 USD) + 50 USD
+  let base = if taxable < 50_000 USD then middle else taxable
+  let first = first-limit[year, owner.filing]
+  let second = second-limit[year, owner.filing]
+  let top = top-limit[year, owner.filing]
+  let tax = round(4.75% * min(base, first), 1 USD) + round(6.75% * max(min(base, second) - first, empty), 1 USD) + round(8.75% * max(min(base, top) - second, empty), 1 USD) + round(9.9% * max(base - top, empty), 1 USD)
+  count tax as or-tax-before-credits
+  let liability = max(tax - value(tally(or-exemption-credit), USD) - value(tally(or-retirement-credit), USD), empty)
+  count liability as or-income-tax
+  owe liability - value(tally(or-withheld), USD) - value(tally(or-529-credit), USD) - value(tally(or-kicker), USD) - value(tally(or-earned-income-credit), USD) - value(tally(or-kids-credit), USD) - value(tally(or-working-family-care-credit), USD) to or-dor by date(year + 1, 4, 15) as or-income-tax
+
+// The rates (ORS 316.037): 4.75, 6.75, 8.75 and 9.9%, the top bracket starting at 125,000 USD (250,000 USD where the
+// brackets are doubled, ORS 316.042: a joint return, a head of household and a surviving spouse) and not indexed. The lower
+// thresholds are indexed. They are three params, not one schedule, because the Tax Tables and Charts of the instructions
+// add the tax of each bracket rounded to the dollar, which `progressive` (rounded to the cent) cannot do: the 2025
+// table's 400 rows of single returns from 4,000 to 45,000 USD all agree with the sum of three whole-dollar slices at the
+// middle of the range (14,300 to 14,400 owes 945 USD, 4.75% of 4,400 is 209, 6.75% of 6,700 is 452.25 and 8.75% of 3,250
+// is 284.375: 209 + 452 + 284), where the sum of the cents would be 946.
+// 2024: "Marginal tax rates", Publication OR-17, page 143, single and separate 4,300
+// and 10,750 USD, joint 8,600 and 21,500 USD,
+// https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf
+// 2025: the same table, single and separate 4,400 and 11,100 USD, joint 8,800 and
+// 22,200 USD, and the Tax Tables of the 2025 OR-40 instructions (page 30).
+// 2026: the withholding formulas of 2026, Publication 150-206-436 ("0 - 4,550 ...
+// 4,550 - 11,400" single, "0 - 9,100 ... 9,100 - 22,800" married),
+// https://www.oregon.gov/dor/forms/FormsPubs/withholding-tax-formulas_206-436_2026.pdf
+// verify: the 2026 rows against the 2026 OR-17.
+param first-limit
+  2024 single                4_300 USD
+  2024 separate              4_300 USD
+  2024 joint                 8_600 USD
+  2024 surviving-spouse      8_600 USD
+  2024 head-of-household     8_600 USD
+  2025 single                4_400 USD
+  2025 separate              4_400 USD
+  2025 joint                 8_800 USD
+  2025 surviving-spouse      8_800 USD
+  2025 head-of-household     8_800 USD
+  2026 single                4_550 USD
+  2026 separate              4_550 USD
+  2026 joint                 9_100 USD
+  2026 surviving-spouse      9_100 USD
+  2026 head-of-household     9_100 USD
+
+// Where the second rate gives way to the third (see `first-limit`).
+param second-limit
+  2024 single                10_750 USD
+  2024 separate              10_750 USD
+  2024 joint                 21_500 USD
+  2024 surviving-spouse      21_500 USD
+  2024 head-of-household     21_500 USD
+  2025 single                11_100 USD
+  2025 separate              11_100 USD
+  2025 joint                 22_200 USD
+  2025 surviving-spouse      22_200 USD
+  2025 head-of-household     22_200 USD
+  2026 single                11_400 USD
+  2026 separate              11_400 USD
+  2026 joint                 22_800 USD
+  2026 surviving-spouse      22_800 USD
+  2026 head-of-household     22_800 USD
+
+// Where the top rate begins (see `first-limit`).
+param top-limit
+  2024 single                125_000 USD
+  2024 separate              125_000 USD
+  2024 joint                 250_000 USD
+  2024 surviving-spouse      250_000 USD
+  2024 head-of-household     250_000 USD
+  2025 single                125_000 USD
+  2025 separate              125_000 USD
+  2025 joint                 250_000 USD
+  2025 surviving-spouse      250_000 USD
+  2025 head-of-household     250_000 USD
+  2026 single                125_000 USD
+  2026 separate              125_000 USD
+  2026 joint                 250_000 USD
+  2026 surviving-spouse      250_000 USD
+  2026 head-of-household     250_000 USD
+
+// The Oregon standard deduction (ORS 316.695(1)): a separate return has the single
+// amount and a surviving spouse the joint one.
+// 2024: "Table 5", the 2024 OR-40 instructions, single 2,745 USD, joint and
+// surviving spouse 5,495 USD, head of household 4,420 USD,
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2024.pdf
+// 2025: single 2,835 USD, joint and surviving spouse 5,670 USD, head of household
+// 4,560 USD, the 2025 OR-40 instructions,
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2025.pdf
+// 2026: "standard deduction ($2,910[S])" and "($5,820[M])" in the 2026 withholding
+// formulas (URL above). The head of household amount is not in them: no row, so
+// the 2025 one is used and the laws say so.
+param deduction
+  2024 single               2_745 USD
+  2024 separate             2_745 USD
+  2024 joint                5_495 USD
+  2024 surviving-spouse     5_495 USD
+  2024 head-of-household    4_420 USD
+  2025 single               2_835 USD
+  2025 separate             2_835 USD
+  2025 joint                5_670 USD
+  2025 surviving-spouse     5_670 USD
+  2025 head-of-household    4_560 USD
+  2026 single               2_910 USD
+  2026 separate             2_910 USD
+  2026 joint                5_820 USD
+  2026 surviving-spouse     5_820 USD
+
+// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (ORS
+// 316.695(7): "an additional amount ... of $1,000" "for the taxpayer if the taxpayer has attained age 65 before the
+// close of the taxpayer's tax year" and "if the taxpayer is blind", and $1,200 for an unmarried individual who is not a
+// surviving spouse), https://www.oregonlegislature.gov/bills_laws/ors/ors316.html. The OR-40 instructions of 2024 and
+// 2025, "Standard deduction - Age 65 or older, or blind": "multiply the number of boxes checked by: $1,200 if single or
+// head of household filing status; or $1,000 for all other filers" (URLs above). The Code fixes the amounts and the
+// Department has published no 2026 return, so 2026 has the same.
+param age-blind-deduction
+  2024 single              1_200 USD
+  2024 separate            1_000 USD
+  2024 joint               1_000 USD
+  2024 surviving-spouse    1_000 USD
+  2024 head-of-household   1_200 USD
+  2025 single              1_200 USD
+  2025 separate            1_000 USD
+  2025 joint               1_000 USD
+  2025 surviving-spouse    1_000 USD
+  2025 head-of-household   1_200 USD
+  2026 single              1_200 USD
+  2026 separate            1_000 USD
+  2026 joint               1_000 USD
+  2026 surviving-spouse    1_000 USD
+  2026 head-of-household   1_200 USD
+
+// The most the federal tax subtraction can be before its phase-out (ORS
+// 316.695(3)), a single return's.
+// 2024: "limited to $8,250 ($4,125 if married filing separately)", the 2024 OR-40
+// instructions; 2025: "limited to $8,500 ($4,250 if married filing separately)",
+// the 2025 OR-40 instructions (URLs above); 2026: "federal tax withheld (not to
+// exceed $8,750)", the 2026 withholding formulas (URL above), provisional.
+param federal-tax-limit
+  2024 8_250 USD
+  2025 8_500 USD
+  2026 8_750 USD
+
+// The federal adjusted gross income where the limit begins to fall, by a fifth for
+// each 5,000 USD (ORS 316.695(3)): "Table 4" of the OR-40 instructions (URLs
+// above). A head of household and a surviving spouse use the joint amounts
+// (ORS 316.695(3)(e)).
+param phase-start
+  single 125_000 USD
+  separate 125_000 USD
+  joint 250_000 USD
+  surviving-spouse 250_000 USD
+  head-of-household 250_000 USD
+
+// The credit for each personal exemption (ORS 316.085).
+// 2024: "Line 4 times $249", the 2024 OR-40 instructions; 2025: "Line 4 multiplied
+// by $256", the 2025 OR-40 instructions (URLs above); 2026: "(263 x allowances)"
+// in the 2026 withholding formulas (URL above), provisional: the same document
+// prints 256 once more.
+param exemption-credit
+  2024 249 USD
+  2025 256 USD
+  2026 263 USD
+
+// The federal adjusted gross income over which there is no exemption credit (ORS
+// 316.085(5)): "$200,000 for joint return filers, a surviving spouse or a head of
+// household, or $100,000 for an individual who is not a married individual ... or
+// is a married individual who files a separate return"; the statute is read at
+// https://www.oregonlegislature.gov/bills_laws/ors/ors316.html
+param credit-income-limit
+  single 100_000 USD
+  separate 100_000 USD
+  joint 200_000 USD
+  surviving-spouse 200_000 USD
+  head-of-household 200_000 USD
+
+// How many exemptions the filing status claims for the filers themselves: one,
+// and two on a joint return (the spouse), before the dependents.
+param exemption-filers
+  single 1
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+  joint 2
+
+// The federal adjusted gross income where the special medical subtraction of a
+// filer drops from 1,800 to 1,400 USD, and (at twice and four times it) to 1,000
+// USD and to nothing (ORS 316.693(1), (3), (4)): 50,000 USD for a joint, head of
+// household or surviving spouse return, 25,000 USD for any other (the "single or
+// married filing separately" rows). Fixed by the statute, so no year. "Table 1.
+// Special Oregon medical subtraction - maximum amount", the 2024 and 2025
+// Schedule OR-ASC and OR-ASC-NP instructions (0 to 25,000 USD 1,800; 25,000 to
+// 50,000 1,400; 50,000 to 100,001 1,000; 100,001 or more nothing, and the joint
+// rows at twice the limits), https://www.oregon.gov/dor/forms/FormsPubs/sch_or-asc_or-asc-np-inst_101-063-1_2024.pdf
+// and https://www.oregon.gov/dor/forms/FormsPubs/sch_or-asc_or-asc-np-inst_101-063-1_2025.pdf;
+// the statute is read at https://www.oregonlegislature.gov/bills_laws/ors/ors316.html
+param medical-tier
+  single 25_000 USD
+  separate 25_000 USD
+  joint 50_000 USD
+  surviving-spouse 50_000 USD
+  head-of-household 50_000 USD
+
+// The most the Social Security benefits and the household income may leave of the
+// retirement income credit's base (ORS 316.157(2)(d)): 15,000 USD for eligible
+// individuals filing a joint return, 7,500 USD for any other return. Not indexed.
+// The Oregon Publication OR-17 of 2024 and 2025, "Retirement income (ORS 316.157)",
+// worksheet line 4 ("Enter $7,500 ($15,000 if married filing jointly)"),
+// https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf
+param retirement-ceiling
+  single 7_500 USD
+  separate 7_500 USD
+  head-of-household 7_500 USD
+  surviving-spouse 7_500 USD
+  joint 15_000 USD
+
+// The household income over which the retirement income credit falls dollar for
+// dollar (ORS 316.157(2)(d)(A)(ii), (B)(ii)): 30,000 USD on a joint return, 15,000 USD
+// on any other. Worksheet line 8 of Publication OR-17 ("Household income base.
+// Enter $15,000 ($30,000 if married filing a joint return)"), URL above.
+param retirement-base
+  single 15_000 USD
+  separate 15_000 USD
+  head-of-household 15_000 USD
+  surviving-spouse 15_000 USD
+  joint 30_000 USD
+
+// The most the credit for contributions to an Oregon higher education savings plan
+// can be (ORS 315.650(2), (3): $150 and $300 in the statute of 2019, indexed by the
+// consumer price index and rounded down to a multiple of $20, half of the joint
+// amount for any other return): "up to the maximum of $180 ($360 if married filing
+// jointly)", Publication OR-17 of 2024 (Rev. 11-27-24) and of 2025 (Rev. 01-29-26),
+// "Oregon higher education savings plan account contributions",
+// https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf
+// 2026: the Department has not published the amount (no row; the laws use the
+// 2025 one and say so).
+param savings-credit-limit
+  2024 single 180 USD
+  2024 separate 180 USD
+  2024 head-of-household 180 USD
+  2024 surviving-spouse 180 USD
+  2024 joint 360 USD
+  2025 single 180 USD
+  2025 separate 180 USD
+  2025 head-of-household 180 USD
+  2025 surviving-spouse 180 USD
+  2025 joint 360 USD
+
+// The kicker, the share of the tax of the year before that the state gives back
+// when a biennium's general revenue ends two percent over the estimate (ORS
+// 291.349(4), (5)): certified by November 1 after the biennium ends, so a credit
+// of the odd-numbered years only, claimed on the return of the year after the
+// biennium's end.
+// 2024: no kicker (the 2024 OR-40 has no kicker line; 2023-25's was not yet
+// certified), https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2024.pdf
+// 2025: "For 2025, your kicker is 9.863 percent of your 2024 total Oregon
+// personal income tax liability", the 2025 OR-40 instructions, line 32,
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2025.pdf
+// 2026: none: the biennium of 2025-27 ends June 30, 2027 (ORS 291.349(2),
+// https://www.oregonlegislature.gov/bills_laws/ors/ors291.html).
+param kicker-rate
+  2024 0%
+  2025 9.863%
+  2026 0%
+
+// The share of the federal earned income credit that Oregon's is (ORS 315.266(1)): 9%, and 12% for a taxpayer with a
+// dependent under the age of three at the close of the year. Fixed by the statute (no year), read at
+// https://www.oregonlegislature.gov/bills_laws/ors/ors315.html and in Table 9 (2025) and Table 6 (2024) of the OR-40
+// instructions, https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2025.pdf and
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2024.pdf
+param earned-income-rate
+  ordinary 9%
+  young-child 12%
+
+// The most the Oregon Kids Credit is for each dependent younger than six (ORS 315.273(3)(a), indexed by (5)).
+// 2024: "$1,000 per qualifying dependent child", the 2024 OR-40 instructions, line 37,
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2024.pdf
+// 2025: "$1,050 per qualifying dependent", the 2025 OR-40 instructions (Rev. 01-29-26), line 38,
+// https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2025.pdf
+// 2026: not published (the 2026 return does not exist yet); no row, so the laws use 2025's and say so.
+param kids-credit
+  2024 1_000 USD
+  2025 1_050 USD
+
+// The qualifying income to which the Oregon Kids Credit is full, and over which it falls to nothing in 5,000 USD
+// (ORS 315.273(4)). 2024: "$25,750 or less" and "$30,750 or more" (Oregon Kids Credit Worksheet, line 4, "Phaseout
+// amount $25,750"); 2025: "Phaseout amount $26,550" and "$31,550 or more" (line 5). Sources as for `kids-credit`. No 2026
+// row.
+param kids-income-start
+  2024 25_750 USD
+  2025 26_550 USD
+
+// The federal poverty guideline of one person, and what each person more adds, in the 48 states and the District of
+// Columbia, by which the household size tables of Publication OR-WFHDC-TB are made: a row of the table is a tenth of the
+// guideline of the household size wide (a household of two, 2025: 2,115 USD a row; "$63,450" is 30 rows, three times the
+// guideline of 21,150 USD, "Table 16. WFHDC AGI limits" of the Oregon Publication OR-17). 2024: 15,060 and 5,380 USD, so
+// 20,440 USD for two, whose tenth is the 2,044 USD of the 2024 Publication; 2025: 15,650 and 5,500 USD, so 21,150 USD for two
+// (2,115 USD). Both read from the Publications, https://www.oregon.gov/dor/forms/FormsPubs/publication-or-wfhdc-tb_101-458_2024.pdf
+// and https://www.oregon.gov/dor/forms/FormsPubs/publication-or-wfhdc-tb_101-458_2025.pdf, and checked on the household
+// sizes 2 to 8 there. 2026: 15,960 and 5,680 USD, the guidelines of the Department of Health and Human Services of
+// January 15, 2026 (Federal Register, document 2026-00755), https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines
+// (verify: the 2026 Publication OR-WFHDC-TB is not out).
+param poverty-base
+  2024 15_060 USD
+  2025 15_650 USD
+  2026 15_960 USD
+
+// What each person more than one adds to the poverty guideline; sources as for `poverty-base`.
+param poverty-step
+  2024 5_380 USD
+  2025 5_500 USD
+  2026 5_680 USD
+
+// The percentage of the care expenses that is the working family household and dependent care credit, by the age of the
+// youngest qualifying individual on January 1 (its name) and the step of the income: one step for each tenth of the
+// poverty guideline of the household the adjusted gross income is over, written as a schedule of one USD to a step so
+// that the percentage of step n is the difference of the schedule at n and at n - 1 USD (`progressive` of the step less
+// that of the one before it). The rows A to Y of Part B of Publication OR-WFHDC-TB, which are the statute's table
+// (ORS 315.264(2)), are these steps: row A is step 1, rows B to I steps 2 to 9, J steps 10 and 11, K to O steps 12 to
+// 16, P steps 17 to 20, Q to V steps 21 to 26, W steps 27 and 28, X steps 29 and 30, and Y, 0%, the rest. The same in
+// every year (the statute fixes them; the Publications of 2024 and 2025 print the same table):
+// https://www.oregonlegislature.gov/bills_laws/ors/ors315.html and the Publications above.
+param care-percentage
+  youngest-under-three 0 USD 10% | 1 USD 20% | 2 USD 30% | 3 USD 40% | 4 USD 50% | 5 USD 55% | 6 USD 60% | 7 USD 65% | 8 USD 70% | 9 USD 75% | 10 USD 75% | 11 USD 71% | 12 USD 66% | 13 USD 61% | 14 USD 55% | 15 USD 50% | 16 USD 47% | 17 USD 47% | 18 USD 47% | 19 USD 47% | 20 USD 45% | 21 USD 40% | 22 USD 35% | 23 USD 30% | 24 USD 20% | 25 USD 10% | 26 USD 6% | 27 USD 6% | 28 USD 4% | 29 USD 4% | 30 USD 0%
+  youngest-three-to-six 0 USD 8% | 1 USD 18% | 2 USD 28% | 3 USD 38% | 4 USD 48% | 5 USD 53% | 6 USD 58% | 7 USD 63% | 8 USD 68% | 9 USD 73% | 10 USD 73% | 11 USD 69% | 12 USD 64% | 13 USD 59% | 14 USD 53% | 15 USD 48% | 16 USD 45% | 17 USD 45% | 18 USD 45% | 19 USD 45% | 20 USD 43% | 21 USD 38% | 22 USD 33% | 23 USD 28% | 24 USD 18% | 25 USD 8% | 26 USD 6% | 27 USD 6% | 28 USD 4% | 29 USD 4% | 30 USD 0%
+  youngest-six-to-thirteen 0 USD 5% | 1 USD 15% | 2 USD 25% | 3 USD 35% | 4 USD 45% | 5 USD 50% | 6 USD 55% | 7 USD 60% | 8 USD 65% | 9 USD 70% | 10 USD 70% | 11 USD 66% | 12 USD 61% | 13 USD 56% | 14 USD 50% | 15 USD 45% | 16 USD 42% | 17 USD 42% | 18 USD 42% | 19 USD 42% | 20 USD 40% | 21 USD 35% | 22 USD 30% | 23 USD 25% | 24 USD 15% | 25 USD 5% | 26 USD 4% | 27 USD 4% | 28 USD 4% | 29 USD 4% | 30 USD 0%
+  youngest-disabled-thirteen-to-eighteen 0 USD 5% | 1 USD 15% | 2 USD 25% | 3 USD 35% | 4 USD 45% | 5 USD 50% | 6 USD 55% | 7 USD 60% | 8 USD 65% | 9 USD 70% | 10 USD 70% | 11 USD 66% | 12 USD 61% | 13 USD 56% | 14 USD 50% | 15 USD 45% | 16 USD 42% | 17 USD 42% | 18 USD 42% | 19 USD 42% | 20 USD 40% | 21 USD 35% | 22 USD 30% | 23 USD 25% | 24 USD 15% | 25 USD 5% | 26 USD 4% | 27 USD 4% | 28 USD 4% | 29 USD 4% | 30 USD 0%
+  youngest-disabled-eighteen-or-older 0 USD 5% | 1 USD 5% | 2 USD 10% | 3 USD 20% | 4 USD 30% | 5 USD 35% | 6 USD 40% | 7 USD 45% | 8 USD 50% | 9 USD 55% | 10 USD 55% | 11 USD 50% | 12 USD 45% | 13 USD 39% | 14 USD 33% | 15 USD 28% | 16 USD 25% | 17 USD 25% | 18 USD 25% | 19 USD 25% | 20 USD 22% | 21 USD 20% | 22 USD 15% | 23 USD 10% | 24 USD 5% | 25 USD 5% | 26 USD 4% | 27 USD 4% | 28 USD 4% | 29 USD 4% | 30 USD 0%

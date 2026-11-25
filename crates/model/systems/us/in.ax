@@ -1,0 +1,839 @@
+/// Indiana individual income tax: the state adjusted gross income tax and the
+/// county income tax, on the full-year resident return (Form IT-40 with
+/// Schedule 3 for the exemptions and Schedule CT-40 for the county tax).
+///
+/// Everyone who `lives us/in` files this return for tax years 2024, 2025 and
+/// 2026. It starts from federal adjusted gross income (IT-40 line 1, the `agi`
+/// tally), takes the Indiana exemptions (Schedule 3: 1,000 USD for the filer, or
+/// 2,000 USD on a joint return, 1,000 USD per dependent, and 1,500 USD more per
+/// qualifying dependent child, and those for age and blindness) and has no
+/// standard deduction; the deductions of Schedule 2 come off federal AGI first.
+/// The result is
+/// Indiana adjusted gross income (IT-40 line 7), and BOTH taxes are figured on
+/// it: the state tax at the flat rate (3.05% for 2024, 3.00% for 2025, 2.95% for
+/// 2026; IT-40 line 8) and the county tax at the rate of the county where the
+/// resident lived on January 1 of the year (Schedule CT-40, IT-40 line 9). What
+/// was withheld or paid to the Indiana Department of Revenue is set against the
+/// sum (IT-40 line 11) and the rest is owed by April 15 of the next year.
+///
+/// HOW A BOOK SETS THE COUNTY. The county is a slot of the resident, and a system
+/// cannot add a slot to a kind that already exists, so this system declares two
+/// kinds that carry it: `in-person` (a kind of `person`) and `in-household` (a
+/// kind of `household`). A book author must declare the resident, or the
+/// household that files jointly, as one of them and set `county` to the county
+/// where the resident lived on January 1:
+///
+///     entity me : in-person
+///       county marion
+///       filing single
+///       lives us/in
+///
+/// A resident who is a plain `person` or `household`, or an `in-person` who has
+/// not set `county`, gets a fault naming the missing county, and no Indiana tax
+/// is figured or owed for that year (there is no default county: the county
+/// tax would otherwise be silently zero). The county names are, in lower case,
+/// with the words of a name joined by hyphens: adams, allen, bartholomew,
+/// benton, blackford, boone, brown, carroll, cass, clark, clay, clinton,
+/// crawford, daviess, de-kalb, dearborn, decatur, delaware, dubois, elkhart,
+/// fayette, floyd, fountain, franklin, fulton, gibson, grant, greene, hamilton,
+/// hancock, harrison, hendricks, henry, howard, huntington, jackson, jasper,
+/// jay, jefferson, jennings, johnson, knox, kosciusko, la-grange (LaGrange),
+/// la-porte (LaPorte), lake, lawrence, madison, marion, marshall, martin,
+/// miami, monroe, montgomery, morgan, newton, noble, ohio, orange, owen, parke,
+/// perry, pike, porter, posey, pulaski, putnam, randolph, ripley, rush, scott,
+/// shelby, spencer, st-joseph (St. Joseph), starke, steuben, sullivan,
+/// switzerland, tippecanoe, tipton, union, vanderburgh, vermillion, vigo,
+/// wabash, warren, warrick, washington, wayne, wells, white, whitley: the 92
+/// counties of Indiana. The county of residence is the one where the resident
+/// maintained a home on January 1; moving later in the year does not change it
+/// until the next year (IT-40 booklet 2025, "County Where You Lived Defined").
+///
+/// Part-year residence: the laws govern on the days of the residence (`lives
+/// us/in from ... until ...`); the year's income is NOT apportioned (the
+/// part-year resident return IT-40PNR and its proration are not modeled).
+///
+/// Sources read for the figures: the Indiana Department of Revenue's Form IT-40,
+/// Schedule 3 and Schedule CT-40 for 2024 and 2025 and its Departmental Notice
+/// #1 (R47 / 10-26) for 2026. The Indiana Code (IC 6-3-2-1 for the rate,
+/// IC 6-3-1-3.5 for the exemptions, IC 6-3.6 for the county taxes) is cited, but
+/// the figures were read from the Department's documents, not from the text of
+/// the Code.
+///
+/// 2026: the 2026 Form IT-40, Schedule 3 and Schedule CT-40 are not yet
+/// published (the Department's current-year forms page still lists the 2025
+/// forms). The 2026 state rate (2.95%), the exemptions and the county rates are
+/// read from Departmental Notice #1. The county rate rows for 2026 are the
+/// January 1, 2026 rates: that notice (revised for October 1, 2026) marks only
+/// Boone County as changed since the notice of January 1, 2026, raising it to
+/// 1.71% for withholding periods beginning on or after October 1, 2026. The 2026
+/// row for Boone is its January 1 rate, 1.7%: confirm it against the 2026
+/// Schedule CT-40 when that is published.
+///
+/// MODELED from the schedules (IT-40 booklet, Schedules 2, 3, 5 and 6): the
+/// deductions for rent paid (Schedule 2 line 1: up to 3,000 USD), for the
+/// property tax paid on the home (line 2: up to 2,500 USD), for a state tax
+/// refund that federal AGI includes (line 3), for interest on US obligations
+/// (line 4) and for Social Security (line 5); the exemptions of 1,000 USD for
+/// each filer who is 65 or older and for each who is blind (Schedule 3 line 4)
+/// and 500 USD more for each filer 65 or older when federal AGI is under 40,000
+/// USD (line 5); the Indiana529 credit (Schedule 6: 20% of the contributions to
+/// the state's own plan, kind `in-529-plan`, up to 1,500 USD, against the state
+/// tax), the unified tax credit for the elderly (Schedule 5 line 5,
+/// refundable), Indiana's earned income credit (Schedule 5 line 6: 10% of the federal credit, refundable) and the Lake
+/// County residential income tax credit (Schedule 5 line 7, refundable, in place of the homeowner's deduction when it
+/// leaves less tax). Indiana has no child tax credit and no credit for child and dependent care (the dependents have the
+/// exemptions of Schedule 3), and no itemized deductions to follow the federal choice of.
+///
+/// NOT MODELED. A person reading the return should know that it leaves out:
+/// - the other Indiana add-backs (Schedule 1) and deductions (Schedule 2): the
+///   add-back of the interest on other states' municipal obligations (the book
+///   has `tax-exempt-interest` but not who issued it), bonus depreciation,
+///   section 179 and the conformity add-backs; the deductions for military pay
+///   and retirement, the private school and homeschool deduction (it reads the
+///   dependents' schooling), the net operating loss and the many coded
+///   deductions of line 11. The two deductions of the home read `rent` and
+///   `property-taxes` as those of the principal residence in Indiana, none of
+///   it taken as a business expense, and the Lake County credit reads the whole property tax paid as that of a home in Lake
+///   County;
+/// - the adopted-child exemption (3,000 USD each, for the first year a child is claimed): the exemptions are the
+///   filer's own, the dependents', the additional exemption for each dependent child (under 19 at the end of the
+///   year, or a full-time student under 24: the people claimed, by `born` and `student`) and those for age and
+///   blindness;
+/// - the other credits (Schedules 5 and 6): the credit for taxes paid to other states (the book knows no
+///   income by the state it was earned in), the college credit, the adoption
+///   credit (20% of the federal credit for each child, up to 2,500 USD: the federal adoption credit is a tally of the return,
+///   not of each child, and its carryforward worksheets rest on the credit of each child and year) and the business credits
+///   (the offset credits are limited together to the state tax: the one modeled is limited to it alone); the Perry County
+///   adjustment for income taxed by certain Kentucky localities (CT-40 lines 5
+///   and 6); and the other taxes (Schedule 4). A married filing separately
+///   return is given no unified tax credit for the elderly (the form asks that
+///   the spouses did not live together);
+/// - spouses who lived in different counties on January 1 (the household has
+///   one county; CT-40 splits the income and the exemptions between the two
+///   spouses and taxes each share at their own county's rate);
+/// - nonresidents and part-year residents (IT-40PNR, CT-40PNR): a nonresident
+///   who works in Indiana is taxed at the rate of the county of work, which is
+///   not modeled; the county codes for other counties of work and for the
+///   states 94 to 99 and 00 do not apply;
+/// - penalties, interest, the underpayment of estimated tax and the donations
+///   and estimated tax carry-overs on the return;
+/// - a tax table: the form computes the tax as the rate times Indiana adjusted
+///   gross income, and so does this system.
+system us/in
+
+use us
+use us/529
+use std
+
+/// A person who files the Indiana return: a `person` with the county where they
+/// lived on January 1 of the year, which the county tax rate depends on. The
+/// names are the 92 counties of Indiana in lower case, the words of a name
+/// joined by hyphens (`la-grange` is LaGrange, `st-joseph` St. Joseph).
+kind in-person : person
+  has county one of adams | allen | bartholomew | benton | blackford | boone | brown | carroll | cass | clark | clay | clinton | crawford | daviess | de-kalb | dearborn | decatur | delaware | dubois | elkhart | fayette | floyd | fountain | franklin | fulton | gibson | grant | greene | hamilton | hancock | harrison | hendricks | henry | howard | huntington | jackson | jasper | jay | jefferson | jennings | johnson | knox | kosciusko | la-grange | la-porte | lake | lawrence | madison | marion | marshall | martin | miami | monroe | montgomery | morgan | newton | noble | ohio | orange | owen | parke | perry | pike | porter | posey | pulaski | putnam | randolph | ripley | rush | scott | shelby | spencer | st-joseph | starke | steuben | sullivan | switzerland | tippecanoe | tipton | union | vanderburgh | vermillion | vigo | wabash | warren | warrick | washington | wayne | wells | white | whitley
+
+/// A household that files the Indiana return jointly: a `household` with the
+/// county where it lived on January 1 of the year. See `in-person`.
+kind in-household : household
+  has county one of adams | allen | bartholomew | benton | blackford | boone | brown | carroll | cass | clark | clay | clinton | crawford | daviess | de-kalb | dearborn | decatur | delaware | dubois | elkhart | fayette | floyd | fountain | franklin | fulton | gibson | grant | greene | hamilton | hancock | harrison | hendricks | henry | howard | huntington | jackson | jasper | jay | jefferson | jennings | johnson | knox | kosciusko | la-grange | la-porte | lake | lawrence | madison | marion | marshall | martin | miami | monroe | montgomery | morgan | newton | noble | ohio | orange | owen | parke | perry | pike | porter | posey | pulaski | putnam | randolph | ripley | rush | scott | shelby | spencer | st-joseph | starke | steuben | sullivan | switzerland | tippecanoe | tipton | union | vanderburgh | vermillion | vigo | wabash | warren | warrick | washington | wayne | wells | white | whitley
+
+/// The Indiana Department of Revenue.
+entity indor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, to the Indiana Department of
+/// Revenue (the state and the county tax together, as one payment: IT-40 lines
+/// 8 and 9 are both owed to the Department) is credited against the tax owed
+/// for the year the payment is `for`.
+///
+/// To fix: send the payment to `indor`, and say what year it is for with `for
+/// 2026`.
+law in-withheld
+  on in
+  when to is indor
+  count amount as in-withheld
+
+/// The Indiana529 Education Savings Plan, formerly CollegeChoice 529, whose
+/// contributions earn a credit (IC 6-3-3-12). An account of this kind is the
+/// state's plan; a contribution to any other 529 plan earns none.
+kind in-529-plan : 529-plan
+
+  /// Money paid into the Indiana529 plan counts for the credit, whoever paid it
+  /// ("Any taxpayer who makes a contribution ... is eligible for the tax credit
+  /// even if the taxpayer is not the owner of the account"). The growth of the plan
+  /// and a transfer from another plan are no contribution (Income Tax Information
+  /// Bulletin #98).
+  ///
+  /// To fix: declare the account `: in-529-plan` if it is Indiana529.
+  law count-in-529
+    on in
+    when not from is market | tax-deferred
+    count amount as in-529-contributions
+
+/// Rent paid for the home, counted for the renter's deduction (Schedule 2 line
+/// 1): a payment from the resident's holdings to a party that is not their own
+/// (a landlord), under the purpose `rent`. Rent received by an owner of rental
+/// property arrives at a holding and is no rent paid.
+///
+/// To fix: book the rent under the purpose `rent`, paid to the landlord.
+law in-rent-paid
+  on in
+  when purpose is #rent
+  when from is asset
+  when not to is asset | claim
+  count amount as in-rent
+
+/// The additional exemptions for age and blindness (Schedule 3, lines 4 and 5;
+/// IC 6-3-1-3.5(a)): 1,000 USD for each filer who is 65 or older at the close of
+/// the year and for each who is legally blind, and 500 USD more for each filer 65
+/// or older when federal AGI (IT-40 line 1) is under 40,000 USD, or 20,000 USD on
+/// a married filing separately return. The filers are the person the return is
+/// for and, on a joint return, the spouse; a household's members are its filers.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law in-age-blind
+  each year closing 04-15
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let blind = tally(blind-filers)
+  let poor = if value(tally(agi), USD) < low-income-limit[year, owner.filing] then 1 else 0
+  count age-blind-exemption[year] * (aged + blind) + low-income-exemption[year] * aged * poor as in-age-blind-exemption
+
+/// The Indiana deductions that the book can know (Schedule 2): the renter's
+/// deduction, up to 3,000 USD (1,500 USD if married filing separately) of rent
+/// paid (line 1); the homeowner's residential property tax deduction, up to 2,500
+/// USD (1,250 USD) of the property tax paid (line 2); the state tax refund that
+/// federal AGI includes (line 3); the interest on direct US government
+/// obligations (line 4); and the Social Security benefits federal AGI includes
+/// (line 5).
+///
+/// To fix: book the rent under the purpose `rent` and the property tax under a
+/// place of kind `property-tax`; count Treasury interest into
+/// `us-obligation-interest` (it is already inside `interest`).
+law in-deductions
+  each year closing 04-15
+  let renter = min(value(tally(in-rent), USD), renter-limit[year, owner.filing])
+  let owner-home = min(value(tally(property-taxes), USD), home-limit[year, owner.filing])
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let obligations = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let benefits = round(value(tally(taxable-social-security), USD), 1 USD)
+  count renter as in-renter-deduction
+  count owner-home as in-home-deduction
+  count refunds as in-refund-deduction
+  count obligations as in-obligation-deduction
+  count benefits as in-social-security-deduction
+  count renter + owner-home + refunds + obligations + benefits as in-deductions
+
+/// The unified tax credit for the elderly (Schedule 5 line 5): a
+/// refundable credit for a filer 65 or older by the end of the year when federal
+/// AGI is under 10,000 USD, by Table A for a joint return of two such filers and
+/// by Table B for one (a single filer, or a joint return with one). A married
+/// filing separately return has none. It is paid even beyond the tax.
+///
+/// To fix: set `born` on each person who files.
+law in-elderly-credit
+  each year closing 04-15
+  let start = value(tally(agi), USD)
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let band = if start < 1_000 USD then 1 else if start < 3_000 USD then 2 else 3
+  let both = if aged > 1 then 1 else 0
+  let table-b = (if band == 1 then elderly-credit[year, one, low] else if band == 2 then elderly-credit[year, one, mid] else elderly-credit[year, one, high])
+  let table-a = (if band == 1 then elderly-credit[year, two, low] else if band == 2 then elderly-credit[year, two, mid] else elderly-credit[year, two, high])
+  let credit = if aged == 0 or start >= elderly-income-limit[year] or owner.filing is separate then empty else if both == 1 then table-a else table-b
+  count credit as in-elderly-credit
+
+/// Indiana's earned income credit (Schedule 5 line 6, Schedule IN-EIC; IC 6-3.1-21; Income Tax Information Bulletin #92): a
+/// filer who has the federal earned income credit and a federal AGI (IT-40 line 1) under a limit has 10% of it, "Indiana
+/// follows all requirements and allowances for the federal EIC". It is a credit of Schedule 5, paid even beyond the tax.
+/// The limit is the income at which the federal credit for three children ends on a joint return, so it never cuts off
+/// a credit the federal return allows; it is read all the same. The credit is in whole dollars.
+///
+/// To fix: the credit is a share of `earned-income-credit`: `axiom why earned-income-credit` says why the federal credit
+/// is what it is (set `born` on each filer and dependent, and write the pay).
+law in-earned-income-credit
+  each year closing 04-15
+  when value(tally(agi), USD) < earned-income-limit[year]
+  count round(earned-income-share[year] * value(tally(earned-income-credit), USD), 1 USD) as in-earned-income-credit
+
+/// Indiana income tax for the year: Indiana adjusted gross income (IT-40 line 7)
+/// is federal AGI less the deductions of Schedule 2 and the exemptions (Schedule 3;
+/// IC 6-3-1-3.5), never less than zero. The state adjusted gross income tax is
+/// the flat rate on it (IT-40 line 8; IC 6-3-2-1) and the county tax is the rate
+/// of the county of residence on January 1 times the same amount (Schedule CT-40
+/// lines 1 to 4, IT-40 line 9; IC 6-3.6). The Indiana529 credit (Schedule 6) is
+/// 20% of the contributions to the state's plan, not above 1,500 USD (750 USD if
+/// married filing separately) or the state tax, and cannot offset the county
+/// tax. What was paid by the end of the year is set against the sum, less the
+/// credits of Schedule 5, the unified tax credit for the elderly, the earned income credit and the Lake County residential
+/// income tax credit (IT-40 lines 11, 12 and 15), and the rest
+/// is owed by April 15 (line 26). When more was paid than is due, the amount is
+/// negative: a refund (line 21).
+///
+/// The Lake County residential income tax credit (Schedule 5 line 7 and its Worksheets A to D) is for the owner of a home
+/// in Lake County, which the resident's `county` says: the property tax paid on it, up to 300 USD (150 USD if married filing
+/// separately), when the Indiana adjusted gross income plus the homeowner's deduction of Schedule 2 is under 18,000 USD
+/// (9,000 USD), and half of what that income is under 18,600 USD (9,300 USD) when it is from there. "You are not eligible
+/// to claim both the Homeowner's Property Tax Deduction and the Lake County Residential Income Tax Credit in the same year",
+/// so the return takes the credit and gives up the deduction when that leaves the tax less, and keeps the deduction
+/// otherwise: `in-taxable-income` and the taxes are those of the way taken, and `in-home-deduction` is the deduction
+/// that was available.
+///
+/// To fix: the county tax depends on `county`: declare the resident as
+/// `in-person` (or the joint household as `in-household`) instead of `person`
+/// (or `household`), and set `county` to the Indiana county where they lived on
+/// January 1, such as `county marion`. Also set `filing`, and declare each
+/// dependent as a person `claimed-by` that household or person, with a `born`.
+law in-income-tax
+  each year closing 04-15
+  let start = round(value(tally(agi), USD), 1 USD) - value(tally(in-deductions), USD)
+  let young = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)))
+  let exemptions = exemption[year] * (filers[owner.filing] + dependents(true)) + child-exemption[year] * young + value(tally(in-age-blind-exemption), USD)
+  count exemptions as in-exemptions
+  let kept = max(start - exemptions, empty)
+  let home = value(tally(in-home-deduction), USD)
+  let given-up = kept + home
+  let taxes = value(tally(property-taxes), USD)
+  let lake-credit = if owner.county is lake and home > empty and given-up < lake-limit[year, owner.filing] then (if given-up < lake-whole[year, owner.filing] then min(taxes, lake-maximum[year, owner.filing]) else min(round(50% * (lake-limit[year, owner.filing] - given-up), 1 USD), taxes)) else empty
+  let plan = round(plan-credit-rate[year] * value(tally(in-529-contributions), USD), 1 USD)
+  let refundable = value(tally(in-elderly-credit), USD) + value(tally(in-earned-income-credit), USD)
+  let state-kept = round(state-rate[year] * kept, 1 USD)
+  let county-kept = round(county-rate[year, owner.county] * kept, 1 USD)
+  let plan-kept = min(plan, plan-credit-limit[year, owner.filing], state-kept)
+  let state-lake = round(state-rate[year] * given-up, 1 USD)
+  let county-lake = round(county-rate[year, owner.county] * given-up, 1 USD)
+  let plan-lake = min(plan, plan-credit-limit[year, owner.filing], state-lake)
+  let liability-kept = state-kept + county-kept - plan-kept - refundable
+  let liability-lake = state-lake + county-lake - plan-lake - refundable - lake-credit
+  let lake = lake-credit > empty and liability-lake < liability-kept
+  let taxable = if lake then given-up else kept
+  count taxable as in-taxable-income
+  count if lake then state-lake else state-kept as in-state-tax
+  count if lake then county-lake else county-kept as in-county-tax
+  count if lake then plan-lake else plan-kept as in-529-credit
+  count if lake then lake-credit else empty as in-lake-credit
+  let liability = if lake then liability-lake else liability-kept
+  count liability as in-income-tax
+  owe liability - value(tally(in-withheld), USD) to indor by date(year + 1, 4, 15) as in-income-tax
+
+/// The number of filers on the return (Schedule 3, line 1: "Enter $2000 if you
+/// are married filing jointly; otherwise, enter $1000", that is a 1,000 USD
+/// exemption for each filer; married filing separately: each spouse's own
+/// return has one filer). Source: the IT-40 Schedule 3 for 2024
+/// (https://forms.in.gov/Download.aspx?id=16354) and for 2025
+/// (https://forms.in.gov/Download.aspx?id=16936); the same for 2026.
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+/// The personal exemption for each filer and for each dependent, in USD
+/// (Schedule 3 lines 1 and 2; IC 6-3-1-3.5). 2024 and 2025: Schedule 3 of the
+/// IT-40 (https://forms.in.gov/Download.aspx?id=16354 and
+/// https://forms.in.gov/Download.aspx?id=16936). 2026: Departmental Notice #1
+/// (R47 / 10-26), "Each employee is entitled to deduct $1,000 per year per
+/// exemption" (https://www.in.gov/dor/files/dn01.pdf).
+param exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+/// The additional exemption for each qualifying dependent child, in USD
+/// (Schedule 3 line 3: "x $1500"; IC 6-3-1-3.5). Sources as for `exemption`:
+/// the 2024 and 2025 Schedule 3, and for 2026 Departmental Notice #1 (R47 /
+/// 10-26), "$1,500 per year per qualifying dependent exemption" (Table B).
+param child-exemption
+  2024 1_500 USD
+  2025 1_500 USD
+  2026 1_500 USD
+
+/// The state adjusted gross income tax rate on Indiana adjusted gross income
+/// (IT-40 line 8; IC 6-3-2-1). 2024: "multiply line 7 by 3.05% (.0305)", Form
+/// IT-40 2024 (https://forms.in.gov/Download.aspx?id=16344). 2025: "multiply
+/// line 7 by 3% (.03)", Form IT-40 2025 (https://forms.in.gov/Download.aspx?id=16914).
+/// 2026: "For 2026, the state adjusted gross income tax rate for individuals is
+/// 2.95%", Departmental Notice #1 (R47 / 10-26,
+/// https://www.in.gov/dor/files/dn01.pdf), and the Department's rates page
+/// (https://www.in.gov/dor/resources/tax-rates-and-reports/rates-fees-and-penalties/),
+/// which adds that the rate will adjust to 2.90% in 2027.
+param state-rate
+  2024 3.05%
+  2025 3%
+  2026 2.95%
+
+/// The county income tax rate for the county where the resident lived on January
+/// 1 of the year (Schedule CT-40 line 2), one row for each of the 92 counties
+/// for each year. 2024: the "2024 Indiana County Income Tax Rates and County
+/// Codes" chart on the back of Schedule CT-40 (R23 / 9-24,
+/// https://forms.in.gov/Download.aspx?id=16337; the same chart as
+/// https://www.in.gov/dor/files/2024-county-tax-rates-and-codes.pdf). 2025: the
+/// "2025 Indiana County Income Tax Rates and County Codes" chart on the back of
+/// Schedule CT-40 (R24 / 9-25, https://forms.in.gov/Download.aspx?id=16902; the
+/// same as https://www.in.gov/dor/files/2025-county-tax-rates-and-codes.pdf).
+/// 2026: "Indiana County Tax Rates" in Departmental Notice #1 (R47 / 10-26,
+/// https://www.in.gov/dor/files/dn01.pdf), whose only change since the notice of
+/// January 1, 2026 is Boone County (1.71% from October 1, 2026): the 2026 rows
+/// are the January 1 rates, with Boone at 1.7%. The six increases of January 1,
+/// 2026 (Carroll, Grant, Greene, Howard, Shelby, Union) are in the rows.
+param county-rate
+  2024 adams 1.6%
+  2024 allen 1.59%
+  2024 bartholomew 1.75%
+  2024 benton 1.79%
+  2024 blackford 2.5%
+  2024 boone 1.7%
+  2024 brown 2.5234%
+  2024 carroll 2.2733%
+  2024 cass 2.95%
+  2024 clark 2%
+  2024 clay 2.35%
+  2024 clinton 2.65%
+  2024 crawford 1.65%
+  2024 daviess 1.5%
+  2024 de-kalb 2.13%
+  2024 dearborn 1.4%
+  2024 decatur 2.4875%
+  2024 delaware 1.5%
+  2024 dubois 1.2%
+  2024 elkhart 2%
+  2024 fayette 2.6325%
+  2024 floyd 1.39%
+  2024 fountain 2.1%
+  2024 franklin 1.7%
+  2024 fulton 2.73%
+  2024 gibson 0.9%
+  2024 grant 2.55%
+  2024 greene 2.15%
+  2024 hamilton 1.1%
+  2024 hancock 1.94%
+  2024 harrison 1%
+  2024 hendricks 1.7%
+  2024 henry 1.855%
+  2024 howard 1.95%
+  2024 huntington 1.95%
+  2024 jackson 2.1%
+  2024 jasper 2.864%
+  2024 jay 2.45%
+  2024 jefferson 1.03%
+  2024 jennings 2.5%
+  2024 johnson 1.4%
+  2024 knox 1.7%
+  2024 kosciusko 1%
+  2024 la-grange 1.65%
+  2024 la-porte 1.45%
+  2024 lake 1.5%
+  2024 lawrence 1.75%
+  2024 madison 2.25%
+  2024 marion 2.02%
+  2024 marshall 1.25%
+  2024 martin 2.5%
+  2024 miami 2.54%
+  2024 monroe 2.035%
+  2024 montgomery 2.65%
+  2024 morgan 2.72%
+  2024 newton 1%
+  2024 noble 1.75%
+  2024 ohio 2%
+  2024 orange 1.75%
+  2024 owen 2.5%
+  2024 parke 2.65%
+  2024 perry 1.4%
+  2024 pike 1.2%
+  2024 porter 0.5%
+  2024 posey 1.45%
+  2024 pulaski 2.85%
+  2024 putnam 2.3%
+  2024 randolph 3%
+  2024 ripley 2.38%
+  2024 rush 2.1%
+  2024 scott 2.16%
+  2024 shelby 1.6%
+  2024 spencer 0.8%
+  2024 st-joseph 1.75%
+  2024 starke 1.71%
+  2024 steuben 1.99%
+  2024 sullivan 1.7%
+  2024 switzerland 1.25%
+  2024 tippecanoe 1.28%
+  2024 tipton 2.6%
+  2024 union 2%
+  2024 vanderburgh 1.25%
+  2024 vermillion 1.5%
+  2024 vigo 2%
+  2024 wabash 2.9%
+  2024 warren 2.12%
+  2024 warrick 1%
+  2024 washington 2%
+  2024 wayne 1.25%
+  2024 wells 2.1%
+  2024 white 2.32%
+  2024 whitley 1.6829%
+  2025 adams 1.6%
+  2025 allen 1.59%
+  2025 bartholomew 1.75%
+  2025 benton 1.79%
+  2025 blackford 2.5%
+  2025 boone 1.7%
+  2025 brown 2.5234%
+  2025 carroll 2.2733%
+  2025 cass 2.95%
+  2025 clark 2%
+  2025 clay 2.35%
+  2025 clinton 2.65%
+  2025 crawford 1.65%
+  2025 daviess 1.5%
+  2025 de-kalb 2.13%
+  2025 dearborn 1.4%
+  2025 decatur 2.45%
+  2025 delaware 1.5%
+  2025 dubois 1.2%
+  2025 elkhart 2%
+  2025 fayette 2.82%
+  2025 floyd 1.89%
+  2025 fountain 2.1%
+  2025 franklin 1.7%
+  2025 fulton 2.88%
+  2025 gibson 1.3%
+  2025 grant 2.55%
+  2025 greene 2.15%
+  2025 hamilton 1.1%
+  2025 hancock 1.94%
+  2025 harrison 1%
+  2025 hendricks 1.7%
+  2025 henry 2.02%
+  2025 howard 1.95%
+  2025 huntington 1.95%
+  2025 jackson 2.1%
+  2025 jasper 2.864%
+  2025 jay 2.5%
+  2025 jefferson 1.03%
+  2025 jennings 2.5%
+  2025 johnson 1.4%
+  2025 knox 1.7%
+  2025 kosciusko 1%
+  2025 la-grange 1.65%
+  2025 la-porte 1.45%
+  2025 lake 1.5%
+  2025 lawrence 1.75%
+  2025 madison 2.25%
+  2025 marion 2.02%
+  2025 marshall 1.25%
+  2025 martin 2.5%
+  2025 miami 2.54%
+  2025 monroe 2.14%
+  2025 montgomery 2.65%
+  2025 morgan 2.72%
+  2025 newton 1%
+  2025 noble 1.75%
+  2025 ohio 2%
+  2025 orange 1.75%
+  2025 owen 2.5%
+  2025 parke 2.65%
+  2025 perry 1.4%
+  2025 pike 1.2%
+  2025 porter 0.5%
+  2025 posey 1.45%
+  2025 pulaski 2.85%
+  2025 putnam 2.3%
+  2025 randolph 3%
+  2025 ripley 2.38%
+  2025 rush 2.15%
+  2025 scott 2.16%
+  2025 shelby 1.6%
+  2025 spencer 0.8%
+  2025 st-joseph 1.75%
+  2025 starke 1.71%
+  2025 steuben 1.99%
+  2025 sullivan 1.7%
+  2025 switzerland 1.45%
+  2025 tippecanoe 1.28%
+  2025 tipton 2.6%
+  2025 union 2%
+  2025 vanderburgh 1.25%
+  2025 vermillion 1.5%
+  2025 vigo 2%
+  2025 wabash 2.9%
+  2025 warren 2.12%
+  2025 warrick 1%
+  2025 washington 2%
+  2025 wayne 1.25%
+  2025 wells 2.1%
+  2025 white 2.32%
+  2025 whitley 1.6829%
+  2026 adams 1.6%
+  2026 allen 1.59%
+  2026 bartholomew 1.75%
+  2026 benton 1.79%
+  2026 blackford 2.5%
+  2026 boone 1.7%
+  2026 brown 2.5234%
+  2026 carroll 2.4733%
+  2026 cass 2.95%
+  2026 clark 2%
+  2026 clay 2.35%
+  2026 clinton 2.65%
+  2026 crawford 1.65%
+  2026 daviess 1.5%
+  2026 de-kalb 2.13%
+  2026 dearborn 1.4%
+  2026 decatur 2.45%
+  2026 delaware 1.5%
+  2026 dubois 1.2%
+  2026 elkhart 2%
+  2026 fayette 2.82%
+  2026 floyd 1.89%
+  2026 fountain 2.1%
+  2026 franklin 1.7%
+  2026 fulton 2.88%
+  2026 gibson 1.3%
+  2026 grant 2.75%
+  2026 greene 2.35%
+  2026 hamilton 1.1%
+  2026 hancock 1.94%
+  2026 harrison 1%
+  2026 hendricks 1.7%
+  2026 henry 2.02%
+  2026 howard 2.35%
+  2026 huntington 1.95%
+  2026 jackson 2.1%
+  2026 jasper 2.864%
+  2026 jay 2.5%
+  2026 jefferson 1.03%
+  2026 jennings 2.5%
+  2026 johnson 1.4%
+  2026 knox 1.7%
+  2026 kosciusko 1%
+  2026 la-grange 1.65%
+  2026 la-porte 1.45%
+  2026 lake 1.5%
+  2026 lawrence 1.75%
+  2026 madison 2.25%
+  2026 marion 2.02%
+  2026 marshall 1.25%
+  2026 martin 2.5%
+  2026 miami 2.54%
+  2026 monroe 2.14%
+  2026 montgomery 2.65%
+  2026 morgan 2.72%
+  2026 newton 1%
+  2026 noble 1.75%
+  2026 ohio 2%
+  2026 orange 1.75%
+  2026 owen 2.5%
+  2026 parke 2.65%
+  2026 perry 1.4%
+  2026 pike 1.2%
+  2026 porter 0.5%
+  2026 posey 1.45%
+  2026 pulaski 2.85%
+  2026 putnam 2.3%
+  2026 randolph 3%
+  2026 ripley 2.38%
+  2026 rush 2.15%
+  2026 scott 2.16%
+  2026 shelby 1.7%
+  2026 spencer 0.8%
+  2026 st-joseph 1.75%
+  2026 starke 1.71%
+  2026 steuben 1.99%
+  2026 sullivan 1.7%
+  2026 switzerland 1.45%
+  2026 tippecanoe 1.28%
+  2026 tipton 2.6%
+  2026 union 2.75%
+  2026 vanderburgh 1.25%
+  2026 vermillion 1.5%
+  2026 vigo 2%
+  2026 wabash 2.9%
+  2026 warren 2.12%
+  2026 warrick 1%
+  2026 washington 2%
+  2026 wayne 1.25%
+  2026 wells 2.1%
+  2026 white 2.32%
+  2026 whitley 1.6829%
+
+/// The additional exemption for each filer who is 65 or older and for each who is
+/// legally blind (Schedule 3 line 4: "an additional $1,000 exemption"; IC
+/// 6-3-1-3.5(a)). 2024 and 2025: the IT-40 booklets
+/// (https://forms.in.gov/Download.aspx?id=16379 and
+/// https://forms.in.gov/Download.aspx?id=16915). No 2026 row: the 2026 booklet
+/// is not published.
+param age-blind-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+
+/// The further exemption for each filer 65 or older whose federal AGI is under
+/// `low-income-limit` (Schedule 3 line 5: "An additional $500 exemption"). Sources
+/// as for `age-blind-exemption`.
+param low-income-exemption
+  2024 500 USD
+  2025 500 USD
+
+/// The federal AGI under which the further exemption of age 65 is allowed
+/// (Schedule 3 line 5: "less than $40,000 (or if you are married filing
+/// separately ... less than $20,000)"). Sources as for `age-blind-exemption`.
+param low-income-limit
+  2024 single 40_000 USD
+  2024 joint 40_000 USD
+  2024 separate 20_000 USD
+  2024 head-of-household 40_000 USD
+  2024 surviving-spouse 40_000 USD
+  2025 single 40_000 USD
+  2025 joint 40_000 USD
+  2025 separate 20_000 USD
+  2025 head-of-household 40_000 USD
+  2025 surviving-spouse 40_000 USD
+
+/// The most of the rent paid that the renter's deduction allows (Schedule 2 line
+/// 1: "up to $3,000 ($1,500 if married filing separately) or the amount of rent
+/// paid, whichever is less"). Sources as for `age-blind-exemption` (the 2024 and
+/// 2025 booklets, pages 16 and 15); Income Tax Information Bulletin #38
+/// (https://www.in.gov/dor/files/reference/ib38.pdf). No 2026 row.
+param renter-limit
+  2024 single 3_000 USD
+  2024 joint 3_000 USD
+  2024 separate 1_500 USD
+  2024 head-of-household 3_000 USD
+  2024 surviving-spouse 3_000 USD
+  2025 single 3_000 USD
+  2025 joint 3_000 USD
+  2025 separate 1_500 USD
+  2025 head-of-household 3_000 USD
+  2025 surviving-spouse 3_000 USD
+
+/// The most of the property tax paid on the home that the homeowner's deduction
+/// allows (Schedule 2 line 2: "up to $2,500 ($1,250 if married filing
+/// separately)"). Sources as for `renter-limit`. No 2026 row.
+param home-limit
+  2024 single 2_500 USD
+  2024 joint 2_500 USD
+  2024 separate 1_250 USD
+  2024 head-of-household 2_500 USD
+  2024 surviving-spouse 2_500 USD
+  2025 single 2_500 USD
+  2025 joint 2_500 USD
+  2025 separate 1_250 USD
+  2025 head-of-household 2_500 USD
+  2025 surviving-spouse 2_500 USD
+
+/// The federal AGI the unified tax credit for the elderly must be under
+/// (Schedule 5 line 5: "The amount on line 1 of Form IT-40 must be less than
+/// $10,000"). Sources as for `age-blind-exemption`. No 2026 row.
+param elderly-income-limit
+  2024 10_000 USD
+  2025 10_000 USD
+
+/// The unified tax credit for the elderly by who claims it (`two`: Table A, a
+/// joint return of two filers 65 or older; `one`: Table B) and by federal AGI
+/// (`low`: under 1,000 USD; `mid`: from 1,000 to 2,999 USD; `high`: from 3,000 to
+/// 9,999 USD). Schedule 5 line 5, "To Figure Your Unified Tax Credit for the
+/// Elderly": the 2024 and 2025 booklets (URLs at `age-blind-exemption`). No 2026
+/// row.
+param elderly-credit
+  2024 two low 140 USD
+  2024 two mid 90 USD
+  2024 two high 80 USD
+  2024 one low 100 USD
+  2024 one mid 50 USD
+  2024 one high 40 USD
+  2025 two low 140 USD
+  2025 two mid 90 USD
+  2025 two high 80 USD
+  2025 one low 100 USD
+  2025 one mid 50 USD
+  2025 one high 40 USD
+
+/// The share of the contributions to Indiana529 that is the credit, and the most
+/// of it (Income Tax Information Bulletin #98, "Beginning with the 2023 tax year,
+/// the amount of the credit is the lesser of ... 20% of the amount of all
+/// contributions ... $1,500 for single individuals and married individuals filing a
+/// joint return ... $750 for married individuals filing a separate return"; IC
+/// 6-3-3-12), https://www.in.gov/dor/files/reference/ib98.pdf (publication date
+/// November 2026). It is against the state tax only, not the county tax.
+param plan-credit-rate
+  2024 20%
+  2025 20%
+  2026 20%
+
+/// The most of the Indiana529 credit by filing status: 1,500 USD, and 750 USD for a
+/// married individual filing a separate return. Source as for `plan-credit-rate`.
+param plan-credit-limit
+  2024 single 1_500 USD
+  2024 joint 1_500 USD
+  2024 separate 750 USD
+  2024 head-of-household 1_500 USD
+  2024 surviving-spouse 1_500 USD
+  2025 single 1_500 USD
+  2025 joint 1_500 USD
+  2025 separate 750 USD
+  2025 head-of-household 1_500 USD
+  2025 surviving-spouse 1_500 USD
+  2026 single 1_500 USD
+  2026 joint 1_500 USD
+  2026 separate 750 USD
+  2026 head-of-household 1_500 USD
+  2026 surviving-spouse 1_500 USD
+
+/// The share of the federal earned income credit that is Indiana's (Schedule 5 line 6: "Your 2025 EIC will be your federal
+/// EIC multiplied by 10%"; Schedule IN-EIC line A-3 of 2024: "Multiply Line A-1 by 10% (.10)"; IC 6-3.1-21-6;
+/// Income Tax Information Bulletin #92, https://www.in.gov/dor/files/reference/ib92.pdf: 10% from January 1, 2023).
+/// 2024 and 2025: the IT-40 booklets (https://forms.in.gov/Download.aspx?id=16379 and
+/// https://forms.in.gov/Download.aspx?id=16914). 2026: the statute, which sets the share and no end; the 2026 booklet is not
+/// published.
+param earned-income-share
+  2024 10%
+  2025 10%
+  2026 10%
+
+/// The federal AGI (IT-40 line 1) that Indiana's earned income credit needs to be under (Schedule 5 line 6: "must be less
+/// than $66,819" in the 2024 booklet, "$68,650" in the 2025 booklet). Sources as for `earned-income-share`. No 2026 row:
+/// the 2026 booklet is not published, so 2026 uses the 2025 row.
+param earned-income-limit
+  2024 66_819 USD
+  2025 68_650 USD
+
+/// The Indiana AGI plus the homeowner's deduction under which the Lake County residential income tax credit is the whole
+/// property tax up to the maximum (Schedule 5 line 7, Step 3: "less than $18,000" for a single filer and a joint return,
+/// "less than $9,000" for a married individual filing separately; Worksheets A and C). A head of household files as one
+/// filer. 2024 and 2025: the IT-40 booklets named at `earned-income-share`, pages 30 to 32. No 2026 row.
+param lake-whole
+  2024 single 18_000 USD
+  2024 joint 18_000 USD
+  2024 separate 9_000 USD
+  2024 head-of-household 18_000 USD
+  2024 surviving-spouse 18_000 USD
+  2025 single 18_000 USD
+  2025 joint 18_000 USD
+  2025 separate 9_000 USD
+  2025 head-of-household 18_000 USD
+  2025 surviving-spouse 18_000 USD
+
+/// The Indiana AGI plus the homeowner's deduction at which the Lake County credit ends, and from `lake-whole` to which it
+/// is half of the difference (Worksheets B and D: "Allowable maximum Indiana AGI 18,600", "9,300"; "Multiply the amount on
+/// B3 by 0.5"). Sources as for `lake-whole`.
+param lake-limit
+  2024 single 18_600 USD
+  2024 joint 18_600 USD
+  2024 separate 9_300 USD
+  2024 head-of-household 18_600 USD
+  2024 surviving-spouse 18_600 USD
+  2025 single 18_600 USD
+  2025 joint 18_600 USD
+  2025 separate 9_300 USD
+  2025 head-of-household 18_600 USD
+  2025 surviving-spouse 18_600 USD
+
+/// The most of the property tax paid on the Lake County home the credit is (Worksheets A and C: "Maximum credit 300", "150").
+/// Sources as for `lake-whole`.
+param lake-maximum
+  2024 single 300 USD
+  2024 joint 300 USD
+  2024 separate 150 USD
+  2024 head-of-household 300 USD
+  2024 surviving-spouse 300 USD
+  2025 single 300 USD
+  2025 joint 300 USD
+  2025 separate 150 USD
+  2025 head-of-household 300 USD
+  2025 surviving-spouse 300 USD

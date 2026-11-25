@@ -1,0 +1,576 @@
+/// Colorado individual income tax.
+///
+/// Everyone who `lives us/co` files Colorado Form DR 0104. Colorado starts from
+/// federal taxable income (line 1 of the form), so it uses the federal
+/// standard or itemized deduction as the federal return took it (`itemizes`: the return has no choice of its own) and
+/// has no exemption of its own. It adds back the state income tax deducted (line 2),
+/// the qualified business income deduction of a return over 500,000 USD of
+/// income (line 3) and deductions over a limit when federal adjusted gross income
+/// is over 300,000 USD (line 4; C.R.S. §39-22-104(3)); it subtracts a refund of
+/// state income tax, interest on US obligations, Social Security benefits and
+/// pensions by age, gifts to charity of a return that does not itemize, and what
+/// was paid into CollegeInvest (the DR 0104AD, C.R.S. §39-22-104(4)); and it
+/// taxes the rest at the flat rate of the year (C.R.S. §39-22-104(1.7)): 4.25%
+/// for 2024, when the TABOR refund mechanism lowered it from 4.4% (C.R.S.
+/// §39-22-627, Senate Bill 24-228), and 4.4% after, by the Colorado Income Tax Table up to 50,000 USD (the rate on the
+/// middle of the 100 USD step the income is in, rounded to the dollar) and by the rate on the whole above it. A
+/// disabled person of low
+/// income has a credit paid beyond the tax (DR 0104CR line 24, 2025 on), and so have the earned income credit (line 5: 50% of
+/// the federal credit), the child tax credit with the family affordability credit (line 1: by the age of the children and
+/// the adjusted gross income) and the credit for child and dependent care expenses (line 2: 50% of the federal credit, or
+/// a share of the expenses of a low income family with no federal credit). Tax
+/// withheld or paid to Colorado is credited to the year it is `for`, and what is
+/// left is owed by April 15.
+///
+/// Reads these tallies of other systems of `us`: `taxable-state-refunds`,
+/// `us-obligation-interest`, `taxable-social-security`, `distributions`,
+/// `charity-gifts`, `state-income-taxes`, `property-taxes`, `salt-capped`, `itemized`,
+/// `additional-standard-deduction`, `qbi-deduction` (the business draft counts it)
+/// and `deductions`. The age tests are the form's: 65 or 55 "as of December 31".
+///
+/// Not modeled:
+///   - Social Security and pensions are subtracted for each filer, and the book
+///     keeps one sum for the return: the sum is divided by the filers in equal
+///     shares (a joint return has two), which is exact only when the spouses
+///     received alike; and a filer under 55 who received them as a survivor
+///     (up to 20,000 USD) is not known. The return's ages are read from `born`;
+///   - the subtraction of 529 contributions is limited for each beneficiary, and
+///     the contributions to CollegeInvest are counted together as for one; ABLE
+///     contributions, military retirement pay, railroad benefits, agricultural
+///     land gains, reservation income, PERA contributions, wildfire mitigation
+///     costs and the other subtractions of lines 9 to 22 cannot be known;
+///   - the addback of overtime from 2026, of bond interest of other states
+///     (`tax-exempt-interest` cannot be told from Colorado's own), of the
+///     non-qualifying distributions of CollegeInvest and ABLE, of business meals,
+///     and the other additions of lines 5 to 9;
+///   - the QBI addback of a SALT parity election, and its exception for farmers;
+///   - the addback of the deductions of a surviving spouse, and of a separate or
+///     head of household return in 2026 (see `addback-limit`);
+///   - the alternative minimum tax (line 14: a share of the federal minimum tax
+///     base, which `us` does not have), the recapture of credits (line 15), and the
+///     credit for tax paid to another state (DR 0104CR lines 27 to 34: the book
+///     knows no income by the state it came from);
+///   - every other credit, the nonrefundable ones of DR 0104CR and the refundable ones other than the four above
+///     (the business personal property credit, the renewable energy credits, the earned income credit of a filer with no
+///     number valid for work or under 25 (DR 0104TN), the child care contribution credit); the TABOR
+///     sales tax refund, which is paid in no year here; and the Property Tax/Rent/Heat
+///     Rebate (an application of its own, Form DR 0104PTC, paid by check from a
+///     schedule of income against property tax, rent and heating costs, which
+///     is not a line of this return and counts household income of everyone in the home). The rebate's amount is not
+///     in the booklet: the Department computes it from the statute's grant (C.R.S. §39-31-101: a grant, less 10% of the
+///     income over a phase-out amount but no less than a flat grant, of the property tax and 20% of the rent) and the
+///     heat grant (§39-31-104), whose amounts it indexes every year and publishes only as "up to 1,178 USD" for 2025;
+///   - the child tax credit and the family affordability credit of a part-year resident (DR 0104PN line 34), and the
+///     requirement of the child credits that the child lived with the filer and is the filer's qualifying child: the
+///     dependents the book claims, under 6 or under 17 on the last day of the year, count;
+///   - local taxes (Denver's and Aurora's occupational privilege taxes, which are
+///     head taxes on pay);
+///   - the rounding of the lines of the DR 0104AD and the other schedules, which are rounded to whole dollars as the
+///     lines of the DR 0104 are: the subtractions are summed with their cents and the sum is rounded;
+///   - the taxing of a part-year resident on only the part of the year: the whole
+///     year's income is taxed, nothing is apportioned.
+///
+/// Years: 2024 and 2025 are read from the Department of Revenue's DR 0104
+/// booklets. Its 2026 booklet is not published; the 2026 rate is read from
+/// the Legislative Council Staff's September 2026 forecast, which says no TABOR
+/// reduction applies, and the 2026 addback limit from the State Auditor's report
+/// on the state's reading of federal law. The subtractions that are limited by
+/// amounts the Department indexes (the CollegeInvest limit, the disability credit) and the shares and bands of the earned
+/// income credit and the regular child tax credit have no 2026 row, so the laws use the 2025 ones and say so. The family
+/// affordability credit is for 2024 and 2025 only, and the credit for child and dependent care changes in 2026 (it is on
+/// the full federal credit the filer was eligible for, and no 2026 form has set the rule out): neither is figured for 2026.
+system us/co
+
+use us
+use us/529
+use std
+
+
+/// The Colorado Department of Revenue.
+entity co-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Colorado for the year the payment is `for`. It is also a state tax
+/// paid, which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `co-dor`, and say what year it is for with
+/// `for 2025`.
+law credit-co-payments
+  on in
+  when to is co-dor
+  count amount as co-withheld
+
+
+/// A Colorado 529 plan, CollegeInvest (the "Scholars Choice" and "Direct Portfolio" plans): the contributions to it, and
+/// not to another state's plan, are subtracted from income (DR 0104AD line 10). The account is of this kind and the
+/// contributions are counted as the plan of any state counts them, but apart.
+kind co-529-plan : 529-plan
+
+  /// Money paid into the account, yours or a relative's, and not the market's growth or a transfer from another plan.
+  ///
+  /// To fix: an account of another state's plan is of kind `529-plan`, not of this one.
+  law collegeinvest-contribution
+    on in
+    when not from is market | tax-deferred
+    count amount as co-529-contributions
+
+/// The state income tax addback (DR 0104 line 2; C.R.S. §39-22-104(3)): the state income tax deducted on Schedule A, which
+/// is the smaller of what was deducted and the excess of the itemized deductions over the standard deduction the taxpayer
+/// could have had. What was deducted is what the federal cap on state and local taxes leaves after the property taxes
+/// (the worksheet of the Department's "Income Tax Topics: State Income Tax Addback": line 5e less lines 5b and 5c, not less
+/// than nothing). The cap, with its reduction from 2025 for income, is figured as the federal law figures it. Local income
+/// taxes, which the worksheet also takes out first, are not known. Sales tax, which can be deducted in place of income tax,
+/// is not added back.
+///
+/// To fix: count state income tax into `state-income-taxes` and property tax into `property-taxes`, as `us` does.
+law co-income-tax-addback
+  each year closing 04-15
+  let deducted = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  let excess = max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - standard-deduction[year, owner.filing] - value(tally(additional-standard-deduction), USD), empty)
+  count min(value(tally(state-income-taxes), USD), deducted, excess) as co-income-tax-addback
+
+/// The qualified business income deduction addback (DR 0104 line 3; C.R.S. §39-22-104(3)): a return whose federal adjusted
+/// gross income is over 500,000 USD (1,000,000 USD on a joint return) adds back the whole deduction of IRC §199A, whatever the
+/// excess. The deduction is the business system's `qbi-deduction`.
+///
+/// To fix: the business system counts the deduction; count it into `qbi-deduction` if you take it by other means.
+law co-qbi-addback
+  each year closing 04-15
+  count (if value(tally(agi), USD) > qbi-limit[year, owner.filing] then value(tally(qbi-deduction), USD) else empty) as co-qbi-addback
+
+/// What Colorado does not tax of the income federal taxable income holds (DR 0104AD):
+///   - line 1, a refund of state income tax (the federal return counts it as income when the tax was itemized);
+///   - line 2, interest on US obligations;
+///   - line 3, Social Security benefits federal income taxed: all of them for a filer 65 or older at the year's end, and for a
+///     filer 55 to 64 all of them in 2025 on if federal adjusted gross income is no more than 75,000 USD (95,000 USD
+///     joint) and otherwise, and in 2024, no more than 20,000 USD;
+///   - line 4, pensions and annuities (IRA distributions among them), a filer 65 or older up to 24,000 USD and one 55 to 64 up
+///     to 20,000 USD, less the Social Security subtracted on line 3;
+///   - line 12, the gifts to charity of a return that does not itemize, less 500 USD (DR 0104AD, "Qualifying Charitable
+///     Contributions": `charity-gifts`; the worksheet asks "Did you itemize your deductions on Schedule A of federal form
+///     1040", which is `itemizes`, the federal choice);
+///   - line 10, the contributions to CollegeInvest, up to a limit for a beneficiary.
+/// The Social Security and the pension are divided in equal shares among the filers (a joint return has two) and each
+/// share is given the limits of its filer, the ages read from `born` as of December 31 of the year.
+///
+/// To fix: set `born` on each person who files; book the pension as a distribution of an account and the benefits to the
+/// income system's Social Security purpose; hold a CollegeInvest account as a `co-529-plan`.
+law co-subtractions
+  each year closing 04-15
+  let people = return-people[owner.filing]
+  let old = filers(self.born < date(year - 64, 1, 1))
+  let middle = filers(self.born < date(year - 54, 1, 1)) - old
+  let benefits = value(tally(taxable-social-security), USD) / people
+  let pension = value(tally(distributions), USD) / people
+  let free = if middle > 0 and year >= 2025 then (if value(tally(agi), USD) <= social-security-limit[year, owner.filing] then benefits else min(benefits, pension-limit-middle[year])) else min(benefits, pension-limit-middle[year])
+  let social = old * benefits + middle * free
+  let pensions = old * min(max(pension-limit-old[year] - benefits, empty), pension) + middle * min(max(pension-limit-middle[year] - free, empty), pension)
+  let gifts = if tally(itemizes) == 1 then empty else max(value(tally(charity-gifts), USD) - charity-adjustment[year], empty)
+  let plans = if value(tally(co-529-contributions), USD) > empty then min(value(tally(co-529-contributions), USD), plan-limit[year, owner.filing]) else empty
+  count value(tally(taxable-state-refunds), USD) as co-refund-subtraction
+  count value(tally(us-obligation-interest), USD) as co-obligation-subtraction
+  count social as co-social-security-subtraction
+  count pensions as co-pension-subtraction
+  count gifts as co-charity-subtraction
+  count plans as co-plan-subtraction
+  count round(value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) + social + pensions + gifts + plans, 1 USD) as co-subtractions
+
+/// The Disability Assistance Credit (DR 0104CR line 24; C.R.S. §39-31-104.5, House Bill 24-1268), from 2025: a filer who
+/// was disabled all year and received full benefits for it, with federal adjusted gross income no more than 20,000 USD (32,000
+/// USD joint), has a credit of 1,200 USD that falls by 200 USD in each of five bands of income. It is paid beyond the tax.
+/// A person is `disabled` as the book says, for every year; that the benefits were paid all year is not asked.
+///
+/// To fix: set `disabled true` on the person, or the person of the household, who has it.
+law disability-assistance-credit
+  each year closing 04-15
+  when year >= 2025
+  let income = value(tally(agi), USD)
+  let disabled = filers(self.disabled)
+  let first = if disabled > 0 then disability-first[year, owner.filing] else empty
+  let width = if disabled > 0 then disability-width[year, owner.filing] else empty
+  let band = if income <= first then 0 else if income <= first + width then 1 else if income <= first + width * 2 then 2 else if income <= first + width * 3 then 3 else if income <= first + width * 4 then 4 else 5
+  count (if disabled > 0 and band < 5 then disability-credit[year] - disability-step[year] * band else empty) as co-disability-credit
+
+/// The earned income credit (C.R.S. §39-22-123.5; DR 0104CR line 5, "COEITC, multiply line 4 by 50% (0.50)"): half of the
+/// federal earned income credit (line 4, Form 1040 line 27a) for 2024 and 2025. It is refundable ("Part I, Refundable
+/// Credits"). The credit of a filer who has no number valid for work, or is under 25 (DR 0104TN), is not figured, nor the
+/// credit of a part-year resident (line 6).
+///
+/// To fix: the credit follows the federal one (`axiom why earned-income-credit`): set `born` on each filer and
+/// dependent, `student true` or `disabled true` where they hold, and write the children's claims with `claimed-by`.
+law co-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(earned-income-share[year] * federal, 1 USD) as co-earned-income-credit
+
+/// The child tax credit and the family affordability tax credit (C.R.S. §39-22-129 and §39-22-130; DR 0104CN, lines 1
+/// to 11; DR 0104CR line 1): a fixed amount for each child, refundable. The regular credit is for each dependent under 6 on
+/// December 31, 1,200 USD, 600 USD or 200 USD by the band of the federal adjusted gross income in three bands, none
+/// above the limit (75,000 USD single and 85,000 USD joint for 2024; 77,000 USD and 87,000 USD for 2025: a single, head of
+/// household and separate return are "single filers"). The family affordability credit, for 2024 and 2025 only, is for each dependent under 17
+/// (the third table of the form is for those under 6, the fourth for those 6 to 16): an amount that falls by
+/// the same steps at each 5,000 USD of income from 15,000 USD (25,000 USD joint), to none over 85,000 USD (95,000 USD joint).
+/// The two are claimed together. The surviving spouse is not named in the forms: no row. That the child lived with the
+/// filer more than half the year, and is their qualifying child, are not checked.
+///
+/// To fix: set `born` on each dependent and write the claim with `claimed-by`; the income is `axiom why agi`.
+law co-child-tax-credit
+  each year closing 04-15
+  let young = dependents(self.born > date(year - 6, 12, 31))
+  let old = dependents(self.born > date(year - 17, 12, 31) and self.born <= date(year - 6, 12, 31))
+  when young + old > 0
+  let income = round(value(tally(agi), USD), 1 USD)
+  let regular = if income <= child-credit-first[year, owner.filing] then child-credit-amount[first] else if income <= child-credit-second[year, owner.filing] then child-credit-amount[second] else if income <= child-credit-limit[year, owner.filing] then child-credit-amount[third] else empty
+  let band = if income <= family-credit-first[owner.filing] then 0 else round-up(income - family-credit-first[owner.filing], 5_000 USD) / 5_000 USD
+  let later = year <= 2025 and band < 15
+  let young-amount = if not later then empty else if band == 0 then family-credit-young[year, band-0] else if band == 1 then family-credit-young[year, band-1] else if band == 2 then family-credit-young[year, band-2] else if band == 3 then family-credit-young[year, band-3] else if band == 4 then family-credit-young[year, band-4] else if band == 5 then family-credit-young[year, band-5] else if band == 6 then family-credit-young[year, band-6] else if band == 7 then family-credit-young[year, band-7] else if band == 8 then family-credit-young[year, band-8] else if band == 9 then family-credit-young[year, band-9] else if band == 10 then family-credit-young[year, band-10] else if band == 11 then family-credit-young[year, band-11] else if band == 12 then family-credit-young[year, band-12] else if band == 13 then family-credit-young[year, band-13] else if band == 14 then family-credit-young[year, band-14] else empty
+  let old-amount = if not later then empty else if band == 0 then family-credit-old[year, band-0] else if band == 1 then family-credit-old[year, band-1] else if band == 2 then family-credit-old[year, band-2] else if band == 3 then family-credit-old[year, band-3] else if band == 4 then family-credit-old[year, band-4] else if band == 5 then family-credit-old[year, band-5] else if band == 6 then family-credit-old[year, band-6] else if band == 7 then family-credit-old[year, band-7] else if band == 8 then family-credit-old[year, band-8] else if band == 9 then family-credit-old[year, band-9] else if band == 10 then family-credit-old[year, band-10] else if band == 11 then family-credit-old[year, band-11] else if band == 12 then family-credit-old[year, band-12] else if band == 13 then family-credit-old[year, band-13] else if band == 14 then family-credit-old[year, band-14] else empty
+  count young * regular + young * young-amount + old * old-amount as co-child-tax-credit
+
+/// The credit for child and dependent care expenses (C.R.S. §39-22-119; Form DR 0347; DR 0104CR line
+/// 2), for an adjusted gross income of 60,000 USD or less, no separate return: half of the federal credit (Part III, line 7
+/// "Allowable percentage of federal credit" 0.50, times line 11 of Form 2441). A return with no federal tax (line 6 is 0) and
+/// an adjusted gross income of 25,000 USD or less, which could not have the federal credit, has 25% of the expenses paid for
+/// the children under 13, the least of them and the earned income that limits the federal credit, no more than 500 USD for
+/// one child and 1,000 USD for two or more (Part IV, Table A). It is refundable. This is the credit for 2024 and 2025: from 2026 the
+/// credit is on the full federal credit the filer was eligible for, even where the tax kept them from using it, and the low
+/// income credit has no separate rules ("Income Tax Topics: Child and Dependent Care Expenses Credit", January 2026), which
+/// no 2026 form has yet set out, so there is none for 2026. The expenses of the children are those written
+/// `for` them, or all of the return's when every person cared for is a child; the provider's number is not asked.
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` on each dependent, and write each filer's pay `for` them.
+law co-child-care-credit
+  each year closing 04-15
+  when year <= 2025
+  when value(tally(care-expenses), USD) > empty
+  unless owner.filing is separate
+  let income = value(tally(agi), USD)
+  let tax = value(tally(income-tax), USD) + value(tally(alternative-minimum-tax), USD)
+  let young = dependents(self.born > date(year - 13, 1, 1))
+  let expenses = if tally(care-persons) == young then value(tally(care-expenses), USD) else dependents-total(if self.born > date(year - 13, 1, 1) then tally(care-expenses) else empty)
+  let credit = if tax > empty then (if income <= child-care-limit[year] then child-care-share[year] * value(tally(child-care-credit), USD) else empty) else (if income <= low-income-limit[year] and young > 0 then min(low-income-share[year] * min(expenses, value(tally(care-earned-income), USD)), if young >= 2 then low-income-most[two] else low-income-most[one]) else empty)
+  count round(credit, 1 USD) as co-child-care-credit
+
+/// Colorado income tax for the year (C.R.S. §39-22-104), on federal taxable income with the additions and subtractions
+/// above (DR 0104 lines 1 to 12). The addback of deductions for an adjusted gross income over 300,000 USD (line 4) is the
+/// standard or itemized deduction (line 12e of the federal return: the one it took, `itemizes`) over the limit of the
+/// filing status, less the state income tax already added back on line 2. The tax (line 13) is read from the Colorado Income Tax Table for a taxable income of 50,000 USD or less: the
+/// rate on the middle of the band the income is "over" and "not over" (bands of 100 USD from 100 USD, and the first
+/// five bands of 10, 20, 20, 25 and 25 USD below it), rounded to the dollar; above 50,000 USD it is the rate on the
+/// income (the Worksheet for taxable incomes over $50,000), rounded to the dollar. What was paid by the end of the year,
+/// and the credits paid beyond the tax (the disability assistance, earned income, child tax and child and dependent care
+/// credits, DR 0104CR Part I), are set against the tax, and the rest is owed by April 15 (Form DR 0104). When more was
+/// paid than is due, the amount is negative: a refund.
+///
+/// To fix: the addback depends on `filing`: set `filing` on the person or
+/// household that lives here. A surviving spouse has no addback limit in any
+/// year, which is a fault only above 300,000 USD of income; a separate or head
+/// of household return has none for 2026, so it uses the 2025 limit and the laws
+/// say so.
+law state-income-tax
+  each year closing 04-15
+  let sit = value(tally(co-income-tax-addback), USD)
+  let deducted = if tally(itemizes) == 1 then value(tally(itemized), USD) - value(tally(itemized-reduction), USD) else standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let addback = if value(tally(agi), USD) > 300_000 USD then max(deducted - addback-limit[year, owner.filing] - sit, empty) else empty
+  let additions = sit + value(tally(co-qbi-addback), USD) + addback
+  count additions as co-additions
+  let taxable = round(max(value(tally(taxable-income), USD) + additions - value(tally(co-subtractions), USD), empty), 1 USD)
+  count taxable as co-taxable-income
+  let middle = if taxable <= 10 USD then 5 USD else if taxable <= 30 USD then 20 USD else if taxable <= 50 USD then 40 USD else if taxable <= 75 USD then 62.5 USD else if taxable <= 100 USD then 87.5 USD else round-up(taxable, 100 USD) - 50 USD
+  let liability = round(progressive(brackets[year], if taxable <= 50_000 USD then middle else taxable), 1 USD)
+  count liability as co-income-tax
+  let credits = value(tally(co-disability-credit), USD) + value(tally(co-earned-income-credit), USD) + value(tally(co-child-tax-credit), USD) + value(tally(co-child-care-credit), USD)
+  owe liability - value(tally(co-withheld), USD) - credits to co-dor by date(year + 1, 4, 15) as co-income-tax
+
+// The flat rate (C.R.S. §39-22-104(1.7)).
+// 2024: "Line 12 Colorado Tax: The income tax rate is currently 4.25%", the 2024
+// DR 0104 booklet, https://tax.colorado.gov/sites/default/files/documents/DR0104_book_2024.pdf
+// and Senate Bill 24-228, "the income tax rate for income tax year 2024 is
+// temporarily reduced from 4.40% to 4.25%", https://leg.colorado.gov/bills/sb24-228
+// 2025: "The income tax rate is currently 4.4%", the 2025 DR 0104 booklet,
+// https://tax.colorado.gov/sites/default/files/documents/Book104_2025.pdf
+// 2026: "The state did not incur a TABOR refund obligation for FY 2025-26, and no
+// refunds will be paid to taxpayers for tax year 2026", the Legislative Council
+// Staff's September 2026 forecast, so the rate is the statute's 4.40% (a page of
+// the Department of Revenue stating it was not found),
+// https://content.leg.colorado.gov/sites/default/files/2026-09/sept2026-forecast-with-cover-for-remediation-and-posting-accessible.pdf
+param brackets
+  2024 0 USD 4.25%
+  2025 0 USD 4.4%
+  2026 0 USD 4.4%
+
+// The deductions Colorado does not allow above a limit when federal adjusted
+// gross income is over 300,000 USD (line 4 of the form): the standard or
+// itemized deduction over the limit is added back.
+// 2024 and 2025: "exceed $12,000" for single, married filing separately and head
+// of household, "exceed $16,000" for married filing jointly, the DR 0104
+// booklets (URLs above). A surviving spouse is not named there: no row.
+// 2026: "over $1,000 for single filers and $2,000 for joint filers", Section
+// 39-22-104(3)(p.7), C.R.S., as the State Auditor's report on federal tax law
+// provisions and Colorado, June 2026, reads it,
+// https://content.leg.colorado.gov/sites/default/files/2026-te5-report-federal-tax-law-provisions-and-changes-impact-colorado-accessible.pdf
+// (the statute itself was not read; the other filing statuses have no 2026 row).
+param addback-limit
+  2024 single              12_000 USD
+  2024 separate            12_000 USD
+  2024 head-of-household   12_000 USD
+  2024 joint               16_000 USD
+  2025 single              12_000 USD
+  2025 separate            12_000 USD
+  2025 head-of-household   12_000 USD
+  2025 joint               16_000 USD
+  2026 single               1_000 USD
+  2026 joint                2_000 USD
+
+// The filers of a return, among whom the Social Security and the pensions of the return are shared: one, and two on a
+// joint return.
+param return-people
+  single 1
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+  joint 2
+
+// The federal adjusted gross income of the return of a filer 55 to 64, up to which all the Social Security benefits are
+// subtracted (DR 0104AD line 3, 2025 booklet: "Your filing status was single and your federal adjusted gross income did not
+// exceed $75,000; or Your filing status was married filing jointly and your federal adjusted gross income did not exceed
+// $95,000", https://tax.colorado.gov/sites/default/files/documents/Book104_2025.pdf; and the Department's "Income Tax
+// Topics: Social Security, Pensions and Annuities", https://tax.colorado.gov/income-tax-topics-social-security-pensions-and-annuities,
+// which names these two statuses and no other, for tax years from 2025). Before 2025 there is no such test: a filer under 65
+// is limited to 20,000 USD (the 2024 booklet, DR 0104AD line 3). The other statuses have no row.
+param social-security-limit
+  2025 single 75_000 USD
+  2025 joint  95_000 USD
+
+// The most pension and annuity income a filer 65 or older subtracts, less the Social Security subtracted (DR 0104AD line 4:
+// "Age 65 or older, then you may subtract $24,000 minus any amount entered on line 3", the 2024 and 2025 booklets, URLs above).
+param pension-limit-old
+  2024 24_000 USD
+  2025 24_000 USD
+
+// The most a filer 55 to 64 subtracts of pension and annuity income, less the Social Security subtracted ("At least 55 years
+// old, but not yet 65, then you may subtract $20,000 minus any amount entered on line 3"), and of Social Security under the
+// limit above.
+param pension-limit-middle
+  2024 20_000 USD
+  2025 20_000 USD
+
+// The gifts of a return that does not itemize are subtracted less this amount (DR 0104AD line 12, "Colorado adjustment" (d)
+// of the worksheet: "the subtraction after the $500 adjustment", 2024 booklet,
+// https://tax.colorado.gov/sites/default/files/documents/DR0104_book_2024.pdf, and the same worksheet in the 2025 booklet).
+param charity-adjustment
+  2024 500 USD
+  2025 500 USD
+
+// The most contributions to CollegeInvest subtract for a beneficiary (DR 0104AD line 10): "Per-Beneficiary Limits for the 2024
+// tax year: Single Filers: $22,700, Joint Filers: $34,000" and "for the 2025 tax year: Single Filers: $25,400, Joint Filers:
+// $38,100" (the 2024 and 2025 booklets, URLs above). The Department indexes them; 2026 is not published. The booklet names
+// single and joint filers only.
+param plan-limit
+  2024 single 22_700 USD
+  2024 joint  34_000 USD
+  2025 single 25_400 USD
+  2025 joint  38_100 USD
+
+// The federal adjusted gross income over which the whole qualified business income deduction is added back (DR 0104 line 3:
+// "your adjusted gross income is greater than $500,000 ($1,000,000 if filing jointly)", the 2024 and 2025 booklets, URLs
+// above). Not indexed; a surviving spouse is taken as a joint return and a separate return as a single one, as the
+// booklets' two cases leave the other statuses to the first.
+param qbi-limit
+  2024 single              500_000 USD
+  2024 separate            500_000 USD
+  2024 head-of-household   500_000 USD
+  2024 joint             1_000_000 USD
+  2024 surviving-spouse  1_000_000 USD
+  2025 single              500_000 USD
+  2025 separate            500_000 USD
+  2025 head-of-household   500_000 USD
+  2025 joint             1_000_000 USD
+  2025 surviving-spouse  1_000_000 USD
+
+// The Disability Assistance Credit (DR 0104CR line 24 of the 2025 booklet: "Single Filers: Up to $10,000 $1,200; $10,001 to
+// $12,500 $1,000; $12,501 to $15,000 $800; $15,001 to $17,500 $600; $17,501 to $20,000 $400. Joint Filers: Up to $16,000
+// $1,200; $16,001 to $20,000 $1,000; $20,001 to $24,000 $800; $24,001 to $28,000 $600; $28,001 to $32,000 $400";
+// https://tax.colorado.gov/sites/default/files/documents/Book104_2025.pdf, and the credit's page,
+// https://tax.colorado.gov/dac): the credit of the first band, the step between bands, the income of the first band and the
+// width of the next four. The statute (C.R.S. §39-31-104.5) has the amounts adjusted each year for inflation and the
+// Department has not published 2026. The booklet names single and joint filers only.
+param disability-credit
+  2025 1_200 USD
+
+param disability-step
+  2025 200 USD
+
+param disability-first
+  2025 single 10_000 USD
+  2025 joint  16_000 USD
+
+param disability-width
+  2025 single 2_500 USD
+  2025 joint  4_000 USD
+
+// The share of the federal earned income credit that is the Colorado earned income credit (DR 0104CR line 5, "COEITC, multiply
+// line 4 by 50% (0.50)"): the 2024 and 2025 DR 0104 booklets (URLs above; the credit page of the 2025 DR 0104CR,
+// https://tax.colorado.gov/sites/tax/files/documents/DR0104CR_2025.pdf, is the same form). The statute (C.R.S. §39-22-123.5
+// in the text of the Colorado Revised Statutes read, https://colorado.public.law/statutes/crs_39-22-123.5) has other
+// percentages (38% for 2024, 25% for 2025, 20% from 2026) and does not match the forms; the forms are followed. No 2026 row:
+// the 2026 form is not published, so the 2025 row serves for 2026 and is noted.
+param earned-income-share
+  2024 50%
+  2025 50%
+
+// The adjusted gross income up to which a dependent under 6 has each amount of the regular child tax credit, in three bands, and
+// the limit above which there is none (DR 0104CN, Regular Child Tax Credit Table, as 2024 has it: single, head of household
+// and married filing separately 25,000, 50,000 and 75,000 USD; married filing jointly 35,000, 60,000 and 85,000 USD,
+// https://tax.colorado.gov/sites/tax/files/documents/DR0104CN_2024.pdf ; 2025: single 26,000, 51,000 and 77,000 USD, joint
+// 36,000, 61,000 and 87,000 USD, "Income Tax Topics: Child Tax Credit", revised January 2026,
+// https://tax.colorado.gov/sites/tax/files/documents/ITT_Child_Tax_Credit_Jan_2026.pdf). The forms name the single, head of
+// household, separate and joint statuses only; a surviving spouse has no row. No 2026 row: not published, so the 2025 rows
+// serve for 2026 and are noted.
+param child-credit-first
+  2024 single            25_000 USD
+  2024 separate          25_000 USD
+  2024 head-of-household 25_000 USD
+  2024 joint             35_000 USD
+  2025 single            26_000 USD
+  2025 separate          26_000 USD
+  2025 head-of-household 26_000 USD
+  2025 joint             36_000 USD
+
+param child-credit-second
+  2024 single            50_000 USD
+  2024 separate          50_000 USD
+  2024 head-of-household 50_000 USD
+  2024 joint             60_000 USD
+  2025 single            51_000 USD
+  2025 separate          51_000 USD
+  2025 head-of-household 51_000 USD
+  2025 joint             61_000 USD
+
+param child-credit-limit
+  2024 single            75_000 USD
+  2024 separate          75_000 USD
+  2024 head-of-household 75_000 USD
+  2024 joint             85_000 USD
+  2025 single            77_000 USD
+  2025 separate          77_000 USD
+  2025 head-of-household 77_000 USD
+  2025 joint             87_000 USD
+
+// The amount of the regular child tax credit for each dependent under 6, in the three bands (DR 0104CN: 1,200 USD, 600 USD and
+// 200 USD; the 2024 form and the January 2026 Department publication, URLs above; the same in both years).
+param child-credit-amount
+  first  1_200 USD
+  second   600 USD
+  third    200 USD
+
+// The adjusted gross income up to which the first band of the family affordability credit goes (DR 0104CN, Family Affordability
+// Tax Credit Tables: "$15,000 or less" for single, head of household and separate filers, "$25,000 or less" for joint filers);
+// each band after it is 5,000 USD wide, to the last row of "$85,000 or more" ("$95,000 or more" joint): 15 bands, 0 to 14.
+// The 2024 form (URL above) and "Income Tax Topics: Family Affordability Tax Credit", revised January 2026,
+// https://tax.colorado.gov/sites/tax/files/documents/ITT_Family_Affordability_Tax_Credit_Jan_2026.pdf (2025; the credit is
+// for tax years 2024 and 2025 only). The forms name the single, head of household, separate and joint statuses only.
+param family-credit-first
+  single            15_000 USD
+  separate          15_000 USD
+  head-of-household 15_000 USD
+  joint             25_000 USD
+
+// The amount of the family affordability credit for each dependent under 6 and for each 6 to 16, in the 15 bands above:
+// band-0 to band-14 (DR 0104CN, the "Age 5 and Under" and "Age 6 to 16" tables of 2024; the tables "Credit Amounts for
+// Single Filers for Tax Year 2025" and for joint filers, whose amounts are the same by band; URLs above).
+param family-credit-young
+  2024 band-0 3_200 USD
+  2024 band-1 2_980 USD
+  2024 band-2 2_760 USD
+  2024 band-3 2_540 USD
+  2024 band-4 2_320 USD
+  2024 band-5 2_100 USD
+  2024 band-6 1_880 USD
+  2024 band-7 1_660 USD
+  2024 band-8 1_440 USD
+  2024 band-9 1_220 USD
+  2024 band-10 1_000 USD
+  2024 band-11 780 USD
+  2024 band-12 560 USD
+  2024 band-13 340 USD
+  2024 band-14 120 USD
+  2025 band-0 3_273 USD
+  2025 band-1 3_048 USD
+  2025 band-2 2_823 USD
+  2025 band-3 2_598 USD
+  2025 band-4 2_373 USD
+  2025 band-5 2_148 USD
+  2025 band-6 1_923 USD
+  2025 band-7 1_698 USD
+  2025 band-8 1_473 USD
+  2025 band-9 1_248 USD
+  2025 band-10 1_023 USD
+  2025 band-11 798 USD
+  2025 band-12 573 USD
+  2025 band-13 348 USD
+  2025 band-14 123 USD
+
+param family-credit-old
+  2024 band-0 2_400 USD
+  2024 band-1 2_235 USD
+  2024 band-2 2_070 USD
+  2024 band-3 1_905 USD
+  2024 band-4 1_740 USD
+  2024 band-5 1_575 USD
+  2024 band-6 1_410 USD
+  2024 band-7 1_245 USD
+  2024 band-8 1_080 USD
+  2024 band-9 915 USD
+  2024 band-10 750 USD
+  2024 band-11 585 USD
+  2024 band-12 420 USD
+  2024 band-13 255 USD
+  2024 band-14 90 USD
+  2025 band-0 2_455 USD
+  2025 band-1 2_286 USD
+  2025 band-2 2_117 USD
+  2025 band-3 1_949 USD
+  2025 band-4 1_780 USD
+  2025 band-5 1_611 USD
+  2025 band-6 1_442 USD
+  2025 band-7 1_274 USD
+  2025 band-8 1_105 USD
+  2025 band-9 936 USD
+  2025 band-10 767 USD
+  2025 band-11 598 USD
+  2025 band-12 430 USD
+  2025 band-13 261 USD
+  2025 band-14 92 USD
+
+// The share of the federal credit for child and dependent care that is the Colorado credit, and the adjusted gross income up
+// to which it is allowed (DR 0347 Part III, line 7: "Allowable percentage of federal credit" 0.50; line 4, "If the amount of
+// line 4 is greater than $60,000 STOP"): the DR 0347 printed in the 2025 DR 0104 booklet (URL above), and the 2024 DR 0347 in
+// the 2024 booklet, which has the same lines for 2024; "Income Tax Topics: Child and Dependent Care Expenses Credit", January
+// 2026, which gives the 60,000 USD limit and the rule for 2026,
+// https://tax.colorado.gov/sites/tax/files/documents/ITT_Child_and_Dependent_Care_Expenses_Credit_Jan_2026.pdf
+// The law reads 2024 and 2025 only (see its text).
+param child-care-share
+  2024 50%
+  2025 50%
+
+param child-care-limit
+  2024 60_000 USD
+  2025 60_000 USD
+
+// The low income child care expenses credit (DR 0347 Part IV: "Allowable percentage of low-income child care expenses"
+// 0.25, for a return with no federal tax and an adjusted gross income of $25,000 or less, and Table A: "One qualifying
+// child $500, Two or more qualifying children $1,000"), the 2024 and 2025 DR 0347 (URLs above).
+param low-income-share
+  2024 25%
+  2025 25%
+
+param low-income-limit
+  2024 25_000 USD
+  2025 25_000 USD
+
+param low-income-most
+  one 500 USD
+  two 1_000 USD

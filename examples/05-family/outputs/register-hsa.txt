@@ -1,0 +1,38 @@
+$ axiom register hsa --from 2025-01-01 --on 2026-04-16
+hsa from 2025-01-01 through 2026-04-16
+
+day         other end       for                       amount        balance
+───────────────────────────────────────────────────────────────────────────
+2025-01-15  joint-checking  #household-pre-tax    250.00 USD   7_670.00 USD
+2025-01-15  acme            #contribution       1_000.00 USD   8_670.00 USD
+2025-01-31  joint-checking  #household-pre-tax    250.00 USD   8_920.00 USD
+2025-02-12  dr-chen         #medical             -184.00 USD   8_736.00 USD
+2025-02-15  joint-checking  #household-pre-tax    250.00 USD   8_986.00 USD
+2025-02-28  joint-checking  #household-pre-tax    250.00 USD   9_236.00 USD
+2025-03-15  joint-checking  #household-pre-tax    250.00 USD   9_486.00 USD
+2025-03-31  joint-checking  #household-pre-tax    250.00 USD   9_736.00 USD
+2025-03-31  market                                 77.89 USD   9_813.89 USD
+2025-04-15  joint-checking  #household-pre-tax    250.00 USD  10_063.89 USD
+2025-04-30  joint-checking  #household-pre-tax    250.00 USD  10_313.89 USD
+2025-05-15  joint-checking  #household-pre-tax    250.00 USD  10_563.89 USD
+2025-05-31  joint-checking  #household-pre-tax    250.00 USD  10_813.89 USD
+2025-06-15  joint-checking  #household-pre-tax    250.00 USD  11_063.89 USD
+2025-06-30  joint-checking  #household-pre-tax    250.00 USD  11_313.89 USD
+2025-06-30  market                                 90.51 USD  11_404.40 USD
+2025-07-15  joint-checking  #household-pre-tax    250.00 USD  11_654.40 USD
+2025-07-31  joint-checking  #household-pre-tax    250.00 USD  11_904.40 USD
+2025-08-15  joint-checking  #household-pre-tax    250.00 USD  12_154.40 USD
+2025-08-27  cvs             #medical              -97.35 USD  12_057.05 USD
+2025-08-31  joint-checking  #household-pre-tax    250.00 USD  12_307.05 USD
+2025-09-15  joint-checking  #household-pre-tax    250.00 USD  12_557.05 USD
+2025-09-30  joint-checking  #household-pre-tax    250.00 USD  12_807.05 USD
+2025-09-30  er-clinic       #medical             -350.00 USD  12_457.05 USD
+2025-09-30  market                                 99.66 USD  12_556.71 USD
+2025-10-15  joint-checking  #household-pre-tax    250.00 USD  12_806.71 USD
+2025-10-31  joint-checking  #household-pre-tax    250.00 USD  13_056.71 USD
+2025-11-05  joint-checking                       -620.00 USD  12_436.71 USD
+2025-11-15  joint-checking  #household-pre-tax    250.00 USD  12_686.71 USD
+2025-11-30  joint-checking  #household-pre-tax    250.00 USD  12_936.71 USD
+2025-12-15  joint-checking  #household-pre-tax    250.00 USD  13_186.71 USD
+2025-12-31  joint-checking  #household-pre-tax    250.00 USD  13_436.71 USD
+2025-12-31  market                                107.49 USD  13_544.20 USD

@@ -1,0 +1,48 @@
+// March 2026: a yearly premium, dividends with a foreign tax taken at
+// source, a contract that ends, and contracts kept a little differently:
+// a share of the building's water on the rent, a month given free, and a
+// promotion extended.
+
+01 flat          // ▸ 2,918.60: the rent, and 12% of the building's water on top
+  -> water = 155.00 USD                                // the input the contract asks for
+01 gym-promotion    // ▸ 120.00: the promotion's terms
+01 lease
+01 mortgage
+01 condo-insurance  // ▸ 1,140.00 · #insurance of condo, 95.00 a month through 2027-02
+03 figma           waived "a month free: figma's apology for the outage"
+                                                    // ▸ kept at nothing: not late, nothing owed
+08 phone-bill
+
+10 netflix ends      // cancelled: no more payments are expected, and none is missing
+
+15 job
+  -> retirement  276.00 USD
+  -> blue-shield 184.20 USD #premium
+  -> irs         498.00 USD
+  -> ftb         196.30 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
+  -> checking    ...
+
+14 cash          ->  farmers-market 23.00 USD         // ▸ #groceries: the party's own purpose
+20 vti-monthly 1.640 VTI
+28 gym-promotion now until 06-30            "the gym extended its promotion through June"
+
+30 halcyon owes studio ^inv-2026-02 due 30d         // ▸ invoiced: halcyon owes 2,400.00, due 2026-04-29
+  2_400 USD #design "app onboarding screens"
+
+// Quarterly dividends. A fund that pays is a party like any other, and what
+// it pays is a dividend.
+26 fidelity/brokerage <- VTI  198.12 USD #qualified-dividend  // ▸ box 1b of the 1099-DIV: qualified (VTI : fund)
+26 cash                 <- VXUS 25.09 USD              // ▸ #dividend, 25.09 gross (VXUS : foreign-fund)
+  -> foreign-revenue    2.49 USD #foreign-tax          // ▸ taken abroad at the source: a credit on the return (2.49 under the 300.00 election)
+  -> fidelity/brokerage ...                            // ▸ 22.60
+
+31 job
+  -> retirement  276.00 USD
+  -> blue-shield 184.20 USD #premium
+  -> irs         498.00 USD
+  -> ftb         196.30 USD
+  -> ssa         337.81 USD #tax-paid
+  -> edd          52.99 USD #tax-paid
+  -> checking    ...

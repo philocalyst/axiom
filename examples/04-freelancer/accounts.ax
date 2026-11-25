@@ -1,0 +1,61 @@
+// Native v4 vocabulary for the freelance design business. Accounts describe
+// custody; purposes classify recognized income and expenses. `us/business` says
+// what the code makes of them: what the business is paid is a purpose below
+// `#business-income`, what it pays one below `#business-expense`, and the
+// meals, miles, phone and home office it limits have purposes of their own.
+
+purpose design : business-income
+purpose business-software : business-expense
+  budget 130 USD monthly
+purpose business-insurance : business-expense
+purpose business-equipment : business-expense
+purpose business-education : business-expense
+purpose business-travel : business-expense
+purpose business-printing : business-expense
+purpose business-fonts : business-expense
+purpose business-hosting : business-expense
+purpose business-fees : business-expense
+purpose owner-draw : transfer
+purpose tax-estimate : tax-paid
+purpose reward
+
+entity vault : envelope
+
+asset car : vehicle
+  owner me
+
+entity chase : bank
+  business-checking : deposit
+  personal-checking : deposit
+    owner me
+  tax-vault : deposit
+  business-card : credit-card
+entity fidelity : broker
+  sep : sep-ira
+entity brightwave, fernhill, orbit-labs, delta-rugs, northpeak : client
+entity adobe, figma, notion, google, freshbooks, dropbox : software
+entity hiscox, bluecross, statefarm : insurer
+entity apple, trader-joes, safeway : store
+entity ixdf, config, monotype, squarespace, sf-hotel : org
+entity alaska-air, lyft, stripe, card-issuer : merchant
+entity landlord : landlord
+entity pge, comcast : utility
+entity tmobile : phone-company
+kind interest-source : org
+  pays interest
+kind reward-source : org
+  pays reward
+entity interest-source : interest-source
+entity rewards : reward-source
+entity restaurant : merchant
+entity meal-vendor : merchant
+entity transit-agency : merchant
+entity printing : merchant
+entity education-vendor : merchant
+entity travel-vendor : merchant
+entity fees : merchant
+entity bad-debt : org
+
+code inv-* on debt-claim
+code macbook-* on business-card
+code q*-* on tax-vault

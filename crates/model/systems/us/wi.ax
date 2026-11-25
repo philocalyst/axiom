@@ -1,0 +1,764 @@
+/// Wisconsin individual income tax.
+///
+/// Everyone who `lives us/wi` pays Wisconsin tax on top of federal tax. Wisconsin
+/// starts from FEDERAL ADJUSTED GROSS INCOME (Form 1, line 7 "Wisconsin income",
+/// which is federal AGI plus the Schedule AD additions less the Schedule SB
+/// subtractions: here the federal `agi` tally less the subtractions named below).
+/// From it the return takes
+/// - the Wisconsin standard deduction (Wis. Stat. §71.05(22), Form 1 line 8), a
+///   SLIDING-SCALE amount that falls as income rises: the figure of the filing
+///   status up to a threshold, then that figure less a percentage of the income
+///   over the threshold, never below zero; for a head of household the larger of
+///   its own sliding amount and the single filer's sliding amount at the same income
+///   (§71.05(22)(dp)1.: the head of household amount falls until it equals the
+///   single amount, "above that point, compute it as for a single individual");
+/// - a personal exemption of 700 USD for the filer, for the spouse of a joint
+///   return, and for each dependent (Wis. Stat. §71.05(23), Form 1 line 10a),
+///   and 250 USD more for the filer and for the spouse of a joint return who is 65
+///   or older (§71.05(23)(b)3., Form 1 line 10b).
+/// The rest is taxed at 3.5%, 4.4%, 5.3% and 7.65% on the schedule of the filing
+/// status (Wis. Stat. §71.06, Form 1 line 12: Schedule A for single and head of
+/// household, B for married filing jointly, C for married filing separately).
+/// Tax withheld or paid to Wisconsin is credited to the year it is `for`, and what
+/// is left is owed by April 15 (Form 1 instructions: the return is due April 15).
+///
+/// Filing status. A qualifying surviving spouse files the Wisconsin return as head
+/// of household (2025 Form 1 instructions, "Filing status"): the `surviving-spouse`
+/// rows are the head of household rows, and the filer count is 1.
+///
+/// The figures are indexed each year and are all published: 2024, 2025 and 2026 are
+/// all here (the 2026 rows come from the department's 2026 Form 1-ES instructions,
+/// D-101A R. 1-26, laws enacted as of January 16, 2026; a later change of the 2026
+/// brackets would not be in them). The standard deduction is the Standard Deduction Table of the Form 1 instructions:
+/// the schedule's formula at the middle of the 500 USD step the income falls in, rounded to the dollar (the table's first
+/// step begins at the lowest threshold of the year, the separate return's: 13,390 to 13,500 USD for 2025, where a
+/// separate return owes 11,919 USD, and the next, 13,500 to 14,000, 11,859 USD). The tax is the Tax Table of the
+/// instructions for a taxable income under 100,000 USD: the rate schedule at the middle of the 100 USD step, rounded to
+/// the dollar (the 2025 example, a joint return of 28,653 USD, owes 1,084 USD, and 28,500 to 28,600 owes 1,124 USD
+/// single), and above it the Tax Computation Worksheet, which is the schedule rounded to the dollar.
+///
+/// Wisconsin income (Form 1 line 7) is federal AGI less the Schedule SB subtractions that the book can know: the state
+/// income tax refund (line 1), the interest on obligations of the United States (line 2), the Social Security
+/// benefits (line 4), 30% of the net long-term capital gain (line 5, Schedule WD), the contributions to an Edvest or
+/// Tomorrow's Scholar account (line 10, Schedule CS), and the retirement income subtractions (line 16 of 2025 and 2026,
+/// 24,000 USD for each filer 67 or older, which gives up the credits; line 17, 5,000 USD for each filer 65 or older when
+/// the AGI is under 15,000 USD, 30,000 USD joint). The sliding standard deduction reads Wisconsin income. The itemized
+/// deduction credit (Form 1 line 13, Schedule 1) is 5% of the medical expenses over 7.5% of AGI, the home interest and the
+/// gifts to charity that are more than the standard deduction. A filer 67 or older takes whichever of the two
+/// retirement subtractions gives the lesser tax.
+///
+/// NOT MODELED, so a person reading the return can see what is left out:
+/// - Wisconsin additions to and subtractions from federal AGI that the book cannot know. Schedule AD (additions): the
+///   interest of the obligations of other states and of local governments (the book cannot tell the state that issued
+///   an obligation), the federal net operating loss, the section 179 and bonus depreciation differences, and the
+///   rest. Schedule SB (subtractions): the unemployment compensation (line 3), the medical care and long-term care
+///   insurance premiums (lines 6 and 7: the book does not tell a premium from a bill), the tuition and fee expenses
+///   (line 8), the private school tuition (line 9), the military pay and the other retirement lines 12 to 15 (the book
+///   cannot tell the payer of a pension), the ABLE account contributions, the disability income exclusion, the farm
+///   and business asset sales, and lines 23 to 49;
+/// - the retirement subtractions are figured on all the `distributions` of the household; the form takes the
+///   retirement income of each spouse apart, so a joint return in which only one spouse is 67 or older has the whole
+///   of the distributions under that spouse's 24,000 USD, and the 5,000 USD subtraction of a separate return needs the
+///   AGI of both spouses (the sum must be under 30,000 USD), which the return of one does not know: its own is compared;
+/// - the Edvest subtraction is for each beneficiary and the contributions are not counted by beneficiary: the limit
+///   and the carryover are one beneficiary's for the return. The withdrawal rules (Schedule CS parts III and V) are not
+///   modeled;
+/// - a person who can be claimed as a dependent on another return: they get no
+///   exemption and a reduced standard deduction (the Standard Deduction Worksheet
+///   for Dependents), and the dependents counted are the people claimed, not
+///   the federal Form 1040 list of qualifying dependents;
+/// - the credit for net tax paid to another state (line 20: the book knows no income by the state that sourced it), the
+///   farmland preservation credit, the veterans and surviving spouses property tax credit, the blind worker
+///   transportation services credit (line 15), the working families tax credit (line 17: "Do not enter any amount on this
+///   line", Form 1 instructions), the credits of Schedule CR (line 19) and the other credits of lines 31, 32 and 34;
+/// - the credits that are modeled are modeled without the cases of the part-year resident (the additional child and
+///   dependent care credit, the earned income credit and the homestead credit are for a full-year resident, which the book
+///   does not tell), the expenses of the year before that were paid in this one (Schedule WI-2441, line 13), the spouse's
+///   self-employment income and the adjustments of Schedule 2 line 4 (the married couple credit: a business is a
+///   `us/business` tally this system cannot read in a book that has none, and the IRA deduction is the return's, not a
+///   spouse's), the property taxes of the homestead credit as bills "payable in" the year (they are the taxes paid, the
+///   tally `property-taxes`), the household income of the homestead credit without the lines 9a, 9h to 9j, 11b, 11c, 11e to
+///   11j of Schedule H (unemployment, scholarships, support money, relief, workers' compensation, the gain excluded on
+///   the sale of a home, loss carryovers, depreciation, losses), the nursing home and the changes of marital status of the
+///   year (Schedule H, lines 4, 5 and 6), and the homestead's acreage and other uses (Schedules 1 and 2 of Schedule H);
+/// - any alternative minimum tax, surtax or local income tax (none is computed
+///   here, and none was read in the instructions);
+/// - the interest, penalties and use tax of the return, and the rounding of the return to whole dollars ("NO COMMAS;
+///   NO CENTS") of the subtractions, which are summed with their cents;
+/// - the part-year resident and nonresident method (Form 1NPR: the standard
+///   deduction, the exemptions and the brackets prorated by the ratio of Wisconsin
+///   income to federal AGI): a `lives us/wi from ... until ...` residence makes these
+///   laws govern on those days, but the year's income is NOT apportioned, so the
+///   whole year's income is taxed at the full-year figures.
+///
+/// The tallies of other systems it reads: `taxable-state-refunds`, `us-obligation-interest`, `taxable-social-security`,
+/// `net-long-term-gains`, `distributions`, `medical-expenses`, `home-interest`, `charity-gifts`.
+///
+/// Sources: the Wisconsin Department of Revenue's Form 1 instructions (2025:
+/// https://www.revenue.wi.gov/TaxForms2025/2025-Form1-Inst.pdf), its Form 1-ES
+/// instructions for 2024
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-Form1-ES-Inst.pdf), 2025
+/// (https://www.revenue.wi.gov/TaxForms2025/2025-Form1-ES-Inst.pdf) and 2026
+/// (https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf), and the
+/// statutes at https://docs.legis.wisconsin.gov/statutes/statutes/71.
+system us/wi
+
+use us
+use us/529
+use std
+
+
+/// The Wisconsin Department of Revenue.
+entity revenue-department : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments (Form 1-ES), is credited against
+/// the tax owed to Wisconsin for the year the payment is `for`. It is also a state
+/// tax paid (the Department of Revenue's purpose is `state-tax`), which `us`
+/// counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the entity `revenue-department`, and say what year
+/// it is for with `for 2025`.
+law wi-withheld
+  on in
+  when to is revenue-department
+  count amount as wi-withheld
+
+/// The additional exemption for each filer who is 65 or older (Wis. Stat. §71.05(23)(b)3.; Form 1 line 10b), 250 USD
+/// each. Wisconsin has none for blindness. The filers are the person the return is for and, on a joint return, the
+/// spouse; a household's members are its filers. Which of them are 65 or older is the federal count, `aged-filers`,
+/// which `us` counts once.
+///
+/// To fix: set `born` on each person who files.
+law wi-aged
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  count aged-exemption[year] * aged as wi-aged-exemption
+
+/// An Edvest or Tomorrow's Scholar account (Wis. Stat. 14.64 and 224.50): the state's own plans, the only ones whose
+/// contributions Wisconsin lets a taxpayer subtract (Schedule SB line 10). A Wisconsin plan is an account of this kind;
+/// money that came from the market or from another 529 is not a contribution.
+///
+/// To fix: write the account as `wi-529-plan` in place of `529-plan`.
+kind wi-529-plan : 529-plan
+  law count-wi-529-contributions
+    on in
+    when not from is market | tax-deferred
+    count amount as wi-529-contributions
+
+/// The Schedule SB subtractions (Wis. Stat. 71.05(6)(b); Form 1 line 6) that the book can know and that do not depend
+/// on the choice of the retirement subtraction: the taxable refund of a state or local income tax (line 1: "the amount
+/// from line 1 of federal Schedule 1"), the interest on obligations of the United States (line 2), the taxable Social
+/// Security benefits (line 4, "the amount from line 6b of federal Form 1040"), and the long-term capital gain exclusion
+/// (line 5, Schedule WD: Wis. Stat. 71.05(6)(b)9., 30% of the net long-term gain on assets held more than a year; the
+/// 60% for farm assets and the Wisconsin loss carryovers are not modeled).
+///
+/// To fix: count the interest on Treasury obligations into `us-obligation-interest` and a refund of a state tax into
+/// `taxable-state-refunds`; both are tallies of `us`.
+law wi-schedule-sb
+  each year closing 04-15
+  count round(value(tally(taxable-state-refunds), USD), 1 USD) as wi-subtractions
+  count round(value(tally(us-obligation-interest), USD), 1 USD) as wi-subtractions
+  count round(value(tally(taxable-social-security), USD), 1 USD) as wi-subtractions
+  count round(gain-exclusion[year] * value(tally(net-long-term-gains), USD), 1 USD) as wi-subtractions
+
+/// The subtraction for contributions to an Edvest or Tomorrow's Scholar account (Wis. Stat. 71.05(6)(b)32.; Schedule SB
+/// line 10, Schedule CS): the smaller of the contributions and the limit of the year, with the carryover of an earlier
+/// year added, and the sum not above the limit (lines 6 to 10); what is not subtracted is carried over (line 16).
+///
+/// To fix: the limit is a fact of the statute, indexed every year; the carryover is figured from the year before.
+law wi-edvest-subtraction
+  each year closing 04-15
+  let contributed = value(tally(wi-529-contributions), USD)
+  let limit = edvest-limit[year, owner.filing]
+  let allowed = min(min(contributed, limit) + value(tally(wi-529-carried, year - 1), USD), limit)
+  count allowed as wi-subtractions
+  count max(contributed - allowed, empty) as wi-529-carried
+
+/// The retirement income subtractions (Wis. Stat. 71.05(6)(b)54. and 54m.; Schedule SB lines 16 and 17), figured for the
+/// two ways a return can take them. The retirement income is the `distributions` of the household.
+/// - 54m. (Act 15 of 2025, from 2025; Schedule SB line 16, "credits restricted"): 24,000 USD for each filer who is 67
+///   years old before the close of the year, whatever the AGI, and then no credit of Wis. Stat. 71.07 for the year;
+/// - 54. (Schedule SB line 17, "income restricted"; line 16 of 2024): up to 5,000 USD of retirement income for each
+///   filer 65 or older when the AGI is under 15,000 USD (30,000 USD for a joint return), less the retirement income
+///   already subtracted on lines 12 to 16, with the credits kept.
+/// The tax law below takes the two ways and keeps the lesser tax.
+///
+/// To fix: set `born` on each person who files; the retirement income is what `distributions` holds.
+law wi-retirement
+  each year closing 04-15
+  let income = value(tally(distributions), USD)
+  let seniors = filers(self.born < date(year - 66, 1, 2))
+  let aged = filers(self.born < date(year - 64, 1, 2))
+  let large = if year >= 2025 then min(income, retirement-large[year] * seniors) else empty
+  let small-allowed = value(tally(agi), USD) < retirement-income-limit[owner.filing]
+  count large as wi-retirement-large
+  count if small-allowed then min(income, retirement-small[year] * aged) else empty as wi-retirement-small
+  count if small-allowed then min(max(income - large, empty), retirement-small[year] * aged) else empty as wi-retirement-small-after-large
+
+/// Rent that included heat in its price (Schedule H line 14a; Form 1 line 16a): the renter's school property tax credit and the
+/// homestead credit are figured on it apart from the rent that left the tenant to pay for the heat.
+purpose rent-with-heat : rent
+
+/// The rent paid in the year to a landlord (`#rent`): what the renter's school property tax credit (Form 1 line 16a) and the
+/// homestead credit (Schedule H line 14) are on. Rent that arrives in the owner's own account is rental income, not rent
+/// paid.
+///
+/// To fix: book the rent to an entity of kind `landlord`, with the purpose `#rent`, or `#rent-with-heat` when the rent
+/// pays for the heat as well.
+law wi-rent-paid
+  on in
+  when purpose is #rent
+  when to is landlord
+  count amount as wi-rent-paid
+  count (if purpose is #rent-with-heat then amount else empty) as wi-rent-heated
+
+/// The school property tax credit (Wis. Stat. 71.07(9s); Form 1 line 16, lines 16a and 16b, nonrefundable and limited with the
+/// other credits of lines 13 to 20 to the tax): a renter's credit and a homeowner's credit, each read from the table of the
+/// instructions. The table of the renter has a step of 100 USD of rent and, for rent with heat included, a credit of 2.4% of
+/// the middle of the step, and 3% for rent without; the table of the homeowner has a step of 25 USD of the property taxes
+/// paid on the home and 12% of the middle of the step; every credit is rounded to the dollar, half up, and is at most 300 USD
+/// (every row of the 2024 and 2025 tables was checked against this: 125 rows of rent and 99 of tax). A rent of 12,500 USD
+/// and taxes of 2,500 USD are at the top. Both credits can be taken, but together they are no more than 300 USD, 150 USD for a
+/// separate return (and for head of household, married). Each spouse of a joint return pools their rent and taxes. The
+/// property taxes are the federal tally `property-taxes` (the taxes paid on a home; the book does not tell a second home or
+/// land from the home).
+///
+/// To fix: write the rent as `#rent` (or `#rent-with-heat`) paid to a landlord, and the property tax paid on the home
+/// as `#property-tax`.
+law wi-school-property-credit
+  each year closing 04-15
+  let warm = value(tally(wi-rent-heated), USD)
+  let cold = max(value(tally(wi-rent-paid), USD) - warm, empty)
+  let taxes = value(tally(property-taxes), USD)
+  let rent-step = school-step[renter]
+  let tax-step = school-step[homeowner]
+  let cap = if owner.filing is separate then school-maximum[separate] else school-maximum[other]
+  let for-warm = if warm <= empty then empty else min(school-maximum[other], round(school-rate[heated] * (round-down(warm, rent-step) + rent-step / 2), 1 USD))
+  let for-cold = if cold <= empty then empty else min(school-maximum[other], round(school-rate[unheated] * (round-down(cold, rent-step) + rent-step / 2), 1 USD))
+  let for-taxes = if taxes <= empty then empty else min(school-maximum[other], round(school-rate[homeowner] * (round-down(taxes, tax-step) + tax-step / 2), 1 USD))
+  count min(for-warm + for-cold + for-taxes, cap) as wi-school-property-credit
+
+/// The additional child and dependent care credit (Wis. Stat. 71.07(9g); Schedule WI-2441, carried to Form 1 line 14,
+/// nonrefundable). It is the federal credit with a higher limit on the expenses: the expenses of care that the federal
+/// return counts (`care-expenses`), less the dependent care benefits left out of income (`dependent-care-exclusion`), no more
+/// than 10,000 USD for one qualifying person or 20,000 USD for two or more, and no more than the earned income of the spouse who
+/// earned less (lines 3 to 9), times the decimal of the table of the schedule (line 11): 35% for a federal adjusted gross
+/// income of 15,000 USD or less and one point less for each 2,000 USD, or part of it, over that, to 20% (the table of the
+/// federal credit, IRC §21(a)(2)). The persons are counted as the federal return does: the dependents under 13 and those who
+/// cannot care for themselves, and a spouse who cannot. A separate return has none unless the spouses lived apart. The expenses
+/// of the year before paid in this one (line 13) and the residence for the whole year are not told.
+///
+/// To fix: the expenses are `axiom why care-expenses`, written `#childcare`; set `born` on each dependent, `disabled true`
+/// where a person cannot care for themselves, and write each filer's pay `for` them (the pay of the lesser earner is the
+/// limit).
+law wi-care-credit
+  each year closing 04-15
+  let persons = dependents(self.born > date(year - 13, 1, 1) or self.disabled) + (if filers(true) > 1 then filers(self.disabled) else 0)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let paid = value(tally(care-expenses), USD)
+  when paid > empty
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let counted = max(min(min(limit, paid - value(tally(dependent-care-exclusion), USD)), value(tally(care-earned-income), USD)), empty)
+  let steps = round-up(max(round(value(tally(agi), USD), 1 USD) - 15_000 USD, empty) / 2_000 USD, 1)
+  let decimal = max(35% - 1% * steps, 20%)
+  count round(decimal * counted, 1 USD) as wi-care-credit
+
+/// The married couple credit (Wis. Stat. 71.07(2dd); Schedule 2, carried to Form 1 line 18, nonrefundable): 3% of the
+/// earned income of the spouse who earned less, no more than 16,000 USD of it, so no more than 480 USD, on a joint return in
+/// which both spouses have earned income and Form 2555 is not filed. A spouse's earned income is the taxable wages (the pay
+/// written `for` them less what was taken from it before tax, `tally(wages)` less `tally(pretax)`, Schedule 2 line 1); not
+/// the retirement distributions, the interest or the Social Security (the instructions to line 18).
+///
+/// To fix: write each spouse's pay `for` them (`2026-03-01 joint-checking <- acme 40_000 USD #wages for jordan`); pay written
+/// for neither is nobody's, and there is no credit.
+law wi-married-couple-credit
+  each year closing 04-15
+  when owner.filing is joint
+  when filers(true) > 1
+  when value(tally(excluded-income), USD) == empty
+  let lesser = round(filers-least(max(tally(wages) - tally(pretax), empty)), 1 USD)
+  when lesser > empty
+  count round(married-rate[year] * min(lesser, married-limit[year]), 1 USD) as wi-married-couple-credit
+
+/// The earned income credit (Wis. Stat. 71.07(9f); Form 1 line 30, refundable): a share of the federal earned income credit,
+/// 4% for one qualifying child, 11% for two and 34% for three or more, and none without a child. The children are the
+/// federal ones, the dependents who were under 19, or under 24 and students, or disabled (the instructions to line 30:
+/// "the number of children who meet the requirements of a qualifying child for purposes of the federal earned income credit");
+/// the federal credit is the one `us` figures, which is the credit as the code is adopted by Wisconsin (Schedule I, Part III,
+/// recomputes it for an adjustment of the income, which is not modeled). A separate return has the credit only if the federal
+/// return has it. The residence for the whole year is not told.
+///
+/// To fix: the federal credit is `earned-income-credit`; `axiom why earned-income-credit`.
+law wi-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  when kids > 0
+  let share = if kids >= 3 then eic-share[three] else if kids == 2 then eic-share[two] else eic-share[one]
+  count round(share * value(tally(earned-income-credit), USD), 1 USD) as wi-earned-income-credit
+
+/// The homestead credit (Wis. Stat. 71.52 to 71.55; Schedule H, carried to Form 1 line 33, refundable): relief for a
+/// household of low income that owns or rents a home. The household income (lines 7 to 12) is the Wisconsin income of the
+/// return (Form 1 line 7, before the standard deduction), plus the income that Wisconsin does not tax: all Social Security
+/// benefits (9b), the retirement income subtracted (9d), the deferred compensation contributions (9e: `pretax` less
+/// the cafeteria benefits), the IRA deduction (9f), the interest on obligations of the United States and the exempt interest
+/// (9g), and the capital gain excluded (11d); less 500 USD for each dependent, not the filers (12b). It is no credit at
+/// 24,680 USD or more. The taxes and rent (lines 13 to 16) are the property taxes of the home (`property-taxes`) and 20% of
+/// the rent with heat included and 25% of that without, no more than 1,460 USD. Table A of the instructions takes from that a
+/// share of the household income over 8,060 USD (1,460 USD at 24,680 USD: in steps of 115 USD, the rounded 1,460 / 16,620 of
+/// the middle of the step above 8,060, and 24,650 for the last step, 24,620 to 24,680); the rest (line 18) is paid back by
+/// Table B at 80% of the middle of the step of 10 USD (10 USD for less than 10, and 1,168 USD for 1,460 USD or more). Every row
+/// of the tables of 2025 was checked against these formulas. A claimant under 62 must be disabled or have positive earned
+/// income, and be 18 or older (lines 1a to 1d). The credit is gone with the 24,000 USD retirement subtraction. The nursing
+/// home, divorce and marriage of the year, the acreage of the home and the residence for the whole year are not told.
+///
+/// To fix: the property tax paid on the home is `#property-tax`, the rent `#rent` to a landlord (`#rent-with-heat` when it
+/// pays for the heat); set `born` on each filer and `disabled true` where it holds, and claim the dependents who lived in the
+/// home with `claimed-by`.
+law wi-homestead-credit
+  each year closing 04-15
+  when filers(self.born < date(year - 17, 1, 2)) > 0
+  when filers(self.born < date(year - 61, 1, 2)) > 0 or filers(self.disabled) > 0 or value(tally(earned-income), USD) > empty
+  let wisconsin = round(value(tally(agi), USD), 1 USD) - value(tally(wi-subtractions), USD) - value(tally(wi-retirement-small), USD)
+  let excluded = value(tally(social-security-benefits), USD) + value(tally(wi-retirement-small), USD) + value(tally(pretax), USD) - value(tally(pretax-benefits), USD) + value(tally(ira-deduction), USD) + value(tally(us-obligation-interest), USD) + value(tally(tax-exempt-interest), USD) + gain-exclusion[year] * value(tally(net-long-term-gains), USD)
+  let household = wisconsin + excluded - homestead-dependent[year] * dependents(true)
+  let top = homestead-top[year]
+  let base = homestead-base[year]
+  when household < top
+  let warm = value(tally(wi-rent-heated), USD)
+  let cold = max(value(tally(wi-rent-paid), USD) - warm, empty)
+  let bills = value(tally(property-taxes), USD) + homestead-rent[heated] * warm + homestead-rent[unheated] * cold
+  let line-16 = min(bills, homestead-maximum[year])
+  let lowest = base + round-down(max(household - base, empty), homestead-step[year])
+  let center = if lowest >= base + round-down(top - base, homestead-step[year]) then (lowest + top) / 2 else lowest + homestead-step[year] / 2
+  let line-17 = if household <= base then empty else round(homestead-maximum[year] * ((center - base) / (top - base)), 1 USD)
+  let line-18 = max(line-16 - line-17, empty)
+  when line-18 > empty
+  let row = round-down(line-18, 10 USD)
+  count (if line-18 >= homestead-maximum[year] then round(homestead-share[year] * homestead-maximum[year], 1 USD) else if row <= empty then homestead-minimum[year] else round(homestead-share[year] * (row + 5 USD), 1 USD)) as wi-homestead-credit
+
+/// Wisconsin income tax for the year (Wis. Stat. §71.05(22), §71.05(23) and
+/// §71.06, Form 1 lines 7 to 22), on Wisconsin income (federal AGI less the subtractions above) less the Wisconsin
+/// standard deduction and the personal exemptions, at the rate schedule of the filing
+/// status, less the itemized deduction credit. What was paid by the end of the year is set against it, and the rest is
+/// owed by April 15. When more was paid than is due, the amount is negative: a
+/// refund.
+///
+/// The return is figured twice when a filer is 67 or older and the year is 2025 or later: with the 5,000 USD retirement
+/// subtraction and the itemized deduction credit, and with the 24,000 USD one and no credit (Schedule SB line 16: "if
+/// you claim this subtraction, you may not claim any tax credit"). The lesser tax is the return's. The standard
+/// deduction, which falls with Wisconsin income, is figured for each. The itemized deduction credit is 5% of the amount
+/// by which the medical expenses over 7.5% of AGI, the home interest and the gifts to charity (the lines of Schedule 1
+/// that the book has; casualty losses are not modeled) exceed the standard deduction (Wis. Stat. 71.07(5f), Schedule 1).
+/// The credit does not follow the federal choice to itemize: "If you did not itemize deductions for federal tax purposes,
+/// use the amounts which would be deductible if you had itemized deductions" (Form 1 instructions, line 13), so the
+/// federal `itemizes` is not read, and the tallies of Schedule A are.
+///
+/// The credits of Form 1 lines 13 to 20, the itemized deduction credit and the additional child and dependent care credit
+/// (`wi-care-credit`), the school property tax credit (`wi-school-property-credit`) and the married couple credit
+/// (`wi-married-couple-credit`), are added and taken from the tax together, and no more than it (lines 21 and 22: "If line 21
+/// is larger than line 12, fill in 0"). The earned income credit (`wi-earned-income-credit`) and the homestead credit
+/// (`wi-homestead-credit`) are refundable (lines 30 and 33): they come off what is owed, and are paid beyond the tax.
+/// The 24,000 USD retirement subtraction gives up all of them ("you may not claim any tax credit on Schedule CR and on lines
+/// 13 through 20 and 30 through 35 of the Form 1", Schedule SB instructions, line 16), so the return with it is compared
+/// with the net payment of the other, which is the tax less the credits of both kinds.
+///
+/// To fix: the standard deduction, the exemptions and the schedule depend on
+/// `filing`: set `filing` on the person or household that lives here, and declare each dependent it claims as a person
+/// `claimed-by` it.
+law wi-income-tax
+  each year closing 04-15
+  let federal = round(value(tally(agi), USD), 1 USD)
+  let common = value(tally(wi-subtractions), USD)
+  let large = value(tally(wi-retirement-large), USD)
+  let income-a = federal - common - value(tally(wi-retirement-small), USD)
+  let income-b = federal - common - large - value(tally(wi-retirement-small-after-large), USD)
+  let lowest = std-from[year, separate]
+  let first-top = round-up(lowest + 1 USD, 500 USD)
+  let middle-a = if income-a < lowest then income-a else if income-a < first-top then (lowest + first-top) / 2 else round-down(income-a, 500 USD) + 250 USD
+  let middle-b = if income-b < lowest then income-b else if income-b < first-top then (lowest + first-top) / 2 else round-down(income-b, 500 USD) + 250 USD
+  let over-a = max(middle-a - std-from[year, owner.filing], empty)
+  let over-b = max(middle-b - std-from[year, owner.filing], empty)
+  let standard-a = round(max(max(std-max[year, owner.filing] - std-rate[year, owner.filing] * over-a, empty), max(std-alt-max[year, owner.filing] - std-alt-rate[year, owner.filing] * over-a, empty)), 1 USD)
+  let standard-b = round(max(max(std-max[year, owner.filing] - std-rate[year, owner.filing] * over-b, empty), max(std-alt-max[year, owner.filing] - std-alt-rate[year, owner.filing] * over-b, empty)), 1 USD)
+  let exemptions = exemption[year] * (filers[owner.filing] + dependents(true)) + value(tally(wi-aged-exemption), USD)
+  let taxable-a = max(income-a - standard-a - exemptions, empty)
+  let taxable-b = max(income-b - standard-b - exemptions, empty)
+  let step-a = if taxable-a < 20 USD then empty else if taxable-a < 40 USD then 30 USD else if taxable-a < 100 USD then 70 USD else round-down(taxable-a, 100 USD) + 50 USD
+  let step-b = if taxable-b < 20 USD then empty else if taxable-b < 40 USD then 30 USD else if taxable-b < 100 USD then 70 USD else round-down(taxable-b, 100 USD) + 50 USD
+  let liability-a = round(progressive(brackets[year, owner.filing], if taxable-a < 100_000 USD then step-a else taxable-a), 1 USD)
+  let liability-b = round(progressive(brackets[year, owner.filing], if taxable-b < 100_000 USD then step-b else taxable-b), 1 USD)
+  let medical = round(value(tally(medical-expenses), USD), 1 USD)
+  let itemized = medical + value(tally(home-interest), USD) + value(tally(charity-gifts), USD)
+  let others = value(tally(wi-care-credit), USD) + value(tally(wi-school-property-credit), USD) + value(tally(wi-married-couple-credit), USD)
+  let credit = min(round(itemized-credit[year] * max(itemized - standard-a, empty), 1 USD) + others, liability-a)
+  let net-a = liability-a - credit
+  let refundable = value(tally(wi-earned-income-credit), USD) + value(tally(wi-homestead-credit), USD)
+  let restricted = large > empty and liability-b < net-a - refundable
+  count (if restricted then income-b else income-a) as wi-income
+  count (if restricted then standard-b else standard-a) as wi-standard-deduction
+  count exemptions as wi-exemptions
+  count (if restricted then taxable-b else taxable-a) as wi-taxable-income
+  count (if restricted then empty else credit) as wi-credits
+  count (if restricted then empty else refundable) as wi-refundable-credits
+  count (if restricted then liability-b else net-a) as wi-income-tax
+  owe (if restricted then liability-b else net-a) - (if restricted then empty else refundable) - value(tally(wi-withheld), USD) to revenue-department by date(year + 1, 4, 15) as wi-income-tax
+
+// The additional exemption for each filer 65 or older (Wis. Stat. §71.05(23)(b)3.: "An additional exemption of $250
+// if the taxpayer has reached the age of 65 before the close of the taxable year", and the same for the spouse of a
+// joint return). Form 1 line 10b of the 2024 and 2025 instructions, "65 or older on December 31, 2025" ("If your
+// birthday falls on January 1, 2026, you are considered to be a year older as of December 31, 2025"),
+// https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf and
+// https://www.revenue.wi.gov/TaxForms2025/2025-Form1-Inst.pdf; 2026: "Add $250 to the total if you are 65 years of age
+// or over and, if filing a joint return, add $250 if your spouse is 65 years of age or over", the 2026 estimated tax
+// instructions, https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf
+param aged-exemption
+  2024 250 USD
+  2025 250 USD
+  2026 250 USD
+
+// Exemptions counted for the filer and the spouse (Form 1 line 10a: 1 for a single person, 2 for a joint return; a head
+// of household has 1). A qualifying surviving spouse files as head of household: 1. Dependents are added from the
+// people claimed. https://www.revenue.wi.gov/TaxForms2025/2025-Form1-Inst.pdf (Line 10 Exemptions)
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+// Wis. Stat. §71.05(23): 700 USD for each exemption. Form 1-ES instructions, the
+// footnote to line 2 of the Estimated Income Tax Worksheet:
+// "Your exemptions are $700 for yourself, $700 for your spouse if filing a joint
+// return, and $700 for each dependent."
+// 2024: https://www.revenue.wi.gov/TaxForms2024/2024-Form1-ES-Inst.pdf
+// 2025: https://www.revenue.wi.gov/TaxForms2025/2025-Form1-ES-Inst.pdf
+// 2026: https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf
+param exemption
+  2024 700 USD
+  2025 700 USD
+  2026 700 USD
+
+// The standard deduction schedules of the Form 1-ES instructions (Wis. Stat.
+// §71.05(22)(dp)): the figure up to the first income (`std-max`), then that figure
+// less `std-rate` of the income over `std-from`, never below zero. The first
+// column "but over" of the printed schedules is one dollar under `std-from`: the
+// deduction is the full figure up to there. `std-from` is the "of the amount over"
+// column, which the instructions print.
+// 2024 "2024 Standard Deduction", page 2 of
+//   https://www.revenue.wi.gov/TaxForms2024/2024-Form1-ES-Inst.pdf
+// 2025 "2025 Standard Deduction", page 3 of
+//   https://www.revenue.wi.gov/TaxForms2025/2025-Form1-ES-Inst.pdf
+//   (the 2025 maximums, 13,560 / 25,110 / 11,930 / 17,520, also match the 2025 Standard
+//   Deduction Table, page 35 of the 2025 Form 1 instructions)
+// 2026 "2026 Standard Deduction", page 2 of
+//   https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf
+// The surviving spouse rows are the head of household rows (a qualifying surviving
+// spouse files the Wisconsin return as head of household).
+param std-max
+  2024 single 13_230 USD
+  2024 joint 24_490 USD
+  2024 separate 11_630 USD
+  2024 head-of-household 17_090 USD
+  2024 surviving-spouse 17_090 USD
+  2025 single 13_560 USD
+  2025 joint 25_110 USD
+  2025 separate 11_930 USD
+  2025 head-of-household 17_520 USD
+  2025 surviving-spouse 17_520 USD
+  2026 single 13_960 USD
+  2026 joint 25_840 USD
+  2026 separate 12_280 USD
+  2026 head-of-household 18_030 USD
+  2026 surviving-spouse 18_030 USD
+
+// The income above which the standard deduction falls (the "of the amount over"
+// column of the schedules above).
+param std-from
+  2024 single 19_070 USD
+  2024 joint 27_520 USD
+  2024 separate 13_060 USD
+  2024 head-of-household 19_070 USD
+  2024 surviving-spouse 19_070 USD
+  2025 single 19_550 USD
+  2025 joint 28_210 USD
+  2025 separate 13_390 USD
+  2025 head-of-household 19_550 USD
+  2025 surviving-spouse 19_550 USD
+  2026 single 20_120 USD
+  2026 joint 29_040 USD
+  2026 separate 13_780 USD
+  2026 head-of-household 20_120 USD
+  2026 surviving-spouse 20_120 USD
+
+// The share of the income over `std-from` taken off the standard deduction: 12%
+// for a single filer, 22.515% for a head of household (until it equals the single
+// amount), 19.778% for a joint or separate return (Wis. Stat. §71.05(22)(dp)1.,
+// 2.; the same schedules).
+param std-rate
+  2024 single 12%
+  2024 joint 19.778%
+  2024 separate 19.778%
+  2024 head-of-household 22.515%
+  2024 surviving-spouse 22.515%
+  2025 single 12%
+  2025 joint 19.778%
+  2025 separate 19.778%
+  2025 head-of-household 22.515%
+  2025 surviving-spouse 22.515%
+  2026 single 12%
+  2026 joint 19.778%
+  2026 separate 19.778%
+  2026 head-of-household 22.515%
+  2026 surviving-spouse 22.515%
+
+// A head of household's deduction is the larger of its own sliding amount and the
+// single filer's sliding amount at the same income ("13,230 less 12%" in the second
+// line of the head of household schedule, from where the two meet): these rows hold
+// the single filer's figures for a head of household, and zero for every other
+// status, which has no second formula. Same sources as `std-max`.
+param std-alt-max
+  2024 single 0 USD
+  2024 joint 0 USD
+  2024 separate 0 USD
+  2024 head-of-household 13_230 USD
+  2024 surviving-spouse 13_230 USD
+  2025 single 0 USD
+  2025 joint 0 USD
+  2025 separate 0 USD
+  2025 head-of-household 13_560 USD
+  2025 surviving-spouse 13_560 USD
+  2026 single 0 USD
+  2026 joint 0 USD
+  2026 separate 0 USD
+  2026 head-of-household 13_960 USD
+  2026 surviving-spouse 13_960 USD
+
+// The rate of the second formula: 12% for a head of household, none otherwise.
+param std-alt-rate
+  2024 single 0%
+  2024 joint 0%
+  2024 separate 0%
+  2024 head-of-household 12%
+  2024 surviving-spouse 12%
+  2025 single 0%
+  2025 joint 0%
+  2025 separate 0%
+  2025 head-of-household 12%
+  2025 surviving-spouse 12%
+  2026 single 0%
+  2026 joint 0%
+  2026 separate 0%
+  2026 head-of-household 12%
+  2026 surviving-spouse 12%
+
+// The rate above each threshold: 3.5%, 4.4%, 5.3% and 7.65% (Wis. Stat. §71.06(1r)
+// for single and head of household filers, §71.06(2)(k) for joint and (2)(L) for
+// separate returns, indexed by §71.06(2e)). Thresholds are in the "Tax Rate
+// Schedules for Full-Year Residents" of the Form 1-ES instructions: Schedule A
+// (single, head of household), B (married filing jointly), C (married filing
+// separately). The 2025 thresholds are also the amounts of the statute at
+// https://docs.legis.wisconsin.gov/document/statutes/71.06(2).
+// 2024: page 3 of https://www.revenue.wi.gov/TaxForms2024/2024-Form1-ES-Inst.pdf
+// 2025: page 4 of https://www.revenue.wi.gov/TaxForms2025/2025-Form1-ES-Inst.pdf
+//   (the 2025 Form 1 instructions' Tax Computation Worksheet agrees: 323,290 /
+//   431,060 / 215,530)
+// 2026: page 3 of https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf
+// The surviving spouse rows are the head of household (Schedule A) rows.
+param brackets
+  2024 single                 0 USD 3.5% | 14_320 USD 4.4% | 28_640 USD 5.3% | 315_310 USD 7.65%
+  2024 joint                  0 USD 3.5% | 19_090 USD 4.4% | 38_190 USD 5.3% | 420_420 USD 7.65%
+  2024 separate               0 USD 3.5% |  9_550 USD 4.4% | 19_090 USD 5.3% | 210_210 USD 7.65%
+  2024 head-of-household      0 USD 3.5% | 14_320 USD 4.4% | 28_640 USD 5.3% | 315_310 USD 7.65%
+  2024 surviving-spouse       0 USD 3.5% | 14_320 USD 4.4% | 28_640 USD 5.3% | 315_310 USD 7.65%
+  2025 single                 0 USD 3.5% | 14_680 USD 4.4% | 50_480 USD 5.3% | 323_290 USD 7.65%
+  2025 joint                  0 USD 3.5% | 19_580 USD 4.4% | 67_300 USD 5.3% | 431_060 USD 7.65%
+  2025 separate               0 USD 3.5% |  9_790 USD 4.4% | 33_650 USD 5.3% | 215_530 USD 7.65%
+  2025 head-of-household      0 USD 3.5% | 14_680 USD 4.4% | 50_480 USD 5.3% | 323_290 USD 7.65%
+  2025 surviving-spouse       0 USD 3.5% | 14_680 USD 4.4% | 50_480 USD 5.3% | 323_290 USD 7.65%
+  2026 single                 0 USD 3.5% | 15_110 USD 4.4% | 51_950 USD 5.3% | 332_720 USD 7.65%
+  2026 joint                  0 USD 3.5% | 20_150 USD 4.4% | 69_260 USD 5.3% | 443_630 USD 7.65%
+  2026 separate               0 USD 3.5% | 10_080 USD 4.4% | 34_630 USD 5.3% | 221_820 USD 7.65%
+  2026 head-of-household      0 USD 3.5% | 15_110 USD 4.4% | 51_950 USD 5.3% | 332_720 USD 7.65%
+  2026 surviving-spouse       0 USD 3.5% | 15_110 USD 4.4% | 51_950 USD 5.3% | 332_720 USD 7.65%
+
+// The long-term capital gain exclusion (Wis. Stat. 71.05(6)(b)9.: "30 percent of the amount of the gain ... held for
+// more than 12 months"): Schedule SB line 5, "you may be able to include an amount as a subtraction on line 5 because you
+// qualify for the 30% long-term capital gain exclusion (60% in the case of farm assets)", and "Fill in 30% of the amount
+// of the capital gain distribution on line 5", the instructions of Schedule SB for 2024 and 2025,
+// https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleSB-Inst.pdf and
+// https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleSB-Inst.pdf. Not indexed; the statute has no end date, so 2026 has
+// its row.
+param gain-exclusion
+  2024 30%
+  2025 30%
+  2026 30%
+
+// The most of contributions to an Edvest or Tomorrow's Scholar account that is subtracted, for each beneficiary, and
+// half of it on a separate return (Wis. Stat. 71.05(6)(b)32., indexed each year): Schedule CS line 7, "Enter $5,000
+// ($2,500 if you are married and filing a separate return)" in 2024 and "$5,130 ($2,560 ...)" in 2025,
+// https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleCS.pdf and
+// https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleCS.pdf. The 2026 schedule is not published: no 2026 row, so the
+// laws use the 2025 limit and say so.
+param edvest-limit
+  2024 single 5_000 USD
+  2024 joint 5_000 USD
+  2024 separate 2_500 USD
+  2024 head-of-household 5_000 USD
+  2024 surviving-spouse 5_000 USD
+  2025 single 5_130 USD
+  2025 joint 5_130 USD
+  2025 separate 2_560 USD
+  2025 head-of-household 5_130 USD
+  2025 surviving-spouse 5_130 USD
+
+// The retirement income subtraction for each filer 65 or older when the AGI is low (Wis. Stat. 71.05(6)(b)54.):
+// "up to $5,000", Schedule SB line 16 of 2024 and line 17 of 2025, "You may subtract up to $5,000 of certain retirement
+// income if you (or your spouse ...) were 65 years of age or older on December 31", with the AGI limit below,
+// https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleSB-Inst.pdf and
+// https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleSB-Inst.pdf. Not indexed; no end date in the statute, so 2026
+// has its row (verify against the 2026 instructions when published).
+param retirement-small
+  2024 5_000 USD
+  2025 5_000 USD
+  2026 5_000 USD
+
+// The AGI under which the 5,000 USD subtraction is allowed: "less than $15,000 ($30,000 if married filing a joint
+// return). If married filing a separate return, the sum of both spouses' federal adjusted gross income must be less than
+// $30,000", the same instructions. A separate return knows only its own AGI. A surviving spouse and a head of household
+// are unmarried individuals, so 15,000 USD.
+param retirement-income-limit
+  single 15_000 USD
+  joint 30_000 USD
+  separate 30_000 USD
+  head-of-household 15_000 USD
+  surviving-spouse 15_000 USD
+
+// The retirement income subtraction for each filer 67 or older, whatever the AGI, which gives up the credits (Wis. Stat.
+// 71.05(6)(b)54m., created by 2025 Wisconsin Act 15, from tax year 2025): "Individuals may subtract up to $24,000 of
+// retirement income received. A married couple who file a joint return and are both at least 67 years old as of December
+// 31, 2025, may subtract up to $48,000", Schedule SB instructions for 2025 (line 16), URL at `retirement-small`; the
+// statute at https://docs.legis.wisconsin.gov/statutes/statutes/71/ii/05/6/b/54m. The subtraction did not exist
+// for 2024 (no row). Not indexed; 2026 has its row (verify against the 2026 instructions when published).
+param retirement-large
+  2025 24_000 USD
+  2026 24_000 USD
+
+// The rate of the itemized deduction credit (Wis. Stat. 71.07(5f); Form 1 Schedule 1 line 8: "Rate of credit is .05
+// (5%)"), https://www.revenue.wi.gov/TaxForms2025/2025-Form1.pdf and
+// https://www.revenue.wi.gov/TaxForms2024/2024-Form1.pdf. Not indexed.
+param itemized-credit
+  2024 5%
+  2025 5%
+  2026 5%
+
+/// The most of the expenses of care that the additional child and dependent care credit is for (Wis. Stat. 71.07(9g);
+/// Schedule WI-2441 line 6: "Enter the smaller of line 5 or $10,000 if you had one qualifying person or $20,000 if you had
+/// two or more persons"), not indexed, the same on the schedules of 2024
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleWI-2441.pdf), 2025
+/// (https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleWI-2441.pdf) and 2026, a schedule of July 2026 (R. 7-26: verify;
+/// https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleWI-2441.pdf).
+param care-limit
+  one 10_000 USD
+  two 20_000 USD
+
+/// The share of the federal earned income credit that the Wisconsin credit is, by the qualifying children (Wis. Stat.
+/// 71.07(9f); Form 1 instructions, line 30, Step 3: "1: 4%, 2: 11%, 3 or more: 34%"), the same in the instructions of 2024
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf) and 2025 (https://www.revenue.wi.gov/TaxForms2025/2025-Form1-Inst.pdf);
+/// the Form 1 of 2026 (https://www.revenue.wi.gov/TaxForms2026/2026-Form1.pdf) has the same line ("Federal credit x % =") and the
+/// instructions of 2026 were not published when this was read (verify).
+param eic-share
+  one 4%
+  two 11%
+  three 34%
+
+/// The rate of the married couple credit and the most of the lesser spouse's earned income it is on (Wis. Stat. 71.07(2dd);
+/// Schedule 2 lines 6 and 7: "If more than $16,000, fill in $16,000", "Rate of credit is .03 (3%)", "Do not fill in more than
+/// $480"), the same on the Forms 1 of 2024 (https://www.revenue.wi.gov/TaxForms2024/2024-Form1.pdf), 2025
+/// (https://www.revenue.wi.gov/TaxForms2025/2025-Form1.pdf) and 2026 (https://www.revenue.wi.gov/TaxForms2026/2026-Form1.pdf).
+param married-rate
+  2024 3%
+  2025 3%
+  2026 3%
+
+param married-limit
+  2024 16_000 USD
+  2025 16_000 USD
+  2026 16_000 USD
+
+/// The step of the school property tax credit tables, in rent paid (100 USD) and in property taxes paid (25 USD): the
+/// Renter's and the Homeowner's School Property Tax Credit Tables of the Form 1 instructions for 2024
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf) and 2025 (https://www.revenue.wi.gov/TaxForms2025/2025-Form1-Inst.pdf).
+/// The instructions of 2026 were not published when this was read; the tables are the statute's (Wis. Stat. 71.07(9s)) and
+/// were the same in 2024 and 2025, so the rows of the three years are alike (verify).
+param school-step
+  renter 100 USD
+  homeowner 25 USD
+
+/// The credit, as a share of the middle of the step, of each column of the school property tax credit tables: 2.4% of the rent
+/// that included the heat (column 1), 3% of the rent that did not (column 2) and 12% of the property taxes of the homeowner.
+/// Every row of the tables of 2024 and 2025 reproduces from them (sources at `school-step`).
+param school-rate
+  heated 2.4%
+  unheated 3%
+  homeowner 12%
+
+/// The most the school property tax credit is: 300 USD, or 150 USD on a separate return and head of household, married
+/// ("Do not enter more than $300 ($150 if married filing a separate return or married filing as head of household)", line 16a
+/// and 16b; sources at `school-step`).
+param school-maximum
+  other 300 USD
+  separate 150 USD
+
+/// The share of the rent that the homestead credit takes as property taxes (Schedule H line 14a, "x .20 (20%)", heat included,
+/// and 14c, "x .25 (25%)", heat not included), the same on the schedules of 2024
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleH.pdf), 2025 (https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleH.pdf)
+/// and 2026 (https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleH.pdf).
+param homestead-rent
+  heated 20%
+  unheated 25%
+
+/// The most of the taxes and rent the homestead credit is figured on (Schedule H line 16: "the smaller of (a) amount on line 15
+/// or (b) $1,460"), and the household income from which there is no credit (line 12c: "if $24,680 or more, no credit is
+/// allowed"), and the income over which Table A takes a share (8,060 USD, the first row of Table A, "- 8,060: 0"); statutory
+/// figures, the same on the schedules of 2024, 2025 and 2026 and in the 2024 and 2025 instructions
+/// (https://www.revenue.wi.gov/TaxForms2024/2024-ScheduleH-Inst.pdf, https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleH-Inst.pdf;
+/// the instructions of 2026 were not published when this was read: verify). Sources of the schedules at `homestead-rent`.
+param homestead-maximum
+  2024 1_460 USD
+  2025 1_460 USD
+  2026 1_460 USD
+
+param homestead-top
+  2024 24_680 USD
+  2025 24_680 USD
+  2026 24_680 USD
+
+param homestead-base
+  2024 8_060 USD
+  2025 8_060 USD
+  2026 8_060 USD
+
+/// The width of a row of Table A (115 USD from 8,060 USD; the last row, 24,620 to 24,680, is 60 USD), the deduction for each
+/// dependent (line 12b, "x $500"), the share Table B pays back (80% of the middle of its 10 USD step: 10 USD for a line 18 of
+/// less than 10 USD, 1,168 USD for 1,460 USD or more) and the least credit. Sources at `homestead-maximum`.
+param homestead-step
+  2024 115 USD
+  2025 115 USD
+  2026 115 USD
+
+param homestead-dependent
+  2024 500 USD
+  2025 500 USD
+  2026 500 USD
+
+param homestead-share
+  2024 80%
+  2025 80%
+  2026 80%
+
+param homestead-minimum
+  2024 10 USD
+  2025 10 USD
+  2026 10 USD

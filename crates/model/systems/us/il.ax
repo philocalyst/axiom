@@ -1,0 +1,338 @@
+/// Illinois individual income tax for residents (Form IL-1040).
+///
+/// Everyone who `lives us/il` files an Illinois return for tax years 2024, 2025
+/// and 2026. Illinois starts from federal adjusted gross income (the `agi`
+/// tally), adds and subtracts the items of Schedule M and of lines 5 and 6
+/// (base income, line 9), takes the exemption allowance, and taxes the rest at
+/// one flat rate of 4.95% (35 ILCS 5/201(b)). Illinois has no standard
+/// deduction. The
+/// exemption allowance (35 ILCS 5/204) is one personal exemption for each
+/// filer (two on a joint return) plus one for each dependent (the people claimed by the
+/// person or household), and it is not allowed at all when federal AGI is over
+/// 250,000 USD (500,000 USD on a joint return); it is 1,000 USD more for each
+/// filer who is 65 or older and for each who is legally blind (lines 10b and
+/// 10c). What was withheld or paid to
+/// the Illinois Department of Revenue is set against the tax, and the rest is
+/// owed by April 15.
+///
+/// Modeled from the return's base income (lines 1 to 9): the subtraction of
+/// Social Security benefits and of the retirement income of qualified plans and
+/// IRAs (line 5, all of `distributions`, whatever the age), of any refund of a
+/// state income tax (line 6 and Schedule M line 25), of the interest on US
+/// obligations (Schedule M line 22) and of the contributions to the Illinois
+/// college savings plans (Schedule M line 13, kind `il-529-plan`), and the
+/// property tax credit (Schedule ICR section A, line 16 of the return): 5% of
+/// the property tax paid, not above the tax, and none when federal AGI is over
+/// the limit of the exemption allowance. The two credits that are paid beyond the tax (Schedule IL-E/EITC,
+/// Form IL-1040 lines 29 and 30) are modeled too: the earned income credit, 20% of the federal credit, and the child
+/// tax credit, 20% of it for 2024 and 40% from 2025 for a return with a dependent child under 12.
+///
+/// NOT modeled (the return here is simpler than IL-1040):
+/// - The other Schedule M items: the add-back of federally tax-exempt interest
+///   (line 2 of the return) and the subtraction of the interest on Illinois
+///   state and local obligations (Schedule M line 34) go together, and the book
+///   has the interest (`tax-exempt-interest`) but not who issued it, so neither
+///   is figured; nor the child's income of Form 8814, the 529 earnings and the
+///   recapture of deductions for a withdrawal that paid no education, special
+///   depreciation, military pay, the ABLE plan, the distributive shares of a
+///   partnership, S corporation or trust, and the rest of the lines. Retirement
+///   income is taken to qualify when it comes out of a tax-deferred account:
+///   the retirement plans of a partner (Schedule K-1-P), life insurance and
+///   the other sources of Publication 120 are not in `distributions`.
+/// - The reduced allowance of a taxpayer whom someone else can claim as a
+///   dependent (line C of step 1): the allowance is given in full.
+/// - The other credits: the K-12 education expense credit (25% of the expenses
+///   over 250 USD, at most 750 USD, for a student under 21), the volunteer
+///   emergency worker credit (granted by a certificate), the credit for tax
+///   paid to other states (Schedule CR: the book knows no income by the state
+///   it was earned in, so the share of income taxed by both states cannot be
+///   figured), and the rest. Illinois has no credit for child and dependent care.
+/// - The Illinois earned income credit of a filer who did not get the federal credit (the Illinois Expanded EITC
+///   Worksheet: a taxpayer with an ITIN or a child with one, a filer 18 to 24 or 65 or older with no qualifying
+///   child): it is figured from the federal credit that the book computes, and the federal credit needs the
+///   social security numbers, which the book does not hold. A separate Illinois return of spouses who filed
+///   a joint federal return (Schedule IL-E/EITC lines 3 and 3a) and the share of a part-year resident (line 8) are
+///   not figured. A child under 12 is the dependent the book claims, not checked as a qualifying child of the filer.
+/// - Other taxes on the return (the use tax on line 15, the pass-through
+///   entity tax, the recapture of credits).
+/// - Estimated-tax penalties and interest. (Illinois levies no local income
+///   tax on individuals.)
+/// - Part-year residence: the laws govern on the days of the residence (`lives
+///   us/il from ... until ...`), but the year's income is not apportioned (the
+///   Illinois Schedule NR is not modeled): the whole year's federal AGI is
+///   taxed.
+///
+/// Tax year 2026 uses the 2026 exemption amount the Department of Revenue
+/// publishes (2,925 USD). The 2026 form instructions were not read: the 2026
+/// flat rate is the 4.95% the Department publishes without an end date, and
+/// the AGI limits are those of the 2025 instructions. The figures of the
+/// property tax credit, of the college savings subtraction and of the shares of the earned income credit and the child
+/// tax credit have no 2026 row (the Department's 2026 schedules are not published; the Department's page says the child
+/// tax credit "was created for tax years 2024 and 2025", but the statute, 35 ILCS 5/244, has no end date and is followed),
+/// so the laws use the 2025 ones and say so.
+system us/il
+
+use us
+use us/529
+use std
+
+/// The Illinois Department of Revenue.
+entity il-dor : government
+  purpose state-tax
+
+/// "Bright Start" and "Bright Directions" College Savings Pools and the "College
+/// Illinois" Prepaid Tuition Program, whose contributions Illinois deducts
+/// (Schedule M line 13). An account of this kind is an Illinois plan; a contribution
+/// to any other college savings program is not deducted.
+kind il-529-plan : 529-plan
+
+  /// Money paid into an Illinois plan counts for the subtraction, whoever paid it
+  /// (the employer included). Rollovers and transfers between 529 accounts and the
+  /// plan's own growth are no contribution ("Do not include rollovers or transfers
+  /// between 529 accounts").
+  ///
+  /// To fix: declare the account `: il-529-plan` if it is Bright Start, Bright
+  /// Directions or College Illinois.
+  law count-il-529
+    on in
+    when not from is market | tax-deferred
+    count amount as il-529-contributions
+
+/// Tax withheld from pay in Illinois, or paid to the Department of Revenue
+/// directly (estimated payments, a payment with the return), is credited
+/// against the Illinois tax of the year the payment is `for` (Form IL-1040,
+/// payments, lines 25 to 27).
+///
+/// To fix: send the payment to `il-dor`, and say what year it is for with `for 2025`.
+law il-withheld
+  on in
+  when to is il-dor
+  count amount as il-withheld
+
+/// The additional exemption allowance for each filer who is 65 or older and for each who is legally blind (35 ILCS
+/// 5/204(d); Form IL-1040 lines 10b and 10c), 1,000 USD each. The filers are the person the return is for and, on a
+/// joint return, the spouse; a household's members are its filers. The test of age is this state's own (born before
+/// January 1 sixty-four years before the year, a day earlier than the federal January 2), so the filers 65 or older are
+/// counted here, while which are blind is the federal count, `blind-filers`, which `us` counts once. A person is 65 for
+/// the year if born before January 1 sixty-four years before it ("If you turned 65 at any point during the tax year,
+/// you may claim this exemption"), so one whose birthday is January 1 is not, unlike the federal count.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law il-age-blind
+  each year closing 04-15
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let blind = tally(blind-filers)
+  count additional-exemption[year] * (aged + blind) as il-age-blind-exemption
+
+/// The Illinois subtractions that the book can know (Form IL-1040 lines 5 and 6,
+/// Schedule M lines 13, 22 and 25): the Social Security benefits and the
+/// retirement income of qualified plans and IRAs that federal AGI includes
+/// (line 5: `taxable-social-security` and `distributions`, Publication 120), any
+/// refund of a state income tax that federal AGI includes (line 6 for Illinois'
+/// own, Schedule M line 25 for the other states'), the interest on US Treasury
+/// and agency obligations (line 22) and the contributions to Illinois college
+/// savings plans, up to 10,000 USD (20,000 USD on a joint return) (line 13).
+///
+/// To fix: declare the 529 account `: il-529-plan`; count Treasury interest into
+/// `us-obligation-interest` (it is already inside `interest`).
+law il-modifications
+  each year closing 04-15
+  let retirement = round(value(tally(taxable-social-security), USD) + value(tally(distributions), USD), 1 USD)
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let obligations = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let plan = min(value(tally(il-529-contributions), USD), plan-limit[year, owner.filing])
+  count retirement as il-retirement-subtraction
+  count refunds as il-refund-subtraction
+  count obligations as il-obligation-subtraction
+  count plan as il-529-subtraction
+  count retirement + refunds + obligations + plan as il-subtractions
+
+/// The Illinois earned income credit (35 ILCS 5/212; Schedule IL-E/EITC, Step 4, lines 6 to 9; Form IL-1040 line 29):
+/// 20% of the federal earned income credit (line 7), the whole of it for a resident (line 8 is 1.0). It is refundable:
+/// the part over the tax is paid ("the total amount of Illinois EITC and Child Tax Credit may exceed the amount of
+/// tax"), so `il-income-tax` sets it against the amount owed, not against the tax. The federal credit is the book's
+/// `earned-income-credit` (Form 1040 line 27a), read from the earned income, the children and the investment income, as
+/// the federal return reads them; the lines are in whole dollars.
+///
+/// To fix: the credit follows the federal one: set `born` on each filer and dependent, `student true` or `disabled
+/// true` where they hold, and see `axiom why earned-income-credit` for what the federal credit is figured on.
+law il-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(earned-income-share[year] * federal, 1 USD) as il-earned-income-credit
+
+/// The Illinois child tax credit (35 ILCS 5/244, Public Act 103-0592; Schedule IL-E/EITC, Step 5, lines 10 to 12; Form
+/// IL-1040 line 30): a taxpayer who has the Illinois earned income credit and at least one dependent child under the age
+/// of 12 on the last day of the year has a credit of 20% of that credit for 2024 and 40% of it from 2025. It is
+/// refundable, as the earned income credit is. The children are the dependents of the return born after December 31 of
+/// the year twelve years before (so under 12 on December 31); that they are the filer's qualifying children (IRC §152) is
+/// not checked.
+///
+/// To fix: set `born` on each dependent and claim them with `claimed-by`; the credit is a share of the Illinois earned
+/// income credit, which `axiom why il-earned-income-credit` shows.
+law il-child-tax-credit
+  each year closing 04-15
+  let credit = value(tally(il-earned-income-credit), USD)
+  when credit > empty
+  when dependents(self.born > date(year - 12, 12, 31)) > 0
+  count round(child-credit-share[year] * credit, 1 USD) as il-child-tax-credit
+
+/// Illinois income tax for the year (35 ILCS 5/201, 5/204, 5/208; Form IL-1040
+/// lines 1 to 16). Base income (line 9) is federal AGI less the subtractions of
+/// `il-modifications`, not below zero. The exemption allowance (line 10) is the
+/// per-filer and per-dependent exemption, and zero when federal AGI is over the
+/// limit for the filing status (line 10 income exceptions). Net income (line 11)
+/// is base income less the allowance, not below zero. The tax is 4.95% of net
+/// income (line 12). The property tax credit (Schedule ICR section A, line 16)
+/// is 5% of the Illinois property tax paid on the principal residence, not above
+/// the tax, and none when federal AGI is over the limit of the allowance. What
+/// was paid, and the earned income credit and the child tax credit that are paid beyond the tax (lines 29 and 30),
+/// are set against the rest, owed by April 15. When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the exemption and its AGI limit depend on `filing`: set `filing
+/// single`, `joint`, `separate`, `head-of-household` or `surviving-spouse` on
+/// the person or household that lives here, and declare each dependent as a person `claimed-by` that household or person. The
+/// credit reads `property-taxes`: book the payment under a place of kind
+/// `property-tax`.
+law il-income-tax
+  each year closing 04-15
+  let start = round(value(tally(agi), USD), 1 USD)
+  let allowed = if start > agi-limit[owner.filing] then 0 else 1
+  let exemptions = allowed * (exemption[year] * (filers[owner.filing] + dependents(true)) + value(tally(il-age-blind-exemption), USD))
+  count exemptions as il-exemptions
+  let base = max(start - value(tally(il-subtractions), USD), empty)
+  count base as il-base-income
+  let taxable = max(base - exemptions, empty)
+  count taxable as il-taxable-income
+  let tax = round(rate[year] * taxable, 1 USD)
+  count tax as il-tax-before-credits
+  let credit = allowed * min(round(property-tax-credit[year] * value(tally(property-taxes), USD), 1 USD), tax)
+  count credit as il-property-tax-credit
+  let liability = tax - credit
+  count liability as il-income-tax
+  let refundable = value(tally(il-earned-income-credit), USD) + value(tally(il-child-tax-credit), USD)
+  owe liability - refundable - value(tally(il-withheld), USD) to il-dor by date(year + 1, 4, 15) as il-income-tax
+
+/// The number of personal exemptions each filing status claims for the filers
+/// themselves: one for single, separate, head of household and widowed (the
+/// instructions group these as "Single"), two for a joint return. Chart on
+/// line 10a of the IL-1040 instructions (Step 4):
+/// https://tax.illinois.gov/forms/incometax/currentyear/individual/il-1040-instr/step-4---exemptions.html
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+/// The federal AGI over which no exemption allowance is allowed (35 ILCS
+/// 5/204(b)): 500,000 USD for married filing jointly, 250,000 USD for single,
+/// head of household, married filing separately and widowed. IL-1040
+/// instructions, Step 4, "Income Exceptions":
+/// https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/currentyear/individual/il-1040-instr.pdf
+/// and the Department's bulletin FY 2025-16 (the same limits for 2024):
+/// https://tax.illinois.gov/content/dam/soi/en/web/taxarchive/research/publications/bulletins/2025/fy-2025-16.pdf
+param agi-limit
+  single 250_000 USD
+  joint 500_000 USD
+  separate 250_000 USD
+  head-of-household 250_000 USD
+  surviving-spouse 250_000 USD
+
+/// The personal exemption amount, for each filer and for each dependent (the
+/// IL-1040 instructions, line 10a; Schedule IL-E/EITC, step 2 line 1, which
+/// multiplies the number of dependents by the same amount). 2024: 2,775 USD,
+/// "What's New for Illinois Income Taxes", FY 2025-16:
+/// https://tax.illinois.gov/content/dam/soi/en/web/taxarchive/research/publications/bulletins/2025/fy-2025-16.pdf
+/// 2025: 2,850 USD, 2025 IL-1040 instructions:
+/// https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/currentyear/individual/il-1040-instr.pdf
+/// 2026: 2,925 USD, "What is the Illinois personal exemption allowance?":
+/// https://tax.illinois.gov/questionsandanswers/answer.851.html
+param exemption
+  2024 2_775 USD
+  2025 2_850 USD
+  2026 2_925 USD
+
+/// The additional exemption amount for each filer who is 65 or older and for each who is legally blind (35 ILCS
+/// 5/204(d)(1)(A), (d)(2)(A)): "Multiply the number of boxes checked by $1,000 and enter the amount on Line 10b" (and
+/// "Line 10c" for "legally blind"), Step 4 of the 2024 and 2025 IL-1040 instructions,
+/// https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/2024/individual/il-1040-instr.pdf
+/// and the 2025 instructions (URL above); 2026: "If you (or your spouse if married filing jointly) were 65 or older
+/// and/or legally blind, the exemption allowance is an additional $1,000" (URL of `exemption`).
+param additional-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+/// The flat rate of tax on the net income of individuals, trusts and estates,
+/// 4.95% since July 1, 2017 (35 ILCS 5/201(b)); no change is enacted for 2024
+/// to 2026. Illinois Department of Revenue, "Income Tax Rates":
+/// https://tax.illinois.gov/research/taxrates/income.html
+/// and the 2025 IL-1040 instructions ("The Illinois income tax rate is 4.95
+/// percent (.0495)").
+param rate
+  2024 4.95%
+  2025 4.95%
+  2026 4.95%
+
+/// The most of the contributions to "Bright Start", "Bright Directions" and
+/// "College Illinois" that may be subtracted (Schedule M line 13: "Line 13 may not
+/// exceed $10,000 ($20,000 if married filing a joint return)"),
+/// for every other filing status 10,000 USD. 2024: the 2024 Schedule M Instructions
+/// (https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/2024/individual/il-1040-schedule-m-instr.pdf);
+/// 2025: the 2025 Schedule M Instructions
+/// (https://tax.illinois.gov/forms/incometax/currentyear/individual/il-1040-schedule-m-instr.html).
+/// No 2026 row: the 2026 instructions are not published.
+param plan-limit
+  2024 single 10_000 USD
+  2024 joint 20_000 USD
+  2024 separate 10_000 USD
+  2024 head-of-household 10_000 USD
+  2024 surviving-spouse 10_000 USD
+  2025 single 10_000 USD
+  2025 joint 20_000 USD
+  2025 separate 10_000 USD
+  2025 head-of-household 10_000 USD
+  2025 surviving-spouse 10_000 USD
+
+/// The Illinois property tax credit as a share of the property tax paid on the
+/// principal residence (Schedule ICR line 4g: "Multiply Line 4f by 5% (.05)"; 35
+/// ILCS 5/208), allowed only when federal adjusted gross income is not over the
+/// limit of the exemption allowance (`agi-limit`: Schedule ICR instructions,
+/// "the credit is not allowed if the taxpayer's adjusted gross income exceeds
+/// $500,000 for ... married filing jointly, or $250,000 for all other returns").
+/// 2024: the 2024 Schedule ICR Instructions
+/// (https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/2024/individual/il-1040-schedule-icr-instr.pdf);
+/// 2025: the 2025 Schedule ICR form and instructions
+/// (https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/currentyear/individual/il-1040-schedule-icr.pdf,
+/// https://tax.illinois.gov/forms/incometax/currentyear/individual/il-1040-schedule-icr-instr.html).
+/// No 2026 row: the 2026 form is not published.
+param property-tax-credit
+  2024 5%
+  2025 5%
+
+/// The share of the federal earned income credit that is the Illinois earned income credit (35 ILCS 5/212; Schedule
+/// IL-E/EITC Step 4, line 7: "Multiply the amount on Line 6 by 20% (0.2)"): 20% for tax years from 2023 (raised from
+/// 18%). 2025: the 2025 Schedule IL-E/EITC,
+/// https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/currentyear/individual/il-1040-schedule-il-e-eic.pdf
+/// 2024: "Illinois EITC is calculated as 20% of the federal EITC", the Department's Publication 132,
+/// https://tax.illinois.gov/research/publications/pubs/illinois-earned-income-tax-credit-information.html
+/// and its 2024 Schedule IL-E/EITC instructions ("For tax year 2023 and after, Illinois has expanded the qualifications"),
+/// https://tax.illinois.gov/content/dam/soi/en/web/tax/forms/incometax/documents/2024/individual/il-1040-schedule-il-e-eic-instr.pdf
+/// No 2026 row: the 2026 schedule is not published, the statute has no end date, so the 2025 row serves and is noted.
+param earned-income-share
+  2024 20%
+  2025 20%
+
+/// The share of the Illinois earned income credit that is the Illinois child tax credit (35 ILCS 5/244(a), as Public Act
+/// 103-0592 added it: "For tax years beginning on or after January 1, 2024 and before January 1, 2025, the credit shall be
+/// equal to 20% ... For tax years beginning on or after January 1, 2025, ... 40%"; Schedule IL-E/EITC Step 5, line 12 of
+/// 2025: "Multiply the amount on Line 11 by 40% (0.4)"). The Department's page says the credit "was created for tax years
+/// 2024 and 2025", while the statute has no end date: the statute is followed, so the 2025 row serves for 2026 and is
+/// noted. Public Act 103-0592,
+/// https://www.ilga.gov/documents/legislation/publicacts/103/PDF/103-0592.pdf (Article 100, Section 244); the Department's page,
+/// https://tax.illinois.gov/individuals/credits/childtaxcredit.html
+param child-credit-share
+  2024 20%
+  2025 40%

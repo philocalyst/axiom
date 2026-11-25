@@ -1,0 +1,553 @@
+/// Connecticut personal income tax.
+///
+/// Everyone who `lives us/ct` files Connecticut's resident return (Form CT-1040)
+/// on top of federal tax. The return starts from federal adjusted gross income
+/// and follows the Department of Revenue Services' Tax Calculation Schedule:
+///
+///   - the personal exemption (Table A, Conn. Gen. Stat. §12-702): a base amount
+///     for the filing status, less 1,000 USD for each 1,000 USD, or part of it,
+///     that income is over a threshold, down to nothing;
+///   - the initial tax on income less the exemption (Table B, §12-700(a)(10)),
+///     2% to 6.99% by bracket;
+///   - the add-back of the 2% bracket benefit (Table C), a few dollars a step as
+///     income passes a threshold, up to a cap;
+///   - the recapture of the benefit of the lower brackets (Table D), in three
+///     tiers by income, up to a cap;
+///   - the personal tax credit (Table E, §12-703): a share of the tax that falls
+///     from three quarters at the lowest incomes to nothing, by income.
+///
+/// For Connecticut adjusted gross income of 102,000 USD or less the tax is the Department's Income Tax Table, the tax of the
+/// schedule at the middle of its 50 USD row, to a whole dollar; every line of the schedule is a whole dollar. The
+/// earned income credit is 40% of the federal credit, and from 2025 250 USD more with a qualifying child, and is paid even
+/// beyond the tax. Tax withheld or paid to Connecticut is credited to the year it is `for`, and what is left is owed by April 15 of the
+/// next year. The exemption does not depend on dependents: Connecticut has no exemption for them, no child tax credit
+/// (the General Statutes, §12-704h, only asks for a plan for one), no credit for other dependents and no credit for child and
+/// dependent care (Schedule CT-IT Credit lists the credits), and no standard or itemized deduction (the return starts
+/// from federal adjusted gross income and takes the exemption), so the family credits and the federal choice to itemize
+/// have no other part in it.
+///
+/// All five filing statuses have figures for tax years 2024, 2025 and 2026
+/// (`surviving-spouse` is the qualifying surviving spouse, on the joint tables;
+/// `separate` has its own Tables A, C and E, and the single Tables B and D). The
+/// tables are the same for the three years. The Department's schedules of 2024
+/// and 2025 were read; its 2026 return is not published (checked 2026-11-05), and
+/// the 2026 figures are those of the statute, which the 2026 Public Act 26-68 did
+/// not change, and of the Department's 2026 withholding guide (IP 2026(1):
+/// "unchanged from 2025").
+///
+/// HOW THE STEPS ARE WRITTEN. Tables A, C and D are staircases (1,000 USD less
+/// for each 1,000 USD of income over a threshold or part of it). A staircase is written as the params `exemption-steps`,
+/// `add-back` and `recapture-1` to `recapture-3`, schedules that `progressive`
+/// adds up: each step of h USD at income t is the one cent above t (an income in
+/// cents is over t exactly when it is at least t + 0.01 USD) taxed at h x 10,000
+/// per cent, so that the cent contributes h USD and nothing else does. The
+/// schedule of a table is the steps of its statute, in order.
+///
+/// What is NOT in the return:
+///
+///   - the additions to and subtractions from federal adjusted gross income
+///     (Schedule 1 of the CT-1040) beyond the interest of United States
+///     obligations, a refund of state tax, taxable Social Security and pensions and annuities
+///     (lines 39, 41, 42 and 48b): the railroad retirement and military
+///     retirement pay and the teachers' retirement pay, which the book cannot tell from any other pension (and
+///     which the worksheet takes out of the pension and annuity income), and others;
+///   - the credit for property taxes paid (Schedule 3: up to 300 USD, phased out
+///     above 49,500 USD of income for a single filer), the credit for taxes paid
+///     to other states, and every other credit but the earned income credit;
+///   - the earned income credit of a married couple that filed jointly federally and files separately here (§12-704e(c)): the
+///     book's `filing` is one;
+///   - the Connecticut alternative minimum tax (Form CT-6251) and the use tax;
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/ct from ... until ...`)
+///     but the year's income is not apportioned.
+system us/ct
+
+use us
+use us/ira
+use std
+
+
+/// The Connecticut Department of Revenue Services.
+entity ct-drs : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Connecticut for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Department (`ct-drs`), and say what year it
+/// is for with `for 2025`.
+law ct-withheld
+  on in
+  when to is ct-drs
+  count amount as ct-withheld
+
+/// What came out of a traditional IRA and is income of the year (Form 1040, line 4b: a distribution, or a conversion to
+/// a Roth account), which Connecticut subtracts at a part of its amount where it subtracts a pension whole (Schedule 1,
+/// line 48b). `us` counts it into `distributions` with the pension, and this tally keeps it apart: the money moved to
+/// another retirement account that is not a Roth one is no income, and neither is what pays an expense of the account.
+///
+/// To fix: take the money out of the traditional IRA, and not out of an account of another kind.
+extend traditional-ira
+  law ct-ira-distributions
+    on gain
+    when gain > empty
+    when not taking is paid
+    when (not to is market | tax-deferred) or to is roth-ira | roth-401k
+    count gain as ct-ira-distributions
+
+/// What came out of a Roth IRA and is income, the earnings of a withdrawal that is not qualified (Form 1040, line 4b;
+/// the same test as `us/ira`'s). The instructions leave Roth IRA distributions out of the pension and annuity
+/// subtraction ("The following amounts are not included in Line 4b or 5b ...: Distributions from Roth IRAs"), so
+/// `ct-subtractions` takes them out of `distributions`.
+///
+/// To fix: `established` on the Roth IRA must be the day of the first contribution to any Roth IRA.
+extend roth-ira
+  law ct-roth-distributions
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    let qualified = (owner.age >= 59y6m or owner.disabled) and year >= self.established.year + 5
+    when not qualified
+    count gain as ct-roth-distributions
+
+/// Connecticut's earned income tax credit (Conn. Gen. Stat. §12-704e; Form CT-1040, line 20a, from Schedule CT-EITC): 40%
+/// of the federal credit for the same year, and, from 2025, 250 USD more when the taxpayer has at least one qualifying
+/// child for federal purposes ("additional two hundred fifty dollars": P.A. 25-168 §371). It is refundable: what is more
+/// than the tax is paid ("the excess is considered an overpayment and will be refunded without interest"). The children
+/// are those of the federal credit (under 19, or students under 24, or disabled). A married couple that filed jointly
+/// federally and files separately here splits the credit by the shares of income (§12-704e(c)); the book's `filing` is
+/// one, so a separate return has its own federal credit and 40% of it.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: pay, `filing`, and each
+/// child as a person `claimed-by` the return with `born`.
+law ct-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(earned-income-rate[year] * federal, 1 USD) + (if kids > 0 then earned-income-addition[year] else empty) as ct-earned-income-credit
+
+/// The subtractions from federal adjusted gross income of Schedule 1 of the CT-1040 that the tallies know (the instructions):
+/// interest on United States government obligations (line 39), the Social Security benefit adjustment (line 41: taxable
+/// benefits fully exempt for a federal adjusted gross income under 75,000 USD, or 100,000 USD for a joint return, head of
+/// household and surviving spouse; otherwise the taxable benefits less 25% of the smaller of the benefits and the income over
+/// the base amount of the federal worksheet), a refund of state and local income taxes federal income holds (line 42), and
+/// the pension and annuity subtraction (line 48b: the Pension and Annuity Worksheet): the pensions and annuities in full,
+/// and of an IRA distribution (other than a Roth IRA's, which is no part of it) the part of the year, `ira-share`, both under
+/// the same limits and then by the phase-out table of the instructions (.85, .70, .55, .40, .25 and .10 by 2,500 USD of
+/// federal income, .05 and .025 by 5,000 USD, nothing from 100,000 USD, 150,000 USD joint, tables of 5,000 USD steps for a
+/// joint return). `distributions` counts the pension, the traditional IRA and the Roth IRA's earnings together, so the
+/// IRA and the Roth parts are counted again by the laws `ct-ira-distributions` and `ct-roth-distributions` and the rest is
+/// the pension.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`; the
+/// subtractions read the tallies of the income and the filing status.
+law ct-subtractions
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let benefits = max(value(tally(social-security-benefits), USD), empty)
+  let wide = owner.filing is joint | head-of-household | surviving-spouse
+  let limit = if wide then 100_000 USD else 75_000 USD
+  let base = if owner.filing is joint | surviving-spouse then ss-base-joint[year] else if owner.filing is separate and not owner.lived-apart then empty else ss-base-single[year]
+  let income = value(tally(total-income), USD) + value(tally(capital-gain), USD) + value(tally(rental-net), USD) + value(tally(tax-exempt-interest), USD) + 50% * benefits - value(tally(adjustments), USD)
+  let adjusted = if federal < limit then empty else 25% * min(benefits, max(income - base, empty))
+  let social = max(value(tally(taxable-social-security), USD) - adjusted, empty)
+  let tabled = owner.filing is joint | surviving-spouse
+  let start = if tabled then 100_000 USD else 75_000 USD
+  let step = if tabled then 5_000 USD else 2_500 USD
+  let past = max(federal - start, empty)
+  let share = if federal < start then 100% else if past < step then 85% else if past < 2 * step then 70% else if past < 3 * step then 55% else if past < 4 * step then 40% else if past < 5 * step then 25% else if past < 6 * step then 10% else if past < 6 * step + 2 * step then 5% else if past < 6 * step + 4 * step then 2.5% else 0%
+  let ira = value(tally(ct-ira-distributions), USD)
+  let others = max(value(tally(distributions), USD) - ira - value(tally(ct-roth-distributions), USD), empty)
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-state-refunds), USD) + social + share * (others + ira-share[year] * ira) as ct-subtractions
+
+/// Connecticut income tax for the year (Conn. Gen. Stat. §12-700, §12-702,
+/// §12-703), figured as the Tax Calculation Schedule does: the tax on income
+/// less the exemption, plus the add-back and the recapture, less the personal
+/// tax credit. For Connecticut adjusted gross income of 102,000 USD or less the
+/// Department prints the Income Tax Tables instead, "all exemptions and credits
+/// included": a row for each 50 USD of income, with the tax of the schedule at the
+/// middle of the row to a whole dollar (a row is "more than" its first figure and
+/// "less than or equal to" its second). The schedule's lines are whole dollars: the
+/// income is rounded to one, and so is the tax (the schedule's own examples round
+/// 112.50 to 113 and 1,747.50 to 1,748). What was paid by the end of the year is
+/// set against it, with the earned income credit, which is paid even beyond the
+/// tax (`ct-earned-income-credit`), and the rest is owed by April 15 (Form
+/// CT-1040). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: every table depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law ct-income-tax
+  each year closing 04-15
+  let actual = round(value(tally(agi), USD) - value(tally(ct-subtractions), USD), 1 USD)
+  count max(actual - max(exemption-base[year, owner.filing] - progressive(exemption-steps[year, owner.filing], actual), empty), empty) as ct-taxable-income
+  let agi = if actual <= table-end[year] then round-up(actual, 50 USD) - 25 USD else actual
+  let exemption = max(exemption-base[year, owner.filing] - progressive(exemption-steps[year, owner.filing], agi), empty)
+  let taxable = max(agi - exemption, empty)
+  let initial = progressive(brackets[year, owner.filing], taxable) / 100 USD
+  let recaptured = progressive(recapture-1[year, owner.filing], agi) + progressive(recapture-2[year, owner.filing], agi) + progressive(recapture-3[year, owner.filing], agi)
+  let before-credit = initial + (progressive(add-back[year, owner.filing], agi) + recaptured) / 1 USD
+  let b = credit-start[year, owner.filing]
+  let x1 = credit-x1[year, owner.filing]
+  let x2 = credit-x2[year, owner.filing]
+  let x3 = credit-x3[year, owner.filing]
+  let x4 = credit-x4[year, owner.filing]
+  let kept-1 = (if agi > b then 25% else 0%) + (if agi > x1 then 5% else 0%) + (if agi > x1 + 500 USD then 5% else 0%) + (if agi > x1 + 1000 USD then 5% else 0%)
+  let kept-2 = (if agi > x1 + 1500 USD then 5% else 0%) + (if agi > x1 + 2000 USD then 5% else 0%) + (if agi > x1 + 2500 USD then 5% else 0%) + (if agi > x1 + 3000 USD then 5% else 0%)
+  let kept-3 = (if agi > x1 + 3500 USD then 5% else 0%) + (if agi > x2 then 5% else 0%) + (if agi > x2 + 500 USD then 5% else 0%) + (if agi > x2 + 1000 USD then 5% else 0%)
+  let kept-4 = (if agi > x2 + 1500 USD then 5% else 0%) + (if agi > x3 then 1% else 0%) + (if agi > x3 + 500 USD then 1% else 0%) + (if agi > x3 + 1000 USD then 1% else 0%)
+  let kept-5 = (if agi > x3 + 1500 USD then 1% else 0%) + (if agi > x3 + 2000 USD then 1% else 0%) + (if agi > x4 then 1% else 0%) + (if agi > x4 + 500 USD then 1% else 0%)
+  let kept-6 = (if agi > x4 + 1000 USD then 1% else 0%) + (if agi > x4 + 1500 USD then 1% else 0%) + (if agi > x4 + 2000 USD then 1% else 0%) + (if agi > x4 + 2500 USD then 1% else 0%)
+  let kept-7 = (if agi > x4 + 3000 USD then 1% else 0%) + (if agi > x4 + 3500 USD then 1% else 0%) + (if agi > x4 + 4000 USD then 1% else 0%) + (if agi > x4 + 4500 USD then 1% else 0%)
+  let liability = round((kept-1 + kept-2 + kept-3 + kept-4 + kept-5 + kept-6 + kept-7) * before-credit, 1) * 1 USD
+  count liability as ct-income-tax
+  owe liability - value(tally(ct-withheld), USD) - value(tally(ct-earned-income-credit), USD) to ct-drs by date(year + 1, 4, 15) as ct-income-tax
+
+/// The personal exemption before the cut (Table A of the Tax Calculation
+/// Schedule; Conn. Gen. Stat. §12-702): single 15,000 USD, joint and qualifying
+/// surviving spouse 24,000 USD, married filing separately 12,000 USD, head of
+/// household 19,000 USD. The Tax Calculation Schedules,
+/// https://portal.ct.gov/-/media/drs/forms/2024/income/ct-1040-tcs_1224.pdf (2024) and
+/// https://portal.ct.gov/-/media/drs/forms/2025/income/ct-1040-tcs_1225.pdf (2025);
+/// 2026: the statute, https://cga.ct.gov/2025/pub/chap_229.htm, and the 2026
+/// withholding guide
+/// https://portal.ct.gov/-/media/drs/publications/pubsip/2026/ip-2026-1.pdf
+param exemption-base
+  2024 single            15_000 USD
+  2024 joint             24_000 USD
+  2024 separate          12_000 USD
+  2024 head-of-household 19_000 USD
+  2024 surviving-spouse  24_000 USD
+
+  2025 single            15_000 USD
+  2025 joint             24_000 USD
+  2025 separate          12_000 USD
+  2025 head-of-household 19_000 USD
+  2025 surviving-spouse  24_000 USD
+
+  2026 single            15_000 USD
+  2026 joint             24_000 USD
+  2026 separate          12_000 USD
+  2026 head-of-household 19_000 USD
+  2026 surviving-spouse  24_000 USD
+
+/// The cut in the personal exemption (§12-702: the exemption is reduced by 1,000
+/// USD for each 1,000 USD, or part of it, that Connecticut adjusted gross income
+/// is over 30,000 USD single, 48,000 USD joint and surviving spouse, 24,000 USD
+/// married filing separately, 38,000 USD head of household): a step
+/// of 1,000 USD at each of those thresholds and each 1,000 USD above it, for as
+/// many steps as the exemption has thousands. The sources of Table A above.
+param exemption-steps
+  2024 single            0 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0% | 36_000 USD 10_000_000% | 36_000.01 USD 0% | 37_000 USD 10_000_000% | 37_000.01 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0%
+  2024 joint             0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+  2024 separate          0 USD 0% | 24_000 USD 10_000_000% | 24_000.01 USD 0% | 25_000 USD 10_000_000% | 25_000.01 USD 0% | 26_000 USD 10_000_000% | 26_000.01 USD 0% | 27_000 USD 10_000_000% | 27_000.01 USD 0% | 28_000 USD 10_000_000% | 28_000.01 USD 0% | 29_000 USD 10_000_000% | 29_000.01 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0%
+  2024 head-of-household 0 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0% | 45_000 USD 10_000_000% | 45_000.01 USD 0% | 46_000 USD 10_000_000% | 46_000.01 USD 0% | 47_000 USD 10_000_000% | 47_000.01 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0%
+  2024 surviving-spouse  0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+
+  2025 single            0 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0% | 36_000 USD 10_000_000% | 36_000.01 USD 0% | 37_000 USD 10_000_000% | 37_000.01 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0%
+  2025 joint             0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+  2025 separate          0 USD 0% | 24_000 USD 10_000_000% | 24_000.01 USD 0% | 25_000 USD 10_000_000% | 25_000.01 USD 0% | 26_000 USD 10_000_000% | 26_000.01 USD 0% | 27_000 USD 10_000_000% | 27_000.01 USD 0% | 28_000 USD 10_000_000% | 28_000.01 USD 0% | 29_000 USD 10_000_000% | 29_000.01 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0%
+  2025 head-of-household 0 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0% | 45_000 USD 10_000_000% | 45_000.01 USD 0% | 46_000 USD 10_000_000% | 46_000.01 USD 0% | 47_000 USD 10_000_000% | 47_000.01 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0%
+  2025 surviving-spouse  0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+
+  2026 single            0 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0% | 36_000 USD 10_000_000% | 36_000.01 USD 0% | 37_000 USD 10_000_000% | 37_000.01 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0%
+  2026 joint             0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+  2026 separate          0 USD 0% | 24_000 USD 10_000_000% | 24_000.01 USD 0% | 25_000 USD 10_000_000% | 25_000.01 USD 0% | 26_000 USD 10_000_000% | 26_000.01 USD 0% | 27_000 USD 10_000_000% | 27_000.01 USD 0% | 28_000 USD 10_000_000% | 28_000.01 USD 0% | 29_000 USD 10_000_000% | 29_000.01 USD 0% | 30_000 USD 10_000_000% | 30_000.01 USD 0% | 31_000 USD 10_000_000% | 31_000.01 USD 0% | 32_000 USD 10_000_000% | 32_000.01 USD 0% | 33_000 USD 10_000_000% | 33_000.01 USD 0% | 34_000 USD 10_000_000% | 34_000.01 USD 0% | 35_000 USD 10_000_000% | 35_000.01 USD 0%
+  2026 head-of-household 0 USD 0% | 38_000 USD 10_000_000% | 38_000.01 USD 0% | 39_000 USD 10_000_000% | 39_000.01 USD 0% | 40_000 USD 10_000_000% | 40_000.01 USD 0% | 41_000 USD 10_000_000% | 41_000.01 USD 0% | 42_000 USD 10_000_000% | 42_000.01 USD 0% | 43_000 USD 10_000_000% | 43_000.01 USD 0% | 44_000 USD 10_000_000% | 44_000.01 USD 0% | 45_000 USD 10_000_000% | 45_000.01 USD 0% | 46_000 USD 10_000_000% | 46_000.01 USD 0% | 47_000 USD 10_000_000% | 47_000.01 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0%
+  2026 surviving-spouse  0 USD 0% | 48_000 USD 10_000_000% | 48_000.01 USD 0% | 49_000 USD 10_000_000% | 49_000.01 USD 0% | 50_000 USD 10_000_000% | 50_000.01 USD 0% | 51_000 USD 10_000_000% | 51_000.01 USD 0% | 52_000 USD 10_000_000% | 52_000.01 USD 0% | 53_000 USD 10_000_000% | 53_000.01 USD 0% | 54_000 USD 10_000_000% | 54_000.01 USD 0% | 55_000 USD 10_000_000% | 55_000.01 USD 0% | 56_000 USD 10_000_000% | 56_000.01 USD 0% | 57_000 USD 10_000_000% | 57_000.01 USD 0% | 58_000 USD 10_000_000% | 58_000.01 USD 0% | 59_000 USD 10_000_000% | 59_000.01 USD 0% | 60_000 USD 10_000_000% | 60_000.01 USD 0% | 61_000 USD 10_000_000% | 61_000.01 USD 0% | 62_000 USD 10_000_000% | 62_000.01 USD 0% | 63_000 USD 10_000_000% | 63_000.01 USD 0% | 64_000 USD 10_000_000% | 64_000.01 USD 0% | 65_000 USD 10_000_000% | 65_000.01 USD 0% | 66_000 USD 10_000_000% | 66_000.01 USD 0% | 67_000 USD 10_000_000% | 67_000.01 USD 0% | 68_000 USD 10_000_000% | 68_000.01 USD 0% | 69_000 USD 10_000_000% | 69_000.01 USD 0% | 70_000 USD 10_000_000% | 70_000.01 USD 0% | 71_000 USD 10_000_000% | 71_000.01 USD 0%
+
+/// The initial tax on income less the exemption (Table B; §12-700(a)(10)): the
+/// marginal rate above each threshold, one schedule for single and married
+/// filing separately, one for joint and surviving spouse, one for head of
+/// household. 2% to 10,000 USD (20,000 and 16,000), 4.5%, 5.5%, 6%, 6.5%, 6.9%
+/// and 6.99%, "for taxable years commencing on or after January 1, 2024". The
+/// sources of Table A above. The rates are written at one hundred times
+/// (200% for 2%): `progressive` rounds each slice to the cent, and the Department's
+/// tables and schedule round the tax once, at the end, so that a row of the table
+/// can be a dollar off if the slice is cut at the cent (4.5% of 1,125 USD is 50.625
+/// USD); at a hundred times the slice keeps the hundredth of a cent, and `ct-income-tax`
+/// divides the schedule's result back to a plain number, which the laws figure exactly.
+param brackets
+  2024 single            0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2024 joint             0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+  2024 separate          0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2024 head-of-household 0 USD 200% | 16_000 USD 450% | 80_000 USD 550% | 160_000 USD 600% | 320_000 USD 650% | 400_000 USD 690% | 800_000 USD 699%
+  2024 surviving-spouse  0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+
+  2025 single            0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2025 joint             0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+  2025 separate          0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2025 head-of-household 0 USD 200% | 16_000 USD 450% | 80_000 USD 550% | 160_000 USD 600% | 320_000 USD 650% | 400_000 USD 690% | 800_000 USD 699%
+  2025 surviving-spouse  0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+
+  2026 single            0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2026 joint             0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+  2026 separate          0 USD 200% | 10_000 USD 450% | 50_000 USD 550% | 100_000 USD 600% | 200_000 USD 650% | 250_000 USD 690% | 500_000 USD 699%
+  2026 head-of-household 0 USD 200% | 16_000 USD 450% | 80_000 USD 550% | 160_000 USD 600% | 320_000 USD 650% | 400_000 USD 690% | 800_000 USD 699%
+  2026 surviving-spouse  0 USD 200% | 20_000 USD 450% | 100_000 USD 550% | 200_000 USD 600% | 400_000 USD 650% | 500_000 USD 690% | 1_000_000 USD 699%
+
+/// The add-back of the 2% rate's benefit (Table C; §12-700(a)(10)(A)(ii) and its
+/// counterparts): a step at the threshold and each increment above it, up to a
+/// cap of ten steps: single 25 USD a 5,000 USD from 56,500 USD (250 USD), joint
+/// 50 USD a 5,000 USD from 100,500 USD (500 USD), married filing separately 25
+/// USD a 2,500 USD from 50,250 USD (250 USD), head of household 40 USD a 4,000
+/// USD from 78,500 USD (400 USD). The sources of Table A above.
+param add-back
+  2024 single            0 USD 0% | 56_500 USD 250_000% | 56_500.01 USD 0% | 61_500 USD 250_000% | 61_500.01 USD 0% | 66_500 USD 250_000% | 66_500.01 USD 0% | 71_500 USD 250_000% | 71_500.01 USD 0% | 76_500 USD 250_000% | 76_500.01 USD 0% | 81_500 USD 250_000% | 81_500.01 USD 0% | 86_500 USD 250_000% | 86_500.01 USD 0% | 91_500 USD 250_000% | 91_500.01 USD 0% | 96_500 USD 250_000% | 96_500.01 USD 0% | 101_500 USD 250_000% | 101_500.01 USD 0%
+  2024 joint             0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+  2024 separate          0 USD 0% | 50_250 USD 250_000% | 50_250.01 USD 0% | 52_750 USD 250_000% | 52_750.01 USD 0% | 55_250 USD 250_000% | 55_250.01 USD 0% | 57_750 USD 250_000% | 57_750.01 USD 0% | 60_250 USD 250_000% | 60_250.01 USD 0% | 62_750 USD 250_000% | 62_750.01 USD 0% | 65_250 USD 250_000% | 65_250.01 USD 0% | 67_750 USD 250_000% | 67_750.01 USD 0% | 70_250 USD 250_000% | 70_250.01 USD 0% | 72_750 USD 250_000% | 72_750.01 USD 0%
+  2024 head-of-household 0 USD 0% | 78_500 USD 400_000% | 78_500.01 USD 0% | 82_500 USD 400_000% | 82_500.01 USD 0% | 86_500 USD 400_000% | 86_500.01 USD 0% | 90_500 USD 400_000% | 90_500.01 USD 0% | 94_500 USD 400_000% | 94_500.01 USD 0% | 98_500 USD 400_000% | 98_500.01 USD 0% | 102_500 USD 400_000% | 102_500.01 USD 0% | 106_500 USD 400_000% | 106_500.01 USD 0% | 110_500 USD 400_000% | 110_500.01 USD 0% | 114_500 USD 400_000% | 114_500.01 USD 0%
+  2024 surviving-spouse  0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+
+  2025 single            0 USD 0% | 56_500 USD 250_000% | 56_500.01 USD 0% | 61_500 USD 250_000% | 61_500.01 USD 0% | 66_500 USD 250_000% | 66_500.01 USD 0% | 71_500 USD 250_000% | 71_500.01 USD 0% | 76_500 USD 250_000% | 76_500.01 USD 0% | 81_500 USD 250_000% | 81_500.01 USD 0% | 86_500 USD 250_000% | 86_500.01 USD 0% | 91_500 USD 250_000% | 91_500.01 USD 0% | 96_500 USD 250_000% | 96_500.01 USD 0% | 101_500 USD 250_000% | 101_500.01 USD 0%
+  2025 joint             0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+  2025 separate          0 USD 0% | 50_250 USD 250_000% | 50_250.01 USD 0% | 52_750 USD 250_000% | 52_750.01 USD 0% | 55_250 USD 250_000% | 55_250.01 USD 0% | 57_750 USD 250_000% | 57_750.01 USD 0% | 60_250 USD 250_000% | 60_250.01 USD 0% | 62_750 USD 250_000% | 62_750.01 USD 0% | 65_250 USD 250_000% | 65_250.01 USD 0% | 67_750 USD 250_000% | 67_750.01 USD 0% | 70_250 USD 250_000% | 70_250.01 USD 0% | 72_750 USD 250_000% | 72_750.01 USD 0%
+  2025 head-of-household 0 USD 0% | 78_500 USD 400_000% | 78_500.01 USD 0% | 82_500 USD 400_000% | 82_500.01 USD 0% | 86_500 USD 400_000% | 86_500.01 USD 0% | 90_500 USD 400_000% | 90_500.01 USD 0% | 94_500 USD 400_000% | 94_500.01 USD 0% | 98_500 USD 400_000% | 98_500.01 USD 0% | 102_500 USD 400_000% | 102_500.01 USD 0% | 106_500 USD 400_000% | 106_500.01 USD 0% | 110_500 USD 400_000% | 110_500.01 USD 0% | 114_500 USD 400_000% | 114_500.01 USD 0%
+  2025 surviving-spouse  0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+
+  2026 single            0 USD 0% | 56_500 USD 250_000% | 56_500.01 USD 0% | 61_500 USD 250_000% | 61_500.01 USD 0% | 66_500 USD 250_000% | 66_500.01 USD 0% | 71_500 USD 250_000% | 71_500.01 USD 0% | 76_500 USD 250_000% | 76_500.01 USD 0% | 81_500 USD 250_000% | 81_500.01 USD 0% | 86_500 USD 250_000% | 86_500.01 USD 0% | 91_500 USD 250_000% | 91_500.01 USD 0% | 96_500 USD 250_000% | 96_500.01 USD 0% | 101_500 USD 250_000% | 101_500.01 USD 0%
+  2026 joint             0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+  2026 separate          0 USD 0% | 50_250 USD 250_000% | 50_250.01 USD 0% | 52_750 USD 250_000% | 52_750.01 USD 0% | 55_250 USD 250_000% | 55_250.01 USD 0% | 57_750 USD 250_000% | 57_750.01 USD 0% | 60_250 USD 250_000% | 60_250.01 USD 0% | 62_750 USD 250_000% | 62_750.01 USD 0% | 65_250 USD 250_000% | 65_250.01 USD 0% | 67_750 USD 250_000% | 67_750.01 USD 0% | 70_250 USD 250_000% | 70_250.01 USD 0% | 72_750 USD 250_000% | 72_750.01 USD 0%
+  2026 head-of-household 0 USD 0% | 78_500 USD 400_000% | 78_500.01 USD 0% | 82_500 USD 400_000% | 82_500.01 USD 0% | 86_500 USD 400_000% | 86_500.01 USD 0% | 90_500 USD 400_000% | 90_500.01 USD 0% | 94_500 USD 400_000% | 94_500.01 USD 0% | 98_500 USD 400_000% | 98_500.01 USD 0% | 102_500 USD 400_000% | 102_500.01 USD 0% | 106_500 USD 400_000% | 106_500.01 USD 0% | 110_500 USD 400_000% | 110_500.01 USD 0% | 114_500 USD 400_000% | 114_500.01 USD 0%
+  2026 surviving-spouse  0 USD 0% | 100_500 USD 500_000% | 100_500.01 USD 0% | 105_500 USD 500_000% | 105_500.01 USD 0% | 110_500 USD 500_000% | 110_500.01 USD 0% | 115_500 USD 500_000% | 115_500.01 USD 0% | 120_500 USD 500_000% | 120_500.01 USD 0% | 125_500 USD 500_000% | 125_500.01 USD 0% | 130_500 USD 500_000% | 130_500.01 USD 0% | 135_500 USD 500_000% | 135_500.01 USD 0% | 140_500 USD 500_000% | 140_500.01 USD 0% | 145_500 USD 500_000% | 145_500.01 USD 0%
+
+/// The first tier of the recapture of the lower brackets' benefit (Table D;
+/// §12-700(a)(10)(A)(iii), (B)(iii), (C)(iii), (D)(iii)): single and married
+/// filing separately 25 USD a 5,000 USD from 105,000 USD (250 USD at most),
+/// joint 50 USD a 10,000 USD from 210,000 USD (500 USD), head of household 40
+/// USD an 8,000 USD from 168,000 USD (400 USD). The sources of Table A above.
+param recapture-1
+  2024 single            0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2024 joint             0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+  2024 separate          0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2024 head-of-household 0 USD 0% | 168_000 USD 400_000% | 168_000.01 USD 0% | 176_000 USD 400_000% | 176_000.01 USD 0% | 184_000 USD 400_000% | 184_000.01 USD 0% | 192_000 USD 400_000% | 192_000.01 USD 0% | 200_000 USD 400_000% | 200_000.01 USD 0% | 208_000 USD 400_000% | 208_000.01 USD 0% | 216_000 USD 400_000% | 216_000.01 USD 0% | 224_000 USD 400_000% | 224_000.01 USD 0% | 232_000 USD 400_000% | 232_000.01 USD 0% | 240_000 USD 400_000% | 240_000.01 USD 0%
+  2024 surviving-spouse  0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+
+  2025 single            0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2025 joint             0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+  2025 separate          0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2025 head-of-household 0 USD 0% | 168_000 USD 400_000% | 168_000.01 USD 0% | 176_000 USD 400_000% | 176_000.01 USD 0% | 184_000 USD 400_000% | 184_000.01 USD 0% | 192_000 USD 400_000% | 192_000.01 USD 0% | 200_000 USD 400_000% | 200_000.01 USD 0% | 208_000 USD 400_000% | 208_000.01 USD 0% | 216_000 USD 400_000% | 216_000.01 USD 0% | 224_000 USD 400_000% | 224_000.01 USD 0% | 232_000 USD 400_000% | 232_000.01 USD 0% | 240_000 USD 400_000% | 240_000.01 USD 0%
+  2025 surviving-spouse  0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+
+  2026 single            0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2026 joint             0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+  2026 separate          0 USD 0% | 105_000 USD 250_000% | 105_000.01 USD 0% | 110_000 USD 250_000% | 110_000.01 USD 0% | 115_000 USD 250_000% | 115_000.01 USD 0% | 120_000 USD 250_000% | 120_000.01 USD 0% | 125_000 USD 250_000% | 125_000.01 USD 0% | 130_000 USD 250_000% | 130_000.01 USD 0% | 135_000 USD 250_000% | 135_000.01 USD 0% | 140_000 USD 250_000% | 140_000.01 USD 0% | 145_000 USD 250_000% | 145_000.01 USD 0% | 150_000 USD 250_000% | 150_000.01 USD 0%
+  2026 head-of-household 0 USD 0% | 168_000 USD 400_000% | 168_000.01 USD 0% | 176_000 USD 400_000% | 176_000.01 USD 0% | 184_000 USD 400_000% | 184_000.01 USD 0% | 192_000 USD 400_000% | 192_000.01 USD 0% | 200_000 USD 400_000% | 200_000.01 USD 0% | 208_000 USD 400_000% | 208_000.01 USD 0% | 216_000 USD 400_000% | 216_000.01 USD 0% | 224_000 USD 400_000% | 224_000.01 USD 0% | 232_000 USD 400_000% | 232_000.01 USD 0% | 240_000 USD 400_000% | 240_000.01 USD 0%
+  2026 surviving-spouse  0 USD 0% | 210_000 USD 500_000% | 210_000.01 USD 0% | 220_000 USD 500_000% | 220_000.01 USD 0% | 230_000 USD 500_000% | 230_000.01 USD 0% | 240_000 USD 500_000% | 240_000.01 USD 0% | 250_000 USD 500_000% | 250_000.01 USD 0% | 260_000 USD 500_000% | 260_000.01 USD 0% | 270_000 USD 500_000% | 270_000.01 USD 0% | 280_000 USD 500_000% | 280_000.01 USD 0% | 290_000 USD 500_000% | 290_000.01 USD 0% | 300_000 USD 500_000% | 300_000.01 USD 0%
+
+/// The second tier (§12-700(a)(10)(A)(iv) and its counterparts): single and
+/// married filing separately 90 USD a 5,000 USD from 200,000 USD (2,700 USD at
+/// most), joint 180 USD a 10,000 USD from 400,000 USD (5,400 USD), head of
+/// household 140 USD an 8,000 USD from 320,000 USD (4,200 USD).
+param recapture-2
+  2024 single            0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2024 joint             0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+  2024 separate          0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2024 head-of-household 0 USD 0% | 320_000 USD 1_400_000% | 320_000.01 USD 0% | 328_000 USD 1_400_000% | 328_000.01 USD 0% | 336_000 USD 1_400_000% | 336_000.01 USD 0% | 344_000 USD 1_400_000% | 344_000.01 USD 0% | 352_000 USD 1_400_000% | 352_000.01 USD 0% | 360_000 USD 1_400_000% | 360_000.01 USD 0% | 368_000 USD 1_400_000% | 368_000.01 USD 0% | 376_000 USD 1_400_000% | 376_000.01 USD 0% | 384_000 USD 1_400_000% | 384_000.01 USD 0% | 392_000 USD 1_400_000% | 392_000.01 USD 0% | 400_000 USD 1_400_000% | 400_000.01 USD 0% | 408_000 USD 1_400_000% | 408_000.01 USD 0% | 416_000 USD 1_400_000% | 416_000.01 USD 0% | 424_000 USD 1_400_000% | 424_000.01 USD 0% | 432_000 USD 1_400_000% | 432_000.01 USD 0% | 440_000 USD 1_400_000% | 440_000.01 USD 0% | 448_000 USD 1_400_000% | 448_000.01 USD 0% | 456_000 USD 1_400_000% | 456_000.01 USD 0% | 464_000 USD 1_400_000% | 464_000.01 USD 0% | 472_000 USD 1_400_000% | 472_000.01 USD 0% | 480_000 USD 1_400_000% | 480_000.01 USD 0% | 488_000 USD 1_400_000% | 488_000.01 USD 0% | 496_000 USD 1_400_000% | 496_000.01 USD 0% | 504_000 USD 1_400_000% | 504_000.01 USD 0% | 512_000 USD 1_400_000% | 512_000.01 USD 0% | 520_000 USD 1_400_000% | 520_000.01 USD 0% | 528_000 USD 1_400_000% | 528_000.01 USD 0% | 536_000 USD 1_400_000% | 536_000.01 USD 0% | 544_000 USD 1_400_000% | 544_000.01 USD 0% | 552_000 USD 1_400_000% | 552_000.01 USD 0%
+  2024 surviving-spouse  0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+
+  2025 single            0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2025 joint             0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+  2025 separate          0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2025 head-of-household 0 USD 0% | 320_000 USD 1_400_000% | 320_000.01 USD 0% | 328_000 USD 1_400_000% | 328_000.01 USD 0% | 336_000 USD 1_400_000% | 336_000.01 USD 0% | 344_000 USD 1_400_000% | 344_000.01 USD 0% | 352_000 USD 1_400_000% | 352_000.01 USD 0% | 360_000 USD 1_400_000% | 360_000.01 USD 0% | 368_000 USD 1_400_000% | 368_000.01 USD 0% | 376_000 USD 1_400_000% | 376_000.01 USD 0% | 384_000 USD 1_400_000% | 384_000.01 USD 0% | 392_000 USD 1_400_000% | 392_000.01 USD 0% | 400_000 USD 1_400_000% | 400_000.01 USD 0% | 408_000 USD 1_400_000% | 408_000.01 USD 0% | 416_000 USD 1_400_000% | 416_000.01 USD 0% | 424_000 USD 1_400_000% | 424_000.01 USD 0% | 432_000 USD 1_400_000% | 432_000.01 USD 0% | 440_000 USD 1_400_000% | 440_000.01 USD 0% | 448_000 USD 1_400_000% | 448_000.01 USD 0% | 456_000 USD 1_400_000% | 456_000.01 USD 0% | 464_000 USD 1_400_000% | 464_000.01 USD 0% | 472_000 USD 1_400_000% | 472_000.01 USD 0% | 480_000 USD 1_400_000% | 480_000.01 USD 0% | 488_000 USD 1_400_000% | 488_000.01 USD 0% | 496_000 USD 1_400_000% | 496_000.01 USD 0% | 504_000 USD 1_400_000% | 504_000.01 USD 0% | 512_000 USD 1_400_000% | 512_000.01 USD 0% | 520_000 USD 1_400_000% | 520_000.01 USD 0% | 528_000 USD 1_400_000% | 528_000.01 USD 0% | 536_000 USD 1_400_000% | 536_000.01 USD 0% | 544_000 USD 1_400_000% | 544_000.01 USD 0% | 552_000 USD 1_400_000% | 552_000.01 USD 0%
+  2025 surviving-spouse  0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+
+  2026 single            0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2026 joint             0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+  2026 separate          0 USD 0% | 200_000 USD 900_000% | 200_000.01 USD 0% | 205_000 USD 900_000% | 205_000.01 USD 0% | 210_000 USD 900_000% | 210_000.01 USD 0% | 215_000 USD 900_000% | 215_000.01 USD 0% | 220_000 USD 900_000% | 220_000.01 USD 0% | 225_000 USD 900_000% | 225_000.01 USD 0% | 230_000 USD 900_000% | 230_000.01 USD 0% | 235_000 USD 900_000% | 235_000.01 USD 0% | 240_000 USD 900_000% | 240_000.01 USD 0% | 245_000 USD 900_000% | 245_000.01 USD 0% | 250_000 USD 900_000% | 250_000.01 USD 0% | 255_000 USD 900_000% | 255_000.01 USD 0% | 260_000 USD 900_000% | 260_000.01 USD 0% | 265_000 USD 900_000% | 265_000.01 USD 0% | 270_000 USD 900_000% | 270_000.01 USD 0% | 275_000 USD 900_000% | 275_000.01 USD 0% | 280_000 USD 900_000% | 280_000.01 USD 0% | 285_000 USD 900_000% | 285_000.01 USD 0% | 290_000 USD 900_000% | 290_000.01 USD 0% | 295_000 USD 900_000% | 295_000.01 USD 0% | 300_000 USD 900_000% | 300_000.01 USD 0% | 305_000 USD 900_000% | 305_000.01 USD 0% | 310_000 USD 900_000% | 310_000.01 USD 0% | 315_000 USD 900_000% | 315_000.01 USD 0% | 320_000 USD 900_000% | 320_000.01 USD 0% | 325_000 USD 900_000% | 325_000.01 USD 0% | 330_000 USD 900_000% | 330_000.01 USD 0% | 335_000 USD 900_000% | 335_000.01 USD 0% | 340_000 USD 900_000% | 340_000.01 USD 0% | 345_000 USD 900_000% | 345_000.01 USD 0%
+  2026 head-of-household 0 USD 0% | 320_000 USD 1_400_000% | 320_000.01 USD 0% | 328_000 USD 1_400_000% | 328_000.01 USD 0% | 336_000 USD 1_400_000% | 336_000.01 USD 0% | 344_000 USD 1_400_000% | 344_000.01 USD 0% | 352_000 USD 1_400_000% | 352_000.01 USD 0% | 360_000 USD 1_400_000% | 360_000.01 USD 0% | 368_000 USD 1_400_000% | 368_000.01 USD 0% | 376_000 USD 1_400_000% | 376_000.01 USD 0% | 384_000 USD 1_400_000% | 384_000.01 USD 0% | 392_000 USD 1_400_000% | 392_000.01 USD 0% | 400_000 USD 1_400_000% | 400_000.01 USD 0% | 408_000 USD 1_400_000% | 408_000.01 USD 0% | 416_000 USD 1_400_000% | 416_000.01 USD 0% | 424_000 USD 1_400_000% | 424_000.01 USD 0% | 432_000 USD 1_400_000% | 432_000.01 USD 0% | 440_000 USD 1_400_000% | 440_000.01 USD 0% | 448_000 USD 1_400_000% | 448_000.01 USD 0% | 456_000 USD 1_400_000% | 456_000.01 USD 0% | 464_000 USD 1_400_000% | 464_000.01 USD 0% | 472_000 USD 1_400_000% | 472_000.01 USD 0% | 480_000 USD 1_400_000% | 480_000.01 USD 0% | 488_000 USD 1_400_000% | 488_000.01 USD 0% | 496_000 USD 1_400_000% | 496_000.01 USD 0% | 504_000 USD 1_400_000% | 504_000.01 USD 0% | 512_000 USD 1_400_000% | 512_000.01 USD 0% | 520_000 USD 1_400_000% | 520_000.01 USD 0% | 528_000 USD 1_400_000% | 528_000.01 USD 0% | 536_000 USD 1_400_000% | 536_000.01 USD 0% | 544_000 USD 1_400_000% | 544_000.01 USD 0% | 552_000 USD 1_400_000% | 552_000.01 USD 0%
+  2026 surviving-spouse  0 USD 0% | 400_000 USD 1_800_000% | 400_000.01 USD 0% | 410_000 USD 1_800_000% | 410_000.01 USD 0% | 420_000 USD 1_800_000% | 420_000.01 USD 0% | 430_000 USD 1_800_000% | 430_000.01 USD 0% | 440_000 USD 1_800_000% | 440_000.01 USD 0% | 450_000 USD 1_800_000% | 450_000.01 USD 0% | 460_000 USD 1_800_000% | 460_000.01 USD 0% | 470_000 USD 1_800_000% | 470_000.01 USD 0% | 480_000 USD 1_800_000% | 480_000.01 USD 0% | 490_000 USD 1_800_000% | 490_000.01 USD 0% | 500_000 USD 1_800_000% | 500_000.01 USD 0% | 510_000 USD 1_800_000% | 510_000.01 USD 0% | 520_000 USD 1_800_000% | 520_000.01 USD 0% | 530_000 USD 1_800_000% | 530_000.01 USD 0% | 540_000 USD 1_800_000% | 540_000.01 USD 0% | 550_000 USD 1_800_000% | 550_000.01 USD 0% | 560_000 USD 1_800_000% | 560_000.01 USD 0% | 570_000 USD 1_800_000% | 570_000.01 USD 0% | 580_000 USD 1_800_000% | 580_000.01 USD 0% | 590_000 USD 1_800_000% | 590_000.01 USD 0% | 600_000 USD 1_800_000% | 600_000.01 USD 0% | 610_000 USD 1_800_000% | 610_000.01 USD 0% | 620_000 USD 1_800_000% | 620_000.01 USD 0% | 630_000 USD 1_800_000% | 630_000.01 USD 0% | 640_000 USD 1_800_000% | 640_000.01 USD 0% | 650_000 USD 1_800_000% | 650_000.01 USD 0% | 660_000 USD 1_800_000% | 660_000.01 USD 0% | 670_000 USD 1_800_000% | 670_000.01 USD 0% | 680_000 USD 1_800_000% | 680_000.01 USD 0% | 690_000 USD 1_800_000% | 690_000.01 USD 0%
+
+/// The third tier (§12-700(a)(10)(A)(v) and its counterparts): single and
+/// married filing separately 50 USD a 5,000 USD from 500,000 USD (450 USD at
+/// most), joint 100 USD a 10,000 USD from 1,000,000 USD (900 USD), head of
+/// household 80 USD an 8,000 USD from 800,000 USD (720 USD).
+param recapture-3
+  2024 single            0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2024 joint             0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+  2024 separate          0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2024 head-of-household 0 USD 0% | 800_000 USD 800_000% | 800_000.01 USD 0% | 808_000 USD 800_000% | 808_000.01 USD 0% | 816_000 USD 800_000% | 816_000.01 USD 0% | 824_000 USD 800_000% | 824_000.01 USD 0% | 832_000 USD 800_000% | 832_000.01 USD 0% | 840_000 USD 800_000% | 840_000.01 USD 0% | 848_000 USD 800_000% | 848_000.01 USD 0% | 856_000 USD 800_000% | 856_000.01 USD 0% | 864_000 USD 800_000% | 864_000.01 USD 0%
+  2024 surviving-spouse  0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+
+  2025 single            0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2025 joint             0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+  2025 separate          0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2025 head-of-household 0 USD 0% | 800_000 USD 800_000% | 800_000.01 USD 0% | 808_000 USD 800_000% | 808_000.01 USD 0% | 816_000 USD 800_000% | 816_000.01 USD 0% | 824_000 USD 800_000% | 824_000.01 USD 0% | 832_000 USD 800_000% | 832_000.01 USD 0% | 840_000 USD 800_000% | 840_000.01 USD 0% | 848_000 USD 800_000% | 848_000.01 USD 0% | 856_000 USD 800_000% | 856_000.01 USD 0% | 864_000 USD 800_000% | 864_000.01 USD 0%
+  2025 surviving-spouse  0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+
+  2026 single            0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2026 joint             0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+  2026 separate          0 USD 0% | 500_000 USD 500_000% | 500_000.01 USD 0% | 505_000 USD 500_000% | 505_000.01 USD 0% | 510_000 USD 500_000% | 510_000.01 USD 0% | 515_000 USD 500_000% | 515_000.01 USD 0% | 520_000 USD 500_000% | 520_000.01 USD 0% | 525_000 USD 500_000% | 525_000.01 USD 0% | 530_000 USD 500_000% | 530_000.01 USD 0% | 535_000 USD 500_000% | 535_000.01 USD 0% | 540_000 USD 500_000% | 540_000.01 USD 0%
+  2026 head-of-household 0 USD 0% | 800_000 USD 800_000% | 800_000.01 USD 0% | 808_000 USD 800_000% | 808_000.01 USD 0% | 816_000 USD 800_000% | 816_000.01 USD 0% | 824_000 USD 800_000% | 824_000.01 USD 0% | 832_000 USD 800_000% | 832_000.01 USD 0% | 840_000 USD 800_000% | 840_000.01 USD 0% | 848_000 USD 800_000% | 848_000.01 USD 0% | 856_000 USD 800_000% | 856_000.01 USD 0% | 864_000 USD 800_000% | 864_000.01 USD 0%
+  2026 surviving-spouse  0 USD 0% | 1_000_000 USD 1_000_000% | 1_000_000.01 USD 0% | 1_010_000 USD 1_000_000% | 1_010_000.01 USD 0% | 1_020_000 USD 1_000_000% | 1_020_000.01 USD 0% | 1_030_000 USD 1_000_000% | 1_030_000.01 USD 0% | 1_040_000 USD 1_000_000% | 1_040_000.01 USD 0% | 1_050_000 USD 1_000_000% | 1_050_000.01 USD 0% | 1_060_000 USD 1_000_000% | 1_060_000.01 USD 0% | 1_070_000 USD 1_000_000% | 1_070_000.01 USD 0% | 1_080_000 USD 1_000_000% | 1_080_000.01 USD 0%
+
+/// The income over which the personal tax credit applies at all (Table E; §12-703):
+/// 15,000 USD single, 24,000 USD joint and surviving spouse, 12,000 USD married
+/// filing separately, 19,000 USD head of household. Below it the tax is nothing.
+/// The share of the tax the credit leaves rises with income from a quarter
+/// to all of it, in the steps the next four params place: 5 points at each of
+/// eight steps of 500 USD from `credit-x1`, 5 points at each of four steps from
+/// `credit-x2`, a point at each of five steps from `credit-x3` and a point at each
+/// of ten steps from `credit-x4`, after the quarter above this threshold (the
+/// Tax Calculation Schedule's Table E "decimal amounts", .75 to .00, read as
+/// one minus the share kept).
+param credit-start
+  2024 single            15_000 USD
+  2024 joint             24_000 USD
+  2024 separate          12_000 USD
+  2024 head-of-household 19_000 USD
+  2024 surviving-spouse  24_000 USD
+
+  2025 single            15_000 USD
+  2025 joint             24_000 USD
+  2025 separate          12_000 USD
+  2025 head-of-household 19_000 USD
+  2025 surviving-spouse  24_000 USD
+
+  2026 single            15_000 USD
+  2026 joint             24_000 USD
+  2026 separate          12_000 USD
+  2026 head-of-household 19_000 USD
+  2026 surviving-spouse  24_000 USD
+
+/// The income over which 30% of the tax is kept, not 25% (the end of Table E's
+/// .75 band).
+param credit-x1
+  2024 single            18_800 USD
+  2024 joint             30_000 USD
+  2024 separate          15_000 USD
+  2024 head-of-household 24_000 USD
+  2024 surviving-spouse  30_000 USD
+
+  2025 single            18_800 USD
+  2025 joint             30_000 USD
+  2025 separate          15_000 USD
+  2025 head-of-household 24_000 USD
+  2025 surviving-spouse  30_000 USD
+
+  2026 single            18_800 USD
+  2026 joint             30_000 USD
+  2026 separate          15_000 USD
+  2026 head-of-household 24_000 USD
+  2026 surviving-spouse  30_000 USD
+
+/// The income over which 70% is kept (the end of the .35 band).
+param credit-x2
+  2024 single            25_000 USD
+  2024 joint             40_000 USD
+  2024 separate          20_000 USD
+  2024 head-of-household 34_000 USD
+  2024 surviving-spouse  40_000 USD
+
+  2025 single            25_000 USD
+  2025 joint             40_000 USD
+  2025 separate          20_000 USD
+  2025 head-of-household 34_000 USD
+  2025 surviving-spouse  40_000 USD
+
+  2026 single            25_000 USD
+  2026 joint             40_000 USD
+  2026 separate          20_000 USD
+  2026 head-of-household 34_000 USD
+  2026 surviving-spouse  40_000 USD
+
+/// The income over which 86% is kept (the end of the .15 band).
+param credit-x3
+  2024 single            31_300 USD
+  2024 joint             50_000 USD
+  2024 separate          25_000 USD
+  2024 head-of-household 44_000 USD
+  2024 surviving-spouse  50_000 USD
+
+  2025 single            31_300 USD
+  2025 joint             50_000 USD
+  2025 separate          25_000 USD
+  2025 head-of-household 44_000 USD
+  2025 surviving-spouse  50_000 USD
+
+  2026 single            31_300 USD
+  2026 joint             50_000 USD
+  2026 separate          25_000 USD
+  2026 head-of-household 44_000 USD
+  2026 surviving-spouse  50_000 USD
+
+/// The income over which 91% is kept (the end of the .10 band).
+param credit-x4
+  2024 single            60_000 USD
+  2024 joint             96_000 USD
+  2024 separate          48_000 USD
+  2024 head-of-household 74_000 USD
+  2024 surviving-spouse  96_000 USD
+
+  2025 single            60_000 USD
+  2025 joint             96_000 USD
+  2025 separate          48_000 USD
+  2025 head-of-household 74_000 USD
+  2025 surviving-spouse  96_000 USD
+
+  2026 single            60_000 USD
+  2026 joint             96_000 USD
+  2026 separate          48_000 USD
+  2026 head-of-household 74_000 USD
+  2026 surviving-spouse  96_000 USD
+
+// The base amounts of the federal worksheet that the Social Security benefit adjustment of line 41 uses (IRC §86(c); "Line B:
+// the amount reported on your 2025 federal Social Security Benefits Worksheet, Line 9"): 25,000 USD, 32,000 USD joint. The
+// Form CT-1040 instructions (Rev. 01/25 for 2024, Rev. 12/25 for 2025, Social Security Benefit Adjustment Worksheet, page 24),
+// read from the Department of Revenue Services' forms page, https://portal.ct.gov/drs/forms (the statute does not index them).
+param ss-base-single
+  2024 25_000 USD
+  2025 25_000 USD
+  2026 25_000 USD
+
+// See `ss-base-single`.
+param ss-base-joint
+  2024 32_000 USD
+  2025 32_000 USD
+  2026 32_000 USD
+
+/// The part of an IRA distribution that is subtracted as pension and annuity income (Conn. Gen. Stat. §12-701(a)(20)(B)(xxviii)
+/// and (xxix): "for the taxable year commencing January 1, 2024, fifty per cent of any distribution from an individual
+/// retirement account other than a Roth individual retirement account ... January 1, 2025, seventy-five per cent ... and for
+/// the taxable year commencing January 1, 2026, and each taxable year thereafter, any distribution"). The Pension and Annuity
+/// Worksheet of the Form CT-1040 instructions, Line 2, prints the first two years, "Enter 50% of the amount of IRA" (Rev.
+/// 01/25, page 28) and "75%" (Rev. 12/25, page 24), in the Form CT-1040 Connecticut Resident Income Tax Return Instructions
+/// from the Department of Revenue Services' forms page, https://portal.ct.gov/drs/forms. 2026: the statute as of the 2026
+/// supplement, https://cga.ct.gov/2026/sup/chap_229.htm (the 2026 worksheet is not published: verify).
+param ira-share
+  2024 50%
+  2025 75%
+  2026 100%
+
+/// The rate of the earned income credit (Conn. Gen. Stat. §12-704e(a): "forty per cent for taxable years commencing on or after
+/// January 1, 2023"); the instructions of Line 20a print it, "The amount of the CT EITC is 40% of the earned income credit
+/// claimed and allowed on the federal income tax return for the same taxable year" (2024 and 2025), and Schedule CT-EITC,
+/// Line 9. The sources of `ira-share`; the statute, https://cga.ct.gov/2026/sup/chap_229.htm, for 2026.
+param earned-income-rate
+  2024 40%
+  2025 40%
+  2026 40%
+
+/// The addition to the earned income credit of a taxpayer with at least one qualifying child (§12-704e(b), P.A. 25-168 §371:
+/// "such taxpayer shall be allowed an additional two hundred fifty dollars for the amount of the credit"): Schedule CT-EITC,
+/// Line 15a, "If you list a qualifying child on Line 5, enter $250" (2025 instructions, page 17). The 2024 instructions
+/// (Line 20a, Schedule CT-EITC) know no such amount, which the act first gives for 2025; 2026: the statute (the sources of
+/// `earned-income-rate`).
+param earned-income-addition
+  2024 0 USD
+  2025 250 USD
+  2026 250 USD
+
+/// The greatest Connecticut adjusted gross income for which the Department's Income Tax Tables serve: "If your Connecticut
+/// adjusted gross income is less than or equal to $102,000, you may use the Tax Tables on the DRS website" (Form CT-1040
+/// instructions, Line 6, 2024 and 2025: the sources of `ira-share`). The tables themselves, "2024 Connecticut Income Tax
+/// Tables" and "2025 Connecticut Income Tax Tables", "all exemptions and credits are included", are at
+/// https://portal.ct.gov/-/media/drs/forms/2024/income/2024-income-tax-tables.pdf and
+/// https://portal.ct.gov/-/media/drs/forms/2025/income/2025-income-tax-tables.pdf. 2026: no table is published (checked
+/// 2026-11-06), so the 2025 limit and method stand (the lookup takes the latest earlier row), verify.
+param table-end
+  2024 102_000 USD
+  2025 102_000 USD
+

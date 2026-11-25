@@ -1,0 +1,20 @@
+$ axiom register escrow --from 2025-01-01 --on 2026-04-16
+escrow from 2025-01-01 through 2026-04-16
+
+day         other end       for                   amount       balance
+──────────────────────────────────────────────────────────────────────
+2025-01-01  joint-checking                    690.00 USD  2_070.00 USD
+2025-02-01  joint-checking                    690.00 USD  2_760.00 USD
+2025-03-01  joint-checking                    690.00 USD  3_450.00 USD
+2025-04-01  joint-checking                    690.00 USD  4_140.00 USD
+2025-04-10  county          #property-tax  -3_240.00 USD    900.00 USD
+2025-05-01  joint-checking                    690.00 USD  1_590.00 USD
+2025-06-01  joint-checking                    690.00 USD  2_280.00 USD
+2025-06-20  homeguard       #insurance     -1_800.00 USD    480.00 USD
+2025-07-01  joint-checking                    690.00 USD  1_170.00 USD
+2025-08-01  joint-checking                    690.00 USD  1_860.00 USD
+2025-09-01  joint-checking                    705.00 USD  2_565.00 USD
+2025-10-01  joint-checking                    705.00 USD  3_270.00 USD
+2025-11-01  joint-checking                    705.00 USD  3_975.00 USD
+2025-11-10  county          #property-tax  -3_240.00 USD    735.00 USD
+2025-12-01  joint-checking                    705.00 USD  1_440.00 USD

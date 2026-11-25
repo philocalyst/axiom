@@ -1,0 +1,13 @@
+[package]
+name = "axiom-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bank exports as observations: declared formats and sources, CSV and OFX readers, recognition, and proposed journal lines"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true
+csv.workspace = true

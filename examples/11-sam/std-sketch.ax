@@ -1,0 +1,16 @@
+// Shared kinds and purpose trees come from `std` and the imported `us` systems.
+// The actual system laws stay in those imported source files; this keeps the
+// project-specific purposes visible at their source.
+
+/// What clients pay the studio for: a receipt of the business (`us/business`).
+purpose design : business-income
+
+/// What Lumen adds to each paycheck's retirement deferral: money into Sam's 401(k)
+/// from the employer, a kind of contribution.
+purpose match : contribution
+
+/// What each mortgage payment sets aside with the lender for property tax and
+/// insurance: a move between Sam's own accounts, not a cost until it is paid out.
+/// (Not `escrow`: that is the account's name, and an account and a purpose may not share one.)
+purpose escrow-deposit : transfer
+

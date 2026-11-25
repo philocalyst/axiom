@@ -1,0 +1,34 @@
+$ axiom why sep --on 2026-04-16
+sep, a place
+  class       asset: the owner holds it
+  kind        sep-ira
+  held at     fidelity
+  owner       me
+  liquidity   3d
+  taxed-by-kind no  (<us>:990)
+  deductible  yes  (<us/business>:372)
+  declared    accounts.ax:34
+
+Holds at the end of 2026-04-16
+
+commodity           held  worth
+───────────────────────────────
+USD        29_586.06 USD
+
+Last statements
+
+day                  said  books                                                written
+─────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-09-30  24_426.60 USD  agreed, with the difference of -984.57 USD accepted  journal/2025/09.ax:38
+2025-12-31  27_034.41 USD  agreed, with the difference of -607.81 USD accepted  journal/2025/12.ax:46
+2026-03-31  29_586.06 USD  agreed, with the difference of -551.65 USD accepted  journal/2026/03.ax:37
+
+Laws
+
+law                       system       written
+────────────────────────────────────────────────────────
+deduct-contributions      us           <us>:1002
+exclude-payroll-deferral  us           <us>:1014
+count-contributions       us/business  <us/business>:379
+early-withdrawal          us/business  <us/business>:390
+

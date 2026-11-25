@@ -1,0 +1,9 @@
+[package]
+name = "axiom-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Days, exact quantities, knowledge algebras and the dense structures the engine is made of"
+
+[dependencies]
+jiff.workspace = true

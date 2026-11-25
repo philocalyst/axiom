@@ -1,0 +1,7 @@
+$ axiom ../01-first-steps.ax register checking
+checking through 2026-01-31
+
+day         other end    for               amount       balance
+───────────────────────────────────────────────────────────────
+2026-01-15  acme         #wages      3_200.00 USD  3_200.00 USD
+2026-01-18  trader-joes  #groceries    -84.20 USD  3_115.80 USD

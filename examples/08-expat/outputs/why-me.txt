@@ -1,0 +1,27 @@
+$ axiom why me --on 2026-04-16
+me, a place
+  class       asset: the owner holds it
+  kind        person
+  lives       us/ca/san-francisco until 2025-06-30  (axiom.ax:26)
+  lives       us/abroad from 2025-07-01  (axiom.ax:27)
+  lives       de from 2025-07-01  (axiom.ax:28)
+  born        1987-09-14  (axiom.ax:24)
+  blind       no  (<std>:280)
+  disabled    no  (<std>:281)
+  student     no  (<std>:282)
+  educator    no  (<std>:283)
+  undergraduate no  (<std>:284)
+  aotc-years  0  (<std>:285)
+  special-needs no  (<std>:286)
+  filing      single  (axiom.ax:25)
+  lived-apart no  (<std>:268)
+  declared    built in
+
+Holds nothing at the end of 2026-04-16
+
+Laws
+
+law            system  written
+────────────────────────────────
+adoption-base  us      <us>:2376
+

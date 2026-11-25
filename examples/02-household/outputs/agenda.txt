@@ -1,0 +1,8 @@
+$ axiom agenda --on 2026-03-31
+Due from 2026-03-31 to 2026-04-30
+
+day         what            with             amount  state
+────────────────────────────────────────────────────────────
+2026-04-01  apartment-rent  landlord  -2_850.00 USD  planned
+2026-04-13  paycheck        acme       8_000.00 USD  planned
+2026-04-16  utility-bill    utility     -120.00 USD  planned

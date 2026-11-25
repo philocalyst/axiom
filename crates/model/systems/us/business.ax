@@ -1,0 +1,586 @@
+/// United States self-employment: the sole proprietor's Schedule C and Schedule SE, the deductions that follow from
+/// them, and the qualified business income deduction.
+///
+/// A sole proprietorship is an entity the owner owns (`entity studio : sole-proprietorship`, with `owner me`): it is
+/// the owner's own side of every claim and every flow, and carries on its trade in the owner's name, so everything it
+/// earns and spends is counted into the owner's return, on Schedule C. This system works out the profit; the self-
+/// employment tax on it (Schedule SE) and the half of that tax taken from income (IRC §164(f)); the health insurance
+/// of the self-employed (§162(l)) and a SEP-IRA's contributions (§404(h)), each limited by what the trade earned; and
+/// the deduction of up to a fifth of the business's income (§199A, Forms 8995 and 8995-A). It reads and adds to the
+/// lines of `us`, and counts the tallies it declares below, which are the lines of Schedule C and Schedule SE and the
+/// deductions that follow from them. The qualified business income deduction is counted into `qbi-deduction`, a tally
+/// of `us`.
+///
+/// Which flows are the business's is told by the book, in two ways that sit together. A purpose under `#business-income`
+/// is a receipt of the business, and one under `#business-expense` is a cost of it: the book gives its costs the purposes
+/// it likes below those two. And a flow `for` a sole proprietorship is its cost, which is how a bill shared between the
+/// owner's life and the business is written (`share 60% for studio` under a contract): only the business's part is tied
+/// to it. A bill the book writes whole under one of the purposes the code limits counts at what the code allows:
+/// `#business-meal` at half (§274(n)), `#business-mile` miles at the standard mileage rate of the year, `#business-phone`
+/// and `#business-vehicle` at the share of their use that is the business's, and `#home-office-cost` at the share of the
+/// home that is the office or by the simplified method. The shares are facts about the business, written under it.
+///
+/// Not modeled, each with its reason:
+/// - Depreciation and the deduction for equipment (§167, §168, §179, Form 4562): a thing the business buys is a cost
+///   only if the book gives its purchase a purpose below `#business-expense`.
+/// - Several businesses. The tallies are the return's, so their profits add, which Schedule SE and Schedule 1 do; but
+///   the deduction for qualified business income is figured business by business (Form 8995-A), with each one's own wages,
+///   property and specified-service status, and here the return's businesses are one: a book with two says so.
+/// - A loss: the limits on a business loss to the owner's basis and to what is at risk (§465, §469) and the qualified business loss
+///   carried to the next year. The limit of §461(l) is modeled for the trade (`excess-business-loss`), and its excess is carried as a
+///   net operating loss by `us`.
+/// - The deduction for qualified real estate investment trust dividends and publicly traded partnership income (§199A(b)(1)(B)).
+/// - The months in which the owner could have joined a plan of an employer (§162(l)(2)(B)), and a disallowed home-office
+///   cost carried to the next year (§280A(c)(5)).
+/// - Net earnings from a partnership, a farm or a church, optional methods of figuring them, and the wages of a household
+///   employee.
+/// - A SEP-IRA's contributions for employees, and its required minimum distributions.
+///
+/// The figures are the Internal Revenue Code's and the IRS's: each is sourced above its `param`.
+system us/business
+
+use us
+use std
+
+// ─── The lines of the business ──────────────────────────────────────────────
+
+// `gross-receipts` and `business-expenses`, the first lines of Schedule C, are declared by `us`: a state reads them for the
+// business carried on inside it.
+
+/// The home's costs the office shares, before the limit on the home office (IRC §280A(c)(5)); also in `business-expenses`
+/// until that limit takes back what it disallows.
+tally home-office-expenses
+
+/// The deduction for the home office, limited by what the business earned (Schedule C, line 30; Form 8829).
+tally home-office-deduction
+
+/// Gross receipts less the costs (Schedule C, line 31), counted into `total-income`.
+tally net-profit
+
+/// Pay that payroll tax was taken on: wages less the benefits taken before it.
+tally payroll-wages
+
+/// The earnings the self-employment tax is on: 92.35% of the net profit, nothing under 400 USD (Schedule SE, line 6).
+tally se-earnings
+
+/// The self-employment tax: 12.4% up to the wage base less the wages, 2.9% on all (Schedule SE, line 12).
+tally se-tax
+
+/// Half of the self-employment tax, taken from income (Schedule SE, line 13; IRC §164(f)).
+tally se-deduction
+
+/// What was paid for the owner's health insurance.
+tally health-premiums
+
+/// The deduction for the owner's health insurance, limited by what the trade earned (Form 7206; IRC §162(l)).
+tally se-health-deduction
+
+/// What was paid into a SEP-IRA for the year.
+tally sep-contributions
+
+/// The part of the SEP-IRA contributions which the year's earnings allow (IRC §404(h)).
+tally sep-deduction
+
+/// What the business paid its employees, the W-2 wages its qualified business income deduction is limited by (IRC
+/// §199A(b)(4)).
+tally w2-wages
+
+
+// ─── Kinds and purposes ─────────────────────────────────────────────────────
+
+/// A trade or business the owner carries on alone. It is owned by a person (`owner me`), and what it earns and what it
+/// spends are the owner's. Under it the book says what the code asks of the business:
+///
+///   specified-service        the business is a specified service trade (§199A(d)(2)): health, law, accounting,
+///                            actuarial science, performing arts, consulting, athletics, financial or brokerage
+///                            services, or one whose principal asset is the reputation or skill of its owner. Its
+///                            deduction is phased out over the range above the threshold. False unless said.
+///   materially-participates  the owner works in it regularly, continuously and substantially (§469(h)), which the
+///                            minimum deduction of 2026 requires. True unless said.
+///   home-office              how the home office is deducted: `actual`, the share of the home's costs written
+///                            `#home-office-cost`, or `simplified`, 5 USD for each square foot of the office up to 300
+///                            (Revenue Procedure 2013-13). Actual unless said.
+///   office-area              the square feet of the home used regularly and exclusively for the business
+///   office-share             the share of the home's costs that is the office, for `actual`: its area over the home's
+///   phone-use                the share of the phone's use that is the business's
+///   car-use                  the share of the car's use that is the business's
+///   works-in                 the system the business is carried on in (`works-in us/ny`): what it earns is sourced there,
+///                            and that state taxes it as a nonresident's. Receipts and costs are the business's when the
+///                            flow is `for` it, or its account's (`owner studio`). With none, they are sourced to where
+///                            the owner lives.
+kind sole-proprietorship : entity
+  has specified-service bool
+  has materially-participates bool
+  has home-office one of actual | simplified
+  has office-area SQFT optional
+  has office-share percent optional
+  has phone-use percent optional
+  has car-use percent optional
+  has works-in system optional
+  specified-service false
+  materially-participates true
+  home-office actual
+
+/// What the business is paid. A client's invoice is a claim, and the payment that settles it takes this purpose.
+purpose business-income
+
+/// What the business pays for, whatever the book calls it below this: software, insurance, equipment, travel.
+purpose business-expense
+
+/// A meal with a client, 50% deductible (IRC §274(n)).
+purpose business-meal : business-expense
+
+/// Miles driven for the business (`2025-04-09 car used 58 MI #business-mile`), valued at the standard mileage rate of the
+/// year instead of the car's own costs (Revenue Procedure 2019-46).
+purpose business-mile : business-expense
+  /// Miles driven for the business are valued at the standard mileage rate of the year (IRC §162, Revenue Procedure
+  /// 2019-46, Schedule C line 9). A measure moves no money: the law is asked about the miles.
+  ///
+  /// To fix: write the miles as a measure of the car (`2025-04-09 car used 58 MI #business-mile`), not as a payment.
+  law standard-mileage
+    on flow
+    count amount * mileage-rate[year] as business-expenses
+
+/// A phone bill, written whole: the share that is the business's is `phone-use`.
+purpose business-phone : business-expense
+
+/// A car's costs by their own, written whole: the share that is the business's is `car-use`. A car whose miles are
+/// counted at the standard rate has no costs of its own to deduct.
+purpose business-vehicle : business-expense
+
+/// The costs of the home the office is in (rent, insurance, utilities), written whole. How much of them is the office is
+/// the business's `home-office`.
+purpose home-office-cost : business-expense
+
+/// What the business paid its employees, before payroll tax (the W-2 wages of §199A(b)(4)). The owner's own draw is no pay.
+purpose payroll : business-expense
+
+/// Health insurance premiums for the owner, the spouse and the children, paid by the owner (IRC §162(l)). They are no cost
+/// of the business: they come off income if the business earned enough (Form 7206).
+purpose health-premium
+
+
+// ─── Schedule C ─────────────────────────────────────────────────────────────
+
+/// What the business is paid is gross receipts (IRC §61(a)(2), Schedule C line 1): money arriving from outside under a
+/// purpose of `#business-income`, when it is paid.
+///
+/// To fix: a payment that is not the business's income is booked under another purpose; a client's payment takes the
+/// purpose of the invoice it settles, or the purpose of the client (`entity northwind : client` with `purpose design`),
+/// and `design` is a purpose below `#business-income`.
+law business-receipts
+  on in
+  when purpose is #business-income
+  when not from is asset | debt
+  when from != owner
+  count amount as gross-receipts
+
+/// What the business pays is a cost of it (IRC §162(a), Schedule C lines 8 to 27): money leaving the owner's holdings
+/// under a purpose of `#business-expense`, or tied to a sole proprietorship (`for studio`, or a share of a contract
+/// `for studio`). The costs the code limits have laws of their own below.
+///
+/// To fix: `axiom why business-expenses` lists the costs. A cost the business does not bear is booked under another
+/// purpose, and one it bears under a purpose below `#business-expense` or `for` the business.
+law business-costs
+  on out
+  when purpose is #business-expense or tie is sole-proprietorship
+  unless purpose is #business-meal | #business-mile | #business-phone | #business-vehicle | #home-office-cost
+  when not to is asset | debt
+  when to != owner
+  count amount as business-expenses
+
+/// A business meal is deductible at half of what it cost (IRC §274(n)(1), Schedule C line 24b). The meals the code lets
+/// the business deduct whole (those it gives its employees or sells) are not told apart.
+///
+/// To fix: a meal that is a cost of the business whole is booked under a purpose below `#business-expense`.
+law business-meals
+  on out
+  when purpose is #business-meal
+  when not to is asset | debt
+  when to != owner
+  count amount * 50% as business-expenses
+
+/// A phone bill is deducted at the share of its use that is the business's (IRC §162, §274(d)). The business says it:
+/// `phone-use 60%`.
+///
+/// To fix: set `phone-use` under the business, or share the bill with a contract (`share 60% for studio`), which ties
+/// only the business's part to it.
+law business-phone
+  on out
+  when purpose is #business-phone
+  when not to is asset | debt
+  when to != owner
+  count amount * business.phone-use as business-expenses
+
+/// A car's costs are deducted at the share of its use that is the business's, when the owner does not use the standard
+/// mileage rate for it (IRC §162, §274(d), Schedule C line 9). The business says it: `car-use 40%`.
+///
+/// To fix: set `car-use` under the business.
+law business-vehicle
+  on out
+  when purpose is #business-vehicle
+  when not to is asset | debt
+  when to != owner
+  count amount * business.car-use as business-expenses
+
+/// The costs of the home that the office shares, under the actual method (IRC §280A(c)(1), Form 8829): the share of each
+/// that is the office, `office-share`, counted as a cost and into `home-office-expenses`, which the limit on the home
+/// office reads. Under the simplified method they are not counted: `home-office-deduction` figures the deduction from the
+/// area.
+///
+/// To fix: set `office-share` under the business (the office's area over the home's), or choose the simplified method
+/// with `home-office simplified`.
+law home-office-costs
+  on out
+  when purpose is #home-office-cost
+  when not to is asset | debt
+  when to != owner
+  when business.home-office is actual
+  count amount * business.office-share as home-office-expenses
+
+/// The home office is deducted up to what the business earned without it (IRC §280A(c)(5), Form 8829 line 8): the costs
+/// of the actual method, or by the simplified method 5 USD for each square foot of the office, up to 300 (Revenue
+/// Procedure 2013-13). It is a line of its own, Schedule C line 30, taken after the other costs (lines 8 to 27), which
+/// the limit reads. What the limit disallows is carried to the next year under the actual method, which is not modeled. A
+/// return with no business has no home office, and this law asks nothing of it (`known(business)`).
+///
+/// To fix: the gross income the limit reads is the receipts less the other costs: `axiom why business-expenses` lists them.
+law home-office-deduction
+  each year closing 04-15
+  when known(business)
+  let simplified = if business.home-office is simplified then home-office-rate[] * min(business.office-area, home-office-limit[]) else empty
+  let room = max(value(tally(gross-receipts), USD) - value(tally(business-expenses), USD), empty)
+  count min(value(tally(home-office-expenses), USD) + value(simplified, USD), room) as home-office-deduction
+
+/// What the business paid its employees is the W-2 wages its deduction is limited by (IRC §199A(b)(4)). They are a cost
+/// of the business as any other.
+///
+/// To fix: pay to employees is booked `#payroll`; the owner's own draw is a move between the owner's accounts.
+law business-wages
+  on out
+  when purpose is #payroll
+  when not to is asset | debt
+  when to != owner
+  count amount as w2-wages
+
+/// Health insurance premiums the owner paid.
+///
+/// To fix: book the premiums `#health-premium`; premiums taken out of a paycheck before tax are `#pretax-benefit`.
+law health-premiums
+  on out
+  when purpose is #health-premium
+  when not to is asset | debt
+  when to != owner
+  count amount as health-premiums
+
+/// Net profit is the receipts less the costs and the home office, and it is income (IRC §61(a)(2), Schedule C line 31,
+/// Schedule 1 line 3). A loss lowers the rest of the income.
+///
+/// To fix: `axiom why net-profit` lists the receipts and the costs behind it.
+law schedule-c
+  each year closing 04-15
+  let net = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) - value(tally(home-office-deduction), USD)
+  count net as net-profit
+  count net as total-income
+
+
+// ─── Schedule SE ────────────────────────────────────────────────────────────
+
+/// Pay on which payroll tax was taken: the wages, less what was taken from them before it (a premium under a cafeteria
+/// plan, IRC §125; the deferrals into a 401(k) are payroll wages). It lowers the Social Security wage base the owner's
+/// self-employment tax has left.
+///
+/// To fix: pay is booked `#wages`; a premium taken from it before tax, `#pretax-benefit`.
+law payroll-wages
+  on in
+  when purpose is #wages
+  count amount as payroll-wages
+
+/// Benefits taken from pay before payroll tax (IRC §125) are not payroll wages.
+law payroll-benefits
+  on out
+  when purpose is #pretax-benefit
+  count -amount as payroll-wages
+
+/// The self-employment tax is 12.4% for Social Security and 2.9% for Medicare, on 92.35% of the net profit (IRC §1401,
+/// §1402(a)(12)): the Social Security part only up to the wage base of the year less the wages already taxed for it, and
+/// none at all on less than 400 USD of earnings (§1402(b)(2); Schedule SE lines 4c to 13). It is a tax on top of the
+/// income tax, so it is counted into `other-taxes`, and half of it comes off income (IRC §164(f)) as `se-deduction`.
+///
+/// To fix: the tax is on the net profit: `axiom why net-profit`. The wages that use up the wage base are `payroll-wages`.
+law self-employment-tax
+  each year closing 04-15
+  let earnings = max(value(tally(net-profit), USD), empty) * 92.35%
+  when earnings >= 400 USD
+  let room = max(ss-wage-base[year] - value(tally(payroll-wages), USD), empty)
+  let tax = min(earnings, room) * 12.4% + earnings * 2.9%
+  count earnings as se-earnings
+  count tax as se-tax
+  count tax as other-taxes
+  count tax * 50% as se-deduction
+  count tax * 50% as adjustments
+
+/// The Additional Medicare Tax on self-employment income (IRC §1401(b)(2), Form 8959 Part II): 0.9% of the earnings above
+/// the threshold of the filing status, less the Medicare wages already above it. The federal tax's own law figures Part I
+/// of the same form on wages and counts into the same tally, `additional-medicare-tax`; this law counts Part II into it
+/// and into `other-taxes`. The two are separate lines and are summed, not repeated: wages come first, and use up the
+/// threshold the earnings then have left.
+///
+/// To fix: the earnings are `se-earnings`, and the wages the threshold is reduced by are `payroll-wages`.
+law additional-medicare-tax-on-self-employment
+  each year closing 04-15
+  let room = max(additional-medicare-threshold[owner.filing] - value(tally(payroll-wages), USD), empty)
+  let tax = max(value(tally(se-earnings), USD) - room, empty) * 0.9%
+  count tax as additional-medicare-tax
+  count tax as other-taxes
+
+/// Earned income, for the earned income credit and the additional child tax credit (IRC §32(c)(2)), includes the net
+/// earnings from self-employment, as lowered by the half of the tax taken from income (§164(f)): the net profit less
+/// `se-deduction`. A loss lowers the pay it is added to. The pay is counted by `us`.
+law earned-income-from-self-employment
+  each year closing 04-15
+  count value(tally(net-profit), USD) - value(tally(se-deduction), USD) as earned-income
+
+
+/// The limit on the loss of a business (IRC §461(l); Form 461): an individual's deductions of trades or businesses are
+/// allowed only up to the income and gain of them and a threshold, 305,000 USD for 2024, 313,000 USD for 2025 and 256,000 USD
+/// for 2026, double for a joint return; the excess business loss is not a loss of the year, it is added to income (Form 461,
+/// line 16; Schedule 1, line 8p) and carried to the next year as a net operating loss (§461(l)(2)), which
+/// `net-operating-loss` deducts. The loss of a trade here is the net profit of Schedule C when it is below nothing, and the
+/// limit is made permanent by Public Law 119-21 (§70601).
+///
+/// Not modeled: the other trades and businesses of Form 461 (the income and losses of partnerships and S corporations on
+/// Schedule E, the farm of Schedule F, a real estate professional's rentals, which `us/rental` counts apart as
+/// `rental-professional`, the gains and losses of business assets in Form 4797) and what is not attributable to a trade
+/// (lines 10 to 12); the business is the one of Schedule C.
+///
+/// To fix: the loss is `net-profit`; the threshold is a fact of the year and the filing status, and what is over it is the
+/// loss that `nol-carried` carries.
+law excess-business-loss
+  each year closing 04-15
+  let loss = max(-value(tally(net-profit), USD), empty)
+  let excess = max(loss - excess-loss-threshold[year, owner.filing], empty)
+  count excess as excess-business-loss
+  count excess as total-income
+
+// ─── Deductions that follow from the earnings ───────────────────────────────
+
+/// A SEP-IRA: an individual retirement account the business pays into for its owner (IRC §408(k)). What goes in comes off
+/// income, as for other deductible accounts, and what comes out is income.
+kind sep-ira : tax-deferred
+  basis zero
+  deductible true
+  liquidity 3d
+
+  /// Money paid into the account from the owner's own holdings is a contribution for the year it is `for`, so one paid
+  /// before the return is due can count for the year before.
+  ///
+  /// To fix: a transfer from another retirement account is no contribution: move it between the two accounts.
+  law count-contributions
+    on in
+    when from is asset
+    when not from is tax-deferred
+    count amount as sep-contributions
+
+  /// Money taken out before age 59½ carries an additional 10% tax on the part that is taxable (IRC §72(t), which applies
+  /// to a SEP-IRA as to any IRA). This withdrawal is priced at that 10%.
+  ///
+  /// To fix: if an exception applies (disability, a first home up to 10,000 USD, higher education costs, and others in
+  /// §72(t)(2)), keep the withdrawal and mark it `!` with the reason.
+  law early-withdrawal
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    require owner.age >= 59y6m else owe 10% * gain to irs by date(year + 1, 4, 15) as early-withdrawal-penalty "SEP-IRA withdrawal before age 59½"
+
+/// What goes into a SEP-IRA for the owner is deductible up to 20% of the net earnings after the deduction for self-
+/// employment tax (Publication 560: the rate of a 25% plan for the self-employed), and up to the dollar limit of the year
+/// (IRC §404(h), §415(c)). The compensation limit (§401(a)(17)) is 350,000 USD or more, and 25% of it is above the dollar
+/// limit, so it never binds. `deduct-contributions` took the whole contribution off income; this law gives back what the
+/// limit disallows, and the contribution over it stays in the account, taxed once more when it comes out.
+///
+/// To fix: the limit is a fifth of `net-profit` less `se-deduction`; withdraw the excess, or let the net profit grow.
+law sep-deduction-limit
+  each year closing 04-15
+  let earned = max(value(tally(net-profit), USD) - value(tally(se-deduction), USD), empty)
+  let cap = min(earned * 20%, sep-dollar-limit[year])
+  let paid = value(tally(sep-contributions), USD)
+  let excess = max(paid - cap, empty)
+  count paid - excess as sep-deduction
+  count -excess as adjustments
+  warn excess == empty "SEP-IRA contributions over the limit for the year"
+
+/// The health insurance of the self-employed is deducted from income (IRC §162(l), Form 7206, Schedule 1 line 17), up to
+/// what the trade earned: the net profit less the deduction for self-employment tax and the plan contributions deducted.
+/// Months in which the owner could have joined an employer's plan are not told apart.
+///
+/// To fix: the deduction cannot exceed `net-profit` less `se-deduction` and `sep-deduction`, so a business that earned
+/// less deducts less.
+law self-employed-health-insurance
+  each year closing 04-15
+  let earned = value(tally(net-profit), USD) - value(tally(se-deduction), USD) - value(tally(sep-deduction), USD)
+  let deduction = min(value(tally(health-premiums), USD), max(earned, empty))
+  count deduction as se-health-deduction
+  count deduction as adjustments
+
+
+// ─── The qualified business income deduction ────────────────────────────────
+
+/// The qualified business income deduction (IRC §199A, Form 8995 and, above the threshold, Form 8995-A) is 20% of the
+/// business's income after what is attributable to it: the net profit less half the self-employment tax, the health
+/// insurance deduction and the SEP-IRA deduction. It is limited to 20% of the taxable income before it, less the net
+/// capital gain (§199A(a)(2)).
+///
+/// Above the threshold of the year and the filing status it is also limited by what the business paid its employees and
+/// what its property cost: the greater of 50% of the wages, and 25% of them and 2.5% of the property's unadjusted basis
+/// (§199A(b)(2)). A specified service trade has the income, wages and property it counts cut to the share the taxable
+/// income is under the top of the range (§199A(d)(3)). Both take hold over the range above the threshold, as taxable
+/// income rises: at its top the limit applies whole, and a specified service has no deduction. From 2026 the range is
+/// 75,000 USD, 150,000 USD joint (Public Law 119-21 §70105), and a deduction is at least 400 USD for an owner who works in
+/// the business and has 1,000 USD or more of its income (§199A(i)). It is Form 1040's line 13, beside the standard or
+/// itemized deduction on line 12, and the tax subtracts both: this law reads `deductions` (line 12 and the deductions
+/// of Schedule 1-A) to find the taxable income before it, and counts only into `qbi-deduction`.
+///
+/// To fix: set `specified-service true` under the business if it is a specified service; pay employees `#payroll`; the
+/// property is what the things the business owns cost (`owner studio` under the asset).
+law qbi-deduction
+  each year closing 04-15
+  let income = value(tally(net-profit), USD) - value(tally(se-deduction), USD) - value(tally(se-health-deduction), USD) - value(tally(sep-deduction), USD)
+  when income > empty
+  let before = max(value(tally(agi), USD) - value(tally(deductions), USD), empty)
+  let past = max(before - qbi-threshold[year, owner.filing], empty)
+  let phase = min(past / qbi-range[year, owner.filing], 1)
+  let share = if business.specified-service then 1 - phase else 1
+  let fifth = income * share * 20%
+  let wages = value(tally(w2-wages), USD) * share
+  let property = business.property * share
+  let limit = max(wages * 50%, wages * 25% + property * 2.5%)
+  let component = fifth - max(fifth - limit, empty) * phase
+  let cap = max(before - value(tally(net-long-term-gains), USD), empty) * 20%
+  let deduction = min(max(component, empty), cap)
+  let least = if income >= qbi-minimum-income[year] and business.materially-participates then qbi-minimum[year] else empty
+  count max(deduction, least) as qbi-deduction
+
+
+// ─── Figures ────────────────────────────────────────────────────────────────
+
+// The Social Security wage base (IRC §1402(b)(1), §230 of the Social Security Act): the most of the year's earnings the
+// 12.4% is paid on, wages and self-employment earnings together.
+// https://www.ssa.gov/oact/cola/cbb.html: 168,600 USD for 2024, 176,100 USD for 2025, 184,500 USD for 2026.
+param ss-wage-base
+  2024 168_600 USD
+  2025 176_100 USD
+  2026 184_500 USD
+
+// Where the Additional Medicare Tax on earnings begins (IRC §1401(b)(2)(A), §3101(b)(2)): 250,000 USD for a joint return,
+// 125,000 USD for a married individual filing separately, 200,000 USD in any other case, a surviving spouse among them. Not
+// indexed (https://www.law.cornell.edu/uscode/text/26/1401).
+param additional-medicare-threshold
+  single 200_000 USD
+  joint 250_000 USD
+  separate 125_000 USD
+  head-of-household 200_000 USD
+  surviving-spouse 200_000 USD
+
+// The standard mileage rate for business use of a car, in dollars a mile (Revenue Procedure 2019-46 §4.01, as each year's
+// notice sets it).
+// 2024: Notice 2024-08 §3, 67 cents (https://www.irs.gov/pub/irs-drop/n-24-08.pdf).
+// 2025: Notice 2025-5, 70 cents (https://www.irs.gov/newsroom/irs-increases-the-standard-mileage-rate-for-business-use-in-2025-key-rate-increases-3-cents-to-70-cents-per-mile).
+// 2026: Notice 2026-10, 72.5 cents (https://www.irs.gov/newsroom/irs-sets-2026-business-standard-mileage-rate-at-725-cents-per-mile-up-25-cents).
+param mileage-rate
+  2024 0.67 USD per MI
+  2025 0.70 USD per MI
+  2026 0.725 USD per MI
+
+// The simplified method for the home office: a prescribed rate a square foot of the office, and the most square feet that
+// count (Revenue Procedure 2013-13 §4.01(2), (3), https://www.irs.gov/pub/irs-drop/rp-13-13.pdf). Not indexed.
+param home-office-rate
+  5 USD per SQFT
+param home-office-limit
+  300 SQFT
+
+// The most a SEP-IRA's contributions for the year can be (IRC §415(c)(1)(A)): the limit on annual additions to a defined
+// contribution account, indexed.
+// 2024: Notice 2023-75, 69,000 USD (https://www.irs.gov/pub/irs-drop/n-23-75.pdf).
+// 2025: Notice 2024-80, 70,000 USD (https://www.irs.gov/pub/irs-drop/n-24-80.pdf).
+// 2026: Notice 2025-67, 72,000 USD (https://www.irs.gov/pub/irs-drop/n-25-67.pdf).
+param sep-dollar-limit
+  2024 69_000 USD
+  2025 70_000 USD
+  2026 72_000 USD
+
+// Where the limits on the qualified business income deduction begin, in taxable income before it (IRC §199A(e)(2)). A
+// surviving spouse is not on a joint return, so takes the amount of "all other returns".
+// 2024: Revenue Procedure 2023-34 §3.27 (https://www.irs.gov/pub/irs-drop/rp-23-34.pdf): 383,900 USD joint, 191,950 USD else.
+// 2025: Revenue Procedure 2024-40 §2.27 (https://www.irs.gov/pub/irs-drop/rp-24-40.pdf): 394,600 USD joint, 197,300 USD else.
+// 2026: Revenue Procedure 2025-32 §4.26 (https://www.irs.gov/pub/irs-drop/rp-25-32.pdf): 403,500 USD joint, 201,775 USD
+//   separate and 201,750 USD all other returns, as printed.
+param qbi-threshold
+  2024 single 191_950 USD
+  2024 joint 383_900 USD
+  2024 separate 191_950 USD
+  2024 head-of-household 191_950 USD
+  2024 surviving-spouse 191_950 USD
+  2025 single 197_300 USD
+  2025 joint 394_600 USD
+  2025 separate 197_300 USD
+  2025 head-of-household 197_300 USD
+  2025 surviving-spouse 197_300 USD
+  2026 single 201_750 USD
+  2026 joint 403_500 USD
+  2026 separate 201_775 USD
+  2026 head-of-household 201_750 USD
+  2026 surviving-spouse 201_750 USD
+
+// The range above the threshold over which the limits phase in (IRC §199A(b)(3)(B), (d)(3)): 50,000 USD, 100,000 USD on a
+// joint return, until Public Law 119-21 §70105 made them 75,000 USD and 150,000 USD for years after 2025 (Revenue Procedure
+// 2025-32 §4.26 prints the phase-in range amounts: 553,500 USD joint, 276,775 USD separate, 276,750 USD else).
+param qbi-range
+  2024 single 50_000 USD
+  2024 joint 100_000 USD
+  2024 separate 50_000 USD
+  2024 head-of-household 50_000 USD
+  2024 surviving-spouse 50_000 USD
+  2025 single 50_000 USD
+  2025 joint 100_000 USD
+  2025 separate 50_000 USD
+  2025 head-of-household 50_000 USD
+  2025 surviving-spouse 50_000 USD
+  2026 single 75_000 USD
+  2026 joint 150_000 USD
+  2026 separate 75_000 USD
+  2026 head-of-household 75_000 USD
+  2026 surviving-spouse 75_000 USD
+
+// The minimum qualified business income deduction and the income it takes (IRC §199A(i), added by Public Law 119-21 §70105
+// for years after 2025, to be indexed after 2026: Revenue Procedure 2025-32 §2.12). There was none before: 2024 and 2025 are 0.
+param qbi-minimum
+  2024 0 USD
+  2025 0 USD
+  2026 400 USD
+param qbi-minimum-income
+  2024 0 USD
+  2025 0 USD
+  2026 1_000 USD
+
+// The threshold under which a business loss is allowed whole (IRC §461(l)(3)(A)(ii)(II), indexed): the amount for any return, double for a
+// joint return. A surviving spouse is not on a joint return.
+// 2024: Rev. Proc. 2023-34 §3.32 (https://www.irs.gov/pub/irs-drop/rp-23-34.pdf): 305,000 USD, 610,000 USD for joint returns.
+// 2025: Rev. Proc. 2024-40 §3.32 (https://www.irs.gov/pub/irs-drop/rp-24-40.pdf): 313,000 USD, 626,000 USD; Form 461 (2025), line 15.
+// 2026: Rev. Proc. 2025-32 §4.31 (https://www.irs.gov/pub/irs-drop/rp-25-32.pdf): 256,000 USD, 512,000 USD.
+param excess-loss-threshold
+  2024 single 305_000 USD
+  2024 joint 610_000 USD
+  2024 separate 305_000 USD
+  2024 head-of-household 305_000 USD
+  2024 surviving-spouse 305_000 USD
+  2025 single 313_000 USD
+  2025 joint 626_000 USD
+  2025 separate 313_000 USD
+  2025 head-of-household 313_000 USD
+  2025 surviving-spouse 313_000 USD
+  2026 single 256_000 USD
+  2026 joint 512_000 USD
+  2026 separate 256_000 USD
+  2026 head-of-household 256_000 USD
+  2026 surviving-spouse 256_000 USD

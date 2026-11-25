@@ -1,0 +1,40 @@
+$ axiom check --on 2026-04-16
+warning[overdue]: riley owes 50.00 USD, due 2025-12-15
+   ┌─ journal/2025/04.ax:27
+   │
+27 │ 2025-04-10 riley    owes me             2_000 USD  ^loan-riley due 2025-12-15
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ `^loan-riley` 50.00 USD open, 21 days late
+   │
+help: a payment settles it: `DAY checking <- riley AMOUNT USD ^code`; or, if it will not be paid, `DAY ^code waived "why"`
+
+warning[overdue]: cleo owes 50.00 USD, due 2025-11-08
+  ┌─ journal/2025/11.ax:3
+  │
+3 │ 2025-11-01 cleo     owes me          1_050.00 USD #rent ^rent-2025-11 due 2025-11-08
+  │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ `^rent-2025-11` 50.00 USD open, 58 days late
+  │
+help: a payment settles it: `DAY checking <- cleo AMOUNT USD ^code`; or, if it will not be paid, `DAY ^code waived "why"`
+
+note[gap]: wallet differs from its statement by 23.00 USD, accepted with `!`
+   ┌─ journal/2025/08.ax:66
+   │
+66 │ 2025-08-31 wallet = 367.90 USD !
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 23.00 USD went to `?`
+
+note[stale-figure]: no row of `capital-loss-limit` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3396
+     │
+3396 │ param capital-loss-limit
+     │       ━━━━━━━━━━━━━━━━━━ `capital-loss-limit` of us
+     │
+help: add a row for 2025 once the figure is published
+
+note[stale-figure]: no row of `investment-threshold` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3406
+     │
+3406 │ param investment-threshold
+     │       ━━━━━━━━━━━━━━━━━━━━ `investment-threshold` of us
+     │
+help: add a row for 2025 once the figure is published
+
+0 errors, 2 warnings in 422 flows through 2026-01-05, 2 planned after.

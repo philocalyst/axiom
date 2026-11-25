@@ -1,0 +1,17 @@
+$ axiom balance --on 2026-04-16
+Balances at the end of 2026-04-16
+
+place                          balance          worth
+─────────────────────────────────────────────────────
+green-table
+  collective-checking     2_654.61 USD
+  collective-cash           109.00 USD
+me
+  checking               10_025.80 USD
+  savings                10_100.00 USD
+  wallet                    433.48 USD
+  visa                 505.36 USD owed
+─────────────────────────────────────────────────────
+held in places                          22_817.53 USD
+claims, net                                100.00 USD
+net worth                               22_917.53 USD

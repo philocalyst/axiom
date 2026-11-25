@@ -1,0 +1,21 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                            amount
+──────────────────────────────────
+money in hand        28_969.11 USD
+  business-checking  15_324.46 USD
+  personal-checking   4_788.54 USD
+  tax-vault           8_856.11 USD
+held back            -8_856.11 USD
+  for vault          -8_856.11 USD
+owed on cards          -132.70 USD
+  business-card        -132.70 USD
+──────────────────────────────────
+available to spend   19_980.30 USD
+
+Reach the rest
+
+holding          value  takes
+─────────────────────────────
+sep      29_586.06 USD  3d

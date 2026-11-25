@@ -1,0 +1,19 @@
+// A saver who defers 2,500.00 USD to a 401(k) every month of 2026: 30,000.00 USD against a limit of 24,500.00 USD.
+// The tenth deferral, on 2026-10-15, is the one that crosses it.
+
+base USD
+use std
+use us
+use us/401k
+
+entity me : person
+  born   1988-04-12
+  filing single
+  lives  us
+  checking : deposit
+
+entity fidelity : broker
+  retirement : 401k
+
+opening 2025-12-31
+  checking 100_000 USD

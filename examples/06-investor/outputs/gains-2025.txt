@@ -1,0 +1,31 @@
+$ axiom gains --year 2025 --on 2026-04-16
+Gains realized, 2025-01-01 to 2025-12-31
+
+sold                 units  from      bought           proceeds          basis           gain      adjustment        taxable  held
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-02-15    13.2001 NWND  etrade    2024-11-15   2_079.53 USD   1_788.75 USD     290.78 USD                     290.78 USD  short
+2025-02-15     4.0578 NWND  etrade    2024-11-15     639.26 USD     549.87 USD      89.39 USD                      89.39 USD  short
+2025-04-08  0.15000000 BTC  coinbase  2024-10-14  12_263.64 USD   9_760.24 USD   2_503.40 USD                   2_503.40 USD  short
+2025-04-10  0.00210000 ETH  wallet    2025-04-08       3.65 USD       3.70 USD      -0.05 USD                      -0.05 USD  short
+2025-05-15    13.2000 NWND  etrade    2024-11-15   1_957.03 USD   1_788.73 USD     168.30 USD                     168.30 USD  short
+2025-05-15     0.8701 NWND  etrade    2024-11-15     128.99 USD     117.91 USD      11.08 USD                      11.08 USD  short
+2025-05-27     14.9072 UNH  fidelity  2025-01-14   4_650.45 USD   7_599.99 USD  -2_949.54 USD  W 1_978.60 USD    -970.94 USD  short
+2025-08-15    13.2000 NWND  etrade    2024-11-15   2_223.80 USD   1_788.73 USD     435.07 USD                     435.07 USD  short
+2025-08-15     0.8701 NWND  etrade    2024-11-15     146.57 USD     117.91 USD      28.66 USD                      28.66 USD  short
+2025-08-19    200.0000 BND  schwab    2021-08-11  14_644.00 USD  17_000.00 USD  -2_356.00 USD                  -2_356.00 USD  long
+2025-09-02    60.0000 FAST  fidelity  2024-12-10   2_748.60 USD   2_406.60 USD     342.00 USD                     342.00 USD  short
+2025-09-15    99.0799 NWND  etrade    2024-12-31  16_704.87 USD  14_115.91 USD   2_588.96 USD                   2_588.96 USD  short
+2025-10-10      5.4840 VTI  fidelity  2024-10-05   1_783.56 USD   1_499.98 USD     283.58 USD                     283.58 USD  long
+2025-10-10      4.5160 VTI  fidelity  2024-09-05   1_468.74 USD   1_212.86 USD     255.88 USD                     255.88 USD  long
+2025-11-06     8.0000 MSFT  fidelity  2024-10-08   4_147.52 USD   3_440.00 USD     707.52 USD                     707.52 USD  long
+2025-11-15     0.2574 NWND  etrade    2024-11-15      47.41 USD      34.88 USD      12.53 USD                      12.53 USD  short
+2025-11-15    12.9427 NWND  etrade    2025-02-15   2_383.77 USD   2_038.99 USD     344.78 USD                     344.78 USD  short
+2025-11-15     0.8701 NWND  etrade    2025-02-15     160.24 USD     137.08 USD      23.16 USD                      23.16 USD  short
+2025-12-02  0.02000000 BTC  coinbase  2024-10-14   1_825.72 USD   1_301.37 USD     524.35 USD                     524.35 USD  long
+2025-12-04      4.5614 VTI  fidelity  2025-11-05   1_510.46 USD   1_499.97 USD      10.49 USD                      10.49 USD  short
+2025-12-04      3.4386 VTI  fidelity  2025-10-05   1_138.66 USD   1_113.28 USD      25.38 USD                      25.38 USD  short
+2025-12-09  1.00000000 ETH  wallet    2025-04-08   3_027.21 USD   1_762.86 USD   1_264.35 USD                   1_264.35 USD  short
+2025-12-16    120.0480 VNQ  fidelity  2025-02-20  10_261.70 USD  11_000.00 USD    -738.30 USD                    -738.30 USD  short
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+short-term                                                                                                      6_429.04 USD
+long-term                                                                                                        -584.67 USD

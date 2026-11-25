@@ -1,0 +1,13 @@
+$ axiom why rental-net --year 2025 --on 2026-04-16
+rental-net, a tally of the `us` system
+  holds       amounts
+  declared    <us>:122
+
+The income or loss of rental property, after the limit on passive losses (Schedule E, line 26; Schedule 1, line 5), which `agi` adds. It is counted apart from `total-income` because the limit depends on the income without it (Form 8582, line 6): `us/rental` figures it. A book without that system reads none.
+
+me in 2025: -17_340.18 USD
+
+day                 amount  law         system     counted from                                                                                                                                                                                                         written
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2026-04-15  -17_340.18 USD  schedule-e  us/rental  closing: read adjustments, total-income, capital-gain, rental-income, rental-professional, rental-inactive, rental-expenses, rental-depreciation, rentals-held, rentals-sold, rentals-sold-through, excluded-income  <us/rental>:267
+

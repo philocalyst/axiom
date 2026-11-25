@@ -1,0 +1,38 @@
+$ axiom tax 2025 --on 2026-01-05
+Taxes 2025 for family
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  std
+    mortgage-balance  409_560.12 USD
+  us
+    pretax                    36_946.36 USD
+    total-income             213_985.67 USD
+    dependent-care-benefits    5_000.00 USD
+    pretax-benefits           16_100.00 USD
+    home-interest-paid        24_077.32 USD
+    wages                    247_440.07 USD
+    interest                   2_479.02 USD
+    investment-income          2_479.02 USD
+    distributions              1_012.94 USD
+    payments                  27_594.00 USD
+    charity-cash               3_900.00 USD
+    medical-paid                 620.00 USD
+    state-income-taxes        14_427.75 USD
+    property-taxes             6_480.00 USD
+    care-expenses             16_760.00 USD
+  us/401k
+    elective-deferrals  20_846.36 USD
+    retirement-savings  20_846.36 USD
+    plan-contributions  29_769.54 USD
+  us/529
+    529-contributions  6_000.00 USD
+  us/ca
+    ca-withheld  11_239.60 USD
+  us/hsa
+    hsa-contributions  7_000.00 USD
+    hsa-excluded       7_000.00 USD
+
+Owed
+  not figured yet

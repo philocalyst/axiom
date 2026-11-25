@@ -1,0 +1,466 @@
+/// Michigan individual income tax, for tax years 2024, 2025 and 2026.
+///
+/// Everyone who `lives us/mi` files Michigan's return (Form MI-1040) on top of
+/// the federal one. Michigan starts from federal adjusted gross income (the
+/// `agi` tally; MI-1040 line 10), takes a personal exemption for each filer and
+/// each dependent (line 9, MCL 206.30), and taxes what is left at one flat rate
+/// (line 17, MCL 206.51). Michigan has no standard deduction on this path, and
+/// no brackets. What was withheld or paid to the Michigan Department of
+/// Treasury is set against the tax, and the rest is owed by April 15 of the
+/// next year (a refund when more was paid than is due: the amount is negative).
+///
+/// The filer count follows the Michigan form: one for `single`, `separate`, `head-of-household` and `surviving-spouse`
+/// (the MI-1040 instructions, line 7, make a federal head of household or qualifying surviving spouse file as single),
+/// two for `joint`. Dependents are the people claimed by the person or household.
+///
+/// Part-year residents: the laws govern on the days of the residence (`lives
+/// us/mi from ... until ...`), but the year's income is NOT apportioned. A
+/// part-year resident files Schedule NR in Michigan and gets only a share of
+/// the exemptions (MCL 206.30(5)); that apportionment is not modeled, so the
+/// whole year's federal AGI is taxed here.
+///
+/// Figures: 2024 and 2025 are from the MI-1040 instructions of those years;
+/// 2026 is from the Treasury's 2026 withholding page and guide and its rate
+/// determination of April 15, 2026 (the 2026 MI-1040 booklet is not published
+/// yet). Every figure is cited where its param is.
+///
+/// What is modeled beyond the exemptions and the flat rate:
+///
+/// - The special exemption of a filer who is blind or totally and permanently disabled (MI-1040 line 9b, MCL
+///   206.30(2)(b)): one for each such filer, in addition to the personal exemption.
+/// - The Schedule 1 addition of the deduction for self-employment tax (line 2: `se-deduction`) and the subtractions
+///   the book knows: interest on obligations of the United States (line 10, `us-obligation-interest`), the taxable
+///   Social Security benefits (line 14, `taxable-social-security`), a state or city income tax refund the federal
+///   return included (line 16, `taxable-state-refunds`) and contributions to the Michigan Education Savings Program or the
+///   Michigan 529 Advisor Plan (line 17: an account of kind `mi-529-plan`, up to 5,000 USD, or 10,000 USD on a joint
+///   return).
+/// - The retirement and pension benefits subtraction and the Michigan standard deduction for the older (Schedule 1
+///   lines 25 to 28, Form 4884, MCL 206.30), by the birth year of the older filer and the tier it falls in.
+///   Qualifying benefits are taken to be the `distributions` of tax-deferred accounts, all of them private, with no
+///   benefits from employment not covered by Social Security (the 15,000 USD and 35,000 USD increases), military or
+///   railroad retirement, or a deceased spouse.
+/// - The Michigan Earned Income Tax Credit (MI-1040 line 28, MCL 206.272): 30% of the federal credit, refundable.
+/// - The homestead property tax credit with its renters' credit and the alternate credit of a renter 65 or older
+///   (MI-1040CR, MCL 206.508 and 206.520), refundable: figured from the property tax paid on the home (`property-taxes`)
+///   and 23% of the rent paid (`#rent` to a `landlord`), the household resources and the claimant's status.
+///
+/// NOT modeled (so a person reading the return can see what is not in it):
+///
+/// - The other Michigan additions and subtractions from federal AGI (Schedule 1): interest and dividends of the bonds of
+///   other states (line 1: the book's `tax-exempt-interest` does not say which state issued the bond), the
+///   adjustments for the sale of property bought before October 1, 1967 and of property in other states, the
+///   MiABLE and Michigan Education Trust deductions, military pay and retirement, railroad retirement, income
+///   attributable to another state and to a tribe, the Renaissance Zone deduction, the decoupling from the
+///   Internal Revenue Code of P.A. 24 of 2025 (the bonus depreciation, section 179, 163(j) and 174 adjustments),
+///   and the others on Schedule 1. The 2026 exemptions of tips and overtime pay are not modeled either.
+/// - The special exemption of a person who is deaf, hemiplegic, paraplegic or quadriplegic (the book has no slot
+///   for them), and of a dependent; the qualified disabled veteran exemption (500 USD) and the stillbirth exemption;
+///   the 1,500 USD deduction of a person another taxpayer can claim as a dependent (MCL 206.30(4)). Dependents are
+///   the people claimed by the person or household, as the Internal Revenue Code has them.
+/// - The retirement tiers beyond the cases above: the public pension of a state or federal employee, who may subtract
+///   all of it (the book does not say who paid a distribution), the surviving spouse rules, the owner of benefits from
+///   employment not covered by Social Security, and the tax years' amounts of 2026, which Treasury has not published
+///   (the laws use 2025's and say so).
+/// - The credits the book does not know: the home heating credit (MI-1040CR-7: it needs the heating costs and the
+///   household's exemptions and income by a table of the form not read), the credit for income tax imposed by another state
+///   or government unit (line 18: the book knows no income by state of source), the farmland preservation credit, the
+///   historic preservation, organ donation and other credits, the payments of estimated tax by installment, and any
+///   penalty or interest for underpayment. Michigan has no child tax credit and no credit for child and dependent care
+///   (the 2025 and 2024 MI-1040 list none), and its itemizing follows nothing: it has no itemized deductions.
+/// - The homestead property tax credit (MI-1040CR) without these cases: the taxable value of the homestead (a home over
+///   165,400 USD in 2025, 160,700 USD in 2024 has no credit), the taxes levied as against paid (`property-taxes` are
+///   the taxes paid in the year), the part of a home used for business or rented out, a home sold or bought in the year,
+///   the cooperative, service-fee and special housing facilities, a part-year or deceased claimant, a married person filing
+///   separately, the claimants deaf, hemiplegic, paraplegic or quadriplegic (the book has no slot for them), a veteran or a
+///   blind owner's second claim on the MI-1040CR-2, the benefits of the Family Independence Program (Worksheet 4: the book
+///   has no tally for MDHHS payments), the medical insurance premiums that come off the household resources (line 31),
+///   the net losses the resources leave out and the income the book does not count (gifts over 300 USD, the
+///   child support, unemployment and workers' compensation lines of the form). The household resources are the
+///   adjusted gross income, the interest of tax-exempt bonds, the Social Security benefits that federal tax leaves
+///   out and the income excluded from it. The 2026 credit has no row: the amounts of the year are not published yet.
+/// - Local income taxes: the city income taxes of Detroit, Grand Rapids,
+///   Lansing, Flint, Saginaw, Jackson, Battle Creek, Pontiac, Muskegon and the
+///   other Michigan cities that levy one (Uniform City Income Tax Return,
+///   Form 5118, filed with the city), and the school district income tax
+///   (Form SD-4642, in the districts that levy one).
+/// - Nonresident status and the credit for tax paid to other states.
+/// - The 4.05% temporary reduction of the rate under MCL 206.51(1)(c): it applied
+///   for tax year 2023 only; for 2024, 2025 and 2026 no reduction was triggered
+///   and the rate is 4.25%.
+/// - Any alternative or minimum tax, surtax, and the flow-through entity tax.
+///
+/// Authority: Michigan Department of Treasury, https://www.michigan.gov/taxes
+system us/mi
+
+use us
+use us/529
+use us/business
+use std
+
+/// The Michigan Department of Treasury, which collects the individual income
+/// tax (https://www.michigan.gov/taxes).
+entity treasury-mi : government
+  purpose state-tax
+
+/// Michigan income tax withheld from pay, or paid to the Michigan Department
+/// of Treasury directly (MI-1040 line 31 for withholding, estimated tax
+/// payments on line 32, in the 2025 form). Every arrival counts as tax already paid
+/// toward the year.
+///
+/// To fix: send the payment to `treasury-mi`.
+law mi-withheld
+  on in
+  when to is treasury-mi
+  count amount as mi-withheld
+
+/// A Michigan Education Savings Program or Michigan 529 Advisor Plan account (MCL 206.30, Schedule 1 line 17): the
+/// only 529 plans whose contributions Michigan lets a filer subtract. Contributions are counted whole; the form takes the
+/// net of the year's withdrawals and rollovers and judges each account apart, which the book's tally does not.
+kind mi-529-plan : 529-plan
+
+  /// A deposit into a Michigan plan, from money that was the filer's.
+  ///
+  /// To fix: an account of another state's plan is of kind `529-plan` and its contributions get no subtraction.
+  law mi-529-contribution
+    on in
+    when not from is market | tax-deferred
+    count amount as mi-529-contributions
+
+/// The exemptions: a personal exemption allowance for each filer and each dependent (MI-1040 line 9a, MCL 206.30(2)), and the
+/// special exemption for each filer who is blind or totally and permanently disabled (line 9b, MCL 206.30), in addition.
+/// A person who is deaf, hemiplegic, paraplegic or quadriplegic also has one, which the book cannot say. The filers are the
+/// person the return is for and, on a joint return, the spouse; a household's members are its filers.
+///
+/// To fix: set `blind true` or `disabled true` on each person who is, and declare each dependent as a person
+/// `claimed-by` the person or household.
+law mi-exemptions
+  each year closing 04-15
+  let exemptions = exemption[year] * (filers[owner.filing] + dependents(true))
+  count exemptions as mi-exemptions
+  let special = filers(self.blind or self.disabled)
+  count if special > 0 then special-exemption[year] * special else empty as mi-special-exemptions
+
+/// The Schedule 1 additions and subtractions the book knows (lines 2, 10, 14, 16 and 17). Michigan adds back the deduction
+/// for self-employment tax (`se-deduction`, line 2, MCL 206.30); it subtracts interest on obligations of the United
+/// States (31 U.S.C. §3124, `us-obligation-interest`), the taxable Social Security benefits (`taxable-social-security`), a
+/// state or city income tax refund the federal return included (`taxable-state-refunds`), and what was put into a Michigan 529
+/// plan (`mi-529-contributions`), up to a limit by filing status. The retirement and pension subtraction and the standard
+/// deduction of the older (lines 25 to 28) are in `mi-retirement`.
+///
+/// To fix: count the interest, benefits and refunds by the purposes `us` names. The plan must be of kind `mi-529-plan`.
+law mi-schedule-1
+  each year closing 04-15
+  let government-interest = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let social-security = round(value(tally(taxable-social-security), USD), 1 USD)
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let plans = min(round(value(tally(mi-529-contributions), USD), 1 USD), plan-limit[year, owner.filing])
+  count round(value(tally(se-deduction), USD), 1 USD) as mi-additions
+  count government-interest + social-security + refunds + plans as mi-subtractions
+
+/// The retirement and pension benefits subtraction and the Michigan standard deduction for the older (Schedule 1 lines 25 to 28;
+/// Form 4884; MCL 206.30). The older of the filers is the key person, and the tier is where their birth year falls:
+///
+/// - Born before 1946: all the retirement benefits of public sources and the private ones up to a limit (Section A, here the
+///   `distributions`, all private), and a deduction of interest (the Treasury interest, which line 10 subtracts already, left out),
+///   dividends and capital gains (line 28) up to a limit less the
+///   retirement subtraction.
+/// - Born 1946 to 1952 (Tier 2): the Michigan standard deduction, 20,000 USD (40,000 USD joint), or the subtraction of
+///   retirement benefits up to a limit (Section D), whichever is more.
+/// - Born 1953 until the filer reaches 67 in the year (the day before the 67th birthday: January 1, 1959 for 2025) (Tier 3):
+///   the same two, the standard deduction less the taxable Social Security benefits and the exemptions of line 9a.
+/// - Born until the year of the last row of `retirement-until` (1962 for 2024, 1966 for 2025): the Section D subtraction.
+/// - Later: nothing.
+///
+/// The standard deduction is "against all income types"; the subtraction is of the benefits only. The form lets a return
+/// claim one of them. The reductions for military and railroad retirement, and the 15,000 USD increases for benefits from
+/// employment not covered by Social Security, are not modeled.
+///
+/// To fix: set `born` on each person who files; the key person is the older.
+law mi-retirement
+  each year closing 04-15
+  let before-1946 = filers(self.born < date(1946, 1, 1))
+  let before-1953 = filers(self.born < date(1953, 1, 1))
+  let before-tier-3-end = filers(self.born < date(year - 66, 1, 2))
+  let before-section-d-end = filers(self.born < date(retirement-until[year], 1, 1))
+  let benefits = value(tally(distributions), USD)
+  let section-a = if before-1946 > 0 then min(benefits, private-limit[year, owner.filing]) else empty
+  let section-d = if before-1946 == 0 and before-section-d-end > 0 then min(benefits, retirement-limit[year, owner.filing]) else empty
+  let tier-2 = if before-1946 == 0 and before-1953 > 0 then tier-deduction[year, owner.filing] else empty
+  let tier-3 = if before-1953 == 0 and before-tier-3-end > 0 then max(tier-deduction[year, owner.filing] - value(tally(taxable-social-security), USD) - value(tally(mi-exemptions), USD), empty) else empty
+  let retirement = max(max(section-a, section-d), max(tier-2, tier-3))
+  count retirement as mi-retirement-subtraction
+  let investment = value(tally(interest), USD) - value(tally(us-obligation-interest), USD) + value(tally(dividends), USD) + max(value(tally(short-term-gains), USD) - value(tally(short-loss-carried, year - 1), USD) + value(tally(long-term-gains), USD) - value(tally(long-loss-carried, year - 1), USD), empty)
+  count if before-1946 > 0 then min(max(investment-limit[year, owner.filing] - section-a, empty), investment) else empty as mi-investment-deduction
+
+/// The Michigan Earned Income Tax Credit (MI-1040 line 28, MCL 206.272): "Taxpayers who are eligible to claim an EITC on
+/// their federal return may claim a Michigan EITC equal to 30 percent of the taxpayer's federal credit". It is refundable
+/// (MCL 206.272(3): "the state treasurer shall refund the excess"), so it is set against the tax like a payment, and is
+/// in whole dollars as the return is. The federal credit is the one `us` figures from the children, the earned income and
+/// the adjusted gross income.
+///
+/// To fix: the credit is a share of `earned-income-credit`: `axiom why earned-income-credit` says why the federal credit
+/// is what it is (set `born` on each filer and dependent, and write the pay).
+law mi-earned-income-credit
+  each year closing 04-15
+  count round(earned-income-share[year] * value(tally(earned-income-credit), USD), 1 USD) as mi-earned-income-credit
+
+/// The rent paid for the home, whoever it is paid to as long as it is a landlord (MI-1040CR line 53): every payment with
+/// the purpose `#rent`. The homestead credit takes 23% of it as the property tax it holds.
+///
+/// To fix: book the rent as `#rent`, paid to an entity of kind `landlord`.
+law mi-rent-paid
+  on in
+  when purpose is #rent
+  when to is landlord
+  count amount as mi-rent
+
+/// The homestead property tax credit (Form MI-1040CR, claimed on MI-1040 line 26; MCL 206.508 to 206.522), refundable.
+/// The taxes eligible are the property tax of the home (`property-taxes`, line 10) and 23% of the rent (lines 11 and 12),
+/// added (line 13). The household resources (line 33) are the adjusted gross income, the interest of tax-exempt bonds, the
+/// Social Security benefits federal tax leaves out and the income excluded from it; a household with more than the limit
+/// has no credit. The part of the resources that is "not refundable" (line 34) is 3.2% of them; a claimant who is 65 or older
+/// or disabled has less of it when the resources are under 6,000 USD (Table 2: none to 3,000 USD, 1% more for each 1,000
+/// USD to 3.2%). What the taxes exceed it by (line 35) is allowed, by who claims, at:
+/// - a claimant who is disabled (a filer who is `blind` or `disabled`; Section B, line 39): all of it;
+/// - a claimant 65 or older (Section A, lines 37 and 38): by Table A, all of it up to 21,000 USD of resources and 4 points
+///   less for each 1,000 USD or part of it over, to 60% over 30,000 USD;
+/// - any other (Section C, line 41): 60% of it.
+/// No more than the maximum credit (lines 38, 39 and 41), which then falls by 10 points for each 1,000 USD, or part of
+/// it, that the resources are over the start of the phase-out (Table B, line 43). A claimant 65 or older who rents has
+/// the larger of that credit and the rent over 40% of the resources (Worksheet 5), no more than the maximum credit.
+/// Every line is in whole dollars.
+///
+/// A joint return is one claim, of the household's property tax and resources. The deaf, hemiplegic, paraplegic and
+/// quadriplegic claimants of box 5b, the taxable value limit of the homestead, the taxes levied rather than paid, a home
+/// that was not the claimant's all year and the benefits of Worksheet 4 are not known (see the system's doc).
+///
+/// To fix: book the tax of the home as `#property-tax`, the rent as `#rent` to a `landlord`, set `born` on each filer and
+/// `blind true` or `disabled true` on one who is, and write the income. The amounts of 2026 are not published: a 2026 return
+/// uses the figures of 2025 until the Department's are read.
+law mi-homestead-credit
+  each year closing 04-15
+  let resources = round(value(tally(agi), USD) + value(tally(tax-exempt-interest), USD) + max(value(tally(social-security-benefits), USD) - value(tally(taxable-social-security), USD), empty) + value(tally(excluded-income), USD), 1 USD)
+  when resources <= homestead-limit[year]
+  let senior = tally(aged-filers)
+  let disabled = filers(self.blind or self.disabled)
+  let rent = value(tally(mi-rent), USD)
+  let taxes = round(value(tally(property-taxes), USD) + 23% * rent, 1 USD)
+  let others = senior > 0 or disabled > 0
+  let kept-rate = if others then min(3.2%, 1% * round-up(max(resources - 3_000 USD, empty), 1_000 USD) / 1_000 USD) else 3.2%
+  let allowed = max(taxes - round(kept-rate * resources, 1 USD), empty)
+  when allowed > empty
+  let table-a = max(100% - 4% * round-up(max(resources - 21_000 USD, empty), 1_000 USD) / 1_000 USD, 60%)
+  let section = if disabled > 0 then allowed else if senior > 0 then round(table-a * allowed, 1 USD) else round(60% * allowed, 1 USD)
+  let table-b = max(100% - 10% * round-up(max(resources - homestead-start[year], empty), 1_000 USD) / 1_000 USD, 0%)
+  let credit = round(table-b * min(section, homestead-maximum[year]), 1 USD)
+  let alternate = if senior > 0 and rent > empty then min(max(credit, max(rent - round(40% * resources, 1 USD), empty)), homestead-maximum[year]) else credit
+  count alternate as mi-homestead-credit
+
+/// Michigan individual income tax for the year (Form MI-1040): federal AGI
+/// (line 10, MCL 206.30(1)) with the Schedule 1 additions and subtractions, less the exemption allowance for each filer and
+/// each dependent (line 9, MCL 206.30(2) and (7)) and the special exemptions (line 9b), is the taxable income (line
+/// 16), taxed at the flat rate (line 17, MCL 206.51(1)). What was withheld or
+/// paid is set against it, with the refundable Earned Income Tax Credit and homestead property tax credit
+/// (lines 26 and 28), and the rest is owed by April 15 of the next year.
+/// When more was paid than is due, the amount is negative: a refund. The
+/// figures are in the params below; the doc of the system lists what the
+/// return leaves out (Schedule 1 adjustments, other credits, city taxes).
+///
+/// To fix: the number of filers depends on `filing`: set `filing single`, `joint`, `separate`, `head-of-household` or
+/// `surviving-spouse` on the person or household that lives here, and declare each dependent as a person `claimed-by`
+/// that household or person.
+law mi-income-tax
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD) + value(tally(mi-additions), USD) - value(tally(mi-subtractions), USD) - value(tally(mi-retirement-subtraction), USD) - value(tally(mi-investment-deduction), USD)
+  count income as mi-income
+  let taxable = max(income - value(tally(mi-exemptions), USD) - value(tally(mi-special-exemptions), USD), empty)
+  count taxable as mi-taxable-income
+  let liability = round(rate[year] * taxable, 1 USD)
+  count liability as mi-income-tax
+  owe liability - value(tally(mi-withheld), USD) - value(tally(mi-earned-income-credit), USD) - value(tally(mi-homestead-credit), USD) to treasury-mi by date(year + 1, 4, 15) as mi-income-tax
+
+/// The flat tax rate on taxable income (MCL 206.51(1)(b): 4.25% from October 1,
+/// 2012; subdivision (c) lowers it only when general fund revenue outgrows
+/// inflation, which it did for tax year 2023 alone).
+/// 2024: Michigan Department of Treasury, 2024 MI-1040 Instructions, "The income tax
+/// rate for 2024 is 4.25 percent" and line 17,
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2024/MI-1040-Instructions.pdf
+/// 2025: 2025 MI-1040 booklet, "The income tax rate for 2025 is 4.25 percent",
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2025/MI-1040-Book.pdf
+/// 2026: Treasury news release of April 15, 2026, "the individual income tax rate
+/// for the 2026 tax year will remain at 4.25%" (general fund revenue fell 1.56%
+/// against inflation of 2.70%, so no reduction applies; and Taxpayer Notice
+/// 2026-04-15 "Income Tax Rate for Individuals and Fiduciaries in 2026 Tax Year"),
+/// https://www.michigan.gov/treasury/news/2026/04/15/state-individual-income-tax-rate-for-2026-tax-year-determined
+/// and the 2026 Michigan Income Tax Withholding Guide (Form 446, Rev. 02-26),
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/SUW/TY2026/446_Withholding-Guide_2026.pdf
+/// Statute: https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-206-51
+param rate
+  2024 4.25%
+  2025 4.25%
+  2026 4.25%
+
+/// The personal exemption allowance for each filer and dependent (MCL 206.30(2),
+/// indexed by the Consumer Price Index each year under 206.30(7), rounded to
+/// the nearest 100 USD; MI-1040 line 9a: the number of exemptions times the
+/// allowance).
+/// 2024: 2024 MI-1040 Instructions, "the personal and stillbirth exemption
+/// allowances are $5,600",
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2024/MI-1040-Instructions.pdf
+/// 2025: 2025 MI-1040 booklet, "the personal and stillbirth exemption allowances
+/// are $5,800",
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2025/MI-1040-Book.pdf
+/// 2026: Treasury, "Withholding Tax Information and Forms by Calendar Year", 2026
+/// Personal Exemption $5,900, and the 2026 Withholding Guide (Form 446) "Personal
+/// Exemption Amount: $5,900". The 2026 MI-1040 booklet is not out yet; this is
+/// the amount Treasury published for 2026.
+/// https://www.michigan.gov/taxes/business-taxes/withholding/calendar-year-tax-information
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/SUW/TY2026/446_Withholding-Guide_2026.pdf
+/// Statute: https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-206-30
+param exemption
+  2024 5_600 USD
+  2025 5_800 USD
+  2026 5_900 USD
+
+/// How many filers a return has, by filing status (MI-1040 line 9a counts "you,
+/// your spouse (if filing jointly), and your dependents"). A federal head of
+/// household or qualifying surviving spouse files as single in Michigan, so
+/// those statuses count one filer; a married person filing separately claims
+/// only their own exemption.
+/// 2025 MI-1040 booklet, line 7 and line 9a instructions,
+/// https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2025/MI-1040-Book.pdf
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+/// The special exemption allowance for a filer who is deaf, blind, hemiplegic, paraplegic, quadriplegic or totally and
+/// permanently disabled (MCL 206.30, indexed with the personal exemption): "The special exemption allowance for
+/// deaf, blind, hemiplegic, paraplegic, quadriplegic, or totally and permanently disabled is $3,300" (2024) and "$3,400"
+/// (2025), page 2 of the booklets.
+/// 2024: https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2024/MI-1040-Instructions.pdf
+/// 2025: https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2025/MI-1040-Book.pdf
+/// There is no 2026 row: the 2026 booklet is not published and the 2026 withholding guide has no special exemption, so the
+/// laws use the 2025 amount and say so.
+param special-exemption
+  2024 3_300 USD
+  2025 3_400 USD
+
+/// The most contributed to the Michigan Education Savings Program and the Michigan 529 Advisor Plan that is subtracted
+/// (Schedule 1 line 17): "MESP and MAP accounts combined: may not exceed $5,000 for a single return or $10,000 for a joint
+/// return." A head of household and a qualifying surviving spouse file as single (line 7).
+/// 2024 and 2025: the booklets named at `special-exemption`. No 2026 row (the 2026 booklet is not published).
+param plan-limit
+  2024 single 5_000 USD
+  2024 joint 10_000 USD
+  2024 separate 5_000 USD
+  2024 head-of-household 5_000 USD
+  2024 surviving-spouse 5_000 USD
+  2025 single 5_000 USD
+  2025 joint 10_000 USD
+  2025 separate 5_000 USD
+  2025 head-of-household 5_000 USD
+  2025 surviving-spouse 5_000 USD
+
+/// The most qualifying private retirement and pension benefits subtracted by a filer born before 1946 (Form 4884, Section A):
+/// 2024: "up to $64,040 if single or married filing separate, or $128,080 if married filing a joint return" (2024 booklet,
+/// "Recipients born before 1946"); 2025: 65,897 USD and 131,794 USD (2025 booklet). Indexed each year; the 2026 amounts are not
+/// published, so there is no 2026 row. URLs at `special-exemption`.
+param private-limit
+  2024 single 64_040 USD
+  2024 joint 128_080 USD
+  2024 separate 64_040 USD
+  2024 head-of-household 64_040 USD
+  2024 surviving-spouse 64_040 USD
+  2025 single 65_897 USD
+  2025 joint 131_794 USD
+  2025 separate 65_897 USD
+  2025 head-of-household 65_897 USD
+  2025 surviving-spouse 65_897 USD
+
+/// The most qualifying retirement and pension benefits subtracted by a filer born from 1946 until `retirement-until` (Form
+/// 4884, Section D, line 19): 2024, "up to $32,020 in qualifying retirement and pension benefits if single or married filing
+/// separately, and up to $64,040 if married filing a joint return"; 2025, 49,423 USD and 98,846 USD. URLs at `special-exemption`.
+param retirement-limit
+  2024 single 32_020 USD
+  2024 joint 64_040 USD
+  2024 separate 32_020 USD
+  2024 head-of-household 32_020 USD
+  2024 surviving-spouse 32_020 USD
+  2025 single 49_423 USD
+  2025 joint 98_846 USD
+  2025 separate 49_423 USD
+  2025 head-of-household 49_423 USD
+  2025 surviving-spouse 49_423 USD
+
+/// The year of birth before which the Section D subtraction is allowed, written as the first year it is not: the older of the
+/// filers born "from January 1, 1946 through December 31, 1962" in 2024 (1963), and "through December 31, 1966" in 2025
+/// (1967), Form 4884 line 19 of each booklet. URLs at `special-exemption`.
+param retirement-until
+  2024 1963
+  2025 1967
+
+/// The Michigan standard deduction of the older (Schedule 1 lines 25 and 26, Worksheet 2): "the Michigan Standard Deduction
+/// is $20,000 for a return filed as single or married filing separately, or $40,000 for a married filing jointly return", in
+/// both years. URLs at `special-exemption`. A head of household and a surviving spouse file as single.
+param tier-deduction
+  2024 single 20_000 USD
+  2024 joint 40_000 USD
+  2024 separate 20_000 USD
+  2024 head-of-household 20_000 USD
+  2024 surviving-spouse 20_000 USD
+  2025 single 20_000 USD
+  2025 joint 40_000 USD
+  2025 separate 20_000 USD
+  2025 head-of-household 20_000 USD
+  2025 surviving-spouse 20_000 USD
+
+/// The most interest, dividends and capital gains subtracted by a filer born before 1946 (Schedule 1 line 28): 2024,
+/// "$14,274 on a single return or $28,548 on a joint return"; 2025, 14,688 USD and 29,376 USD, less the retirement
+/// subtraction. URLs at `special-exemption`.
+param investment-limit
+  2024 single 14_274 USD
+  2024 joint 28_548 USD
+  2024 separate 14_274 USD
+  2024 head-of-household 14_274 USD
+  2024 surviving-spouse 14_274 USD
+  2025 single 14_688 USD
+  2025 joint 29_376 USD
+  2025 separate 14_688 USD
+  2025 head-of-household 14_688 USD
+  2025 surviving-spouse 14_688 USD
+
+/// The share of the federal earned income credit that is Michigan's (MCL 206.272(1)(d): "For tax years that begin after
+/// December 31, 2022, 30%"; MI-1040 line 28 of 2025, 27 of 2024: "30 percent of the taxpayer's federal credit").
+/// 2024 and 2025: the booklets named at `special-exemption`. 2026: the statute, which has no later change
+/// (https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-206-272); the 2026 booklet is not published.
+param earned-income-share
+  2024 30%
+  2025 30%
+  2026 30%
+
+/// The household resources over which there is no homestead property tax credit (MI-1040CR line 33: "If more than $69,700,
+/// STOP; you are not eligible for this credit" in 2024, $71,500 in 2025).
+/// 2024: https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2024/MI-1040CR.pdf
+/// 2025: https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2025/MI-1040CR.pdf
+/// 2026: not published (MCL 206.520 indexes the amounts by the consumer price index and the Department announces them):
+/// no row, so 2026 uses the 2025 row until the Department's are read.
+param homestead-limit
+  2024 69_700 USD
+  2025 71_500 USD
+
+/// The household resources up to which the homestead credit is whole, and over which it falls by 10 points for each
+/// 1,000 USD or part of it (MI-1040CR Table B: "$60,700 or less 100%" in 2024, "$62,500 or less" in 2025, to 0% over the
+/// limit above). Booklets: 2024 MI-1040 Instructions page 33 and 2025 MI-1040 Book page 33, at the URLs of `rate`.
+/// MCL 206.520(8). No 2026 row (see `homestead-limit`).
+param homestead-start
+  2024 60_700 USD
+  2025 62_500 USD
+
+/// The most the homestead credit can be (MI-1040CR lines 38, 39, 41 and 44: "maximum $1,800" in 2024, "maximum $1,900" in
+/// 2025; the booklets' "New for" pages). MCL 206.520(15). No 2026 row (see `homestead-limit`).
+param homestead-maximum
+  2024 1_800 USD
+  2025 1_900 USD

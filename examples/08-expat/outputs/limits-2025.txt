@@ -1,0 +1,8 @@
+$ axiom limits 2025 --on 2026-04-16
+Limits in 2025
+
+  Limit           On                Counted            Cap       Room left     Used
+  fbar            on me       38_927.16 USD  10_000.00 USD  -28_927.16 USD  389.27%
+  deferral-limit  on us-401k   3_750.00 USD  23_500.00 USD   19_750.00 USD   15.96%
+
+A negative room is a limit crossed; `axiom check` names the flow that crossed it.

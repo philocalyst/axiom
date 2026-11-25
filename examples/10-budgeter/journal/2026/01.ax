@@ -1,0 +1,53 @@
+01 checking -> landlord       1_150    USD
+01 checking -> metro             48    USD
+01 checking -> gym               29    USD
+03 checking -> power-co          61.84 USD
+04 visa     -> ?                 20.72 USD #dining
+05 visa     -> kroger            48.27 USD
+06 checking -> savings          100    USD for car-fund
+06 checking -> savings          100    USD for insurance-fund
+06 checking -> savings          250    USD for trip-fund
+06 checking -> savings          100    USD for emergency-fund
+08 visa     -> mint-mobile       40    USD
+08 checking =  4_765.03 USD
+09 checking <- studio         2_307.69 USD #wages
+09 checking -> irs              226.00 USD
+09 checking -> ssa              176.54 USD
+09 checking -> health-plan       60.00 USD #pretax-premium
+09 visa     -> rideshare         14.15 USD
+09 checking -> wallet             ?    USD
+10 checking -> carmax-finance   285.40 USD
+10 visa     -> ?                 21.85 USD #dining
+10 checking =  6_244.78 USD
+11 visa     -> netflix           15.49 USD
+12 visa     -> aldi              67.05 USD
+13 wallet   -> ?                  5.95 USD #dining
+14 visa     -> spotify           11.99 USD
+15 checking -> mohela           190    USD
+15 visa     -> ?                 35.96 USD #fun
+
+/// New brake pads and rotors, 486.25 USD, paid from the car fund: what I saved 100.00 USD a month for.
+/// The envelope is the source, so the payment takes the parcels tied to it.
+15 car-fund -> kwik-brakes 486.25 USD
+16 visa     -> ?            28.16 USD #dining
+19 visa     -> trader-joes  58.55 USD
+20 ^check-1029 void
+20 visa     -> apple         2.99 USD
+
+/// The new term's policy fee, 12.00 USD, on the card.
+20 visa     -> progressive    12    USD
+21 visa     -> rideshare      23.90 USD
+22 checking -> visa        1_023.83 USD
+23 checking <- studio      2_307.69 USD #wages
+23 checking -> irs           226.00 USD
+23 checking -> ssa           176.54 USD
+23 checking -> health-plan    60.00 USD #pretax-premium
+23 visa     -> ?              25.78 USD #dining
+24 visa     -> ?              38.13 USD #fun
+24 wallet   -> ?               8.50 USD #dining
+26 visa     -> adobe          22.99 USD
+27 visa     -> trader-joes    54.65 USD
+28 visa     -> ?              19.23 USD #dining
+31 visa     =    561.86 USD
+31 checking =  6_876.10 USD
+31 savings  =  4_263.75 USD

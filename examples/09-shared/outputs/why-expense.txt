@@ -1,0 +1,10 @@
+$ axiom why ^expense-2025-06 --on 2026-04-16
+^expense-2025-06, a code
+  claim       lantern owes you 138.50 USD, due 2025-07-15; 0.00 USD open at the end of 2026-04-16  (journal/2025/06.ax:13)
+
+Flows
+
+day         flow                     amount  state   written
+──────────────────────────────────────────────────────────────────────────
+2025-07-11  lantern -> checking  138.50 USD  actual  journal/2025/07.ax:28
+

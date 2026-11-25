@@ -1,0 +1,529 @@
+/// Maine individual income tax.
+///
+/// Everyone who `lives us/me` files Maine's resident return (Form 1040ME) on
+/// top of federal tax. The return starts from federal adjusted gross income,
+/// subtracts the Maine standard deduction and the personal exemption, each cut
+/// down (to nothing at the top) as income rises, and taxes the rest on three
+/// brackets of 5.8%, 6.75% and 7.15%, indexed every year; from 2026 a surcharge
+/// of 2% on taxable income over 1,000,000 USD (single), 750,000 USD (married
+/// filing separately) or 1,500,000 USD (joint, head of household and surviving
+/// spouse), which is written here as a fourth bracket of 9.15%. Tax withheld or
+/// paid to Maine is credited to the year it is `for`, and what is left is owed
+/// by April 15 of the next year.
+///
+/// The standard deduction is the basic one and the additional amount of the Internal Revenue Code §63(c)(3) for each filer
+/// 65 or older and each who is blind (36 M.R.S. §5124-C(1-A), (1-B), (1-C): for 2024 "equal to the federal standard
+/// deduction"), or the itemized deductions of Schedule 2 if they are more, all of it phased out with income. A return takes
+/// the itemized deductions only if the federal return itemized: "if your income does not exceed the amount for your filing
+/// status and you use the standard deduction on your federal return, you must use the Maine standard deduction for your
+/// filing status on your Maine return. If you itemized deductions on your federal return, complete Form 1040ME, Schedule 2.
+/// If the amount on Schedule 2, line 7 is less than your allowable standard deduction, use the standard deduction" (the
+/// Form 1040ME instructions, line 17), so the larger of the two is taken for a return that `itemizes` and the standard
+/// deduction for one that does not. The return also takes four subtractions from federal adjusted gross income (Schedule 1S,
+/// lines 1 to 4): interest on direct obligations of the United States, a state or local income tax refund, the taxable Social
+/// Security and railroad retirement benefits, and the pension income deduction (the pension of a military retirement plan
+/// whole, and the other pensions up to a cap that the benefits lower and, from 2025, income phases out). The credits are the
+/// dependent exemption tax credit, the child and dependent care credit and the earned income credit, which are refundable
+/// for a resident (the child care credit up to 500 USD), and the nonrefundable part of the child and dependent care credit.
+///
+/// All five filing statuses have figures for tax years 2024, 2025 and 2026:
+/// `separate` is taxed on the single brackets, and `surviving-spouse` on the
+/// joint ones, with one personal exemption.
+///
+/// What is NOT in the return:
+///
+///   - the additions to and subtractions from federal adjusted gross income
+///     (Schedules 1A and 1S) beyond the four above: the military retirement
+///     pay (fully exempt) and the pension income of the federal and state
+///     governments told apart from the rest, the tax on out-of-state bonds, and
+///     others;
+///   - the itemized deductions Schedule 2 adds or takes off beyond the property taxes (§5125(3): the interest and expenses
+///     of earning income that federal law exempts), and the division of a couple's deductions between separate returns;
+///   - the zero personal exemption of a filer who can be claimed as someone's
+///     dependent, and the second exemption of a married filing separately
+///     filer whose spouse has no income;
+///   - the credits besides those above: the property tax fairness credit, the sales tax fairness credit, the adult dependent
+///     care credit (36 M.R.S. §5218-A: care that the federal credit does not count, and its worksheet was not reachable),
+///     the quality child care investment tax credit and the doubling of the child care credit for a Star 5 provider (the
+///     book does not say who the provider is), the earned income credit of a filer the federal credit does not allow (an
+///     age of 18 to 24, an ITIN), the credit for tax paid to another state, and the rest;
+///   - the age of 55 under which a distribution is not eligible for the pension income deduction (P.L. 2025, c. 271), the
+///     pension of a survivor of another person's plan and of the Maine Public Employees Retirement System (Schedule 1S,
+///     line 7), and the railroad retirement benefits told apart from the Social Security: the book cannot tell the plan or
+///     the payer of a distribution;
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/me from ... until ...`)
+///     but the year's income is not apportioned.
+///
+/// The phase-outs are figured as the Maine worksheets do, by the fraction of income over the start of the phase-out, rounded
+/// to four decimals (line 5, "If one or more, enter 1.0000"); the 2026 figures come from the Maine Revenue Services rate
+/// schedule and worksheets of 2026, and the 2026 return itself (Form 1040ME) is not published yet (checked 2026-11-05).
+system us/me
+
+use us
+use us/ira
+use std
+
+
+/// Maine Revenue Services.
+entity me-mrs : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Maine for the year the payment is `for`. It is also a state tax paid
+/// (Maine Revenue Services' purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to Maine Revenue Services (`me-mrs`), and say what
+/// year it is for with `for 2025`.
+law me-withheld
+  on in
+  when to is me-mrs
+  count amount as me-withheld
+
+/// Slot: the pension of a United States military retirement plan, a survivor benefit plan included, that is in
+/// `distributions` ("The benefits received under a United States military retirement plan, including survivor benefits, are
+/// fully exempt from Maine income tax", Form 1040ME instructions, Schedule 1S, line 4). The book does not say who paid a
+/// pension, so a project counts the military pay it paid here, as well as into `distributions`.
+tally me-military-retirement
+
+/// The subtractions of Schedule 1S that the tallies know (Form 1040ME instructions): income from direct
+/// obligations of the United States such as savings bonds and Treasury bills and notes (line 1, 36 M.R.S.
+/// §5122(2)(A)), a state or local income tax refund included in federal income (line 2, §5122(2)(F): the part federal
+/// income holds, `taxable-state-refunds`), the taxable Social Security and railroad retirement benefits (line 3,
+/// §5122(2)(C)) and the pension income deduction (line 4, §5122(2)(M-2) and (M-3)): the military retirement pay whole, and
+/// each filer's other eligible pension income, up to a cap that is lowered by the Social Security and railroad retirement
+/// benefits received, taxable or not ("The $48,216 cap must be reduced by any social security and railroad retirement
+/// benefits received"), and from 2025 by the fraction that federal adjusted gross income over `pension-start` is of
+/// `pension-width` (M-3: "the numerator of which is the taxpayer's federal adjusted gross income less the applicable
+/// amount", not more than one). Eligible pension income is what comes out of the plans the instructions list, an IRA and a
+/// Roth IRA included, which is what `distributions` counts, less a conversion of one account to another: "a conversion of
+/// benefits from one account to another does not qualify for the pension income deduction. For example, a deduction may not
+/// be taken when a taxpayer converts a traditional IRA to a Roth IRA" (the `roth-conversions` of `us/ira`). The book does not
+/// say whose each is, so the cap counts every filer.
+///
+/// To fix: the pension deduction counts the filers of the return and the benefits in `social-security-benefits`.
+law me-subtractions
+  each year closing 04-15
+  let military = value(tally(me-military-retirement), USD)
+  let federal = value(tally(agi), USD)
+  let cut = if pension-width[year, owner.filing] > empty then min(round(max(federal - pension-start[year, owner.filing], empty) / pension-width[year, owner.filing], 0.0001), 1) else 0
+  let cap = max(pension-cap[year] * filers(true) - value(tally(social-security-benefits), USD), empty)
+  let others = max(value(tally(distributions), USD) - value(tally(roth-conversions), USD) - military, empty)
+  let pension = military + min(others, cap) * (1 - cut)
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-state-refunds), USD) + value(tally(taxable-social-security), USD) + pension as me-subtractions
+
+/// The additional standard deduction of the Code §63(c)(3) (36 M.R.S. §5124-C(1-B)B, (1-C)B): for each filer who is 65
+/// or older (the federal count, `aged-filers`) and each who is blind. It is part of the standard deduction, so the
+/// phase-out takes the same fraction of it.
+///
+/// To fix: set `born` on each person who files, and `blind true` on a filer who is blind.
+law me-age-blind
+  each year closing 04-15
+  count (tally(aged-filers) + tally(blind-filers)) * additional-deduction[year, owner.filing] as me-additional-deduction
+
+/// The itemized deductions of Schedule 2 (36 M.R.S. §5125): the federal ones, less "income taxes and sales and use taxes
+/// imposed by Maine or any other taxing jurisdiction", plus the property taxes that the federal cap on state and local
+/// taxes disallowed, so that the property taxes come in whole; the whole but the medical and dental expenses limited to a
+/// ceiling that is indexed ("Maine itemized deductions are limited to $36,300, except medical expenses are not subject to
+/// the limit", 2025). The interest of the home, the interest on money borrowed to invest and the gifts to charity are the
+/// federal ones. The phase-out (§5125(7)) takes the same fraction of them as of the standard deduction.
+///
+/// To fix: write what the return itemizes as for the federal return; the larger of this and the standard deduction is
+/// taken when the federal return itemized, as the instructions say.
+law me-itemized-deductions
+  each year closing 04-15
+  let others = value(tally(property-taxes), USD) + value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD)
+  count value(tally(medical-expenses), USD) + min(others, itemized-ceiling[year]) as me-itemized
+
+/// Maine's earned income tax credit (36 M.R.S. §5219-S; Schedule A, line 4, from the Earned Income Tax Credit Worksheet): 25%
+/// of the federal credit, or 50% for a filer with no qualifying child of the federal credit ("If, in 2025, you had at
+/// least one qualifying child for purposes of claiming the federal earned income tax credit, multiply line 1 by 25%.
+/// Otherwise ... 50%"). It is refundable for a resident.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: pay, `filing`, and each
+/// child as a person `claimed-by` the return with `born`.
+law me-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  count (if kids > 0 then earned-income-rate[year] else childless-rate[year]) * value(tally(earned-income-credit), USD) as me-earned-income-credit
+
+/// Maine's dependent exemption tax credit (36 M.R.S. §5219-SS; Schedule A, line 1, from the Dependent Exemption Tax Credit
+/// Worksheet): for each qualifying child and dependent of the return, the people the federal child tax credit and the credit
+/// for other dependents are claimed for (`dependents`), 300 USD in 2024 and 305 USD in 2025, and 610 USD in 2025 for each who
+/// is under six at the end of the year. It is less 7.50 USD for each 1,000 USD that Maine adjusted gross income is over
+/// 200,000 USD (400,000 USD joint) in 2024, and 20 USD for each 500 USD, or part of it, over 100,000 USD (125,000 USD head
+/// of household, 150,000 USD joint and surviving spouse, 75,000 USD married separate) in 2025 (worksheet, lines 6 to 11),
+/// not below nothing. It is refundable for a resident.
+///
+/// To fix: each child or dependent is a person with `born` and `claimed-by` the return; one the return does not claim has no
+/// credit.
+law me-dependent-credit
+  each year closing 04-15
+  let agi = value(tally(agi), USD) - value(tally(me-subtractions), USD)
+  let young = dependents(self.born > date(year - 6, 12, 31))
+  let total = dependent-credit[year] * (dependents(true) - young) + dependent-young-credit[year] * young
+  let over = round-up(max(agi - dependent-start[year, owner.filing], empty), dependent-width[year]) / dependent-width[year]
+  count max(total - over * dependent-reduction[year], empty) as me-dependent-credit
+
+/// Maine's credit for child and dependent care (36 M.R.S. §5218; Schedule A, lines 2 and 11, from the Child Care Credit
+/// Worksheet): 25% of the federal credit (Schedule 3, line 2). Up to 500 USD of it is refundable for a resident, and the rest
+/// is limited by the tax, which `me-income-tax` takes. This is its refundable part; the doubling for a provider of the Star 5
+/// quality certificate (line 3 of the worksheet) is not told apart.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: the care paid to
+/// `daycare` or the like, `#childcare`, and the persons cared for.
+law me-child-care-credit
+  each year closing 04-15
+  let credit = child-care-rate[year] * value(tally(child-care-credit), USD)
+  count min(credit, child-care-refundable[year]) as me-child-care-refundable
+  count credit - min(credit, child-care-refundable[year]) as me-child-care-nonrefundable
+
+/// Maine income tax for the year (36 M.R.S. §5111 for the rates, §5124-C for the
+/// standard deduction, §5126-A for the exemption), on federal adjusted gross
+/// income less the standard deduction and the personal exemption, each less its
+/// phase-out; the itemized deductions replace the standard deduction when they are
+/// more and the federal return itemized. The nonrefundable part of the child care credit is
+/// taken off it, to nothing. What was paid by the end of the year is set against it, with the
+/// refundable credits (the earned income credit, the dependent exemption tax credit and the
+/// refundable part of the child care credit), and the rest is owed by April 15 (Form 1040ME). When more
+/// was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here.
+law me-income-tax
+  each year closing 04-15
+  let agi = value(tally(agi), USD) - value(tally(me-subtractions), USD)
+  let deduction-cut = min(round(max(agi - deduction-start[year, owner.filing], empty) / deduction-width[owner.filing], 0.0001), 1)
+  let exemption-cut = min(round(max(agi - exemption-start[year, owner.filing], empty) / exemption-width[owner.filing], 0.0001), 1)
+  let standard = standard-deduction[year, owner.filing] + value(tally(me-additional-deduction), USD)
+  let deduction = (if tally(itemizes) > 0 then max(standard, value(tally(me-itemized), USD)) else standard) * (1 - deduction-cut)
+  let exemptions = exemption[year, owner.filing] * (1 - exemption-cut)
+  let taxable = max(agi - deduction - exemptions, empty)
+  count taxable as me-taxable-income
+  let tax = progressive(brackets[year, owner.filing], taxable)
+  let liability = tax - min(value(tally(me-child-care-nonrefundable), USD), tax)
+  count liability as me-income-tax
+  owe liability - value(tally(me-withheld), USD) - value(tally(me-earned-income-credit), USD) - value(tally(me-dependent-credit), USD) - value(tally(me-child-care-refundable), USD) to me-mrs by date(year + 1, 4, 15) as me-income-tax
+
+/// The marginal rate above each threshold (36 M.R.S. §5111, subsections 1-F,
+/// 2-F and 3-F, indexed under §5403): one schedule for single and married
+/// filing separately, one for head of household, one for married filing jointly
+/// and surviving spouse. The Maine Revenue Services individual income tax rate
+/// schedules,
+/// https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/ind_tax_rate_sched_2024.pdf,
+/// https://maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/ind_tax_rate_sched_2025.pdf and
+/// https://www.maine.gov/revenue/sites/maine.gov.revenue/files/2026-05/ind_tax_rate_sched_2026_rev.pdf
+///
+/// 2026 adds the surcharge of §5111(7) (added by P.L. 2025 c.650, Part DDDD):
+/// "increased by an income tax surcharge at the rate of 2% on that portion of
+/// the taxpayer's Maine taxable income in excess of" 1,000,000 USD for single
+/// individuals, half the joint amount for married persons filing separately,
+/// and 1,500,000 USD for heads of households, married joint filers and surviving
+/// spouses (https://www.mainelegislature.org/legis/statutes/36/title36sec5111.html),
+/// so 7.15% + 2% = 9.15% above those amounts. The amounts are indexed from 2027.
+param brackets
+  2024 single            0 USD 5.8% | 26_050 USD 6.75% | 61_600 USD 7.15%
+  2024 joint             0 USD 5.8% | 52_100 USD 6.75% | 123_250 USD 7.15%
+  2024 separate          0 USD 5.8% | 26_050 USD 6.75% | 61_600 USD 7.15%
+  2024 head-of-household 0 USD 5.8% | 39_050 USD 6.75% | 92_450 USD 7.15%
+  2024 surviving-spouse  0 USD 5.8% | 52_100 USD 6.75% | 123_250 USD 7.15%
+
+  2025 single            0 USD 5.8% | 26_800 USD 6.75% | 63_450 USD 7.15%
+  2025 joint             0 USD 5.8% | 53_600 USD 6.75% | 126_900 USD 7.15%
+  2025 separate          0 USD 5.8% | 26_800 USD 6.75% | 63_450 USD 7.15%
+  2025 head-of-household 0 USD 5.8% | 40_200 USD 6.75% | 95_150 USD 7.15%
+  2025 surviving-spouse  0 USD 5.8% | 53_600 USD 6.75% | 126_900 USD 7.15%
+
+  2026 single            0 USD 5.8% | 27_400 USD 6.75% | 64_850 USD 7.15% | 1_000_000 USD 9.15%
+  2026 joint             0 USD 5.8% | 54_850 USD 6.75% | 129_750 USD 7.15% | 1_500_000 USD 9.15%
+  2026 separate          0 USD 5.8% | 27_400 USD 6.75% | 64_850 USD 7.15% | 750_000 USD 9.15%
+  2026 head-of-household 0 USD 5.8% | 41_100 USD 6.75% | 97_300 USD 7.15% | 1_500_000 USD 9.15%
+  2026 surviving-spouse  0 USD 5.8% | 54_850 USD 6.75% | 129_750 USD 7.15% | 1_500_000 USD 9.15%
+
+/// The Maine standard deduction (36 M.R.S. §5124-C). 2024: the federal amount
+/// (subsection 1-A), 14,600 USD for single and married filing separately,
+/// times 1.5 for head of household and times 2 for married joint and surviving
+/// spouse. 2025: 15,000 USD, fixed by subsection 1-B. 2026: 15,700 USD, fixed
+/// by subsection 1-C (https://www.mainelegislature.org/legis/statutes/36/title36sec5124-C.html),
+/// with the same multiples.
+param standard-deduction
+  2024 single            14_600 USD
+  2024 joint             29_200 USD
+  2024 separate          14_600 USD
+  2024 head-of-household 21_900 USD
+  2024 surviving-spouse  29_200 USD
+
+  2025 single            15_000 USD
+  2025 joint             30_000 USD
+  2025 separate          15_000 USD
+  2025 head-of-household 22_500 USD
+  2025 surviving-spouse  30_000 USD
+
+  2026 single            15_700 USD
+  2026 joint             31_400 USD
+  2026 separate          15_700 USD
+  2026 head-of-household 23_550 USD
+  2026 surviving-spouse  31_400 USD
+
+/// The income over which the standard deduction (and the itemized deductions) begin to fall (36 M.R.S. §5124-C(2) and
+/// §5125(7)): "Enter $100,000 if single or married filing separately; $150,000 if head of household; or $200,050 if married
+/// filing jointly or qualifying surviving spouse" (2025), Maine adjusted gross income being the line 1 of the worksheet. It
+/// is indexed under §5403(4); the Maine Revenue Services' "Phaseout of Itemized / Standard Deductions Worksheet" of each year
+/// has it, https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/24_item_stand_%20ded_phaseout_wksht.pdf,
+/// 25_item_stand_%20ded_phaseout_wksht.pdf and 26_item_stand_%20ded_phaseout_wksht_0.pdf in the same folder.
+param deduction-start
+  2024 single            97_150 USD
+  2024 joint             194_300 USD
+  2024 separate          97_150 USD
+  2024 head-of-household 145_750 USD
+  2024 surviving-spouse  194_300 USD
+
+  2025 single            100_000 USD
+  2025 joint             200_050 USD
+  2025 separate          100_000 USD
+  2025 head-of-household 150_000 USD
+  2025 surviving-spouse  200_050 USD
+
+  2026 single            102_250 USD
+  2026 joint             204_550 USD
+  2026 separate          102_250 USD
+  2026 head-of-household 153_400 USD
+  2026 surviving-spouse  204_550 USD
+
+/// The width of the phase-out of the standard deduction: the deduction falls by the fraction of the way income has gone over
+/// this width from the start, to nothing at the end ("Enter $75,000 if single or married filing separately; $112,500 if
+/// head of household; or $150,000 if married filing jointly or qualifying surviving spouse", line 4 of the worksheet; the
+/// statute's amounts, not indexed). Sources of `deduction-start`.
+param deduction-width
+  single            75_000 USD
+  joint             150_000 USD
+  separate          75_000 USD
+  head-of-household 112_500 USD
+  surviving-spouse  150_000 USD
+
+/// The personal exemption (36 M.R.S. §5126-A, 4,150 USD a person in the
+/// statute's base year, indexed under §5403): 5,000 USD in 2024, 5,150 USD in
+/// 2025 and 5,300 USD in 2026 a person, from the Maine Revenue Services' rate
+/// schedules above; two persons on a joint return, one for every other status.
+param exemption
+  2024 single            5_000 USD
+  2024 joint             10_000 USD
+  2024 separate          5_000 USD
+  2024 head-of-household 5_000 USD
+  2024 surviving-spouse  5_000 USD
+
+  2025 single            5_150 USD
+  2025 joint             10_300 USD
+  2025 separate          5_150 USD
+  2025 head-of-household 5_150 USD
+  2025 surviving-spouse  5_150 USD
+
+  2026 single            5_300 USD
+  2026 joint             10_600 USD
+  2026 separate          5_300 USD
+  2026 head-of-household 5_300 USD
+  2026 surviving-spouse  5_300 USD
+
+/// The income over which the personal exemption begins to fall (§5126-A(2); the "Phaseout of Personal Exemption Deduction
+/// Amount Worksheet", line 2: "$333,450 if single; $366,750 if head of household; $400,100 if married filing jointly or
+/// qualifying surviving spouse; or $200,050 if married filing separately", 2025), indexed under §5403. The worksheet of each
+/// year, https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/24_1040es_pers_exempt_phaseout_wksht.pdf,
+/// 25_1040es_pers_exempt_phaseout_wksht.pdf and 26_1040es_pers_exempt_phaseout_wksht.pdf in the same folder.
+param exemption-start
+  2024 single            323_900 USD
+  2024 joint             388_650 USD
+  2024 separate          194_325 USD
+  2024 head-of-household 356_300 USD
+  2024 surviving-spouse  388_650 USD
+
+  2025 single            333_450 USD
+  2025 joint             400_100 USD
+  2025 separate          200_050 USD
+  2025 head-of-household 366_750 USD
+  2025 surviving-spouse  400_100 USD
+
+  2026 single            341_000 USD
+  2026 joint             409_150 USD
+  2026 separate          204_575 USD
+  2026 head-of-household 375_050 USD
+  2026 surviving-spouse  409_150 USD
+
+/// The width of the phase-out of the personal exemption: "$125,000 if single or head of household or married filing jointly
+/// or qualifying surviving spouse; or $62,500 if married filing separately" (line 4 of the worksheet; the statute's amounts).
+/// Sources of `exemption-start`.
+param exemption-width
+  single            125_000 USD
+  joint             125_000 USD
+  separate          62_500 USD
+  head-of-household 125_000 USD
+  surviving-spouse  125_000 USD
+
+/// The additional standard deduction for each filer 65 or older and each who is blind (36 M.R.S. §5124-C(1-B)B and (1-C)B:
+/// "the amount allowed under the Code, Section 63(c)(3)"; for 2024 the federal standard deduction, which includes it):
+/// one amount for a married filer or a surviving spouse and a larger one for the others, as `us` has them. 2024: Rev.
+/// Proc. 2023-34 §3.15(3), 1,550 USD and 1,950 USD; 2025: Rev. Proc. 2024-40 §2.15(3), 1,600 USD and 2,000 USD; 2026: Rev.
+/// Proc. 2025-32 §4.14(3), 1,650 USD and 2,050 USD (https://www.irs.gov/pub/irs-drop/rp-23-34.pdf,
+/// https://www.irs.gov/pub/irs-drop/rp-24-40.pdf and https://www.irs.gov/pub/irs-drop/rp-25-32.pdf).
+param additional-deduction
+  2024 single             1_950 USD
+  2024 joint              1_550 USD
+  2024 separate           1_550 USD
+  2024 head-of-household  1_950 USD
+  2024 surviving-spouse   1_550 USD
+
+  2025 single             2_000 USD
+  2025 joint              1_600 USD
+  2025 separate           1_600 USD
+  2025 head-of-household  2_000 USD
+  2025 surviving-spouse   1_600 USD
+
+  2026 single             2_050 USD
+  2026 joint              1_650 USD
+  2026 separate           1_650 USD
+  2026 head-of-household  2_050 USD
+  2026 surviving-spouse   1_650 USD
+
+/// The most of pension income a filer deducts (36 M.R.S. §5122(2)(M-2)): from 2024 "the maximum annual benefit that an
+/// individual eligible to retire at the retirement age ... may receive under the federal Social Security Act", which
+/// the Form 1040ME instructions state for 2025 as 48,216 USD,
+/// https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/25_1040me_gen_instr_w_cover_pg.pdf.
+/// 2024: 45,864 USD, as MainePERS states it (https://mainepers.org/?p=5221; verify: the 2024 instructions were not read
+/// for the amount). The 2026 instructions are not published (checked 2026-11-05): 2026 has no row, so the 2025 amount
+/// applies (the lookup takes the latest earlier row).
+param pension-cap
+  2024 45_864 USD
+  2025 48_216 USD
+
+/// The most Maine itemized deductions can be, medical and dental expenses apart (36 M.R.S. §5125(4), indexed): "Maine itemized
+/// deductions are limited to $36,300, except medical expenses are not subject to the limit" (2025 Form 1040ME instructions,
+/// Quick Facts, https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/25_1040me_gen_instr_w_cover_pg.pdf);
+/// $35,250 in 2024 (the 2024 instructions, https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/24_1040me_book_gen_instr.pdf);
+/// $37,100 in 2026 ("The maximum 2026 Maine itemized deductions that may be claimed (other than medical and dental
+/// expenses) is $37,100", the 2026 phaseout worksheet, URL at `deduction-start`).
+param itemized-ceiling
+  2024 35_250 USD
+  2025 36_300 USD
+  2026 37_100 USD
+
+/// The income over which the pension income deduction begins to fall, from 2025 (36 M.R.S. §5122(2)(M-3): "the taxpayer's
+/// federal adjusted gross income less the applicable amount"; Form 1040ME instructions 2025, Important Changes: "the pension
+/// income deduction is subject to phaseout for taxpayers whose federal adjusted gross income is more than $125,000 for single
+/// individuals or married individuals filing separate returns; $187,500 for individuals filing as heads of households; and
+/// $250,000 for individuals filing married joint returns or as surviving spouses"),
+/// https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/25_1040me_gen_instr_w_cover_pg.pdf. 2024: none
+/// ("for tax years beginning on or after January 1, 2025"). The 2026 amounts are "adjusted for inflation" and not published
+/// (checked 2026-11-06): the lookup takes the 2025 row, verify.
+param pension-start
+  2024 single            0 USD
+  2024 joint             0 USD
+  2024 separate          0 USD
+  2024 head-of-household 0 USD
+  2024 surviving-spouse  0 USD
+
+  2025 single            125_000 USD
+  2025 joint             250_000 USD
+  2025 separate          125_000 USD
+  2025 head-of-household 187_500 USD
+  2025 surviving-spouse  250_000 USD
+
+/// The width of the pension income deduction's phase-out: "the denominator of which is $50,000 in the case of a married
+/// individual filing a separate return" and 100,000 USD in every other case (36 M.R.S. §5122(2)(M-3), read from the
+/// statute, https://www.mainelegislature.org/legis/statutes/36/title36sec5122.html: the Schedule 1S Pension Income Deduction
+/// Worksheet, which would say whether the fraction is rounded to four places as the others are, was not reachable, verify).
+/// 2024: none.
+param pension-width
+  2024 single            0 USD
+  2024 joint             0 USD
+  2024 separate          0 USD
+  2024 head-of-household 0 USD
+  2024 surviving-spouse  0 USD
+
+  2025 single            100_000 USD
+  2025 joint             100_000 USD
+  2025 separate          50_000 USD
+  2025 head-of-household 100_000 USD
+  2025 surviving-spouse  100_000 USD
+
+/// The percentage of the federal earned income credit that is Maine's for a filer with a qualifying child: "25% (line 1 x
+/// .25)" (Earned Income Tax Credit Worksheet for Tax Year 2025, line 2, 36 M.R.S. §5219-S), "25% of the federal EIC" for
+/// "tax years beginning on or after January 1, 2022" (§5219-S(1-A), (3-A), https://www.mainelegislature.org/legis/statutes/36/title36sec5219-S.html,
+/// which the 2024 worksheet, not reachable, applies). The worksheets of Maine Revenue Services,
+/// https://www.maine.gov/revenue/taxes/tax-relief-credits-programs/income-tax-credits/worksheets-2025, read from
+/// https://taxsim.nber.org/historical_state_tax_forms/ME/2025/25_earned_income_cred_fillable.pdf (the page does not answer a
+/// request for the files). No 2026 row (the worksheet is not published; the statute has no later rate): the 2025 percentage applies.
+param earned-income-rate
+  2024 25%
+  2025 25%
+
+/// The percentage of the federal credit that is Maine's for a filer with no qualifying child: "50% (line 1 x .50)" (worksheet,
+/// line 3; §5219-S(1-A), "50% of the federal earned income credit"). The sources of `earned-income-rate`.
+param childless-rate
+  2024 50%
+  2025 50%
+
+/// The credit for each qualifying child and dependent that is six years old or older at the end of the year: "Multiply the
+/// amount on Form 1040ME, line 13a, by $300" (2024 instructions, Schedule A, line 1; 36 M.R.S. §5219-SS(1): "$300 for each
+/// qualifying child and dependent") and "Multiply line 1 by $305" (Dependent Exemption Tax Credit Worksheet for Tax Year 2025,
+/// line 2, adjusted for inflation by §5403(9)), the Form 1040ME instructions of 2024,
+/// https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/24_1040me_book_gen_instr.pdf, and the worksheet of
+/// 2025, https://taxsim.nber.org/historical_state_tax_forms/ME/2025/25_dependent_exemption_tx_cr_fillable.pdf. No 2026 row: the
+/// amount is indexed and not published, the 2025 amount applies, verify.
+param dependent-credit
+  2024 300 USD
+  2025 305 USD
+
+/// The credit for each qualifying child and dependent under six at the end of the year: the same as the others in 2024, and
+/// 610 USD in 2025 ("Multiply line 3 by $610"; §5219-SS(5): doubled "for tax years beginning on or after January 1, 2025").
+/// The sources of `dependent-credit`.
+param dependent-young-credit
+  2024 300 USD
+  2025 610 USD
+
+/// The income over which the dependent exemption tax credit is reduced: "$200,000 ($400,000 if married filing jointly)" in
+/// 2024 (instructions, Schedule A, line 1; §5219-SS(4): "$400,000 in the case of a joint return and $200,000 in any other
+/// case", so a surviving spouse has 200,000 USD) and "$100,000 if single, $125,000 if head of household, $150,000 if married
+/// filing jointly or surviving spouse, or $75,000 if married filing separately" in 2025 (worksheet, line 7). The sources of
+/// `dependent-credit`.
+param dependent-start
+  2024 single            200_000 USD
+  2024 joint             400_000 USD
+  2024 separate          200_000 USD
+  2024 head-of-household 200_000 USD
+  2024 surviving-spouse  200_000 USD
+
+  2025 single            100_000 USD
+  2025 joint             150_000 USD
+  2025 separate          75_000 USD
+  2025 head-of-household 125_000 USD
+  2025 surviving-spouse  150_000 USD
+
+/// The step of the reduction of the dependent exemption tax credit: each 1,000 USD, or part of it, in 2024 ("$7.50 for each
+/// $1,000 or fraction thereof") and each 500 USD in 2025 ("Subtract line 7 from line 6 (round the result up to the next
+/// $500) ... Divide line 8 by $500"). The sources of `dependent-credit`.
+param dependent-width
+  2024 1_000 USD
+  2025 500 USD
+
+/// The reduction for each step of the dependent exemption tax credit: 7.50 USD in 2024 and 20 USD in 2025 ("Multiply line 9
+/// by $20", worksheet, line 10; §5219-SS(4)). The sources of `dependent-credit`.
+param dependent-reduction
+  2024 7.50 USD
+  2025 20 USD
+
+/// The percentage of the federal credit for child and dependent care that is Maine's: "25% ... of the federal tax credit
+/// allowable for child and dependent care expenses" (36 M.R.S. §5218(1); Child Care Credit Worksheet for Tax Year 2025, line 3,
+/// "multiply line 2a, column A by 25% (.25)"),
+/// https://taxsim.nber.org/historical_state_tax_forms/ME/2025/25_child_care_tx_cr_fillable.pdf. No 2026 row
+/// (the statute has no later percentage): 25% applies.
+param child-care-rate
+  2024 25%
+  2025 25%
+
+/// The part of the child care credit that is refundable for a resident: "The credit allowed by this section may result in a
+/// refund of up to $500" (36 M.R.S. §5218(4); Schedule A, line 2, "Up to $500 of your Child Care Credit is refundable";
+/// worksheet, line 5: "line 4 or $500, whichever is less"). The sources of `child-care-rate`.
+param child-care-refundable
+  2024 500 USD
+  2025 500 USD
+

@@ -1,0 +1,36 @@
+$ axiom balance --on 2025-06-30
+Balances at the end of 2025-06-30
+
+place                balance           worth
+────────────────────────────────────────────
+me
+  checking     29_690.83 USD
+  savings      81_457.99 USD
+  retirement  105_983.30 USD
+  fidelity       84.0926 VTI   25_269.83 USD
+  fidelity      73.0778 VXUS    5_235.29 USD
+  fidelity      120.0480 VNQ   10_684.27 USD
+  fidelity      36.3264 MSFT   18_065.12 USD
+  fidelity       19.7153 UNH    6_013.17 USD
+  fidelity     101.9694 FAST    4_428.53 USD
+  fidelity      1_769.69 USD
+  schwab        38.2029 VXUS    2_736.86 USD
+  schwab        333.4448 BND   24_441.50 USD
+  schwab          357.14 USD
+  etrade       302.7888 NWND   51_171.31 USD
+  coinbase    0.15000000 BTC   16_050.00 USD
+  coinbase    0.95668225 ETH    2_343.87 USD
+  wallet      6.01954043 ETH   14_747.87 USD
+────────────────────────────────────────────
+net worth                     400_446.58 USD
+  VTI at 300.50 USD
+  VXUS at 71.64 USD
+  BND at 73.30 USD
+  VNQ at 89.00 USD
+  SCHH at 21.71 USD
+  MSFT at 497.30 USD
+  UNH at 305.00 USD
+  FAST at 43.43 USD
+  NWND at 169.00 USD
+  BTC at 107_000.00 USD
+  ETH at 2_450.00 USD

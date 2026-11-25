@@ -1,0 +1,61 @@
+/// Opt-in yearly currency conversion under the US system.
+///
+/// The IRS table states foreign currency units per US dollar; conversion
+/// to USD therefore uses the inverse. Rates remain exact until the amount
+/// is rounded to the destination currency's precision.
+///
+/// Source, checked 2026-10-09:
+/// https://www.irs.gov/individuals/international-taxpayers/yearly-average-currency-exchange-rates
+/// These are published averages for the std currencies listed by the IRS,
+/// not spot quotes or
+/// the Treasury year-end rates used for foreign-account reporting.
+/// The generic param timeline uses the latest published row at or before
+/// the requested day. Add the next year's rows when they are published.
+/// PLN, VND, KWD, OMR and JOD need book-supplied rows from a consistent
+/// published source; the IRS table does not list them.
+system us/yearly-rates
+use us
+currency USD
+rates param yearly-average
+
+param yearly-average
+  2024 USD AUD 1.516
+  2024 USD BHD 0.377
+  2024 USD BRL 5.392
+  2024 USD CAD 1.370
+  2024 USD CHF 0.881
+  2024 USD CNY 7.189
+  2024 USD DKK 6.896
+  2024 USD EUR 0.924
+  2024 USD GBP 0.783
+  2024 USD HKD 7.803
+  2024 USD INR 83.677
+  2024 USD ISK 137.958
+  2024 USD JPY 151.353
+  2024 USD KRW 1364.153
+  2024 USD MXN 18.330
+  2024 USD NOK 10.756
+  2024 USD NZD 1.654
+  2024 USD SEK 10.577
+  2024 USD SGD 1.336
+  2024 USD ZAR 18.326
+  2025 USD AUD 1.551
+  2025 USD BHD 0.377
+  2025 USD BRL 5.593
+  2025 USD CAD 1.398
+  2025 USD CHF 0.831
+  2025 USD CNY 7.129
+  2025 USD DKK 6.617
+  2025 USD EUR 0.886
+  2025 USD GBP 0.759
+  2025 USD HKD 7.796
+  2025 USD INR 87.133
+  2025 USD ISK 128.262
+  2025 USD JPY 149.632
+  2025 USD KRW 1421.779
+  2025 USD MXN 19.212
+  2025 USD NOK 10.392
+  2025 USD NZD 1.719
+  2025 USD SEK 9.813
+  2025 USD SGD 1.307
+  2025 USD ZAR 17.884

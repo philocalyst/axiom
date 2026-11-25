@@ -1,0 +1,21 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                                    amount
+──────────────────────────────────────────
+money in hand                70_259.47 USD
+  us-checking                18_805.75 USD
+  us-savings                 18_559.94 USD
+  girokonto (7_481.00 EUR)    8_799.90 USD
+  tagesgeld (20_482.77 EUR)  24_093.88 USD
+owed on cards                   -53.48 USD
+  visa                          -53.48 USD
+──────────────────────────────────────────
+available to spend           70_205.99 USD
+
+Reach the rest
+
+holding                         value  takes
+────────────────────────────────────────────
+us-401k                 66_600.00 USD  5d
+kaution (3_600.00 EUR)   4_234.68 USD  700d

@@ -1,0 +1,25 @@
+$ axiom ../01-first-steps.ax export beancount
+; Exported by `axiom export beancount`: the flows of the book that happened, as balanced postings.
+; Transactions: 2, statements: 1, prices: 0, through 2026-01-31.
+; Left out, because no money moved: 0 planned, 0 pending and 0 asked-about flows, and 0 uses of a measure (miles, hours).
+; Commodities are written as they are named: one beancount cannot read would be an error, never a rename.
+; Axiom chose which lots each sale relieved and the file names them, so beancount is asked not to choose again (booking_method NONE).
+
+option "operating_currency" "USD"
+option "booking_method" "NONE"
+
+2026-01-15 open Assets:Chase:Checking
+2026-01-15 open Income:Wages
+2026-01-18 open Expenses:Food:Groceries
+
+2026-01-15 * "acme" "checking <- acme 3_200 USD"
+  purpose: "wages"
+  Income:Wages           -3200.00 USD
+  Assets:Chase:Checking   3200.00 USD
+
+2026-01-18 * "trader-joes" "checking -> trader-joes 84.20 USD"
+  purpose: "groceries"
+  Assets:Chase:Checking    -84.20 USD
+  Expenses:Food:Groceries   84.20 USD
+
+2026-02-01 balance Assets:Chase:Checking 3115.80 USD

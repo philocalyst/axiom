@@ -1,0 +1,28 @@
+/// South Dakota: no tax on individual income.
+///
+/// Everyone who `lives us/sd` is under the federal laws only: South Dakota levies
+/// no individual income tax, on wages or on anything else, and no state return is
+/// filed (the Department of Revenue: "South Dakota is one of seven states that
+/// does not impose a state income tax", https://dor.sd.gov/individuals/taxes/).
+/// This system has no law and no figure, and it exists so that `lives us/sd`
+/// works and says so: a return for a South Dakota resident owes South Dakota
+/// nothing, for every year.
+///
+/// So there is nothing here to work down: no additions or subtractions, no standard or itemized deduction, no credit
+/// (the credit for tax paid to another state, a renter's or property tax credit), no surtax or alternative minimum tax,
+/// and no rounding or tax table, because no return is figured. South Dakota has no tax on capital gains, interest or
+/// dividends either, and no age or blindness addition is needed where there is no deduction to add to.
+///
+/// What South Dakota does tax an individual on is not income, and is not modeled:
+/// sales and use tax (including use tax on purchases from unlicensed vendors),
+/// property tax, and excise taxes on motor fuel, alcohol and tobacco. It has no
+/// estate tax and no inheritance tax (same page).
+///
+/// Not modeled either: the income tax another state levies on a South Dakota
+/// resident's wages earned there (that state's own system governs only an entity
+/// that `lives` there), and the apportionment of a part-year residence, which is
+/// moot here: no day of the year is taxed by South Dakota.
+system us/sd
+
+use us
+use std

@@ -1,0 +1,7 @@
+$ axiom lots brokerage --on 2026-03-31
+Lots of brokerage at the end of 2026-03-31
+
+bought        units       basis    per unit       value  unrealized
+───────────────────────────────────────────────────────────────────
+VTI
+  2026-02-18  2 VTI  582.70 USD  291.35 USD  605.10 USD   22.40 USD

@@ -1,0 +1,10 @@
+$ axiom why ^deposit-14 --on 2026-02-14
+^deposit-14, a code
+
+Flows
+
+day         flow                         amount  state   written
+──────────────────────────────────────────────────────────────────────────────
+2025-11-10  corner-cafe -> checking  350.00 USD  actual  journal/2025/11.ax:26
+2025-11-14  checking -> corner-cafe  350.00 USD  actual  journal/2025/11.ax:38
+

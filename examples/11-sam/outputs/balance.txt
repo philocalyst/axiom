@@ -1,0 +1,31 @@
+$ axiom balance --on 2026-04-16
+Balances at the end of 2026-04-16
+
+place                       balance            worth
+────────────────────────────────────────────────────
+chase
+  checking            13_129.22 USD
+  savings             15_400.00 USD
+  visa              640.71 USD owed
+fidelity
+  brokerage             213.300 VTI    65_030.90 USD
+  brokerage             60.000 VXUS         no price
+  brokerage              701.86 USD
+  retirement          60_076.18 USD
+me
+  cash                    22.15 USD
+rocket
+  escrow               1_230.00 USD
+  mortgage      311_345.99 USD owed
+────────────────────────────────────────────────────
+held in places                       -156_396.39 USD
+claims, net                               450.00 USD
+things
+  condo                     at cost   403_480.00 USD
+  laptop                    at cost     1_739.13 USD
+────────────────────────────────────────────────────
+net worth                             249_272.74 USD
+  VTI at 304.88 USD
+  EUR at 1.09 USD
+  a thing at cost is counted at what was paid for it, before depreciation: that is no market value
+  no price for VXUS: left out of net worth

@@ -1,0 +1,90 @@
+/// What the states that tax a part of the year tell one another.
+///
+/// A state taxes its residents on all they earn and a nonresident on what is earned inside it, so income sourced to one
+/// state by a person who lives in another is taxed by both, and the state of residence gives a credit for the tax of the
+/// other (New York's Form IT-112-R, New Jersey's Schedule NJ-COJ, California's Schedule S, Pennsylvania's Schedule G-L,
+/// Massachusetts' Schedule OJC). Every such credit is the lesser of two figures, and one of them is the other state's tax:
+/// the tax that state charged on the income it sourced to itself, and the income it taxed to reach it. The credit of a
+/// state reads those two figures of each other state, so they are declared here, where every state that gives or takes a
+/// credit reads them, and each state counts its own.
+///
+/// A state counts them from the return it files for the year: for the tax, what it charges before any credit for tax paid
+/// to another state (two states that credit each other would otherwise each wait for the other's figure), and for the
+/// income, the income that tax is charged on. A year a state files no return for, they are none.
+///
+/// A state that has a credit lists the others it gives it for in its own file; a state that joins the round adds its two
+/// lines here and its credit law there.
+system us/states
+
+use us
+use std
+
+// ─── New York ───────────────────────────────────────────────────────────────
+
+/// The tax New York charged for the year, before the resident credit (Form IT-203, line 46; Form IT-201, line 39 less the
+/// household credit of line 40).
+tally ny-credit-tax
+
+/// The income New York taxed for it: New York adjusted gross income of the New York State amount column (Form IT-203, line 31).
+tally ny-credit-income
+
+// ─── New Jersey ─────────────────────────────────────────────────────────────
+
+/// The tax New Jersey charged for the year, before the credit for tax paid to another jurisdiction (Form NJ-1040, line 43;
+/// Form NJ-1040NR, line 42), of the resident and the nonresident returns together.
+tally nj-credit-tax
+
+/// The income New Jersey taxed for it: the gross income of the resident period (Form NJ-1040, line 29) and the New Jersey
+/// source income of the nonresident period (Form NJ-1040NR, line 29, column B).
+tally nj-credit-income
+
+// ─── California ─────────────────────────────────────────────────────────────
+
+/// The tax California charged for the year, before the credit for tax paid to another state (Form 540, line 31 less the
+/// exemption credits; Form 540NR, line 42 less the exemption credits).
+tally ca-credit-tax
+
+/// The income California taxed for it: California adjusted gross income (Form 540, line 17; Schedule CA (540NR), Part II,
+/// line 27, column E).
+tally ca-credit-income
+
+// ─── Pennsylvania ───────────────────────────────────────────────────────────
+
+/// The tax Pennsylvania charged for the year, before the resident credit (Form PA-40, line 12).
+tally pa-credit-tax
+
+/// The income Pennsylvania taxed for it: the income of its classes (Form PA-40, line 9).
+tally pa-credit-income
+
+// ─── Massachusetts ──────────────────────────────────────────────────────────
+
+/// The tax Massachusetts charged for the year, before the credit for tax paid to another jurisdiction (Form 1, line 29; Form
+/// 1-NR/PY, line 32a).
+tally ma-credit-tax
+
+/// The income Massachusetts taxed for it: its 5.0% income (Form 1, line 10; Form 1-NR/PY, line 12), and the other income
+/// of Schedule B and D that it taxes.
+tally ma-credit-income
+
+// ─── The states that give the reverse credit's resident ─────────────────────
+
+/// The tax Arizona charged for the year, before any credit for tax paid to another state: counted by Arizona when it joins the
+/// round that applies the method of part-year and nonresident returns to the other states. California gives a nonresident
+/// who lives in Arizona the credit for it on the California source income that Arizona also taxed (Schedule S, instructions,
+/// general information D).
+tally az-credit-tax
+
+/// The income Arizona taxed for it.
+tally az-credit-income
+
+/// The tax Oregon charged for the year, before any credit for tax paid to another state: see `az-credit-tax`.
+tally or-credit-tax
+
+/// The income Oregon taxed for it.
+tally or-credit-income
+
+/// The tax Virginia charged for the year, before any credit for tax paid to another state: see `az-credit-tax`.
+tally va-credit-tax
+
+/// The income Virginia taxed for it.
+tally va-credit-income

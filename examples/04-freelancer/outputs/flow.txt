@@ -1,0 +1,27 @@
+$ axiom flow --on 2026-04-16
+Income and spending, 2026-04-01 to 2026-04-16
+
+                                amount
+──────────────────────────────────────
+income
+  #business-income        3_200.00 USD
+    #design               3_200.00 USD
+total income              3_200.00 USD
+spending
+  #food                     252.14 USD
+    #groceries              179.12 USD
+    #dining                  73.02 USD
+  #transport                 39.13 USD
+  #tax-paid               3_000.00 USD
+    #federal-tax          3_000.00 USD
+      #estimated-tax      3_000.00 USD
+  #business-expense       1_966.07 USD
+    #business-software       69.01 USD
+    #business-insurance      35.59 USD
+    #business-hosting         9.47 USD
+    #home-office-cost     1_852.00 USD
+  #health-premium           425.00 USD
+total spending            5_682.34 USD
+──────────────────────────────────────
+net                      -2_482.34 USD
+flows that cover days (`covers the year`) count a little on each day they cover

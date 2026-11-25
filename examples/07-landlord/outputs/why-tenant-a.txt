@@ -1,0 +1,20 @@
+$ axiom why tenant-a --on 2025-06-01
+tenant-a, a place
+  class       outside: another party's
+  kind        tenant
+  declared    accounts.ax:56
+
+Money between you and tenant-a
+
+                 all time          2025
+───────────────────────────────────────
+you were paid
+  #transfer  2_400.00 USD  2_400.00 USD
+  #rent      9_600.00 USD  9_600.00 USD
+
+Open claims at the end of 2025-06-01
+
+claim  who owes                  open  due         written
+──────────────────────────────────────────────────────────────────
+       you owe tenant-a  2_400.00 USD  2025-09-30  contracts.ax:12
+

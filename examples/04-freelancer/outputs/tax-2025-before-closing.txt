@@ -1,0 +1,22 @@
+$ axiom tax 2025 --on 2026-02-10
+Taxes 2025 for me
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  us
+    adjustments          8_000.00 USD
+    total-income           290.12 USD
+    interest               290.12 USD
+    investment-income      290.12 USD
+    payments             9_600.00 USD
+    estimated-payments   9_600.00 USD
+    business-expenses   10_007.77 USD
+    gross-receipts      74_800.00 USD
+  us/business
+    home-office-expenses  3_463.24 USD
+    health-premiums       4_944.00 USD
+    sep-contributions     8_000.00 USD
+
+Owed
+  not figured yet

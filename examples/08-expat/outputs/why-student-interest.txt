@@ -1,0 +1,22 @@
+$ axiom why student-interest --year 2025 --on 2026-04-16
+student-interest, a tally of the `project` system
+  holds       amounts
+  declared    no `tally` line: a law counts it
+
+me in 2025: 1_333.42 USD
+
+day             amount  law                     system   counted from           written
+─────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-01-05  117.48 USD  count-student-interest  project  us-checking -> mohela  journal/2025/01.ax:19
+2025-02-05  116.34 USD  count-student-interest  project  us-checking -> mohela  journal/2025/02.ax:5
+2025-03-05  115.19 USD  count-student-interest  project  us-checking -> mohela  journal/2025/03.ax:5
+2025-04-05  114.04 USD  count-student-interest  project  us-checking -> mohela  journal/2025/04.ax:5
+2025-05-05  112.89 USD  count-student-interest  project  us-checking -> mohela  journal/2025/05.ax:5
+2025-06-05  111.73 USD  count-student-interest  project  us-checking -> mohela  journal/2025/06.ax:5
+2025-07-05  110.56 USD  count-student-interest  project  us-checking -> mohela  journal/2025/07.ax:9
+2025-08-05  109.39 USD  count-student-interest  project  us-checking -> mohela  journal/2025/08.ax:6
+2025-09-05  108.22 USD  count-student-interest  project  us-checking -> mohela  journal/2025/09.ax:6
+2025-10-05  107.04 USD  count-student-interest  project  us-checking -> mohela  journal/2025/10.ax:11
+2025-11-05  105.86 USD  count-student-interest  project  us-checking -> mohela  journal/2025/11.ax:6
+2025-12-05  104.68 USD  count-student-interest  project  us-checking -> mohela  journal/2025/12.ax:6
+

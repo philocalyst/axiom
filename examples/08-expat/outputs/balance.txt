@@ -1,0 +1,18 @@
+$ axiom balance --on 2026-04-16
+Balances at the end of 2026-04-16
+
+place                      balance           worth
+──────────────────────────────────────────────────
+me
+  us-checking        18_805.75 USD
+  us-savings         18_559.94 USD
+  us-401k            66_600.00 USD
+  visa              53.48 USD owed
+  student-loan  27_413.82 USD owed
+  girokonto           7_481.00 EUR    8_799.90 USD
+  tagesgeld          20_482.77 EUR   24_093.88 USD
+  kaution             3_600.00 EUR    4_234.68 USD
+──────────────────────────────────────────────────
+net worth                           113_626.85 USD
+  EUR at 1.18 USD
+  GBP at 1.34 USD

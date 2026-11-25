@@ -1,0 +1,10 @@
+$ axiom register girokonto --from 2025-06-25 --on 2025-07-05
+girokonto from 2025-06-25 through 2025-07-05
+
+day         other end       for                amount       balance
+───────────────────────────────────────────────────────────────────
+2025-06-27  market                       8_100.26 EUR  8_100.26 EUR
+2025-06-30  kaution                     -3_600.00 EUR  4_500.26 EUR
+2025-07-01  hausverwaltung  #rent       -1_450.00 EUR  3_050.26 EUR
+2025-07-03  ?               #groceries     -47.09 EUR  3_003.17 EUR
+2025-07-05  bvg             #transport     -58.00 EUR  2_945.17 EUR

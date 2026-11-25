@@ -1,0 +1,38 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  us
+    adjustments         17_276.76 USD
+    total-income        61_619.11 USD
+    interest               290.12 USD
+    investment-income      290.12 USD
+    payments            11_100.00 USD
+    agi                 44_342.35 USD
+    deductions          15_750.00 USD
+    other-taxes          8_665.51 USD
+    taxable-income      22_873.88 USD
+    income-tax           2_506.37 USD
+    total-tax           11_171.88 USD
+    estimated-payments   9_600.00 USD
+    required-payment    10_054.69 USD
+    earned-income       56_996.23 USD
+    business-expenses   10_007.77 USD
+    gross-receipts      74_800.00 USD
+    qbi-deduction        5_718.47 USD
+  us/business
+    home-office-expenses    3_463.24 USD
+    home-office-deduction   3_463.24 USD
+    health-premiums         4_944.00 USD
+    net-profit             61_328.99 USD
+    se-earnings            56_637.32 USD
+    se-tax                  8_665.51 USD
+    se-deduction            4_332.76 USD
+    sep-contributions       8_000.00 USD
+    sep-deduction           8_000.00 USD
+    se-health-deduction     4_944.00 USD
+
+Owed
+  federal-income-tax  to irs  by 2026-04-15  71.88 USD
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

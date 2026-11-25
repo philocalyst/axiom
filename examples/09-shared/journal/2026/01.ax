@@ -1,0 +1,5 @@
+/// January: the roommates pay December's small bills, and I pay Ben December's electricity.
+2026-01-03 checking <- ben           81.11 USD ^shared-2025-12
+2026-01-03 checking -> ben           43.90 USD ^power-2025-12
+2026-01-05 checking <- cleo          81.11 USD ^shared-2025-12
+2026-01-05 checking =  10_025.80 USD

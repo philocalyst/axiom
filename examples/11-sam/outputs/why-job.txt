@@ -1,0 +1,17 @@
+$ axiom why job --on 2026-04-16
+job, a contract with lumen
+  declared    contracts.ax:16
+  term        4_600.00 USD monthly on 15, last into me  (contracts.ax:17)
+  said        The job: 110,400 USD a year, paid on the 15th and the last day of the month. Each paystub is restated in the journal, since its amounts move.
+
+Occurrences around 2026-04-16
+
+due               amount  state
+──────────────────────────────────────────────────────────────────
+2026-03-15  4_600.00 USD  kept 2026-03-15 by journal/2026/03.ax:18
+2026-03-31  4_600.00 USD  kept 2026-03-31 by journal/2026/03.ax:41
+2026-04-15  4_600.00 USD  planned
+2026-04-30  4_600.00 USD  planned
+2026-05-15  4_600.00 USD  planned
+2026-05-31  4_600.00 USD  planned
+

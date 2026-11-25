@@ -1,0 +1,12 @@
+$ axiom lots etrade --on 2026-04-16
+Lots of etrade at the end of 2026-04-16
+
+bought                units          basis    per unit          value    unrealized
+───────────────────────────────────────────────────────────────────────────────────
+NWND
+  2025-02-15   46.1872 NWND   7_276.33 USD  157.54 USD   8_821.76 USD  1_545.43 USD
+  2025-05-15   60.0000 NWND   8_895.60 USD  148.26 USD  11_460.00 USD  2_564.40 USD
+  2025-06-30   69.3814 NWND  11_725.46 USD  169.00 USD  13_251.85 USD  1_526.39 USD
+  2025-08-15   60.0000 NWND  10_108.20 USD  168.47 USD  11_460.00 USD  1_351.80 USD
+  2025-11-15   60.0000 NWND  11_050.80 USD  184.18 USD  11_460.00 USD    409.20 USD
+  total       295.5686 NWND  49_056.39 USD  165.97 USD  56_453.60 USD  7_397.21 USD

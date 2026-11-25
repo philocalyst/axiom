@@ -1,0 +1,22 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  us
+    pretax              540.00 USD
+    total-income     20_229.21 USD
+    pretax-benefits     540.00 USD
+    wages            20_769.21 USD
+    payments          2_034.00 USD
+    medical-paid         42.40 USD
+    agi              20_229.21 USD
+    deductions       15_750.00 USD
+    taxable-income    4_479.21 USD
+    income-tax          447.92 USD
+    total-tax           447.92 USD
+    earned-income    20_229.21 USD
+
+Owed
+  federal-income-tax  to irs  by 2026-04-15  -1_586.08 USD  refund
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

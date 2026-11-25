@@ -1,0 +1,10 @@
+$ axiom register deposit-bank --on 2026-04-16
+deposit-bank through 2026-04-16
+
+day         other end    for                        amount       balance
+────────────────────────────────────────────────────────────────────────
+2025-02-03  tenant-a     #transfer            2_400.00 USD  2_400.00 USD
+2025-09-12  tenant-a     #deposit-return     -2_050.00 USD    350.00 USD
+2025-09-12  rental-bank  #forfeited-deposit    -350.00 USD      0.00 USD
+2025-10-01  tenant-b     #transfer            2_500.00 USD  2_500.00 USD
+2025-12-29  rental-bank  #transfer           -2_500.00 USD      0.00 USD

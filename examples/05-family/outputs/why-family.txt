@@ -1,0 +1,9 @@
+$ axiom why family --on 2026-04-16
+family, a place
+  class       outside: another party's
+  kind        household
+  lives       us/ca  (axiom.ax:19)
+  filing      joint  (axiom.ax:18)
+  lived-apart no  (<std>:268)
+  declared    axiom.ax:17
+

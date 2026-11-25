@@ -1,0 +1,29 @@
+$ axiom why fidelity --on 2026-04-16
+fidelity, a place
+  class       asset: the owner holds it
+  kind        brokerage
+  held at     me
+  owner       me
+  select      hifo
+  declared    axiom.ax:30
+
+Holds at the end of 2026-04-16
+
+commodity           held          worth
+───────────────────────────────────────
+VTI          94.8886 VTI  31_673.81 USD
+VXUS       106.4467 VXUS   8_462.51 USD
+SCHH       493.8271 SCHH  10_320.99 USD
+MSFT        28.3264 MSFT  13_709.98 USD
+UNH          19.7153 UNH   6_305.15 USD
+FAST        41.9694 FAST   1_766.91 USD
+USD         3_228.01 USD
+
+Last statements
+
+day                  said  books   written
+────────────────────────────────────────────────────────
+2025-12-31    19.7153 UNH  agreed  journal/2025/12.ax:40
+2025-12-31   41.9694 FAST  agreed  journal/2025/12.ax:41
+2025-12-31  106.4467 VXUS  agreed  journal/2025/12.ax:42
+

@@ -1,0 +1,31 @@
+$ axiom flow --year 2025 --on 2026-04-16
+Income and spending, 2025-01-01 to 2025-12-31
+
+                                 amount
+───────────────────────────────────────
+income
+  #interest                1_259.94 USD
+  #wages                  62_500.02 USD
+total income              63_759.96 USD
+spending
+  #subscriptions             320.88 USD
+  #shopping                  540.54 USD
+  #moving                  2_150.00 USD
+  #payroll-tax             5_531.22 USD
+  #fees                       83.10 USD
+  #student-loan-interest   1_333.42 USD
+  #food                    3_665.97 USD
+    #groceries             2_686.89 USD
+    #dining                  979.08 USD
+  #utilities                 718.64 USD
+  #transport                 365.57 USD
+  #travel                  1_180.40 USD
+  #home                   20_400.00 USD
+    #rent                 20_400.00 USD
+  #tax-paid               11_100.00 USD
+    #federal-tax           8_280.00 USD
+    #state-tax             2_820.00 USD
+total spending            47_389.74 USD
+───────────────────────────────────────
+net                       16_370.22 USD
+flows that cover days (`covers the year`) count a little on each day they cover

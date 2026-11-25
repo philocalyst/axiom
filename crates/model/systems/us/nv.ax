@@ -1,0 +1,21 @@
+/// Nevada: no individual income tax.
+///
+/// Everyone who `lives us/nv` files no state income tax return. Nevada does not
+/// tax the wages, interest, dividends or capital gains of individuals, so this
+/// system has no law and no figure: it exists so that `lives us/nv` says where
+/// the resident lives, and the federal laws of `us` govern as they would anywhere.
+///
+/// The Nevada Constitution, Article 10, Section 1(9): "No income tax shall be
+/// levied upon the wages or personal income of natural persons." Taxes on the
+/// income or revenue of a business are allowed. https://www.leg.state.nv.us/const/nvconst.html
+/// The Department of Taxation: "Nevada residents do not pay state tax on income
+/// earned from salaries, wages, or similar compensation."
+/// https://tax.nv.gov/about-nevada-department-of-taxation/income-tax-in-nevada/
+///
+/// What Nevada taxes instead is not modeled: the Commerce Tax on businesses whose
+/// gross revenue passes 4,000,000 USD, the Modified Business Tax on payroll
+/// (paid by the employer), sales and use taxes, and local property taxes.
+system us/nv
+
+use us
+use std

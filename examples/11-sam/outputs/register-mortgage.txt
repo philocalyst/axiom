@@ -1,0 +1,9 @@
+$ axiom register mortgage --on 2026-04-16
+mortgage through 2026-04-16
+
+day         other end  for          amount         balance
+──────────────────────────────────────────────────────────
+2026-01-01  opening         312_441.12 USD  312_441.12 USD
+2026-01-01  checking           -363.26 USD  312_077.86 USD
+2026-02-01  checking           -365.04 USD  311_712.82 USD
+2026-03-01  checking           -366.83 USD  311_345.99 USD

@@ -1,0 +1,18 @@
+$ axiom available --on 2025-11-12
+Available on 2025-11-12
+
+                             amount
+───────────────────────────────────
+money in hand          8_494.99 USD
+  checking             3_610.00 USD
+  wallet                 134.99 USD
+  savings              4_750.00 USD
+held back             -4_750.00 USD
+  for car-fund          -300.00 USD
+  for emergency-fund  -2_700.00 USD
+  for insurance-fund  -1_000.00 USD
+  for trip-fund         -750.00 USD
+owed on cards         -1_064.65 USD
+  visa                -1_064.65 USD
+───────────────────────────────────
+available to spend     2_680.34 USD

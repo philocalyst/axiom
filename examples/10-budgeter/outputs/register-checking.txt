@@ -1,0 +1,28 @@
+$ axiom register checking --from 2025-11-01 --on 2025-11-30
+checking from 2025-11-01 through 2025-11-30
+
+day         other end       for                     amount       balance
+────────────────────────────────────────────────────────────────────────
+2025-11-01  landlord        #rent            -1_150.00 USD  4_314.24 USD
+2025-11-01  metro           #transport          -48.00 USD  4_266.24 USD
+2025-11-01  gym             #fun                -29.00 USD  4_237.24 USD
+2025-11-03  power-co        #utilities          -61.84 USD  4_175.40 USD
+2025-11-06  savings                            -100.00 USD  4_075.40 USD
+2025-11-06  savings                            -100.00 USD  3_975.40 USD
+2025-11-06  savings                            -250.00 USD  3_725.40 USD
+2025-11-06  savings                            -100.00 USD  3_625.40 USD
+2025-11-07  wallet                              -80.00 USD  3_545.40 USD
+2025-11-10  corner-cafe     #freelance          350.00 USD  3_895.40 USD
+2025-11-10  carmax-finance  #car               -285.40 USD  3_610.00 USD
+2025-11-14  studio          #wages            2_307.69 USD  5_917.69 USD
+2025-11-14  irs             #federal-tax       -226.00 USD  5_691.69 USD
+2025-11-14  ssa             #payroll-tax       -176.54 USD  5_515.15 USD
+2025-11-14  health-plan     #pretax-premium     -60.00 USD  5_455.15 USD
+2025-11-14  first-bank      #fees               -12.00 USD  5_443.15 USD
+2025-11-14  corner-cafe     #freelance         -350.00 USD  5_093.15 USD
+2025-11-15  mohela          #student-loan      -190.00 USD  4_903.15 USD
+2025-11-22  visa                               -593.08 USD  4_310.07 USD
+2025-11-28  studio          #wages            2_307.69 USD  6_617.76 USD
+2025-11-28  irs             #federal-tax       -226.00 USD  6_391.76 USD
+2025-11-28  ssa             #payroll-tax       -176.54 USD  6_215.22 USD
+2025-11-28  health-plan     #pretax-premium     -60.00 USD  6_155.22 USD

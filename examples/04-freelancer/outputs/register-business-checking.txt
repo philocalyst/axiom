@@ -1,0 +1,14 @@
+$ axiom register business-checking --from 2026-03-01 --on 2026-04-16
+business-checking from 2026-03-01 through 2026-04-16
+
+day         other end          for                 amount        balance
+────────────────────────────────────────────────────────────────────────
+2026-03-03  personal-checking  #owner-draw  -2_950.00 USD  10_495.34 USD
+2026-03-12  brightwave         #design       3_200.00 USD  13_695.34 USD
+2026-03-12  tax-vault                         -640.00 USD  13_055.34 USD
+2026-03-20  business-card                   -1_069.28 USD  11_986.06 USD
+2026-03-30  me                 #design       4_660.50 USD  16_646.56 USD
+2026-03-30  tax-vault                         -932.10 USD  15_714.46 USD
+2026-04-03  personal-checking  #owner-draw  -2_950.00 USD  12_764.46 USD
+2026-04-10  brightwave         #design       3_200.00 USD  15_964.46 USD
+2026-04-10  tax-vault                         -640.00 USD  15_324.46 USD

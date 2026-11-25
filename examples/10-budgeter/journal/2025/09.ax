@@ -1,0 +1,66 @@
+/// Balances on the first day of the ledger, from the bank apps: the checking account holds all of it.
+opening 2025-09-01
+  checking 4_942.10 USD
+  wallet         45 USD
+
+/// What is already set aside is moved to the savings account and tied to its envelope: the emergency fund and the insurance fund.
+01 checking -> savings  2_400    USD for emergency-fund
+01 checking -> savings    700    USD for insurance-fund
+01 checking -> landlord 1_150    USD
+01 checking -> metro       48    USD
+01 checking -> gym         29    USD
+01 checking =    615.10 USD
+01 wallet   =     45.00 USD
+01 savings  =  3_100.00 USD
+03 checking -> power-co    61.84 USD
+04 visa     -> ?           21.14 USD #dining
+
+/// Pay from the studio, every second Friday: gross 2,307.69, the health premium comes off before it lands.
+05 checking <- studio      2_307.69 USD #wages
+05 checking -> irs           226.00 USD
+05 checking -> ssa           176.54 USD
+05 checking -> health-plan    60.00 USD #pretax-premium
+05 visa     -> trader-joes    68.30 USD
+
+/// Sinking funds: money set aside each month for a bill that comes later, in the savings account and tied to its envelope with `for`.
+/// 100.00 USD a month for the car, 100.00 USD for the insurance premium, 250.00 USD for the June trip, 100.00 USD for emergencies.
+06 checking -> savings        100    USD for car-fund
+06 checking -> savings        100    USD for insurance-fund
+06 checking -> savings        250    USD for trip-fund
+06 checking -> savings        100    USD for emergency-fund
+08 visa     -> mint-mobile     40    USD
+09 visa     -> rideshare       11.19 USD
+10 checking -> carmax-finance 285.40 USD
+10 visa     -> ?               27.88 USD #dining
+11 visa     -> netflix         15.49 USD
+12 visa     -> kroger          71.55 USD
+13 wallet   -> ?                7.27 USD #dining
+14 visa     -> spotify         11.99 USD
+15 checking -> mohela         190    USD
+15 visa     -> ?               13.97 USD #fun
+16 visa     -> ?               24.50 USD #dining
+
+/// A streaming service I forgot about, cancelled in October.
+17 visa     -> hulu           17.99 USD
+18 visa     -> ?              47.60 USD #clothing
+18 checking =  1_373.01 USD
+19 checking <- studio      2_307.69 USD #wages
+19 checking -> irs           226.00 USD
+19 checking -> ssa           176.54 USD
+19 checking -> health-plan    60.00 USD #pretax-premium
+19 visa     -> trader-joes    59    USD
+
+/// The ATM: I did not write the amount down. The bank's balance the day before and the day after say what it was: exactly one unknown between two assertions.
+19 checking -> wallet     ?    USD
+20 visa     -> apple      2.99 USD
+20 checking =  3_138.16 USD
+21 visa     -> rideshare 23.96 USD
+23 visa     -> ?         17.60 USD #dining
+24 visa     -> ?         57.01 USD #fun
+24 wallet   -> ?          9.22 USD #dining
+26 visa     -> adobe     22.99 USD
+27 visa     -> kroger    65.84 USD
+28 visa     -> ?         26.54 USD #dining
+30 visa     =    647.53 USD
+30 checking =  3_138.16 USD
+30 savings  =  3_650.00 USD

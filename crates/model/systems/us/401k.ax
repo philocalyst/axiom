@@ -1,0 +1,313 @@
+/// United States employer retirement plans: 401(k), 403(b) and the Roth 401(k).
+///
+/// A 401(k) is a tax-deferred account. Pay that goes in as a pre-tax deferral
+/// arrives with no basis (`basis zero`), so all of it, and all of its growth, is
+/// taxable when it comes out. A Roth 401(k) takes pay that was taxed already, at
+/// cost, so only its earnings can ever be taxed. This system caps what goes into
+/// both each year, prices a withdrawal before age 59½, and warns when a required
+/// distribution is missed. `us` counts what comes out as income, and takes what
+/// went in out of pay.
+///
+/// A market gain or loss reaches the account through a place of kind `market`
+/// (`2026-03-31 retirement = 24_600 USD via market`). That is a revaluation,
+/// not a withdrawal: it changes what the account holds, costs no penalty and
+/// counts as no income.
+///
+/// The tallies this system counts, for each person who owns an account, are declared below.
+///
+/// The figures are the IRS's yearly "COLA" notice (Notices 2023-75, 2024-80 and
+/// 2025-67), each sourced above its `param`.
+///
+/// Not modelled, and why:
+///
+///   - The Roth catch-up requirement of 2026 (IRC §414(v)(7), SECURE 2.0 §603):
+///     an employee whose pay from the plan's employer was over 150,000 USD in the
+///     year before (Notice 2025-67) must make catch-up deferrals as Roth. The
+///     wages the return counts are the household's, not each employer's or each
+///     person's, and the final regulations (T.D. 10033) apply from 2027, with good-
+///     faith compliance in 2026. A deferral made pre-tax that should have been Roth
+///     is counted as the pre-tax one it was written as.
+///   - The limit of a SIMPLE plan (IRC §408(p)) and of a governmental 457(b) plan
+///     (IRC §457(e)(15)), each its own, and a 415(c) annual addition cap on all
+///     contributions together: the employer's side is not capped.
+///   - An excess deferral returned by April 15 of the next year (IRC §402(g)(2)): it
+///     is counted as income in the year it went in, and a returned one is not
+///     recognized as returned. Employer plans' loans and hardship withdrawals.
+///   - Exceptions to the additional tax that depend on facts the book does not hold:
+///     substantially equal payments, medical expenses over 7.5% of income, a
+///     qualified domestic relations order, an IRS levy, a birth or adoption, a
+///     disaster, a victim of domestic abuse, terminal illness, and the 1,000 USD
+///     emergency distribution (IRC §72(t)(2), SECURE 2.0 §§115, 314, 331). Mark
+///     the withdrawal `!` with the reason.
+///   - A qualified charitable distribution, which counts toward a required one but
+///     only an IRA can make (IRC §408(d)(8)), and the required distribution of a
+///     plan still working for the employer after 73 (IRC §401(a)(9)(C)).
+///   - The required distribution is figured for all of a person's plans and IRAs
+///     together, although the Code lets only IRAs (and only 403(b)s) be added up.
+system us/401k
+
+use us
+use std
+
+// ─── The tallies of the plans ───────────────────────────────────────────────
+
+/// Pay deferred into any of the person's plans, pre-tax or Roth: the yearly limit is on them together (IRC §402(g)).
+tally elective-deferrals
+
+/// What went into the person's plans over the year's limit (IRC §402(g)).
+tally excess-deferrals
+
+/// Everything that went into a plan, the employer's too: a person it was counted for is an active participant (IRC
+/// §219(g)(5)), which limits an IRA deduction.
+tally plan-contributions
+
+/// What the saver's credit counts (IRC §25B(d); Form 8880): deferrals and IRA contributions. `us/ira` counts into it too.
+tally retirement-savings
+
+/// What left a retirement account for a place outside them, which takes back the saver's credit (Form 8880).
+/// `us/ira` counts into it too.
+tally retirement-distributions
+
+/// What a plan held at the end of the year, for the next year's required distribution (IRC §401(a)(9)). `us/ira` counts
+/// into it too.
+tally rmd-balance
+
+/// What left a plan that counts toward a required distribution. `us/ira` counts into it too.
+tally rmd-taken
+
+
+/// Pay chosen to go into a Roth account of a plan. It is taxed with the rest of
+/// the pay (IRC §402A), and counts against the same yearly limit as a pre-tax
+/// deferral (IRC §402A(c)(2)).
+purpose roth-deferral : transfer
+
+/// An employer-sponsored retirement plan (IRC §401(k)).
+kind 401k : tax-deferred
+  basis zero
+  liquidity 5d
+  takes pre-tax-deferral from wages
+  has employer employer optional
+  has separated bool
+  separated false
+
+  /// Elective deferrals are capped for each person and calendar year, across
+  /// every plan they hold, pre-tax and Roth (IRC §402(g)), with a catch-up for
+  /// someone who reaches 50 in the year and a larger one for someone who reaches
+  /// 60, 61, 62 or 63 (IRC §414(v)). Employer contributions do not count. This
+  /// payment took the year's deferrals over the cap. What went in over it is
+  /// income of the year it went in (IRC §402(g)(1)(A)), unless it was a Roth
+  /// deferral, which was taxed already, and is counted so here. It must also be
+  /// returned by the plan before April 15 of the next year, or it is taxed again
+  /// when it comes out (IRC §402(g)(2)).
+  ///
+  /// To fix: ask payroll to lower the deferral, and have the plan return the
+  /// excess.
+  law deferral-limit
+    on in
+    when purpose is #pre-tax-deferral | #roth-deferral
+    count amount as elective-deferrals
+    count amount as retirement-savings
+    let age = year - owner.born.year
+    let extra = if age >= 60 and age <= 63 then super-catch-up[year] else if age >= 50 then catch-up[year] else empty
+    let cap = limit[year] + extra
+    let now = value(tally(elective-deferrals), USD)
+    let over = max(now - cap, empty) - max(now - value(amount, USD) - cap, empty)
+    warn now <= cap "401(k) deferrals over the yearly limit"
+    count over as excess-deferrals
+    when purpose is #pre-tax-deferral
+    count over as total-income
+
+  /// What went into a plan, from the owner or from the employer, makes the owner
+  /// an active participant for the year (IRC §219(g)(5)(A)(iii)), which limits
+  /// the deduction for an IRA contribution. A market gain and money moved from
+  /// another retirement account are no contribution.
+  ///
+  /// To fix: a contribution that is no contribution (a gain, a transfer) comes
+  /// from a place of kind `market`, or from another retirement account.
+  law participation
+    on in
+    when not from is market | tax-deferred
+    when not purpose is #interest | #dividend | #gain
+    count amount as plan-contributions
+
+  /// Money taken out before age 59½ carries an additional 10% tax on top of
+  /// the income tax (IRC §72(t)(1)), on the part that is taxable: all of a
+  /// pre-tax withdrawal, and the earnings in a Roth one. This withdrawal is
+  /// priced at that 10%, unless the owner is disabled (IRC §72(t)(2)(A)(iii)) or
+  /// left the employer in or after the year of turning 55 (IRC §72(t)(2)(A)(v)),
+  /// which the book cannot see unless `disabled true` is set on the person and
+  /// `separated true` on the account.
+  ///
+  /// To fix: if another exception applies (substantially equal payments, and
+  /// the others in §72(t)(2)), keep the withdrawal and mark it `!` with the
+  /// reason.
+  law early-withdrawal
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    require owner.age >= 59y6m or owner.disabled or self.separated else owe 10% * gain to irs by date(year + 1, 4, 15) as early-withdrawal-penalty "401(k) withdrawal before age 59½"
+
+  /// What leaves a plan for a place outside the retirement accounts is a
+  /// distribution for the saver's credit's testing period (IRC §25B(d)(2)), and,
+  /// unless it comes from a Roth account, counts toward the required minimum
+  /// distribution (IRC §401(a)(9)). A move to another retirement account is a
+  /// rollover, which is neither.
+  ///
+  /// To fix: a transfer between your own retirement accounts goes to a place of a
+  /// retirement kind, not to checking.
+  law distributions
+    on out
+    when not to is market | tax-deferred
+    count amount as retirement-distributions
+    unless self is roth-401k
+    count amount as rmd-taken
+
+  /// What a plan holds at the end of each year is what the next year's required
+  /// minimum distribution is figured from (Treas. Reg. §1.401(a)(9)-5). It is kept
+  /// for an owner who reaches 73 in the next year or has already, since that is the
+  /// earliest anyone is asked for one. A Roth account has no lifetime requirement
+  /// (IRC §402A(d)(5), SECURE 2.0 §325).
+  ///
+  /// To fix: the balance is the book's: it must reach back to the last day of the
+  /// year before the first one an owner is asked for, with an `opening` dated then.
+  law year-end
+    each year
+    unless self is roth-401k
+    when year + 1 - owner.born.year >= 73
+    count self.balance as rmd-balance
+
+/// A 403(b) plan of a school, hospital or charity (IRC §403(b)): the same limit as
+/// a 401(k), shared with it when a person has both.
+kind 403b : 401k
+
+/// The designated Roth account of a plan (IRC §402A): deferrals were taxed when
+/// they were earned, so they come out at cost, in proportion to the earnings
+/// (IRC §402A(d)(4), Treas. Reg. §1.402A-1 Q&A-9). Set `established` to the day
+/// of the first Roth deferral to the plan.
+kind roth-401k : 401k
+  basis cost
+  select prorata
+  taxed-by-kind true
+  takes roth-deferral from wages
+  has established date
+
+  /// A distribution from a Roth account is tax-free when it is qualified (IRC
+  /// §402A(d)(2)): the owner is 59½ or older, or disabled, and the account's five-
+  /// taxable-year period, which begins on January 1 of the year of the first Roth
+  /// deferral, has ended. What was deferred comes out at cost; the earnings in a
+  /// withdrawal that is not qualified are income.
+  ///
+  /// To fix: `established` must be the day of the first Roth deferral to the plan.
+  /// If a withdrawal is qualified for another reason (death), keep it and count
+  /// nothing.
+  law count-taxable-earnings
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    let qualified = (owner.age >= 59y6m or owner.disabled) and year >= self.established.year + 5
+    when not qualified
+    count gain as distributions
+    count gain as total-income
+
+/// The distribution a person's plans and IRAs owe for the year (IRC §401(a)(9)):
+/// from the year they reach 73 (those born from 1951 to 1959) or 75 (born in
+/// 1960 or later, SECURE 2.0 §107), the balance at the end of the year before,
+/// divided by the divisor of the Uniform Lifetime Table for the age they reach in
+/// the year (Treas. Reg. §1.401(a)(9)-9(c)). The first may wait until April 1 of
+/// the next year, and then both are due in that year: write that one `for` the
+/// year it is for, so it counts toward it. What is short is taxed at 25% (IRC
+/// §4974(a)), or 10% if it is taken, and the return that reports it filed, within
+/// two years (IRC §4974(e)). The return closes on April 15, a little after the
+/// first deadline; the tax is priced at 25% and the book cannot say a late one
+/// was corrected.
+///
+/// To fix: take the distribution by December 31, or by April 1 of the next year
+/// if it is the first, and write it `for` the year it is for. The book must reach
+/// back to the end of the year before (an `opening` dated December 31), which is
+/// the balance it is figured from. If the tax is 10% because it was taken late and
+/// reported, file Form 5329 with the reasonable cause, and correct the amount owed
+/// by hand.
+law required-minimum-distribution
+  each year closing 04-15
+  let short = filers-total(if year - self.born.year >= (if self.born.year >= 1960 then 75 else 73) then max(value(tally(rmd-balance, year - 1), USD) / uniform-lifetime[year - self.born.year] - value(tally(rmd-taken), USD), empty) else empty)
+  warn short == empty "no required minimum distribution taken for the year"
+  owe 25% * short to irs by date(year + 1, 4, 15) as rmd-excise-tax
+
+
+// The elective deferral limit (IRC §402(g)(1)) for 401(k), 403(b) and the other plans of §402(g)(3).
+// Notice 2023-75 (2024), Notice 2024-80 (2025), Notice 2025-67 (2026), each in its list of "the amounts for" the year:
+// https://www.irs.gov/pub/irs-drop/n-23-75.pdf, https://www.irs.gov/pub/irs-drop/n-24-80.pdf,
+// https://www.irs.gov/pub/irs-drop/n-25-67.pdf
+param limit
+  2024 23_000 USD
+  2025 23_500 USD
+  2026 24_500 USD
+
+// The catch-up for those who reach 50 in the year (IRC §414(v)(2)(B)(i)): "remains $7,500" in 2024 and 2025, "increased
+// from $7,500 to $8,000" in 2026 (the same notices).
+param catch-up
+  2024 7_500 USD
+  2025 7_500 USD
+  2026 8_000 USD
+
+// The larger catch-up for those who reach 60, 61, 62 or 63 in the year (IRC §414(v)(2)(E)(i), SECURE 2.0 §109), from
+// 2025: 11,250 USD in 2025 (Notice 2024-80) and "remains $11,250" in 2026 (Notice 2025-67). The 2024 row repeats the
+// ordinary catch-up: there was no larger one.
+param super-catch-up
+  2024  7_500 USD
+  2025 11_250 USD
+  2026 11_250 USD
+
+// The Uniform Lifetime Table: the divisor for the age reached in the year, 73 and over (Treas. Reg. §1.401(a)(9)-9(c),
+// https://www.ecfr.gov/current/title-26/section-1.401(a)(9)-9). A row's first number is read as a year, so an age is
+// written with four digits.
+param uniform-lifetime
+  0072 27.4
+  0073 26.5
+  0074 25.5
+  0075 24.6
+  0076 23.7
+  0077 22.9
+  0078 22.0
+  0079 21.1
+  0080 20.2
+  0081 19.4
+  0082 18.5
+  0083 17.7
+  0084 16.8
+  0085 16.0
+  0086 15.2
+  0087 14.4
+  0088 13.7
+  0089 12.9
+  0090 12.2
+  0091 11.5
+  0092 10.8
+  0093 10.1
+  0094 9.5
+  0095 8.9
+  0096 8.4
+  0097 7.8
+  0098 7.3
+  0099 6.8
+  0100 6.4
+  0101 6.0
+  0102 5.6
+  0103 5.2
+  0104 4.9
+  0105 4.6
+  0106 4.3
+  0107 4.1
+  0108 3.9
+  0109 3.7
+  0110 3.5
+  0111 3.4
+  0112 3.3
+  0113 3.1
+  0114 3.0
+  0115 2.9
+  0116 2.8
+  0117 2.7
+  0118 2.5
+  0119 2.3
+  0120 2.0

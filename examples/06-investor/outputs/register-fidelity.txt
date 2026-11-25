@@ -1,0 +1,16 @@
+$ axiom register fidelity --from 2025-05-01 --on 2025-06-30
+fidelity from 2025-05-01 through 2025-06-30
+
+day         other end        for                        amount        balance
+─────────────────────────────────────────────────────────────────────────────
+2025-05-05  market                                  5.4332 VTI    78.6978 VTI
+2025-05-22  FAST                                  50.9847 FAST  101.9694 FAST
+2025-05-27  market                                -14.9072 UNH     9.7153 UNH
+2025-05-31  interest-source  #interest              190.43 USD   1_535.48 USD
+2025-06-05  market                                  5.1544 VTI    83.8522 VTI
+2025-06-10  market                                 10.0000 UNH    19.7153 UNH
+2025-06-12  dividend-source  #dividend               30.15 USD   1_565.63 USD
+2025-06-16  market                                35.2907 VXUS   73.0778 VXUS
+2025-06-26  dividend-source  #qualified-dividend    0.2404 VTI    84.0926 VTI
+2025-06-26  dividend-source  #qualified-dividend      0.03 USD   1_565.66 USD
+2025-06-30  interest-source  #interest              204.03 USD   1_769.69 USD

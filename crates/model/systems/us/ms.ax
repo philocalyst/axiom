@@ -1,0 +1,261 @@
+/// Mississippi individual income tax.
+///
+/// Everyone who `lives us/ms` files Mississippi Form 80-105 on top of the federal return. Mississippi starts from its
+/// own adjusted gross income (Form 80-105 line 13, taken from the federal figure with Mississippi's changes); this
+/// system reads `agi` from the federal tallies as the stand-in, the same tally. From it the return takes the standard
+/// deduction for the filing status (line 14) and the exemption (line 15): a filing-status exemption, 1,500 USD for each
+/// dependent, and 1,500 USD more for each filer who is 65 or older and for each who is blind (the additional exemptions
+/// of lines 8 to 10, the taxpayer and a spouse of a joint return only: a household's members are the filers). The first
+/// 10,000 USD of what is left is taxed at 0%, and the rest at the rate of the year (Miss. Code Ann. §27-7-5): 4.7% for
+/// 2024, 4.4% for 2025 and 4% for 2026 (House Bill 531 of the 2022 session, which set the rates of 2024 to 2026; House
+/// Bill 1 of 2025 lowers the rate further from 2027, and its years are not here). Tax withheld or paid to the
+/// Department of Revenue is credited to the year it is `for`, and what is left is owed by April 15 of the next year
+/// (Form 80-105 instructions: "pay the full amount of your income tax due when you file your return (or before the due
+/// date of April 15th)").
+///
+/// The return takes out of federal adjusted gross income what Mississippi does not tax (Form 80-105 instructions,
+/// Schedule B and line 46): interest on obligations of the United States, Social Security benefits, and retirement income,
+/// which "are exempt in total" once the filer has reached retirement age, so that a distribution counts here only when
+/// every filer of the return is 59 and a half (the age under which federal law taxes an early distribution, IRC §72(t),
+/// and "pensions and annuities that are taxable as early or excess distributions under the Federal Internal Revenue Code
+/// do not qualify for exemption", line 46). The deduction is the larger of the standard deduction and the itemized
+/// deductions of Schedule A: the federal ones without the state income tax: medical expenses over 7.5% of federal
+/// adjusted gross income, the property taxes within the federal cap, home mortgage interest, investment interest and
+/// gifts to charity. It is the taxpayer's own choice and does not follow the federal return: "You may choose to either
+/// itemize individual non-business deductions or claim the standard deduction for your filing status, whichever provides the
+/// greater tax benefit".
+///
+/// The one credit for a family is the credit for dependent care, 25% of the federal credit for a federal adjusted gross
+/// income of 50,000 USD or less, limited to the tax (Miss. Code Ann. §27-7-22.49; credit code 44 of Form 80-401). Mississippi
+/// has no earned income credit and no child tax credit, and a dependent is worth the exemption of 1,500 USD and nothing
+/// more: the list of credits of the instructions (Form 80-401) names none.
+///
+/// The exemptions and standard deductions by filing status are the Department's printed table. A head of family
+/// (`head-of-household`) has 8,000 USD, and the 1,500 USD for the dependent the status requires is counted among the
+/// dependents: the form's total for a head of family with one dependent is 9,500 USD, which is 8,000 + 1,500 * the
+/// dependents here, so the household must claim the dependent. A married person filing a separate return takes half of
+/// the joint exemption and of its additional exemptions (line 15: "if Married-Filing Separate, divide this amount by
+/// 2"; Line 3: spouses filing separate returns "shall divide equally between the two spouses the total exemptions
+/// authorized"), which is why the law halves them for `separate`. A surviving spouse has the figures of the form's
+/// "Married - Spouse Died" status (the same as a joint return, for the year of death); Mississippi has no later status
+/// of that name.
+///
+/// The laws compute to the cent, and the Department's form works in whole
+/// dollars.
+///
+/// What is NOT modeled, so a person reading the return can see it is not in it:
+///   - the itemized deductions of casualty and theft losses and the other
+///     miscellaneous deductions (Schedule A, lines 6 and 7), and that if one
+///     spouse of separate returns itemizes the other must;
+///   - a combined return: two spouses who both earn can file one return and
+///     divide the exemptions and the standard deduction in any way between two
+///     columns, each column with its own 10,000 USD at 0%. This system taxes a
+///     joint return as one column, so it overstates the tax of a couple of two
+///     earners on a combined return by up to 10,000 USD * 4% (for 2026);
+///   - the differences between Mississippi adjusted gross income and federal
+///     adjusted gross income beyond Social Security, interest on United States
+///     obligations and retirement pay (the addition of other states' bond
+///     interest, the state's own deductions on Form 80-107 and the others),
+///     the credits of Form 80-401 and Form 80-160 but the credit for dependent care (the credit for income tax paid to
+///     another state, the credit for the adoption of a child, the employer's and business credits and the others), the
+///     additional tax on a Catastrophe Savings Account, and the tax on gaming winnings withheld at the casino;
+///   - local taxes: Mississippi has no local income tax;
+///   - a part-year resident: the laws govern on the days of the residence
+///     (`lives us/ms from … until …`), but the year's income is not apportioned
+///     to those days, so the whole year's income is taxed. The nonresident
+///     return (Form 80-205) is not modeled.
+///
+/// Figures: the 2024 and 2025 figures are read from the Department's individual
+/// income tax instructions for those years (Form 80-100); the 2026 instructions
+/// are not published yet, so the 2026 figures are read from the Department's
+/// Withholding Income Tax Tables (Pub. 89-700-25-1, revised January 2026), which
+/// print the exemptions, the standard deductions and the rates of tax year 2026.
+/// The exemptions and standard deductions are the same in all three years.
+system us/ms
+
+use us
+use std
+
+
+/// The Mississippi Department of Revenue.
+entity ms-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Mississippi for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `ms-dor`, and say what year it is
+/// for with `for 2025`.
+law credit-ms-payments
+  on in
+  when to is ms-dor
+  count amount as ms-withheld
+
+/// What Mississippi does not tax of the income federal adjusted gross income holds (Form 80-105 instructions, 2025:
+/// Schedule B, "Interest income from obligations of the United States Government and the State of Mississippi and
+/// subdivisions thereof is exempt"; line 46, "Social Security benefits, Railroad Retirement benefits, and retirement income
+/// from federal, state, and private retirement systems are exempt in total").
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law ms-subtractions
+  each year closing 04-15
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) as ms-subtractions
+
+/// The retirement income that Mississippi does not tax (line 46: but a distribution that federal law taxes as an early one
+/// is taxable). A distribution counts as retirement income when every filer of the return was 59 and a half by the end of
+/// the year (a person born before July 1 fifty-nine years before it): the book does not say whose a distribution is, so a
+/// return with one younger filer takes all of them as taxable.
+///
+/// To fix: set `born` on each person who files.
+law ms-retirement-exemption
+  each year closing 04-15
+  let retired = filers(self.born < date(year - 59, 7, 1)) == filers(true)
+  let exempt = if retired then value(tally(distributions), USD) else empty
+  count exempt as ms-retirement-exemption
+
+/// The itemized deductions of Schedule A (instructions, lines 2 to 8): the federal ones, with the medical expenses over 7.5%
+/// of federal adjusted gross income (lines 2a to 2c), the taxes of the federal return less "state income taxes paid or any
+/// other taxes allowed in lieu" and within the federal limit of "$40,000 ($20,000 if married filing separately)" (line 3),
+/// interest "deductible for federal income tax purposes" (line 4) and the charitable contributions (line 5).
+///
+/// To fix: write what the return itemizes as for the federal return; the larger of this and the standard deduction is taken.
+law ms-itemized-deductions
+  each year closing 04-15
+  let taxes = min(value(tally(property-taxes), USD), value(tally(salt-capped), USD))
+  count value(tally(medical-expenses), USD) + taxes + value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD) as ms-itemized
+
+/// The additional exemption for each filer who is 65 or older and for each who is blind (Form 80-105 lines 8 to 10),
+/// 1,500 USD each. The filers are the person the return is for and, on a joint return, the spouse; a household's
+/// members are its filers. Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and
+/// `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ms-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count additional-exemption[year] * (aged + blind) as ms-age-blind-exemption
+
+/// The credit for dependent care (Miss. Code Ann. §27-7-22.49; Form 80-401, credit code 44): "equal to twenty five percent
+/// (25%) of the amount of the federal income tax credit claimed on the taxpayer's federal income tax return", for a taxpayer
+/// who "must claim the federal credit on their federal income tax return and must have a federal adjusted gross income of not
+/// more than fifty thousand dollars ($50,000)", and "limited to the total income tax liability" (the instructions of 2024 and
+/// 2025, Income Tax Credits). The federal credit is the one that the tax limits, as Form 2441 line 11 is (`child-care-credit`).
+///
+/// To fix: the federal credit is `axiom why child-care-credit`: write the care `#childcare` and set `born` on the people cared
+/// for; a federal adjusted gross income over 50,000 USD has no credit.
+law ms-dependent-care
+  each year closing 04-15
+  when value(tally(agi), USD) <= care-income[year]
+  count care-share[year] * value(tally(child-care-credit), USD) as ms-dependent-care-credit
+
+/// Mississippi income tax for the year (Miss. Code Ann. §27-7-5, Form 80-105),
+/// on adjusted gross income less the standard deduction for the filing status
+/// and the exemptions: the filing-status exemption, 1,500 USD for each
+/// dependent and for each filer 65 or older or blind, halved on a separate return, and less the credit for dependent care,
+/// to no less than nothing. What was paid by the end of the year
+/// is set against it, and the rest is owed by April 15 (Form 80-105). When more
+/// was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the figures depend on `filing` and the dependents: set `filing` on the person or household that lives here,
+/// and `born` and `blind true` on the filers.
+law ms-income-tax
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(ms-subtractions), USD) - value(tally(ms-retirement-exemption), USD)
+  let share = if owner.filing is separate then 50% else 100%
+  let exemptions = (exemption[year, owner.filing] + additional-exemption[year] * dependents(true) + value(tally(ms-age-blind-exemption), USD)) * share
+  let taxable = max(income - max(standard-deduction[year, owner.filing], value(tally(ms-itemized), USD)) - exemptions, empty)
+  count taxable as ms-taxable-income
+  let liability = max(progressive(rates[year], taxable) - value(tally(ms-dependent-care-credit), USD), empty)
+  count liability as ms-income-tax
+  owe liability - value(tally(ms-withheld), USD) to ms-dor by date(year + 1, 4, 15) as ms-income-tax
+
+// The marginal rate above each threshold: nothing on the first 10,000 USD of
+// taxable income, then the rate of the year on every dollar over it (the same
+// for every filing status). Schedule of Tax Computation, last page of the
+// instructions: 2024 (4.7%) in
+// https://www.dor.ms.gov/sites/default/files/tax-forms/individual/80100241.pdf
+// and 2025 (4.4%) in
+// https://www.dor.ms.gov/sites/default/files/tax-forms/individual/80100251%202.pdf
+// both with the rates of House Bill 531 (2022) under "Legislative Changes";
+// 2026 (4%) in the Income Tax Rates table of
+// https://www.dor.ms.gov/sites/default/files/tax-forms/business/89700251revised1.13.2026.pdf
+param rates
+  2024 0 USD 0% | 10_000 USD 4.7%
+  2025 0 USD 0% | 10_000 USD 4.4%
+  2026 0 USD 0% | 10_000 USD 4%
+
+// The standard deduction by filing status: 4,600 USD for a married couple (joint
+// or combined return, or the year a spouse died), 2,300 USD for a single person
+// or for each spouse filing separately, 3,400 USD for a head of family. Table
+// "Filing Status, Exemption, Standard Deduction" under Filing Status and
+// Exemptions in the 2024 and 2025 instructions (same links as `rates`), and the
+// Exemptions and Deductions Schedule of the 2026 withholding tables (same link).
+param standard-deduction
+  2024 single             2_300 USD
+  2024 joint              4_600 USD
+  2024 separate           2_300 USD
+  2024 head-of-household  3_400 USD
+  2024 surviving-spouse   4_600 USD
+  2025 single             2_300 USD
+  2025 joint              4_600 USD
+  2025 separate           2_300 USD
+  2025 head-of-household  3_400 USD
+  2025 surviving-spouse   4_600 USD
+  2026 single             2_300 USD
+  2026 joint              4_600 USD
+  2026 separate           2_300 USD
+  2026 head-of-household  3_400 USD
+  2026 surviving-spouse   4_600 USD
+
+// The filing-status exemption, as the form enters it on line 11: 6,000 USD
+// single, 12,000 USD for a married couple and for the year a spouse died, 8,000
+// USD for a head of family, and 12,000 USD for a separate return (Lines 1 to 5 of
+// the instructions: "Married - Filing Separate Returns: Enter $12,000 on line
+// 11"), which the law halves on a separate return. Same sources as `standard-deduction`.
+param exemption
+  2024 single             6_000 USD
+  2024 joint             12_000 USD
+  2024 separate          12_000 USD
+  2024 head-of-household  8_000 USD
+  2024 surviving-spouse  12_000 USD
+  2025 single             6_000 USD
+  2025 joint             12_000 USD
+  2025 separate          12_000 USD
+  2025 head-of-household  8_000 USD
+  2025 surviving-spouse  12_000 USD
+  2026 single             6_000 USD
+  2026 joint             12_000 USD
+  2026 separate          12_000 USD
+  2026 head-of-household  8_000 USD
+  2026 surviving-spouse  12_000 USD
+
+// The additional exemption for each dependent (Line 10: "Multiply line 9 by
+// $1,500"; Additional Exemptions: "Each dependent ... $1,500"), for each filer who is 65 or
+// older and for each who is blind: "Age 65 or over, taxpayer or spouse only ... $1,500; Blind,
+// taxpayer or spouse only ... $1,500", and "A person is 65 years of age on the day before his 65th
+// birthday", the 2024 and 2025 instructions. The 2026 withholding tables: "(d) Authorized
+// dependents - $1,500.00 each", "(e) Age 65 and over - taxpayer and/or spouse only - $1,500.00",
+// "(f) Blind - taxpayer and/or spouse only - $1,500.00" (same links as `rates`).
+param additional-exemption
+  2024 1_500 USD
+  2025 1_500 USD
+  2026 1_500 USD
+
+// The share of the federal credit for child and dependent care that Mississippi allows, and the federal adjusted gross income
+// over which it allows none (Miss. Code Ann. §27-7-22.49): "The credit is equal to twenty five percent (25%) of the amount of
+// the federal income tax credit claimed ... a federal adjusted gross income of not more than fifty thousand dollars
+// ($50,000)", Income Tax Credits in the 2024 and 2025 instructions (Form 80-100), the same links as `rates`, and the
+// Department's questions and answers, https://www.dor.ms.gov/individual/individual-income-tax-frequently-asked-questions
+// ("Dependent Care Credit (Code 44)"). The instructions of 2026 are not published (checked 2026-11-06), and the 2026
+// incentives booklet lists only the employer's credit, so 2026 has no row and the 2025 figures apply (the lookup takes the
+// latest earlier row).
+param care-share
+  2024 25%
+  2025 25%
+
+param care-income
+  2024 50_000 USD
+  2025 50_000 USD

@@ -1,0 +1,366 @@
+/// District of Columbia individual income tax.
+///
+/// Everyone who `lives us/dc` files the District's resident return (Form D-40) on
+/// top of federal tax. The return starts from federal adjusted gross income,
+/// subtracts the District's standard deduction and taxes the rest on one rate
+/// schedule for every filing status (seven brackets from 4% to 10.75%, D.C.
+/// Code §47-1806.03). The District has no personal exemption (D.C. Code
+/// §47-1806.02 sets it to the federal amount, which is zero) and no exemption
+/// for dependents. Tax withheld or paid to the District is credited to the year
+/// it is `for`, and what is left is owed by April 15 of the next year.
+///
+/// The return takes three subtractions from federal adjusted gross income (Form D-40, lines 9 and 10, and Schedule I,
+/// Calculation B, line 1): the taxable refunds, credits or offsets of state and local income taxes, the taxable amount of
+/// Social Security and tier 1 railroad retirement benefits, and the interest and dividends of the obligations of the United
+/// States. It takes the standard deduction or the itemized deductions of Calculation F, the same kind the federal
+/// return took: the federal ones without the state and local taxes but with the real estate taxes, less 5% of the District income over 200,000 USD
+/// (100,000 USD for a married person filing separately) from all but the medical expenses and the investment interest.
+///
+/// All five filing statuses have figures for 2024 and 2025. The District's
+/// standard deduction for 2026 is NOT settled in the sources read (checked
+/// 2026-11-05): the Office of Tax and Revenue's 2026 estimated tax worksheet
+/// uses 16,100 USD single, 24,150 USD head of household and 32,200 USD joint,
+/// while the FY2027 Budget Support Emergency Act (D.C. Act 26-416) fixes the
+/// basic amounts at 15,000 USD, 22,500 USD and 30,000 USD "increased annually"
+/// by a cost-of-living adjustment it does not compute. So 2026 has no
+/// standard deduction row: the 2025 amounts apply, and the laws say so in a
+/// note. The rate schedule of 2026 is the same table (2026 D-40ES).
+///
+/// The kind is the federal return's (Form D-40, line 17: "You must take the same type of deduction on your DC return as you
+/// took on your federal return"), so `itemizes` decides, and a return that itemized takes the District's itemized
+/// deductions even where they are less than its standard deduction.
+///
+/// The tax is the Office's tax table where it is printed, for taxable income of 100,000 USD or less: the tax at the middle of
+/// its 50 USD row, to the dollar, as the booklets of 2024 and 2025 print it; above it the rate schedule of Calculation I, to
+/// the cent. The credits are the child and dependent care credit (32% of the federal one), the earned income credit (a share
+/// of the federal one for a filer with a qualifying child, the District's own worksheet for one without) and the Keep Child
+/// Care Affordable credit; the first is nonrefundable and the other two are refundable.
+///
+/// What is NOT in the return:
+///
+///   - the additions to and subtractions from federal adjusted gross income
+///     (Schedule I) beyond taxable refunds, taxable Social Security and
+///     interest on obligations of the United States: the 529 deduction, the
+///     disability exclusion, the survivor benefits of District and federal
+///     annuitants 62 or older (D-40 line 12), and others. The 2025 booklet has
+///     no other exclusion of pension or retirement income, so there is none
+///     for `distributions`;
+///   - the itemized deductions of casualty and theft losses and the like that the tallies do not carry;
+///   - credits beyond the three above: the property tax credit (Schedule H), the credit for tax paid to another state,
+///     the non-custodial parent earned income credit (Schedule N) and every other credit. There is no child tax credit
+///     in the District's return of 2024 or 2025 (the 2025 booklet: "Child Tax Credit: This credit is repealed for 2025"; the
+///     2024 D-40 has no line for one), and the District's credit of 2026 for children under 18 is not in any form or act
+///     that could be read (the Council's Child Tax Credit under D.C. Code §47-1806.17 is not in the D-40 forms of the
+///     years here, and its 2026 text is under dispute after the federal disapproval of the District's decoupling);
+///   - the child and dependent care credit is 32% of the credit federal Form 2441 line 9c gives, before the federal tax
+///     limits it ("regardless of the amount of the credit actually used to offset federal tax liability", §47-1806.04(c)),
+///     and `child-care-credit` is the credit after the limit (line 11), so a filer whose federal tax is less than the
+///     credit has too little of it here;
+///   - the earned income credit for a filer without a qualifying child who is not eligible for the federal one for a
+///     reason the worksheet's questions ask and the tallies do not tell (a social security number, being someone's
+///     qualifying child, Form 4797 and passive income, income from rents of personal property), and the credit of a part-year
+///     resident prorated by the days;
+///   - the Keep Child Care Affordable credit's licensed child development facility, the child's receipt of the District's
+///     subsidized child care, and the exclusion of payments for the months after August 31 of a child old enough for pre-K:
+///     the credit is the care written `for` each child under 4 on September 30, to the maximum of the year;
+///   - the deductions of the District's 2025 and later laws that depart from the federal return (tips, overtime);
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/dc from ... until ...`)
+///     but the year's income is not apportioned.
+system us/dc
+
+use us
+use std
+
+
+/// The District of Columbia Office of Tax and Revenue.
+entity dc-otr : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to the District for the year the payment is `for`. It is also a local
+/// tax paid (the Office's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Office (`dc-otr`), and say what year it is
+/// for with `for 2025`.
+law dc-withheld
+  on in
+  when to is dc-otr
+  count amount as dc-withheld
+
+/// The additional standard deduction for each filer who is 65 or older and for each who is blind (Schedule S,
+/// Calculation G-1): the District keeps the federal amounts although it does not follow the federal standard deduction.
+/// The filers are the person the return is for and, on a joint return, the spouse; a household's members are its
+/// filers. Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`,
+/// which `us` counts once. The larger amount that the booklet gives a dependent filer who is unmarried is not modeled.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law dc-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year, owner.filing] * (aged + blind) as dc-age-blind-deduction
+
+/// The subtractions of the Form D-40 that the tallies know: taxable refunds, credits or offsets of state and local income
+/// taxes (line 9, "Enter the amount from your 1040": the part federal income holds, `taxable-state-refunds`), the taxable
+/// amount of Social Security and tier 1 railroad retirement benefits (line 10, "Enter the amount from 1040 or
+/// 1040-SR") and the interest on obligations of the United States (Schedule I, Calculation B, line 1: "Interest and dividend
+/// income on obligations or securities of the United States, or its agencies or instrumentalities, to the extent that this
+/// income is included in federal gross income").
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law dc-subtractions
+  each year closing 04-15
+  count value(tally(taxable-state-refunds), USD) + value(tally(taxable-social-security), USD) + value(tally(us-obligation-interest), USD) as dc-subtractions
+
+/// The itemized deductions of Calculation F: the federal ones (Schedule A, line 17) less the state and local taxes (line
+/// 7: "DC does not allow a deduction for state and local income taxes") with the real estate and personal property
+/// taxes back, "You can deduct your entire state and local real estate taxes". When District adjusted gross income is over
+/// 200,000 USD (100,000 USD for a married person filing separately) the deductions but the medical expenses (Schedule A
+/// line 4) and the investment interest (line 9) fall by 5% of the excess (D.C. Code §47-1803.03(b-4)).
+///
+/// To fix: write what the return itemizes as for the federal return; they are taken when the federal return itemized, and
+/// the standard deduction when it did not.
+law dc-itemized-deductions
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(dc-subtractions), USD)
+  let medical = value(tally(medical-expenses), USD)
+  let invested = value(tally(investment-interest), USD)
+  let others = max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - value(tally(salt-capped), USD) + value(tally(property-taxes), USD) - medical - invested, empty)
+  count medical + invested + max(others - 5% * max(income - itemized-start[owner.filing], empty), empty) as dc-itemized
+
+/// The District's tax before the credits (Form D-40, lines 17 to 20, D.C. Code §47-1806.03), on federal adjusted gross income
+/// less the subtractions and the deduction: the standard deduction, raised for each filer 65 or older and for each who is
+/// blind, when the federal return took the standard deduction, and the itemized deductions of Calculation F when it
+/// itemized. For taxable income of up to 100,000 USD the tax is the Office's table, which prints the tax for each row of
+/// 50 USD: the tax at the middle of the row (the line is the row's 25th dollar) to the whole dollar, half up. Every row of
+/// the tables of 2024 and 2025 was read: the first row, under 50 USD, prints no tax, and the rows from 60,000 USD print
+/// one dollar less than the schedule gives at their middle (60,000 to 60,049 USD is 3,501 where the schedule gives
+/// 3,502.13), which the law takes off. Above 100,000 USD the schedule gives the tax (Calculation I).
+///
+/// To fix: the standard deduction depends on `filing`: set `filing` on the person
+/// or household that lives here.
+law dc-tax
+  each year closing 04-15
+  let deduction = if tally(itemizes) > 0 then value(tally(dc-itemized), USD) else standard-deduction[year, owner.filing] + value(tally(dc-age-blind-deduction), USD)
+  let taxable = max(value(tally(agi), USD) - value(tally(dc-subtractions), USD) - deduction, empty)
+  count taxable as dc-taxable-income
+  let line = round-down(taxable, 50 USD) + 25 USD
+  let row = round(progressive(brackets[year], line), 1 USD) - (if taxable >= 60_000 USD then 1 USD else empty)
+  count if taxable > table-limit[year] then progressive(brackets[year], taxable) else if taxable < 50 USD then empty else row as dc-tax
+
+/// The credit for child and dependent care expenses (Form D-40, line 21; D.C. Code §47-1806.04(c)): 32% of the federal credit
+/// of Form 2441, nonrefundable, and no more than the District's tax.
+///
+/// To fix: the federal credit is `axiom why child-care-credit`; set `born` and `disabled` on the people cared for, and
+/// write each filer's pay `for` them.
+law dc-child-care-credit
+  each year closing 04-15
+  count min(care-share[year] * value(tally(child-care-credit), USD), value(tally(dc-tax), USD)) as dc-child-care-credit
+
+/// The earned income credit (Form D-40, lines 27a to 27e; D.C. Code §47-1806.04(f)), refundable. For a filer with a
+/// qualifying child (the federal one: a dependent under 19, or under 24 and a student, or disabled), a share of the
+/// federal credit: 70% for 2024, 100% for 2025 and 85% for 2026. For one without, the District's own worksheet (page 24 of
+/// the 2025 booklet): the credit is 7.65% of the earned income up to the amount where it is the most, and falls by 8.48% of
+/// the larger of the earned income and the federal adjusted gross income over the phase-out start, to nothing at the
+/// end; the filer or a spouse is 25 or older and under 65 at the end of the year, and the investment income is within
+/// its limit and the filer does not file Form 2555 (a married person filing separately has none: the form's
+/// "married filing separately on the same return" is one return, which the book does not tell from two).
+///
+/// To fix: set `born` on each filer and dependent, `student true` or `disabled true` where they hold, and write the
+/// children's claims with `claimed-by`; `axiom why earned-income` lists what the credit is figured on.
+law dc-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let earned = value(tally(earned-income), USD)
+  let reach = max(earned, value(tally(agi), USD))
+  let first = if earned < childless-earned[year] then childless-rate[year] * earned else childless-maximum[year]
+  let phased = if reach < childless-start[year] then first else max(first - childless-phase[year] * (reach - childless-start[year]), empty)
+  let eligible = filers(self.born < date(year - 24, 1, 2) and self.born > date(year - 65, 12, 31)) > 0 and value(tally(excluded-income), USD) == empty and value(tally(investment-income), USD) + value(tally(tax-exempt-interest), USD) <= childless-investment-limit[year] and not owner.filing is separate
+  count if kids > 0 then eic-share[year] * value(tally(earned-income-credit), USD) else if eligible then phased else empty as dc-earned-income-credit
+
+/// The Keep Child Care Affordable credit (Schedule ELC, from line 2 of Schedule U, Part 1b; D.C. Code §47-1806.15),
+/// refundable: for each dependent who had not reached age 4 by September 30 of the year, what was paid to a licensed child
+/// development facility for the child's care, up to a maximum for each child (1,160 USD for 2024, 1,200 USD for 2025). It
+/// is none when the District taxable income is over a limit, which is lower for a married person filing separately. The care
+/// is what is written `for` the child.
+///
+/// To fix: write the care `#childcare for` the child, born after September 30 four years before the year; the license of the
+/// facility and the child's receipt of subsidized care are not told.
+law dc-keep-child-care-affordable-credit
+  each year closing 04-15
+  when value(tally(dc-taxable-income), USD) <= affordable-limit[year, owner.filing]
+  count dependents-total(if self.born > date(year - 4, 9, 30) then min(affordable-maximum[year], tally(care-expenses)) else empty) as dc-affordable-credit
+
+/// District of Columbia income tax for the year (D.C. Code §47-1806.03): the tax of the table or the schedule less the
+/// nonrefundable credit, which it cannot take below nothing. What was paid by the end of the year and the refundable credits
+/// (the earned income credit and the Keep Child Care Affordable credit) are set against it, and the rest is owed by April 15
+/// (Form D-40). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the standard deduction depends on `filing`: set `filing` on the person
+/// or household that lives here.
+law dc-income-tax
+  each year closing 04-15
+  let liability = max(value(tally(dc-tax), USD) - value(tally(dc-child-care-credit), USD), empty)
+  count liability as dc-income-tax
+  owe liability - value(tally(dc-earned-income-credit), USD) - value(tally(dc-affordable-credit), USD) - value(tally(dc-withheld), USD) to dc-otr by date(year + 1, 4, 15) as dc-income-tax
+
+/// The marginal rate above each threshold (D.C. Code §47-1806.03(a)(11), "taxable
+/// years beginning after December 31, 2021": 4% to 10,000 USD, 6% to 40,000
+/// USD, 6.5% to 60,000 USD, 8.5% to 250,000 USD, 9.25% to 500,000 USD, 9.75% to
+/// 1,000,000 USD, 10.75% above), https://code.dccouncil.gov/us/dc/council/code/sections/47-1806.03
+/// as the D-40 booklets print it,
+/// https://otr.cfo.dc.gov/sites/default/files/dc/sites/otr/publication/attachments/2024_D40_Booklet_062325.pdf
+/// and https://otr.cfo.dc.gov/sites/default/files/dc/sites/otr/publication/attachments/2025_D40_Book_082026_v1.pdf
+/// and the 2026 D-40ES,
+/// https://otr.cfo.dc.gov/sites/default/files/dc/sites/otr/publication/attachments/2026_D40ES_Book_wLinks04012026.pdf
+param brackets
+  2024 0 USD 4% | 10_000 USD 6% | 40_000 USD 6.5% | 60_000 USD 8.5% | 250_000 USD 9.25% | 500_000 USD 9.75% | 1_000_000 USD 10.75%
+  2025 0 USD 4% | 10_000 USD 6% | 40_000 USD 6.5% | 60_000 USD 8.5% | 250_000 USD 9.25% | 500_000 USD 9.75% | 1_000_000 USD 10.75%
+  2026 0 USD 4% | 10_000 USD 6% | 40_000 USD 6.5% | 60_000 USD 8.5% | 250_000 USD 9.25% | 500_000 USD 9.75% | 1_000_000 USD 10.75%
+
+/// The District adjusted gross income over which the itemized deductions fall by 5% of the excess: 200,000 USD, and
+/// 100,000 USD for a married person filing separately (D.C. Code §47-1803.03(b-4); the 2025 D-40 booklet, Calculation F and
+/// the instructions to line 18, URL at `brackets`). The same in every year.
+param itemized-start
+  single             200_000 USD
+  joint              200_000 USD
+  separate           100_000 USD
+  head-of-household  200_000 USD
+  surviving-spouse   200_000 USD
+
+/// The additional standard deduction for each filer who is 65 or older and for each who is blind: "An additional
+/// standard deduction amount of $1,600 ($2,000 if single, head of household, or dependent claimed by someone else and
+/// are not married) is allowed if you were born before January 2, 1961, or are blind", the 2025 D-40 booklet (URL
+/// above); "$1,550 ($1,950 if single or head of household)" in the 2024 booklet; 2026: "Multiply $1,650 (or $2,050 if
+/// the individual is also unmarried and not a surviving spouse)", the worksheet of the 2026 D-40ES (URL above), as no
+/// 2026 D-40 is published.
+param age-blind-deduction
+  2024 single            1_950 USD
+  2024 joint             1_550 USD
+  2024 separate          1_550 USD
+  2024 head-of-household 1_950 USD
+  2024 surviving-spouse  1_550 USD
+  2025 single            2_000 USD
+  2025 joint             1_600 USD
+  2025 separate          1_600 USD
+  2025 head-of-household 2_000 USD
+  2025 surviving-spouse  1_600 USD
+  2026 single            2_050 USD
+  2026 joint             1_650 USD
+  2026 separate          1_650 USD
+  2026 head-of-household 2_050 USD
+  2026 surviving-spouse  1_650 USD
+
+/// The District's basic standard deduction. 2024: 14,600 USD single and married
+/// filing separately, 21,900 USD head of household, 29,200 USD married filing
+/// jointly and qualifying widow(er) with a dependent child (D.C. Code
+/// §47-1801.04, tied to the federal deduction for 2018 to 2024; the 2024 D-40
+/// booklet above). 2025: 15,000 USD, 22,500 USD and 30,000 USD (the 2025 D-40
+/// booklet above, "DC Basic Standard Deduction": the District does not follow
+/// the higher federal amounts; D.C. Act 26-217, and the Attorney General's
+/// opinion of February 24, 2026 that Congress' disapproval did not change 2025,
+/// https://oag.dc.gov/sites/default/files/2026-02/AG-Opinion-Decoupling-Retroactivity-and-Validity-.pdf).
+/// 2026: no row, see the note at the top.
+param standard-deduction
+  2024 single            14_600 USD
+  2024 joint             29_200 USD
+  2024 separate          14_600 USD
+  2024 head-of-household 21_900 USD
+  2024 surviving-spouse  29_200 USD
+
+  2025 single            15_000 USD
+  2025 joint             30_000 USD
+  2025 separate          15_000 USD
+  2025 head-of-household 22_500 USD
+  2025 surviving-spouse  30_000 USD
+
+/// The taxable income up to which the Office's tax table is used, 100,000 USD: "If Line 19 is $100,000 or less, use the tax
+/// tables", and above it Calculation I (the 2024 and 2025 D-40 booklets, instructions to line 20 and the tax tables, URLs at
+/// `brackets`). The 2026 booklet is not published (the 2026 D-40ES has no table): the schedule gives the 2026 tax, to the
+/// cent, and the table of 2026 will round it to the row when it is.
+param table-limit
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 0 USD
+
+/// The share of the federal credit for child and dependent care that is the District's (D.C. Code §47-1806.04(c): "32% of
+/// the credit allowed under § 21"; the 2024 and 2025 D-40 booklets, line 21: "multiply the amount from federal Form 2441,
+/// Line 9c by .32", URLs at `brackets`). 2026: the statute, which the FY2027 Budget Support Emergency Act (D.C. Act 26-416,
+/// https://code.dccouncil.gov/us/dc/council/acts/26-416) does not change; no 2026 D-40 is published (verify).
+param care-share
+  2024 32%
+  2025 32%
+  2026 32%
+
+/// The share of the federal earned income credit that is the District's for a filer with a qualifying child (D.C. Code
+/// §47-1806.04(f)(1)(B-2)): 70% for 2024 (the 2024 D-40 booklet, line 27d: "Multiply the calculated federal EIC amount x
+/// .70"), 100% for 2025 (the 2025 booklet, "The District EITC is now 100% of the federal EITC amount"), and 85% for a full
+/// year after 2025 and before 2029 (D.C. Act 26-416, Sec. 7112(i), https://code.dccouncil.gov/us/dc/council/acts/26-416:
+/// an emergency act, verify).
+param eic-share
+  2024 70%
+  2025 100%
+  2026 85%
+
+/// The earned income below which the childless worker's credit is 7.65% of it, and the most it is: "If earned income is less
+/// than $8,261, multiply the amount by 0.0765. Otherwise enter $632" (2024) and 8,484 and 649 USD (2025), line 2 of the
+/// DC Earned Income Tax Credit Worksheet for filers without a qualifying child, 2024 booklet page 23 and 2025 booklet page
+/// 26 (URLs at `brackets`). The 2026 figures are not published (the District indexes them each year, D.C. Code
+/// §47-1806.04(f)(1)(C)): the 2025 ones apply.
+param childless-earned
+  2024 8_261 USD
+  2025 8_484 USD
+
+/// See `childless-earned`.
+param childless-maximum
+  2024 632 USD
+  2025 649 USD
+
+/// See `childless-earned`: the rate of the credit below the amount, 0.0765.
+param childless-rate
+  2024 7.65%
+  2025 7.65%
+
+/// The income at which the childless worker's credit begins to fall: "If Line 4 is less than $22,566, enter the amount from
+/// Line 2. This is your actual EITC" (2024), 23,288 USD (2025), lines 5 and 6 of the worksheet (see `childless-earned`).
+param childless-start
+  2024 22_566 USD
+  2025 23_288 USD
+
+/// The rate at which it falls, "Multiply the amount on Line 6 by 0.0848" (line 7 of the worksheet; see `childless-earned`),
+/// and the same in the statute, 8.48% (§47-1806.04(f)(1)(C)(ii)).
+param childless-phase
+  2024 8.48%
+  2025 8.48%
+
+/// The investment income over which there is no credit: "Is your investment income more than $11,600?" (2024), 11,950 USD
+/// (2025), Section A of the worksheet (see `childless-earned`). The same as the federal limit.
+param childless-investment-limit
+  2024 11_600 USD
+  2025 11_950 USD
+
+/// The most the Keep Child Care Affordable credit is for each child: "The maximum credit amount that can be claimed per child is
+/// $1,160" (Schedule ELC instructions, line 11, 2024 D-40 booklet, page 64) and 1,200 USD (2025 booklet, page 71; URLs at
+/// `brackets`). Not published for 2026: the 2025 amount applies.
+param affordable-maximum
+  2024 1_160 USD
+  2025 1_200 USD
+
+/// The District taxable income over which there is no Keep Child Care Affordable credit (Schedule ELC instructions, "You are
+/// not eligible to receive this credit if" item 6, the pages of `affordable-maximum`): 174,300 USD for 2024 and 180,100 USD
+/// for 2025 for a single filer, a head of household and a joint return (and "filing separately on the same return"), and
+/// 87,100 USD and 90,000 USD for a married person filing separately. A surviving spouse is not listed and takes the common
+/// amount.
+param affordable-limit
+  2024 single            174_300 USD
+  2024 joint             174_300 USD
+  2024 separate           87_100 USD
+  2024 head-of-household 174_300 USD
+  2024 surviving-spouse  174_300 USD
+  2025 single            180_100 USD
+  2025 joint             180_100 USD
+  2025 separate           90_000 USD
+  2025 head-of-household 180_100 USD
+  2025 surviving-spouse  180_100 USD

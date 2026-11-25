@@ -1,0 +1,376 @@
+/// Alabama individual income tax.
+///
+/// Everyone who `lives us/al` files Alabama Form 40 on top of the federal
+/// return. Alabama does not start from the federal return: it adds up its own
+/// income lines. This system reads `agi` from the federal tallies as the nearest
+/// stand-in for Alabama adjusted gross income (Form 40 line 10). From it the
+/// return takes, in this order (Form 40 lines 11 to 16):
+///
+///   - the standard deduction for the filing status, which falls as Alabama
+///     adjusted gross income rises: it is a flat amount up to 25,999 USD
+///     (12,999 USD for a separate return), then loses a fixed amount for every
+///     500 USD (250 USD, separate) of income above 25,500 USD (12,750 USD), down
+///     to a minimum that is reached at 35,500 USD (17,750 USD) (Code of Alabama
+///     §40-18-15(b)(4));
+///   - the deduction for federal income tax (§40-18-15(c)): Alabama is one of
+///     the few states that lets the federal income tax come off state income.
+///     The amount is the federal tax of the return as the Form 40 worksheet
+///     takes it (Form 1040 tax plus net investment income tax, less refundable
+///     credits, never below zero). Here it is the federal `total-tax` tally of
+///     the same year;
+///   - the personal exemption for the filing status (§40-18-19), and a
+///     dependent exemption of 1,000, 500 or 300 USD for each of its dependents
+///     according to Alabama adjusted gross income (§40-18-19(c)).
+///
+/// The rest is taxed at 2%, 4% and 5% (§40-18-5), on brackets that are twice as
+/// wide on a joint return. Tax withheld or paid to the Department of Revenue is
+/// credited to the year it is `for`, and what is left is owed by April 15 of the
+/// next year (the due date of the federal return, Form 40 instructions).
+///
+/// The return takes four things out of federal adjusted gross income, the stand-in for Alabama income: Social Security
+/// benefits, the refund of state income tax that federal income holds and interest on obligations of the United States,
+/// which the Form 40 booklet lists as income not to be reported, and, for each filer 65 or older, the first 6,000 USD of
+/// taxable retirement income (what `distributions` counts).
+///
+/// The deduction is the larger of the standard deduction and the itemized deductions of Schedule A (Form 40 line 11): "You
+/// have the option to either itemize your deductions or you may claim the optional Standard Deduction. You should compute
+/// your deduction both ways to determine the option that gives you the larger deduction", so the choice is the taxpayer's own
+/// and does not follow the federal return (only a married person filing separately has to take what the spouse takes, unless
+/// they lived apart). The itemized deductions are the federal ones with Alabama's differences: medical and dental expenses over 4% of Alabama adjusted gross
+/// income (not 7.5%), with the premiums of long-term care insurance in full (line 26), real estate and personal property
+/// taxes but not the income tax or the sales tax of any state, mortgage interest, investment interest and gifts to
+/// charity. The standard deduction falls in steps: a step is taken when Alabama adjusted gross income reaches 26,000 USD,
+/// 26,500 USD, ... (13,000 USD, 13,250 USD, ... separate), as the statute counts "each 500 USD in excess of 25,500 USD".
+///
+/// The laws compute to the cent, and the tax is the Department's Tax Table where the form uses it: for taxable income
+/// under 100,000 USD the tax of the middle of its 100 USD line, to the dollar (a half up), and over 100,000 USD the
+/// worksheet's, the tax of the last line plus 5% of the income over 100,000 USD.
+///
+/// Filing statuses: `single`, `joint`, `separate` and `head-of-household`
+/// (Alabama's "head of family") have figures of their own. Alabama has no
+/// status for a surviving spouse: in the year the spouse dies the return is
+/// joint, and after that it is single (Form 40 instructions, filing status),
+/// so `surviving-spouse` has the figures of `single`.
+///
+/// What is NOT modeled, so a person reading the return can see it is not in it:
+///   - the itemized deductions beyond the five above: the FICA and railroad retirement taxes the booklet allows, the
+///     unreimbursed expenses of an employee, casualty and theft losses, the deduction for the interest of a vehicle
+///     loan (Schedule A line 11c), the cost of a married couple's separate returns having to take the same deduction,
+///     and the use of Alabama adjusted gross income for the charity and investment interest limits (the federal limits
+///     are applied);
+///   - the differences between Alabama income and federal adjusted gross income
+///     (Form 40 lines 5 to 10 add up Alabama's own income lines) beyond the
+///     four above: the contributions of state employees to the Alabama
+///     retirement systems are deferred federally but not in Alabama, and the
+///     retirement pay of a defined benefit plan, which Alabama does not tax at
+///     all, is not told from an IRA's or a 401(k)'s (`distributions` counts
+///     them all, so a pension of that kind is taxed here up to the 6,000 USD);
+///   - the credits of Schedule OC (credit for tax paid to another state, the adoption credit of Schedule AAC, and the
+///     business, incentive and employer credits that its instructions list, among them the three of 2024 for the child care
+///     of employees and providers: Act 2024-303); Alabama has no earned income credit, no child tax credit and no credit for
+///     child and dependent care for a family: the list of Schedule OC names none, and a dependent is worth the exemption of
+///     1,000, 500 or 300 USD above and nothing more. Alabama has no additional exemption or deduction for age 65 or
+///     for blindness on Form 40, only the 6,000 USD retirement exclusion of a
+///     filer 65 or older (Code of Alabama §40-18-19(a)(13));
+///   - the Alabama Business Privilege Tax, the Alabama estate taxes: none;
+///   - local taxes: city and county occupational license taxes, which some
+///     Alabama localities charge on pay and which are filed with those
+///     localities and not on Form 40 (Alabama has no local income tax on the
+///     state return);
+///   - a part-year resident: the laws govern on the days of the residence
+///     (`lives us/al from … until …`), but the year's income is not apportioned
+///     to those days, so the whole year's income is taxed;
+///   - a nonresident's return (Form 40NR), the alternative or minimum taxes
+///     (Alabama has none for individuals), and the Alabama net operating loss
+///     rules.
+///
+/// Figures: 2024 and 2025 are read from the Department's Form 40 booklets
+/// (2025 and 2024); the 2026 Form 40 booklet is not published yet, so the 2026
+/// figures are read from the Department's January 2026 withholding booklet,
+/// which prints the statutory formula for 2026 (standard deduction, exemptions,
+/// dependent amounts and rates). Every figure is unchanged from 2024 to 2026:
+/// the 2026 session's HB341, which amends §40-18-19, leaves the exemptions and
+/// dependent amounts as they were.
+system us/al
+
+use us
+use std
+
+
+/// The Alabama Department of Revenue.
+entity al-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments (Form 40-ES), is credited
+/// against the tax owed to Alabama for the year the payment is `for`. It is also
+/// a state tax paid (the Department's purpose is `state-tax`), which `us`
+/// counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `al-dor`, and say what year it is
+/// for with `for 2025`.
+law credit-al-payments
+  on in
+  when to is al-dor
+  count amount as al-withheld
+
+/// What Alabama does not tax of the income federal adjusted gross income holds (Form 40 instructions, "Examples of
+/// Income You DO NOT Report": federal Social Security benefits, state income tax refunds, and, under Schedule B,
+/// "interest on obligations of the United States or any of its possessions": Treasury bills, notes and savings bonds,
+/// not Fannie Mae or Ginnie Mae). A refund is income federally only as far as it gave a benefit (the tax benefit rule), and
+/// that part is what federal income holds, so it is that part (`taxable-state-refunds`) that comes out.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity, a benefit from `social-security-administration`, and
+/// book a refund under the authority that paid it with the purpose `state-tax`.
+law al-subtractions
+  each year closing 04-15
+  count value(tally(taxable-social-security), USD) + value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) as al-subtractions
+
+/// The retirement exclusion of Code of Alabama §40-18-19(a)(13): "the first six thousand dollars ($6,000) of taxable
+/// retirement income", which "may only be claimed by individual taxpayers who are 65 years of age or older". The
+/// retirement income is what `distributions` counts; the book does not say whose each is, so the cap is 6,000 USD for
+/// each filer 65 or older (the federal count, `aged-filers`: born before January 2, sixty-four years before the year).
+///
+/// To fix: set `born` on each person who files.
+law al-retirement-exclusion
+  each year closing 04-15
+  count min(value(tally(distributions), USD), retirement-exclusion[year] * tally(aged-filers)) as al-retirement-exclusion
+
+/// The itemized deductions of Schedule A (Form 40 instructions, lines 1 to 26): the federal ones as the booklet allows
+/// them. Medical and dental expenses are deducted over 4% of Alabama adjusted gross income, not 7.5% (the premiums of a
+/// long-term care contract in full, and an employer's cafeteria plan premium not at all); real estate and personal
+/// property taxes "to the same extent as currently allowed for federal purposes under 26 U.S.C. 164" (so within the federal
+/// cap on state and local taxes, which `salt-capped` is), but "State income taxes" and "State and local sales taxes" are
+/// taxes you CANNOT deduct; mortgage interest, investment interest and gifts to charity as the federal return allows.
+///
+/// To fix: write what the return itemizes as `#medical`, `#property-tax`, `#charity` and the interest of the home
+/// `of` it, as for the federal return; the law takes the larger of this and the standard deduction.
+law al-itemized-deductions
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(al-subtractions), USD) - value(tally(al-retirement-exclusion), USD)
+  let medical = max(value(tally(medical-paid), USD) - value(tally(medical-reimbursed), USD) - 4% * max(income, empty), empty) + value(tally(long-term-care-premiums), USD)
+  let taxes = min(value(tally(property-taxes), USD), value(tally(salt-capped), USD))
+  count medical + taxes + value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD) as al-itemized
+
+/// Alabama income tax for the year (Code of Alabama §40-18-5, Form 40). Alabama
+/// adjusted gross income is cut by the standard deduction (§40-18-15(b)(4)),
+/// the federal income tax deduction (§40-18-15(c)), the personal exemption and
+/// the dependent exemptions (§40-18-19), and what is left is taxed on the
+/// brackets for the filing status. What was paid by the end of the year is set
+/// against it, and the rest is owed by April 15 (Form 40). When more was paid
+/// than is due, the amount is negative: a refund.
+///
+/// To fix: the figures depend on `filing`: set `filing` on the person or household that lives here, and declare each
+/// dependent as a person `claimed-by` that household or person.
+law al-income-tax
+  each year closing 04-15
+  let income = value(tally(agi), USD) - value(tally(al-subtractions), USD) - value(tally(al-retirement-exclusion), USD)
+  let steps = progressive(standard-steps[year, owner.filing], income)
+  let standard = max(standard-minimum[year, owner.filing], standard-deduction[year, owner.filing] - steps * standard-step[year, owner.filing])
+  let deduction = max(standard, value(tally(al-itemized), USD))
+  let federal = max(value(tally(total-tax), USD), empty)
+  let dependent = if income <= dependent-first-limit[year] then dependent-first[year] else if income <= dependent-second-limit[year] then dependent-second[year] else dependent-third[year]
+  let exemptions = personal-exemption[year, owner.filing] + dependent * dependents(true)
+  let taxable = max(income - deduction - federal - exemptions, empty)
+  count taxable as al-taxable-income
+  let schedule = brackets[year, owner.filing]
+  let line = min(round-down(taxable, 100 USD) + 50 USD, 99_950 USD)
+  let liability = round(progressive(schedule, line), 1 USD) + worksheet-rate[year] * max(taxable - 100_000 USD, empty)
+  count liability as al-income-tax
+  owe liability - value(tally(al-withheld), USD) to al-dor by date(year + 1, 4, 15) as al-income-tax
+
+// The marginal rate above each threshold: 2% of the first 500 USD, 4% of the
+// next 2,500 USD and 5% above 3,000 USD; on a joint return 2% of the first
+// 1,000 USD, 4% of the next 5,000 USD and 5% above 6,000 USD. Head of family
+// and separate returns use the single brackets (the Form 40 tax table has one
+// column for single, married filing separately and head of family, and one for
+// married filing jointly), and a surviving spouse the single ones (see above).
+// Code of Alabama §40-18-5. Read for 2024 and 2025 in the tax table of the Form
+// 40 booklets, https://www.revenue.alabama.gov/wp-content/uploads/2025/01/24f40bk.pdf
+// and https://www.revenue.alabama.gov/wp-content/uploads/2026/01/25f40bk.pdf
+// (Tax Table, pages 25 to 30, and "Over $100,000.00"), and for 2026 in the
+// formula of the withholding booklet,
+// https://www.revenue.alabama.gov/wp-content/uploads/2026/01/whbooklet_0126.pdf
+// (page 7, step 5).
+param brackets
+  2024 single             0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2024 joint              0 USD 2% | 1_000 USD 4% | 6_000 USD 5%
+  2024 separate           0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2024 head-of-household  0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2024 surviving-spouse   0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2025 single             0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2025 joint              0 USD 2% | 1_000 USD 4% | 6_000 USD 5%
+  2025 separate           0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2025 head-of-household  0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2025 surviving-spouse   0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2026 single             0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2026 joint              0 USD 2% | 1_000 USD 4% | 6_000 USD 5%
+  2026 separate           0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2026 head-of-household  0 USD 2% | 500 USD 4% | 3_000 USD 5%
+  2026 surviving-spouse   0 USD 2% | 500 USD 4% | 3_000 USD 5%
+
+// The personal exemption (Code of Alabama §40-18-19(a)(8)): 1,500 USD for a
+// single person or a married person filing separately, 3,000 USD for a head of
+// family or a married couple filing jointly. Read in the Form 40 booklets for
+// 2024 and 2025 (Filing Status and Personal Exemption, Lines 1 through 4, page
+// 6) and in the Department's filing-status page,
+// https://www.revenue.alabama.gov/individual-corporate/filing-statuses-for-individual-tax-returns/
+// and for 2026 in the withholding booklet (page 7, step 2C). The enrolled 2026
+// HB341 restates the same amounts,
+// https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB341-enr.pdf
+param personal-exemption
+  2024 single             1_500 USD
+  2024 joint              3_000 USD
+  2024 separate           1_500 USD
+  2024 head-of-household  3_000 USD
+  2024 surviving-spouse   1_500 USD
+  2025 single             1_500 USD
+  2025 joint              3_000 USD
+  2025 separate           1_500 USD
+  2025 head-of-household  3_000 USD
+  2025 surviving-spouse   1_500 USD
+  2026 single             1_500 USD
+  2026 joint              3_000 USD
+  2026 separate           1_500 USD
+  2026 head-of-household  3_000 USD
+  2026 surviving-spouse   1_500 USD
+
+// The standard deduction before it falls with income: the amount for Alabama
+// adjusted gross income below 26,000 USD (13,000 USD separate), by filing
+// status. Code of Alabama §40-18-15(b)(4), enacted by Act 2022 (HB163,
+// https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2022RS/PrintFiles/HB163-Enr.pdf),
+// and the Standard Deduction chart on page 9 of the Form 40 booklets for 2024
+// and 2025, and the Schedule of Standard Deduction Amounts and step 2A of the
+// 2026 withholding booklet (links above).
+param standard-deduction
+  2024 single             3_000 USD
+  2024 joint              8_500 USD
+  2024 separate           4_250 USD
+  2024 head-of-household  5_200 USD
+  2024 surviving-spouse   3_000 USD
+  2025 single             3_000 USD
+  2025 joint              8_500 USD
+  2025 separate           4_250 USD
+  2025 head-of-household  5_200 USD
+  2025 surviving-spouse   3_000 USD
+  2026 single             3_000 USD
+  2026 joint              8_500 USD
+  2026 separate           4_250 USD
+  2026 head-of-household  5_200 USD
+  2026 surviving-spouse   3_000 USD
+
+// What the standard deduction does not fall below, reached at 35,500 USD of
+// Alabama adjusted gross income (17,750 USD separate): the statute's minimum.
+// Source as for `standard-deduction`. A separate return would fall to 2,490 USD
+// by the step amount alone; the statute's minimum of 2,500 USD holds.
+param standard-minimum
+  2024 single             2_500 USD
+  2024 joint              5_000 USD
+  2024 separate           2_500 USD
+  2024 head-of-household  2_500 USD
+  2024 surviving-spouse   2_500 USD
+  2025 single             2_500 USD
+  2025 joint              5_000 USD
+  2025 separate           2_500 USD
+  2025 head-of-household  2_500 USD
+  2025 surviving-spouse   2_500 USD
+  2026 single             2_500 USD
+  2026 joint              5_000 USD
+  2026 separate           2_500 USD
+  2026 head-of-household  2_500 USD
+  2026 surviving-spouse   2_500 USD
+
+// How much the standard deduction falls at each step, in USD: 25 for a single
+// person, 175 for a joint return, 135 for a head of family, 88 for a separate
+// return (per 250 USD of income; the others per 500 USD). Source as for
+// `standard-deduction`.
+param standard-step
+  2024 single             25
+  2024 joint              175
+  2024 separate           88
+  2024 head-of-household  135
+  2024 surviving-spouse   25
+  2025 single             25
+  2025 joint              175
+  2025 separate           88
+  2025 head-of-household  135
+  2025 surviving-spouse   25
+  2026 single             25
+  2026 joint              175
+  2026 separate           88
+  2026 head-of-household  135
+  2026 surviving-spouse   25
+
+// The number of steps taken at an income. The schedule counts them with the
+// device `progressive` offers: each step is a slice one cent wide whose rate
+// makes it worth one (1 cent at 10000% is 1.00 USD), so an income of 26,000 USD
+// has taken one step and an income of 35,500 USD twenty. 20 steps of 500 USD
+// from 25,500 USD (single, joint, head of family) and of 250 USD from 12,750
+// USD (separate), the statute's "each 500 USD in excess of 25,500 USD" (§40-18-15(b)(4)).
+// Source as for `standard-deduction`.
+param standard-steps
+  2024 single             25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2024 joint              25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2024 separate           12_999.99 USD 10000% | 13_000.00 USD 0% | 13_249.99 USD 10000% | 13_250.00 USD 0% | 13_499.99 USD 10000% | 13_500.00 USD 0% | 13_749.99 USD 10000% | 13_750.00 USD 0% | 13_999.99 USD 10000% | 14_000.00 USD 0% | 14_249.99 USD 10000% | 14_250.00 USD 0% | 14_499.99 USD 10000% | 14_500.00 USD 0% | 14_749.99 USD 10000% | 14_750.00 USD 0% | 14_999.99 USD 10000% | 15_000.00 USD 0% | 15_249.99 USD 10000% | 15_250.00 USD 0% | 15_499.99 USD 10000% | 15_500.00 USD 0% | 15_749.99 USD 10000% | 15_750.00 USD 0% | 15_999.99 USD 10000% | 16_000.00 USD 0% | 16_249.99 USD 10000% | 16_250.00 USD 0% | 16_499.99 USD 10000% | 16_500.00 USD 0% | 16_749.99 USD 10000% | 16_750.00 USD 0% | 16_999.99 USD 10000% | 17_000.00 USD 0% | 17_249.99 USD 10000% | 17_250.00 USD 0% | 17_499.99 USD 10000% | 17_500.00 USD 0% | 17_749.99 USD 10000% | 17_750.00 USD 0%
+  2024 head-of-household  25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2024 surviving-spouse   25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2025 single             25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2025 joint              25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2025 separate           12_999.99 USD 10000% | 13_000.00 USD 0% | 13_249.99 USD 10000% | 13_250.00 USD 0% | 13_499.99 USD 10000% | 13_500.00 USD 0% | 13_749.99 USD 10000% | 13_750.00 USD 0% | 13_999.99 USD 10000% | 14_000.00 USD 0% | 14_249.99 USD 10000% | 14_250.00 USD 0% | 14_499.99 USD 10000% | 14_500.00 USD 0% | 14_749.99 USD 10000% | 14_750.00 USD 0% | 14_999.99 USD 10000% | 15_000.00 USD 0% | 15_249.99 USD 10000% | 15_250.00 USD 0% | 15_499.99 USD 10000% | 15_500.00 USD 0% | 15_749.99 USD 10000% | 15_750.00 USD 0% | 15_999.99 USD 10000% | 16_000.00 USD 0% | 16_249.99 USD 10000% | 16_250.00 USD 0% | 16_499.99 USD 10000% | 16_500.00 USD 0% | 16_749.99 USD 10000% | 16_750.00 USD 0% | 16_999.99 USD 10000% | 17_000.00 USD 0% | 17_249.99 USD 10000% | 17_250.00 USD 0% | 17_499.99 USD 10000% | 17_500.00 USD 0% | 17_749.99 USD 10000% | 17_750.00 USD 0%
+  2025 head-of-household  25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2025 surviving-spouse   25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2026 single             25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2026 joint              25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2026 separate           12_999.99 USD 10000% | 13_000.00 USD 0% | 13_249.99 USD 10000% | 13_250.00 USD 0% | 13_499.99 USD 10000% | 13_500.00 USD 0% | 13_749.99 USD 10000% | 13_750.00 USD 0% | 13_999.99 USD 10000% | 14_000.00 USD 0% | 14_249.99 USD 10000% | 14_250.00 USD 0% | 14_499.99 USD 10000% | 14_500.00 USD 0% | 14_749.99 USD 10000% | 14_750.00 USD 0% | 14_999.99 USD 10000% | 15_000.00 USD 0% | 15_249.99 USD 10000% | 15_250.00 USD 0% | 15_499.99 USD 10000% | 15_500.00 USD 0% | 15_749.99 USD 10000% | 15_750.00 USD 0% | 15_999.99 USD 10000% | 16_000.00 USD 0% | 16_249.99 USD 10000% | 16_250.00 USD 0% | 16_499.99 USD 10000% | 16_500.00 USD 0% | 16_749.99 USD 10000% | 16_750.00 USD 0% | 16_999.99 USD 10000% | 17_000.00 USD 0% | 17_249.99 USD 10000% | 17_250.00 USD 0% | 17_499.99 USD 10000% | 17_500.00 USD 0% | 17_749.99 USD 10000% | 17_750.00 USD 0%
+  2026 head-of-household  25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+  2026 surviving-spouse   25_999.99 USD 10000% | 26_000.00 USD 0% | 26_499.99 USD 10000% | 26_500.00 USD 0% | 26_999.99 USD 10000% | 27_000.00 USD 0% | 27_499.99 USD 10000% | 27_500.00 USD 0% | 27_999.99 USD 10000% | 28_000.00 USD 0% | 28_499.99 USD 10000% | 28_500.00 USD 0% | 28_999.99 USD 10000% | 29_000.00 USD 0% | 29_499.99 USD 10000% | 29_500.00 USD 0% | 29_999.99 USD 10000% | 30_000.00 USD 0% | 30_499.99 USD 10000% | 30_500.00 USD 0% | 30_999.99 USD 10000% | 31_000.00 USD 0% | 31_499.99 USD 10000% | 31_500.00 USD 0% | 31_999.99 USD 10000% | 32_000.00 USD 0% | 32_499.99 USD 10000% | 32_500.00 USD 0% | 32_999.99 USD 10000% | 33_000.00 USD 0% | 33_499.99 USD 10000% | 33_500.00 USD 0% | 33_999.99 USD 10000% | 34_000.00 USD 0% | 34_499.99 USD 10000% | 34_500.00 USD 0% | 34_999.99 USD 10000% | 35_000.00 USD 0% | 35_499.99 USD 10000% | 35_500.00 USD 0%
+
+// The dependent exemption for each dependent (Code of Alabama §40-18-19(c)): by
+// Alabama adjusted gross income, 1,000 USD up to `dependent-first-limit`, 500
+// USD up to `dependent-second-limit` and 300 USD above. Read in Form 40
+// booklets for 2024 and 2025 (Line 14, "Use the following chart to determine the
+// per-dependent exemption amount") and the 2026 withholding booklet (step 2D).
+param dependent-first
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+param dependent-second
+  2024 500 USD
+  2025 500 USD
+  2026 500 USD
+
+param dependent-third
+  2024 300 USD
+  2025 300 USD
+  2026 300 USD
+
+// The rate the worksheet "Over $100,000.00" of the Tax Table multiplies the income over 100,000 USD by: ".05", the top
+// rate of the schedule (Code of Alabama §40-18-5). The Form 40 booklets of 2024 and 2025 (URLs at `brackets`), page 30;
+// the 2026 booklet is not published, and the schedule has not changed (verify).
+param worksheet-rate
+  2024 5%
+  2025 5%
+  2026 5%
+
+// The incomes at which the dependent exemption falls (a dependent is 1,000 USD
+// at 50,000 USD or less, 500 USD from 50,000.01 USD to 100,000 USD). Source as
+// above.
+param dependent-first-limit
+  2024 50_000 USD
+  2025 50_000 USD
+  2026 50_000 USD
+
+param dependent-second-limit
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 100_000 USD
+
+// The retirement income a filer 65 or older excludes: "the first six thousand dollars ($6,000) of taxable retirement
+// income", beginning January 1, 2023 (Code of Alabama §40-18-19(a)(13), as House Bill 341 of the 2026 regular session, the
+// text above, restates it,
+// https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB341-enr.pdf). The statute has no end
+// date and no indexing: the same in 2024, 2025 and 2026.
+param retirement-exclusion
+  2024 6_000 USD
+  2025 6_000 USD
+  2026 6_000 USD

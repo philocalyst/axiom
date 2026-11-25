@@ -1,0 +1,16 @@
+$ axiom budget --month 2025-12 --on 2026-02-14
+Budgets on 2025-12-01
+
+budget          period         allows        took          left                  used
+─────────────────────────────────────────────────────────────────────────────────────
+#groceries      2025-12    350.00 USD  240.50 USD    109.50 USD        ██████░░░░ 68%
+#dining         2025-12    150.00 USD  160.00 USD    -10.00 USD  ██████████ 106% over
+#transport      2025-12    120.00 USD   84.06 USD     35.94 USD        ███████░░░ 70%
+#fun            2025-12    120.00 USD  107.06 USD     12.94 USD        ████████░░ 89%
+#subscriptions  2025-12     90.00 USD   65.27 USD     24.73 USD        ███████░░░ 72%
+#clothing       2025-12     80.00 USD   43.23 USD     36.77 USD        █████░░░░░ 54%
+#personal-care  2025-12     40.00 USD   35.00 USD      5.00 USD        ████████░░ 87%
+#utilities      2025-12    100.00 USD   61.84 USD     38.16 USD        ██████░░░░ 61%
+#gifts          2025       500.00 USD  460.60 USD     39.40 USD        █████████░ 92%
+#insurance      2025     1_200.00 USD    0.00 USD  1_200.00 USD         ░░░░░░░░░░ 0%
+#medical        2025       400.00 USD   42.40 USD    357.60 USD        █░░░░░░░░░ 10%

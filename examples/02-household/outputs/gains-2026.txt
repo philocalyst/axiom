@@ -1,0 +1,26 @@
+$ axiom gains --year 2026 --on 2026-03-31
+Gains realized, 2026-01-01 to 2026-12-31
+
+sold        units  from       bought          proceeds         basis        gain  held
+───────────────────────────────────────────────────────────────────────────────────────
+2026-03-20  7 VTI  brokerage  2026-01-22  2_128.70 USD  1_999.90 USD  128.80 USD  short
+2026-03-20  1 VTI  brokerage  2026-02-18    304.10 USD    291.35 USD   12.75 USD  short
+───────────────────────────────────────────────────────────────────────────────────────
+short-term                                                            141.55 USD
+long-term                                                               0.00 USD
+
+Withdrawals from accounts that keep their basis
+
+taken out           of             amount         basis    earnings
+───────────────────────────────────────────────────────────────────
+2026-03-25          college  1_500.00 USD  1_150.63 USD  349.37 USD
+───────────────────────────────────────────────────────────────────
+earnings taken out                                       349.37 USD
+
+Paid for what the account pays
+
+paid               of             amount       basis    earnings
+────────────────────────────────────────────────────────────────
+2026-02-20         college  1_200.00 USD  909.89 USD  290.11 USD
+────────────────────────────────────────────────────────────────
+earnings paid out                                     290.11 USD

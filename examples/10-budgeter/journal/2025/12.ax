@@ -1,0 +1,62 @@
+01 checking -> landlord    1_150    USD
+01 checking -> metro          48    USD
+01 checking -> gym            29    USD
+03 checking -> power-co       61.84 USD
+04 visa     -> ?              27.71 USD #dining
+05 visa     -> kroger         55.93 USD
+06 wallet   -> barber         35    USD
+06 checking -> savings       100    USD for car-fund
+06 checking -> savings       100    USD for insurance-fund
+06 checking -> savings       250    USD for trip-fund
+06 checking -> savings       100    USD for emergency-fund
+08 visa     -> mint-mobile    40    USD
+09 visa     -> rideshare      16.63 USD
+
+/// A 14.20 USD charge on the statement that I cannot place: money out to nowhere I know.
+09 checking -> ?                 14.20 USD
+10 checking -> carmax-finance   285.40 USD
+10 visa     -> ?                 26.42 USD #dining
+11 visa     -> netflix           15.49 USD
+12 checking <- studio         2_307.69 USD #wages
+12 checking -> irs              226.00 USD
+12 checking -> ssa              176.54 USD
+12 checking -> health-plan       60.00 USD #pretax-premium
+12 visa     -> kroger            58.77 USD
+
+/// The yearly car insurance premium, 1,140.00 USD, paid in December for the year that starts in January (`for 2026`): the fund I have been
+/// filling covers what it can and checking covers the rest, and the yearly envelope of 2026 sees the premium, not 2025's.
+12 me -> progressive 1_140 USD for 2026
+  <- insurance-fund 1_100.00 USD
+  <- checking         ...
+13 wallet -> ?        4.72 USD #dining
+14 visa   -> spotify 11.99 USD
+
+/// Holiday gifts.
+14 visa     -> ?           185.60 USD #gifts
+20 visa     -> ?           200    USD #gifts
+15 checking -> mohela      190    USD
+15 visa     -> ?            25.18 USD #fun
+16 visa     -> ?            32.76 USD #dining
+18 visa     -> ?            43.23 USD #clothing
+19 visa     -> trader-joes  61.73 USD
+20 visa     -> apple         2.99 USD
+
+/// A check to the food bank, never mailed: I paid online instead. It never happened.
+20 checking -> food-bank     (75    USD) ^check-1029
+21 visa     -> rideshare      19.43 USD
+21 checking -> food-bank      75    USD  // the online donation
+22 checking -> visa          798.21 USD
+23 visa     -> ?              45.56 USD #dining
+24 visa     -> ?              52.88 USD #fun
+24 wallet   -> ?               8.36 USD #dining
+26 checking <- studio      2_307.69 USD #wages
+26 checking -> irs           226.00 USD
+26 checking -> ssa           176.54 USD
+26 checking -> health-plan    60.00 USD #pretax-premium
+26 visa     -> adobe          22.99 USD
+27 visa     -> kroger         64.07 USD
+28 visa     -> ?              14.47 USD #dining
+31 visa     =  1_023.83 USD
+31 checking =  6_603.87 USD
+31 savings  =  4_200.00 USD
+31 wallet   =     57.22 USD !

@@ -1,0 +1,31 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                            amount
+──────────────────────────────────
+money in hand       176_054.87 USD
+  checking           84_554.08 USD
+  savings            83_100.79 USD
+  espp-cash           8_400.00 USD
+held back            -8_400.00 USD
+  for espp           -8_400.00 USD
+──────────────────────────────────
+available to spend  167_654.87 USD
+
+Reach the rest
+
+holding                             value  takes
+────────────────────────────────────────────────
+retirement                 117_733.28 USD  5d
+fidelity (94.8886 VTI)      31_673.81 USD  2d
+fidelity (106.4467 VXUS)     8_462.51 USD  2d
+fidelity (493.8271 SCHH)    10_320.99 USD  2d
+fidelity (28.3264 MSFT)     13_709.98 USD  1d
+fidelity (19.7153 UNH)       6_305.15 USD  1d
+fidelity (41.9694 FAST)      1_766.91 USD  1d
+schwab (38.2029 VXUS)        3_037.13 USD  2d
+schwab (133.4448 BND)        9_922.96 USD  2d
+etrade (295.5686 NWND)      56_453.60 USD  1d
+coinbase (0.13000000 BTC)   11_848.89 USD  1d
+coinbase (0.95668225 ETH)    2_963.94 USD  1d
+wallet (5.08049844 ETH)     15_740.10 USD  1d

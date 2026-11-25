@@ -1,0 +1,20 @@
+$ axiom available --on 2025-10-05
+Available on 2025-10-05
+
+                                amount
+──────────────────────────────────────
+money in hand             7_452.98 USD
+  checking                3_694.47 USD
+  wallet                    108.51 USD
+  savings                 3_650.00 USD
+held back                -3_650.00 USD
+  for car-fund             -100.00 USD
+  for emergency-fund     -2_500.00 USD
+  for insurance-fund       -800.00 USD
+  for trip-fund            -250.00 USD
+written, not yet cashed    -240.00 USD
+  2025-10-02 to jo         -240.00 USD
+owed on cards              -718.81 USD
+  visa                     -718.81 USD
+──────────────────────────────────────
+available to spend        2_844.17 USD

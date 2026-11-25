@@ -1,0 +1,12 @@
+$ axiom flow --on 2026-04-16
+Income and spending, 2026-04-01 to 2026-04-16
+
+                  amount
+────────────────────────
+income
+total income    0.00 USD
+spending
+total spending  0.00 USD
+────────────────────────
+net             0.00 USD
+flows that cover days (`covers the year`) count a little on each day they cover

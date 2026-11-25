@@ -1,0 +1,22 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  us
+    total-income    40_192.89 USD
+    wages           40_192.89 USD
+    payments         3_854.21 USD
+    medical-paid     1_894.00 USD
+    qualified-tips   9_110.47 USD
+    agi             40_192.89 USD
+    deductions      24_860.47 USD
+    tips-deduction   9_110.47 USD
+    taxable-income  15_332.42 USD
+    income-tax       1_601.39 USD
+    total-tax        1_601.39 USD
+    earned-income   40_192.89 USD
+
+Owed
+  federal-income-tax  to irs  by 2026-04-15  -2_252.82 USD  refund
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

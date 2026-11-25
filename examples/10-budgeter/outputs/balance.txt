@@ -1,0 +1,12 @@
+$ axiom balance --on 2026-02-14
+Balances at the end of 2026-02-14
+
+place               balance          worth
+──────────────────────────────────────────
+me
+  checking     6_597.01 USD
+  wallet          81.56 USD
+  visa      839.28 USD owed
+  savings      4_813.75 USD
+──────────────────────────────────────────
+net worth                    10_653.04 USD

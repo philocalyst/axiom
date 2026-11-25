@@ -1,0 +1,15 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                              amount
+────────────────────────────────────
+money in hand          23_322.89 USD
+  checking             10_025.80 USD
+  savings              10_100.00 USD
+  wallet                  433.48 USD
+  collective-checking   2_654.61 USD
+  collective-cash         109.00 USD
+owed on cards            -505.36 USD
+  visa                   -505.36 USD
+────────────────────────────────────
+available to spend     22_817.53 USD

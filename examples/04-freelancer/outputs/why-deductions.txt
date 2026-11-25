@@ -1,0 +1,13 @@
+$ axiom why deductions --year 2025 --on 2026-04-16
+deductions, a tally of the `us` system
+  holds       amounts
+  declared    <us>:166
+
+Slot: the larger of the standard deduction and the itemized ones, and any other deduction (Form 1040, lines 12 and 13b).
+
+me in 2025: 15_750.00 USD
+
+day                amount  law                   system  counted from                                                               written
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2026-04-15  15_750.00 USD  standard-or-itemized  us      closing: read itemized, itemized-reduction, additional-standard-deduction  <us>:1911
+

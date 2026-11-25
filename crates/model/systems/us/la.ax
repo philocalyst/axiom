@@ -1,0 +1,463 @@
+/// Louisiana individual income tax.
+///
+/// Everyone who `lives us/la` files a Louisiana resident return (Form IT-540) on top of the federal one. This system
+/// starts from federal adjusted gross income (the `agi` tally; IT-540 line 7), takes the Louisiana deduction for the
+/// filing status, and taxes the rest at the state rates. Tax withheld from pay or paid to the Louisiana Department of
+/// Revenue is credited to the year it is `for`, and what is left is owed by May 15 of the next year (the IT-540
+/// instructions: "A 2025 calendar year return is due on or before May 15, 2026", the fifteenth day of the fifth month
+/// after the year closes). When more was paid than is due, the amount is negative: a refund.
+///
+/// What the law was in each year:
+///   2024  A graduated tax of 1.85%, 3.5% and 4.25%. Each person has a combined personal exemption and standard
+///         deduction (4,500 USD single or separate, 9,000 USD joint, head of household or qualifying surviving
+///         spouse) and 1,000 USD for each dependent. The exemptions are taken out of the lowest bracket first
+///         (R.S. 47:295(B)), and the brackets themselves do not move: 12,500 USD and 50,000 USD for single, separate and
+///         head of household, 25,000 USD and 100,000 USD for joint and surviving spouse.
+///   2025  Act 11 of the 2024 Third Extraordinary Session (House Bill 10) made the tax a flat 3%, repealed the personal
+///         and dependent exemptions, and set a standard deduction of 12,500 USD (single, separate) or 25,000 USD (joint,
+///         head of household, surviving spouse) in R.S. 47:294. R.S. 47:32 now says three percent.
+///   2026  The same rate, and a standard deduction that R.S. 47:294(B) indexes to the CPI-U of the year before. The
+///         final 2026 amounts are not yet published: the figures here are the ones the department used for the 2026
+///         withholding tables (12,875 USD, and 25,750 USD), which its emergency rule says "may differ slightly" from
+///         the amounts allowed on the 2026 return. Check them against the 2026 IT-540 instructions when they are out.
+///
+/// Besides the deduction the return takes three exclusions from federal adjusted gross income (Schedule E, codes 01E,
+/// 06E and 07E): interest and dividends on United States obligations, up to 6,000 USD (2024) or 12,000 USD (2025, Act 11)
+/// of annual retirement income for each filer 65 or older (R.S. 47:44.1, "pension and annuity income which is included in
+/// tax table income": what `distributions` counts), and the Social Security benefits that federal income includes. For
+/// 2024 only the return also had the additional exemption of 1,000 USD for each filer 65 or older and each blind ("the
+/// extra exemption for the blind and aged", R.S. 47:294(A) before Act 11 repealed it).
+///
+/// The return follows the federal choice to itemize, and does not let the taxpayer choose: "If you did not itemize your
+/// deductions on your federal return, skip Lines 9A through 9D" (2025 instructions, the same at lines 8A to 8D of 2024), and a
+/// return that itemized federally takes, off its income and over the deduction of line 8 (and for 2024, the exemptions), the
+/// medical and dental expenses that federal Schedule A allows over the federal standard deduction (line 9D). The tax of 2024 is
+/// the department's tax table: the tax for each 250 USD of tax table income at the middle of its row, to the dollar; 2025 has
+/// no table, and its line 11 is the flat 3% "Round to the nearest dollar".
+///
+/// The credits (Form IT-540 lines 14 to 21): the earned income credit (line 15 in 2024, 16 in 2025: 5% of the federal credit,
+/// refundable, R.S. 47:297.8); the child care credit of R.S. 47:297.4, which is refundable and a share of the credit as if the
+/// federal one were not limited by the tax for a federal adjusted gross income of 25,000 USD or less (the Refundable Child Care
+/// Credit Worksheet), and for more than that a nonrefundable share of the federal credit claimed, limited by what the other
+/// credits leave of the tax and carried for five years; the deduction for school expenses of R.S. 47:297.10, 297.11 and 297.12
+/// (Schedule E, codes 17E to 19E: a deduction from income, not a credit, up to 6,000 USD for each dependent from 2024). Louisiana
+/// has no credit for children or dependents beyond these, and no other credit that the federal return's tallies can tell.
+///
+/// What it does not model, on purpose (a person reading the return must not take these for zero):
+///   - the Schedule E adjustments beyond interest on obligations of the United States, taxable Social Security and the
+///     retirement exclusion of a filer 65 or older: the exclusions of the retirement pay of the state's and the federal
+///     governments and of other exempt systems (codes 02E to 05E), of military pay, of net capital gains from some sales, and
+///     every other exempt income; the Louisiana additions to federal adjusted gross income; and the START K12 savings
+///     deduction (code 28E), which also takes the expense it paid out of the school expense deduction;
+///   - that the school expense deduction is also for a dependent whom the filer claimed the year before (the book names the
+///     dependents of the year), the facility that earns a Quality Start rating and its School Readiness credit (Schedule F
+///     and J, codes 65F to 67F: a rating and a license are not in a book), and the other credits of Schedules C, F, I and J: the
+///     credits for other states' taxes, for the other priorities and for the many businesses';
+///   - the tax on part-year residents and nonresidents (Form IT-540B): the whole year's income is taxed, not only what
+///     is Louisiana's, and the laws govern on the days of the residence (`lives us/la from ... until ...`);
+///   - local taxes: Louisiana has no local income tax, so none is missing;
+///   - the tables of 2026, which the department has not published: the 2026 line is the flat rate on the income as for 2025
+///     (verify against the 2026 instructions), and the amounts the 2026 form uses for the medical expense deduction (the federal
+///     standard deduction) are those of the federal law;
+///   - the 2024 tax table above its last row (51,000 USD of tax table income for a single filer or head of household, 101,000
+///     USD for a joint return): the form there says "Plus 4.25% of Tax Table Income in Excess of" those amounts, and the tax is
+///     the exact function of the income.
+///
+/// The figures are read from the department's and the legislature's own publications, cited above each param.
+system us/la
+
+use us
+use us/529
+use std
+
+
+/// The Louisiana Department of Revenue.
+entity la-ldr : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax owed to Louisiana for the year the
+/// payment is `for`. It is also a state tax paid (the department's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the place of the entity `la-ldr`, and say what year it is for with `for 2025`.
+law credit-la-payments
+  on in
+  when to is la-ldr
+  count amount as la-withheld
+
+/// What Louisiana does not tax of the income federal adjusted gross income holds (IT-540 instructions, Schedule E:
+/// 01E, "Interest and Dividends on U.S. Government Obligations"; 07E, "Social security benefits that are taxed on your
+/// federal return are exempt from Louisiana tax").
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law la-subtractions
+  each year closing 05-15
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) as la-subtractions
+
+/// The annual retirement income exemption of code 06E: "Up to $12,000 of your annual retirement income" for each filer 65
+/// or older who received some (for a joint return each of two filers 65 or older has the cap). The retirement income is what
+/// `distributions` counts; the book does not say whose each is, so the cap is the year's amount for each filer 65 or older
+/// (the federal count, `aged-filers`).
+///
+/// To fix: set `born` on each person who files.
+law la-retirement-exclusion
+  each year closing 05-15
+  count min(value(tally(distributions), USD), retirement-exemption[year] * tally(aged-filers)) as la-retirement-exclusion
+
+/// The additional exemption of 2024: 1,000 USD for each filer who is 65 or older and for each who is blind, which Act 11 of
+/// the 2024 Third Extraordinary Session repealed for later years (the amount for them is 0 USD).
+///
+/// To fix: set `born` on each person who files, and `blind true` on a filer who is blind.
+law la-age-blind
+  each year closing 05-15
+  count age-blind-exemption[year] * (tally(aged-filers) + tally(blind-filers)) as la-age-blind-exemption
+
+/// What a person's tuition and fees at a nonpublic elementary or secondary school came to in the year (R.S. 47:297.10, for a
+/// school that meets the criteria of Brumfield v. Dodd, or a laboratory school of a public college): uniforms, textbooks and
+/// supplies the school requires are counted in it. Written `for` the dependent.
+tally la-school-tuition
+
+/// What a person's fees and other amounts for a public elementary or secondary school, a charter school included, came to in
+/// the year (R.S. 47:297.12): uniforms, textbooks and required supplies are counted in it. Written `for` the dependent.
+tally la-public-expenses
+
+/// What was paid for the education of a person taught at home, which BESE has approved (R.S. 47:297.11): textbooks and
+/// curricula. Written `for` the dependent.
+tally la-home-expenses
+
+/// What the school of a dependent cost, for the deduction of R.S. 47:297.12: fees, uniforms, books and supplies of a public
+/// school.
+purpose public-school
+
+/// What the education of a dependent taught at home cost, for the deduction of R.S. 47:297.11: textbooks and curricula.
+purpose home-school
+
+/// Tuition and fees of a nonpublic school, which `us/529` calls `#k12-tuition`, count for the deduction of R.S. 47:297.10.
+///
+/// To fix: write the payment `#k12-tuition`, `for` the dependent.
+law count-school-tuition
+  on in
+  when purpose is #k12-tuition
+  count amount as la-school-tuition
+
+/// The fees and supplies of a public school count for the deduction of R.S. 47:297.12.
+///
+/// To fix: write the payment `#public-school`, `for` the dependent.
+law count-public-expenses
+  on in
+  when purpose is #public-school
+  count amount as la-public-expenses
+
+/// The books and curricula of a child taught at home count for the deduction of R.S. 47:297.11.
+///
+/// To fix: write the payment `#home-school`, `for` the dependent.
+law count-home-expenses
+  on in
+  when purpose is #home-school
+  count amount as la-home-expenses
+
+/// The people of a return, as the school expense deduction asks of them.
+extend person
+
+  /// What a dependent's school expenses allow (Schedule E, codes 17E to 19E; the School Expense Deduction Worksheet): all of
+  /// the tuition and fees of a nonpublic school, and half of the other expenses (a public school's and those of home
+  /// schooling), together no more than the limit for each dependent, however many schools the dependent attended
+  /// (the department's page "School Expense Deduction", Revenue Information Bulletin 24-007).
+  ///
+  /// To fix: write the expenses `for` the dependent with their purposes (`#k12-tuition`, `#public-school`, `#home-school`).
+  law la-school-base
+    each year
+    when tally(la-school-tuition) != empty or tally(la-public-expenses) != empty or tally(la-home-expenses) != empty
+    count min(school-limit[year], tally(la-school-tuition) + 50% * (tally(la-public-expenses) + tally(la-home-expenses))) as la-school-base
+
+/// The earned income credit (Form IT-540 line 15 of 2024, 16 of 2025; R.S. 47:297.8): 5% of the federal earned income credit,
+/// "round to the nearest dollar", refundable (the Earned Income Credit Worksheet). None of the federal credit's own
+/// conditions are asked again.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit`.
+law la-earned-income-credit
+  each year closing 05-15
+  count round(earned-income-share[year] * value(tally(earned-income-credit), USD), 1 USD) as la-earned-income-credit
+
+/// The refundable child care credit of a federal adjusted gross income of 25,000 USD or less (Form IT-540 line 13 of 2024, 14
+/// of 2025; R.S. 47:297.4(A)(1); the Refundable Child Care Credit Worksheet): the expenses of the care of children under 13 up to
+/// 3,000 USD, or 6,000 USD for two or more, and no more than the earned income of either spouse (lines 3 to 6), at the federal
+/// credit's percentage for the income (35% for no more than 15,000 USD, one point less for each 2,000 USD or part over it,
+/// lines 7 and 8), and half of that (line 10), "whether or not a federal child care credit has been claimed" because the tax
+/// did not let it. Dependent care benefits are not taken off the expenses: the worksheet does not.
+///
+/// To fix: the care is `#childcare`; set `born` on the children, and write each filer's pay `for` them.
+law la-refundable-child-care
+  each year closing 05-15
+  let income = value(tally(agi), USD)
+  when income <= 25_000 USD
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let counted = max(min(limit, value(tally(care-expenses), USD), value(tally(care-earned-income), USD)), empty)
+  let steps = round-up(max(income - 15_000 USD, empty), 2_000 USD) / 2_000 USD
+  let rate = care-rate[year] - 1% * steps
+  count 50% * counted * rate as la-refundable-child-care
+
+/// Louisiana income tax for the year (R.S. 47:32 for the rates, R.S. 47:294 for the deductions, R.S. 47:295(B) for how
+/// the exemptions come off the brackets; Form IT-540), on federal adjusted gross income, less the credits. The deduction
+/// (and, for 2024, 1,000 USD for each dependent) comes off the lowest bracket first, which is the tax on all of the income
+/// less the tax on the first slice of it as large as the deduction: for the flat 3% of 2025 and after that is 3% of the income
+/// less the deduction. A return that itemized federally has first the medical expenses over the federal standard deduction
+/// off its income (line 8D of 2024, 9D of 2025), and the school expense deduction comes off it too, not more than the income
+/// the deduction leaves. For 2024 the tax is the table's: for the 250 USD row the income is in, at the row's middle, to the
+/// dollar, and for more than eight exemptions the income less 1,000 USD for each over eight and the amount of eight (the
+/// table's instruction). Long-term gains are taxed as ordinary income.
+///
+/// The refundable credits above (the earned income credit and the child care credit of 25,000 USD or less) come off the tax and
+/// what they leave over is paid back (lines 18 to 20). The child care credit above 25,000 USD of federal adjusted gross income
+/// (Schedule J, lines 1 to 3; R.S. 47:297.4(A)(2) to (4); the Nonrefundable Child Care Credit Worksheet) is a share of the federal
+/// credit claimed, 30% up to 35,000 USD, 10% up to 60,000 USD, and over that the lesser of 25 USD and 10% of it. It is a
+/// nonrefundable credit of the third priority: it takes off no more than the tax that the refundable credits leave, and what it
+/// cannot take is carried for five years (R.S. 47:297.4(B)(2)), the oldest first, with the carried credit used before the credit
+/// of the year (worksheet lines 5 to 15). The five carried amounts are kept by age, as the adoption credit's are. What was paid
+/// for the year is set against what is left, and the rest is owed by May 15. When more was paid than is due, the amount is
+/// negative: a refund.
+///
+/// To fix: the deduction and the 2024 brackets depend on `filing`: set `filing single` or `filing joint` (or one of the
+/// other three) on the person or household that lives here, and declare each dependent as a person `claimed-by` that
+/// household or person (only 2024 has the exemption); the medical expenses are what the federal return itemizes; the child care
+/// credit is a share of the federal one (`axiom why child-care-credit`), and a credit carried from before the book begins is
+/// `la-care-carried-1` to `-5`, written with a project law.
+law la-income-tax
+  each year closing 05-15
+  let medical = if tally(itemizes) > 0 then max(value(tally(medical-expenses), USD) - medical-floor[year, owner.filing], empty) else empty
+  count medical as la-medical-deduction
+  let before = max(value(tally(agi), USD) - value(tally(la-subtractions), USD) - value(tally(la-retirement-exclusion), USD) - medical, empty)
+  let allowed = deduction[year, owner.filing] + dependent[year] * dependents(true) + value(tally(la-age-blind-exemption), USD)
+  let school = min(dependents-total(tally(la-school-base)), max(before - allowed, empty))
+  count school as la-school-deduction
+  let income = before - school
+  let taxable = max(income - allowed, empty)
+  count taxable as la-taxable-income
+  let exemptions = exemptions-of[owner.filing] + dependents(true) + tally(aged-filers) + tally(blind-filers)
+  let over = if table-columns[year] > 0 then max(exemptions - table-columns[year], 0) else 0
+  let table = income - 1_000 USD * over < table-end[year, owner.filing]
+  let line = if table then round-down(income - 1_000 USD * over, 250 USD) + 125 USD else income
+  let counted = if table then allowed - 1_000 USD * over else allowed
+  let liability = round(progressive(brackets[year, owner.filing], line) - progressive(brackets[year, owner.filing], min(line, counted)), 1 USD)
+  count liability as la-income-tax
+  let refundable = value(tally(la-earned-income-credit), USD) + value(tally(la-refundable-child-care), USD)
+  let agi = value(tally(agi), USD)
+  let federal = value(tally(child-care-credit), USD)
+  let share = if agi <= 35_000 USD then 30% else 10%
+  let now = if agi <= 25_000 USD then empty else if agi > 60_000 USD then min(25 USD, share * federal) else share * federal
+  let room = max(liability - refundable, empty)
+  let c5 = value(tally(la-care-carried-5, year - 1), USD)
+  let c4 = value(tally(la-care-carried-4, year - 1), USD)
+  let c3 = value(tally(la-care-carried-3, year - 1), USD)
+  let c2 = value(tally(la-care-carried-2, year - 1), USD)
+  let c1 = value(tally(la-care-carried-1, year - 1), USD)
+  let allowed-care = min(now + c5 + c4 + c3 + c2 + c1, room)
+  let u5 = min(c5, allowed-care)
+  let u4 = min(c4, allowed-care - u5)
+  let u3 = min(c3, allowed-care - u5 - u4)
+  let u2 = min(c2, allowed-care - u5 - u4 - u3)
+  let u1 = min(c1, allowed-care - u5 - u4 - u3 - u2)
+  count allowed-care as la-child-care-credit
+  count now - (allowed-care - u5 - u4 - u3 - u2 - u1) as la-care-carried-1
+  count c1 - u1 as la-care-carried-2
+  count c2 - u2 as la-care-carried-3
+  count c3 - u3 as la-care-carried-4
+  count c4 - u4 as la-care-carried-5
+  owe liability - refundable - allowed-care - value(tally(la-withheld), USD) to la-ldr by date(year + 1, 5, 15) as la-income-tax
+
+// The rates (R.S. 47:32) and, for 2024, the bracket widths: the marginal rate above each threshold. The thresholds are
+// those of the income before the deduction, since the deduction is taken out of the lowest bracket (R.S. 47:295(B)).
+//   2024: Louisiana Department of Revenue, "What are the individual income tax rates and brackets?"
+//         https://revenue.louisiana.gov/tax-education-and-faqs/faqs/income-tax-reform/what-are-the-individual-income-tax-rates-and-brackets/
+//         (the 2022-2024 column: single, married filing separately and head of household 1.85% to 12,500 USD, 3.5% to
+//         50,000 USD, 4.25% above; married filing jointly and qualifying surviving spouse 1.85% to 25,000 USD, 3.5% to
+//         100,000 USD, 4.25% above). The form's own tables (IT-540 2022 tax table,
+//         https://dam.ldr.la.gov/taxforms/IT540(2022)%20Tax%20Table.pdf, same rates for 2024) show the same breaks.
+//   2025 and 2026: a flat 3%. Act 11 of the 2024 Third Extraordinary Session, House Bill 10, enrolled text,
+//         https://legis.la.gov/legis/ViewDocument.aspx?d=1391656 (R.S. 47:32(A) "three percent ... of net income"), and the
+//         2025 IT-540 instructions, https://dam.ldr.la.gov/taxforms/IT540i-WEB-2025-Revised-7-26.pdf ("flat tax rate of
+//         3%", line 11 "Multiply Line 10 by .03"). The department's page above: "For taxable periods beginning on or
+//         after January 1, 2025, the individual income tax rate is a flat 3%." No later act changing the 2026 rate was
+//         found.
+param brackets
+  2024 single                0 USD 1.85% | 12_500 USD 3.5% |  50_000 USD 4.25%
+  2024 separate              0 USD 1.85% | 12_500 USD 3.5% |  50_000 USD 4.25%
+  2024 head-of-household     0 USD 1.85% | 12_500 USD 3.5% |  50_000 USD 4.25%
+  2024 joint                 0 USD 1.85% | 25_000 USD 3.5% | 100_000 USD 4.25%
+  2024 surviving-spouse      0 USD 1.85% | 25_000 USD 3.5% | 100_000 USD 4.25%
+  2025 single                0 USD 3%
+  2025 separate              0 USD 3%
+  2025 head-of-household     0 USD 3%
+  2025 joint                 0 USD 3%
+  2025 surviving-spouse      0 USD 3%
+  2026 single                0 USD 3%
+  2026 separate              0 USD 3%
+  2026 head-of-household     0 USD 3%
+  2026 joint                 0 USD 3%
+  2026 surviving-spouse      0 USD 3%
+
+// What comes off income before the rates (R.S. 47:294).
+//   2024: the combined personal exemption and standard deduction: 4,500 USD for single and married filing separately,
+//         9,000 USD for married filing jointly, qualifying surviving spouse and head of household. Read in the
+//         struck-out text of R.S. 47:294(A) in the enrolled House Bill 10, https://legis.la.gov/legis/ViewDocument.aspx?d=1391656,
+//         and in the department's 2022 tax tables ("The $4,500 combined personal exemption-standard deduction", "The
+//         $9,000 ..." for joint and head of household), https://dam.ldr.la.gov/taxforms/IT540(2022)%20Tax%20Table.pdf.
+//   2025: the standard deduction: 12,500 USD for single and married filing separately; 25,000 USD for married filing
+//         jointly, qualifying surviving spouse and head of household (R.S. 47:294, "200% of the dollar amount provided
+//         for Single Individuals"). 2025 IT-540 instructions, line 8,
+//         https://dam.ldr.la.gov/taxforms/IT540i-WEB-2025-Revised-7-26.pdf
+//   2026: R.S. 47:294(B) indexes the amount to the CPI-U. These are the amounts of the department's emergency rule on
+//         the 2026 withholding tables (LAC 61:I.1501), 12,875 USD and 25,750 USD, which it says reflect the CPI-U known
+//         on December 1, 2025 and may differ slightly from the amounts allowed on the 2026 return:
+//         https://www.doa.la.gov/media/tq0la2df/2601emr014.docx and Revenue Information Bulletin 26-005,
+//         https://dam.ldr.la.gov/lawspolicies/RIB%2026-005-Updated%20Withholding%20Tables.pdf
+param deduction
+  2024 single                 4_500 USD
+  2024 separate               4_500 USD
+  2024 head-of-household      9_000 USD
+  2024 joint                  9_000 USD
+  2024 surviving-spouse       9_000 USD
+  2025 single                12_500 USD
+  2025 separate              12_500 USD
+  2025 head-of-household     25_000 USD
+  2025 joint                 25_000 USD
+  2025 surviving-spouse      25_000 USD
+  2026 single                12_875 USD
+  2026 separate              12_875 USD
+  2026 head-of-household     25_750 USD
+  2026 joint                 25_750 USD
+  2026 surviving-spouse      25_750 USD
+
+// The deduction for each dependent claimed on the federal return. 2024: "an additional deduction of one thousand dollars
+// for each allowable exemption in excess of those required to qualify for the exemption" (R.S. 47:294(B), struck-out
+// text of the enrolled House Bill 10, https://legis.la.gov/legis/ViewDocument.aspx?d=1391656; the 2022 tables count 1,000 USD for
+// each exemption over one, or over two on a joint return). 2025 on: repealed by Act 11 of the 2024 Third Extraordinary
+// Session, "repealed the exemption for an additional $1,000 deduction for persons 65 and older, blind, and dependents"
+// (2025 IT-540 instructions, https://dam.ldr.la.gov/taxforms/IT540i-WEB-2025-Revised-7-26.pdf).
+param dependent
+  2024 1_000 USD
+  2025 0 USD
+  2026 0 USD
+
+// The annual retirement income a filer 65 or older excludes (R.S. 47:44.1: "Six Twelve thousand dollars of annual
+// retirement income which is received by an individual sixty-five years of age or older", as House Bill 10 of the
+// 2024 Third Extraordinary Session, https://legis.la.gov/legis/ViewDocument.aspx?d=1391656, amends it from 2025; the 2025
+// IT-540 instructions, "Annual Retirement Income Exemption ... has increased from $6,000 to $12,000",
+// https://dam.ldr.la.gov/taxforms/IT540i-WEB-2025-Revised-7-26.pdf). The statute adjusts it each year from January 1, 2026
+// by the CPI; the 2026 amount is not published (checked 2026-11-05): 2026 has no row, so the 2025 amount applies (the
+// lookup takes the latest earlier row).
+param retirement-exemption
+  2024 6_000 USD
+  2025 12_000 USD
+
+// The additional exemption of the filer 65 or older and of the blind filer, 1,000 USD in 2024: the 2025 IT-540 instructions,
+// "Act 11 of the 2024 Third Extraordinary Legislative Session repealed the exemption for an additional $1,000 deduction for
+// persons 65 and older, blind, and dependents" (the URL above), so 2025 and 2026 have none.
+param age-blind-exemption
+  2024 1_000 USD
+  2025 0 USD
+  2026 0 USD
+
+// The taxable income up to which the department's tax table is used, which is where its last row ends (the 2024 tax table,
+// https://dam.ldr.la.gov/taxforms/IT540(2024)D13%20TT.pdf: "Single or Married Filing Separately" and "Head of Household"
+// to 51,000 USD, "Married Filing Jointly or Qualifying Surviving Spouse" to 101,000 USD, each "Plus 4.25% of Tax Table
+// Income in Excess of" its end). Each row is 250 USD wide and prints the tax at 1 to 8 exemptions (2 to 8 for a joint return);
+// every printed row of the table (186 rows for single and separate, 369 for joint, 169 for head of household) is the tax at
+// the middle of the row to the dollar, the combined exemption and standard deduction and 1,000 USD for each exemption over
+// one (over two on a joint return) taken out of the lowest bracket (R.S. 47:295(B)): the rows are reproduced by this system.
+// 2025 and 2026 have no table: line 11 is "Multiply Line 10 by .03. Round to the nearest dollar" (2025 IT-540 instructions,
+// https://dam.ldr.la.gov/taxforms/IT540i-WEB-2025-Revised-7-26.pdf), and no table income is read, so their rows are 0 USD.
+param table-end
+  2024 single                51_000 USD
+  2024 separate              51_000 USD
+  2024 head-of-household     51_000 USD
+  2024 joint                101_000 USD
+  2024 surviving-spouse     101_000 USD
+  2025 single                0 USD
+  2025 separate              0 USD
+  2025 head-of-household     0 USD
+  2025 joint                 0 USD
+  2025 surviving-spouse      0 USD
+  2026 single                0 USD
+  2026 separate              0 USD
+  2026 head-of-household     0 USD
+  2026 joint                 0 USD
+  2026 surviving-spouse      0 USD
+
+// The exemptions the combined personal exemption and standard deduction covers (2024): one for single, separate and head of
+// household, two for joint and surviving spouse; the table's own words, "The $4,500 combined personal exemption-standard
+// deduction and $1,000 for each exemption over one have been used" (single; the same with "$9,000" and "over one" for head of
+// household and "over two" for joint and surviving spouse), the 2024 tax table (URL at `table-end`). Each further exemption (a
+// dependent, a filer 65 or older, a blind filer) is one more column, up to 8.
+param exemptions-of
+  single              1
+  separate            1
+  head-of-household   1
+  joint               2
+  surviving-spouse    2
+
+// The federal standard deduction, which line 9C (line 8C of 2024) of the form takes off the medical expenses a return that
+// itemized federally deducts: "If you itemized your deductions on your federal return and your filing status is 1 or 3, enter
+// $15,750; 2 or 5, enter $31,500; 4, enter $23,625" (2025 instructions, line 9C, URL at `table-end`); $14,600, $29,200 and
+// $21,900 for 2024 (2024 instructions, line 8C, https://dam.ldr.la.gov/taxforms/IT540i%20WEB%20(2024)D18%20INSTRUCTIONS.pdf).
+// 2026: the instructions are not published (checked 2026-11-05): the federal standard deduction of 2026 (16,100 USD, 32,200 USD,
+// 24,150 USD: Revenue Procedure 2025-32 as `us` reads it) which the line is for (verify).
+param medical-floor
+  2024 single               14_600 USD
+  2024 separate             14_600 USD
+  2024 head-of-household    21_900 USD
+  2024 joint                29_200 USD
+  2024 surviving-spouse     29_200 USD
+  2025 single               15_750 USD
+  2025 separate             15_750 USD
+  2025 head-of-household    23_625 USD
+  2025 joint                31_500 USD
+  2025 surviving-spouse     31_500 USD
+  2026 single               16_100 USD
+  2026 separate             16_100 USD
+  2026 head-of-household    24_150 USD
+  2026 joint                32_200 USD
+  2026 surviving-spouse     32_200 USD
+
+// The share of the federal earned income credit that is Louisiana's: "The refundable credit is equal to 5 percent of your
+// Federal EIC" (2024 and 2025 IT-540 instructions, the line of the credit, URLs at `table-end` and `medical-floor`; the Earned
+// Income Credit Worksheet, line 2, ".05"). R.S. 47:297.8(A)(2) makes it "five percent of the federal earned income credit" for
+// tax years 2019 through 2030, as House Bill 678 of 2021 amended it, https://legis.la.gov/Legis/ViewDocument.aspx?d=1234702.
+// 2026: the statute; the instructions are not published, and House Bill 642 of the 2025 session would have repealed the credit
+// (verify that it did not pass).
+param earned-income-share
+  2024 5%
+  2025 5%
+  2026 5%
+
+// The percentage of the child care expenses that the refundable child care credit starts from, for the lowest incomes: 35% for
+// an income of 15,000 USD or less, falling one point for each 2,000 USD, as line 8 of the worksheet prints it (2024 form
+// IT-540, https://dam.ldr.la.gov/taxforms/IT540WEB%20BC(2024)%20F.pdf, the Refundable Child Care Credit Worksheet; the same
+// for 2025 by the 2025 instructions' reference to the worksheet). R.S. 47:297.4(A)(1) makes the credit "based on the federal
+// tax credit before it is reduced", so for 2026, when the federal credit begins at 50% (Public Law 119-21 §70405), so does this
+// one (verify against the 2026 worksheet).
+param care-rate
+  2024 35%
+  2025 35%
+  2026 50%
+
+// The most of a dependent's school expenses that is deducted: "The deduction is limited to $6,000 per dependent" for 2024 and
+// forward (Act 423 of 2023: Revenue Information Bulletin 24-007,
+// https://dam.ldr.la.gov/lawspolicies/RIB%2024-007%20School%20Expense%20Deduction%20(revised).pdf, and the department's page
+// https://revenue.louisiana.gov/individuals/general-resources/school-expense-deduction/, "tax years 2024 and forward"); the 2025
+// instructions send to the same worksheet. 2026: the page's "and forward".
+param school-limit
+  2024 6_000 USD
+  2025 6_000 USD
+  2026 6_000 USD
+
+// The most exemptions the 2024 tax table has a column for: eight, "If your total number of exemptions exceeds eight, reduce your tax
+// table income by $1,000 for each exemption over eight. Locate this reduced amount in the first two columns and read across to the column
+// numbered eight" (the 2024 tax table, URL at `table-end`). 2025 and 2026 have no table, so no column.
+param table-columns
+  2024 8
+  2025 0
+  2026 0

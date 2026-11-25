@@ -1,0 +1,9 @@
+$ axiom why ^mortgage-2025-05 --on 2026-04-16
+^mortgage-2025-05, a code
+
+Flows
+
+day         flow                            amount  state   written
+────────────────────────────────────────────────────────────────────────────────
+2025-05-01  joint-checking -> mortgage  474.46 USD  actual  journal/2025/05.ax:1
+

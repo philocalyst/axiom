@@ -1,0 +1,81 @@
+/// A United States citizen living abroad.
+///
+/// The United States taxes its citizens on everything they earn anywhere, so
+/// nothing of `us` stops applying when someone moves. A citizen abroad `lives us`
+/// (or a state of it, until the move) and, on the days abroad, also
+/// `lives us/abroad` and the country. Residences may overlap, so both systems
+/// govern the same days. This one adds what only a citizen abroad has, the tallies it declares below.
+///
+/// The exclusion is income the code excludes after it is counted (Schedule 1, line
+/// 8d): it counts into the `excluded-income` line of `us`, which takes it off
+/// total income, and the tax it costs through the "stacking rule" counts into
+/// `other-taxes`, so the payments already made are set against the whole of it.
+///
+/// Simplified on purpose: the choice between the exclusion and the foreign tax
+/// credit is fixed, and a year's qualifying days are a param (laws cannot count
+/// days). The housing exclusion is not modelled.
+///
+/// The exclusion's limits are the IRS's: each is sourced above its `param`.
+system us/abroad
+
+use us
+
+/// Pay with the purpose `foreign-wages`, in dollars: the foreign earned income the exclusion is limited by (Form 2555).
+tally foreign-earned
+
+/// The foreign earned income exclusion (Form 2555), which is counted into `excluded-income` as well.
+tally feie-excluded
+
+/// The tax the stacking rule adds for the excluded pay (IRC §911(f)), which is counted into `other-taxes` as well.
+tally feie-stacking-tax
+
+/// Pay earned abroad, from an employer in the country of residence: wages, so `us` counts it, and foreign.
+purpose foreign-wages : wages
+
+/// An employer abroad: what it pays is foreign wages.
+kind foreign-employer : employer
+  pays foreign-wages
+
+
+/// Pay from a foreign employer counts as foreign earned income, in dollars at
+/// the rate of the day.
+///
+/// To fix: pay earned abroad must be `#foreign-wages`, as the pay of a `foreign-employer` is.
+law count-foreign-earned
+  on in
+  when purpose is #foreign-wages
+  count value(amount, USD) as foreign-earned
+
+/// The foreign earned income exclusion (IRC §911): pay earned abroad, up to a
+/// yearly limit prorated by the days spent abroad, is not taxed by the United
+/// States. It comes off total income (Schedule 1, line 8d). The income that stays is taxed
+/// as if the excluded pay were on top of it (IRC §911(f), the "stacking rule"): the
+/// extra tax is the tax on everything less the tax on the excluded pay less the
+/// tax on what is left, and it is added to the year's other taxes.
+///
+/// To fix: `days-abroad` is the number of qualifying days in the year; the
+/// exclusion cannot exceed the limit for those days or the pay earned abroad.
+law feie
+  each year closing 04-15
+  let cap = feie-limit[year] * days-abroad[year] / 365
+  let excluded = min(value(tally(foreign-earned), USD), cap)
+  let with-it = max(value(tally(total-income), USD) - value(tally(adjustments), USD) - standard-deduction[year, owner.filing], empty)
+  let without = max(with-it - excluded, empty)
+  let stacking = progressive(ordinary[year, owner.filing], with-it) - progressive(ordinary[year, owner.filing], excluded) - progressive(ordinary[year, owner.filing], without)
+  count excluded as feie-excluded
+  count excluded as excluded-income
+  count max(stacking, empty) as other-taxes
+  count max(stacking, empty) as feie-stacking-tax
+
+
+// The exclusion limit per person (IRC §911(b)(2)(D), indexed): 130,000 USD for 2025 (Rev. Proc. 2024-40,
+// https://www.irs.gov/pub/irs-drop/rp-24-40.pdf) and 132,900 USD for 2026 (Rev. Proc. 2025-32,
+// https://www.irs.gov/pub/irs-drop/rp-25-32.pdf).
+param feie-limit
+  2025 130_000 USD
+  2026 132_900 USD
+
+// Qualifying days abroad in the year: 2025-07-01 to 2025-12-31 is 184 days.
+param days-abroad
+  2025 184
+  2026 365

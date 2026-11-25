@@ -1,0 +1,9 @@
+$ axiom limits 2025 --on 2026-04-16
+Limits in 2025
+
+  Limit               On                    Counted            Cap      Room left     Used
+  contribution-limit  on dcfsa         5_000.00 USD   5_000.00 USD       0.00 USD  100.00%
+  contribution-limit  on hsa           7_000.00 USD   8_550.00 USD   1_550.00 USD   81.87%
+  deferral-limit      on alex-401k    15_000.00 USD  23_500.00 USD   8_500.00 USD   63.83%
+  gift-exclusion      on riley-529     6_000.00 USD  19_000.00 USD  13_000.00 USD   31.58%
+  deferral-limit      on jordan-401k   5_846.36 USD  23_500.00 USD  17_653.64 USD   24.88%

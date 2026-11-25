@@ -1,0 +1,26 @@
+$ axiom sync --on 2026-04-16
+checking: imports/chase-checking-*.csv
+files: imports/chase-checking-2026-04.csv
+rows: 9 read, 1 held already, 8 proposed
+
+// journal/2026/04.ax
+01 lease
+01 mortgage
+01 flat
+03 checking -> trader-joes    61.38 USD
+06 checking -> safeway        97.46 USD
+09 checking -> trader-joes    23.15 USD
+10 checking -> ?              42.80 USD "SUNSET HARDWARE #0312 SAN FRANCISCO CA"
+14 checking <- halcyon     2_400.00 USD ^inv-2026-02
+14 checking =  12_451.51 USD
+
+1 memo no party is named in; to name one, write:
+  "SUNSET HARDWARE", 1 row:
+    entity sunset-hardware
+
+visa: imports/chase-visa-*.qfx
+  no file matches
+
+prices: runs `quotes`
+skipped: to run it, `axiom sync prices --run`
+

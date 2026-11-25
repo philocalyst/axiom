@@ -1,0 +1,7 @@
+$ axiom gains --year 2025 --on 2026-04-16
+Gains realized, 2025-01-01 to 2025-12-31
+
+sold        units  from  bought  proceeds  basis      gain  held
+────────────────────────────────────────────────────────────────
+short-term                                        0.00 USD
+long-term                                         0.00 USD

@@ -1,0 +1,6 @@
+$ axiom budget --month 2025-12 --on 2026-04-16
+Budgets on 2025-12-01
+
+budget      period       allows        took        left            used
+───────────────────────────────────────────────────────────────────────
+#groceries  2025-12  550.00 USD  297.62 USD  252.38 USD  █████░░░░░ 54%

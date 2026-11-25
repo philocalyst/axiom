@@ -1,0 +1,13 @@
+$ axiom available --on 2025-06-01
+Available on 2025-06-01
+
+                           amount
+─────────────────────────────────
+money in hand       39_498.35 USD
+  checking          35_189.60 USD
+  rental-bank        1_908.75 USD
+  deposit-bank       2_400.00 USD
+held back           -2_400.00 USD
+  for tenant-a      -2_400.00 USD
+─────────────────────────────────
+available to spend  37_098.35 USD

@@ -1,0 +1,49 @@
+$ axiom available --on 2026-01-05
+Available on 2026-01-05
+
+                                  amount
+────────────────────────────────────────
+money in hand             114_168.01 USD
+  joint-checking           36_838.99 USD
+  joint-savings            77_329.02 USD
+owed on cards              -2_101.70 USD
+  card                     -2_101.70 USD
+due by 2026-02-04          -9_704.82 USD
+  2026-01-01 mortgage      -1_991.10 USD
+  2026-01-02 irs             -330.00 USD
+  2026-01-02 ftb             -126.00 USD
+  2026-01-02 ssa             -290.93 USD
+  2026-01-02 edd              -45.64 USD
+  2026-01-05 car-loan         -69.32 USD
+  2026-01-15 blue-shield     -212.50 USD
+  2026-01-15 irs             -692.00 USD
+  2026-01-15 ftb             -285.00 USD
+  2026-01-15 ssa             -388.56 USD
+  2026-01-15 edd              -60.95 USD
+  2026-01-16 irs             -330.00 USD
+  2026-01-16 ftb             -126.00 USD
+  2026-01-16 ssa             -290.93 USD
+  2026-01-16 edd              -45.64 USD
+  2026-01-30 irs             -330.00 USD
+  2026-01-30 ftb             -126.00 USD
+  2026-01-30 ssa             -290.93 USD
+  2026-01-30 edd              -45.64 USD
+  2026-01-31 blue-shield     -212.50 USD
+  2026-01-31 irs             -692.00 USD
+  2026-01-31 ftb             -285.00 USD
+  2026-01-31 ssa             -388.56 USD
+  2026-01-31 edd              -60.95 USD
+  2026-02-01 mortgage      -1_988.67 USD
+────────────────────────────────────────
+available to spend        102_361.49 USD
+
+Reach the rest
+
+holding               value  takes
+──────────────────────────────────
+alex-401k    193_133.41 USD  5d
+jordan-401k  120_629.41 USD  5d
+hsa           13_544.20 USD  3d
+riley-529     28_902.11 USD  5d
+dcfsa            416.74 USD  5d
+escrow         1_440.00 USD  365d

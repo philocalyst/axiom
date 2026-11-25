@@ -1,0 +1,21 @@
+$ axiom register wise --on 2026-04-16
+wise through 2026-04-16
+
+day         other end         for                amount     balance
+───────────────────────────────────────────────────────────────────
+2025-10-03  market                           869.04 GBP  869.04 GBP
+2025-10-10  pret-a-manger     #dining        -38.60 GBP  830.44 GBP
+2025-10-10  tfl               #transport     -11.20 GBP  819.24 GBP
+2025-10-11  design-conf       #conference   -165.00 GBP  654.24 GBP
+2025-10-11  borough-market    #dining        -52.40 GBP  601.84 GBP
+2025-10-11  tfl               #transport      -8.40 GBP  593.44 GBP
+2025-10-12  british-museum    #sightseeing   -27.50 GBP  565.94 GBP
+2025-10-12  dishoom           #dining        -61.80 GBP  504.14 GBP
+2025-10-12  tfl               #transport     -14.60 GBP  489.54 GBP
+2025-10-13  liberty           #shopping      -43.20 GBP  446.34 GBP
+2025-10-13  the-pub           #dining        -44.10 GBP  402.24 GBP
+2025-10-13  black-cab         #transport     -42.50 GBP  359.74 GBP
+2025-10-14  cafe              #dining        -29.90 GBP  329.84 GBP
+2025-10-15  heathrow-express  #transport     -19.10 GBP  310.74 GBP
+2025-10-16  wise-fees         #fees           -1.71 GBP  309.03 GBP
+2025-10-16  market                          -309.03 GBP    0.00 GBP

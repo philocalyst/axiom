@@ -1,0 +1,21 @@
+[package]
+name = "axiom-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The command line: check a book, see it, and fix it"
+
+[[bin]]
+name = "axiom"
+path = "src/main.rs"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true
+axiom-lsp.workspace = true
+axiom-export = { path = "../export" }
+axiom-import = { path = "../import" }
+axiom-laws = { path = "../laws" }
+jiff.workspace = true

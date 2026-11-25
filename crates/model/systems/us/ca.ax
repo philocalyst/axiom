@@ -1,0 +1,706 @@
+/// California personal income tax.
+///
+/// Everyone who `lives us/ca` pays California tax on top of federal tax, and so does anyone who earns in the state. This
+/// system reads `agi` from the federal tallies (California starts from federal
+/// adjusted gross income, the same tally, on Form 540), makes the differences
+/// between federal and California law that the book can know (Schedule CA
+/// (540): subtractions and additions), takes the larger of the California
+/// standard deduction and the California itemized deductions (Schedule CA
+/// (540), Part II, with the limitation of R&TC §17077), taxes the rest on the
+/// rate schedule of the filing status (R&TC §17041), adds the 1% Behavioral
+/// Health Services Tax (called the Mental Health Services Tax before 2025) on
+/// taxable income over 1,000,000 USD (R&TC §17043) and the alternative minimum
+/// tax of Schedule P (540) (R&TC §17062), and takes off the exemption credits
+/// (R&TC §17054) as their phase-out leaves them (R&TC §17054.1) and the
+/// nonrefundable renter's credit (R&TC §17053.5). Tax withheld or paid to
+/// California is credited to the year it is `for`, and what is left is owed by
+/// April 15 (R&TC §18566).
+///
+/// A resident of the whole year files Form 540. A person who lived in California for part of the year, or who lives elsewhere
+/// and earned in the state, files Form 540NR: the tax is figured on the whole year's income as a resident's, at the average
+/// rate it comes to (the tax over the taxable income, line 36), and charged on California's income, which is that of the days
+/// of the residence from every source and, in the others, what was earned in California (Schedule CA (540NR), Part II, column
+/// E): pay for work done in the state (the employer `works-in us/ca`), the profit of a business carried on in it, the gain on
+/// property in it (`located-in us/ca`), and interest and dividends only for the days of the residence. The deductions are cut to
+/// the share that California's income is of the whole (Part IV, line 3), and so are the exemption credits (line 38). A resident
+/// takes the credit of Schedule S for the tax that New York, New Jersey, Pennsylvania and Massachusetts charged on income that
+/// was sourced there; a nonresident who lives in Arizona, Oregon or Virginia takes it for the tax of that state, on the income
+/// California taxed (the reverse credit of the instructions of Schedule S, general information D).
+///
+/// The five filing statuses have figures: `single`, `joint`, `separate`,
+/// `head-of-household` and `surviving-spouse`. Years 2024, 2025 and 2026 have
+/// rows; a later year uses the 2026 rows until the Franchise Tax Board
+/// publishes its own, and the laws say so.
+///
+/// What the book tells this system, from tallies the other systems count: the
+/// subtraction of Social Security (`taxable-social-security`), of interest on
+/// United States obligations (`us-obligation-interest`) and of state income tax
+/// refunds (`taxable-state-refunds`); the addition of the HSA contributions
+/// (`hsa-deduction` and `hsa-excluded`, California does not recognize an HSA); and the components
+/// of the itemized deduction (`medical-expenses`, `property-taxes`,
+/// `home-interest`, `charity-gifts`). California allows no deduction for state
+/// income taxes or sales taxes, so `state-income-taxes` and `sales-taxes` are
+/// not read, and it never applied the federal cap on state and local taxes, so
+/// `property-taxes` is deducted whole. Rent paid (`#rent` to a `landlord`) is
+/// counted for the renter's credit.
+///
+/// Not modeled:
+///   - the Schedule CA items the book does not know: unemployment compensation
+///     and Paid Family Leave (California excludes them), interest on bonds of
+///     other states and their cities (California taxes it, but `tax-exempt-interest`
+///     does not say who issued the bond), the military retirement exclusion of
+///     20,000 USD (2025 to 2029, R&TC §17132.9: `distributions` do not say who
+///     paid the pension), the exempt HSA distributions, the federal educator
+///     expense deduction (California does not allow it), alimony before 2026,
+///     the cost differences of depreciation and the other business, passive and
+///     pass-through adjustments, the exclusions of the wildfire and relief
+///     payments, and every other adjustment of the Schedule that is not a
+///     tally;
+///   - the itemized deductions the book has no tally for (investment interest,
+///     casualty and theft losses, the miscellaneous deductions of California
+///     that the federal return does not allow, gambling losses), the
+///     California limit of 1,000,000 USD of acquisition debt (`home-interest`
+///     is the whole interest and the federal limit of 750,000 USD is not
+///     applied by `us`, so it needs no adjustment unless the debt passes the
+///     California limit), the 30% limit on conservation easements, and the rule
+///     that spouses who file separately must both itemize or both take the
+///     standard deduction;
+///   - the part of Schedule P (540) that depends on facts the book does not
+///     count: the adjustments and preferences of lines 4 and 7 to 13 (home
+///     equity interest, investment interest, depreciation, adjusted gains,
+///     incentive stock options, passive activities, estates and trusts,
+///     depletion, installment sales, tax shelters), the exclusion for a trade
+///     or business with under 1,000,000 USD of receipts, the AMT net operating
+///     loss, the exemption of a child under 24, the credit for prior year
+///     minimum tax (form FTB 3510) and the credit limits of Part III: the AMT
+///     here is the one a salaried or investing household with standard or
+///     ordinary itemized deductions owes;
+///   - the credit for taxes paid to a country, and to a state other than the four this system lists and the three it gives the
+///     reverse credit for (Arizona, Oregon and Virginia, which count their tax into `us/states` when they join the round);
+///     the credit is figured on the tax after the exemption credits and the renter's credit, as Schedule S line 2 asks,
+///     and cannot take the alternative minimum tax or the Behavioral Health Services Tax;
+///   - on Form 540NR, the lines the tallies do not carry: the pay earned partly outside California (write the pay of the days
+///     worked in the state as pay of an employer that works there), the business income allocated by the three-factor formula,
+///     the pass-through shares, the military pay of a servicemember domiciled elsewhere, and the alternative minimum tax of
+///     Schedule P (540NR), which only a resident of the whole year owes here. Income that no line places (the taxable money
+///     out of a 529 plan) is taken as earned evenly through the year, in the days of the residence; the federal adjustments and
+///     the additions are California's in proportion to the income; the foreign earned income exclusion (Form 2555) is not
+///     taken off the column, for the pay it excludes is earned abroad, where the filer is not at home in California
+///     (California adds it back, and this system does not). Rents are not in the federal adjusted gross income this
+///     system starts from, so they are in neither column;
+///   - the credit for joint custody head of household and for a dependent parent
+///     (R&TC §17054.5, they need the dependents), the senior head of household
+///     credit (§17054.7, it needs the date a spouse died), the child and
+///     dependent care credit, the credits by dependents' ages (the young child
+///     tax credit) and the California earned income tax credit (a later round:
+///     they need the ages of dependents and the federal credit), every other
+///     credit;
+///   - the renter's credit tests that need facts the book lacks: the
+///     homeowner's exemption, property that is exempt from
+///     property tax, a person who can be claimed as someone's dependent. The
+///     days the tenant lived in the rented home are told by the days rent was
+///     paid for, a month for each payment (see `count-rent`);
+///   - rounding of the amounts that are not a line of the figures here: the lines of Form 540 are rounded to whole
+///     dollars, and so are the lines of Schedule CA, Schedule P and the worksheets this system follows, but the
+///     tallies the other systems of `us` count keep their cents until a line reads them;
+///   - the state disability insurance payroll tax, and the 2026 forms, which the
+///     Franchise Tax Board has not published (the 2026 figures are those of
+///     its indexing memorandum).
+///
+/// The phase-out of the exemption credits and the limitation of the itemized
+/// deductions read the federal `agi`, as the Franchise Tax Board's forms do
+/// (Form 540, line 13); the tax is figured on California adjusted gross income
+/// (line 17).
+///
+/// The figures are the Franchise Tax Board's own, each cited above its param.
+/// The ftb.ca.gov forms are read at their ftb.ca.gov addresses; the
+/// indexing memorandum of 2026 as the California Tax Education Council's copy.
+///
+/// The method of the nonresident and part-year return is read from the 2024 and 2025 Form 540NR booklets (Schedule CA
+/// (540NR), Part II column E and Part IV; lines 31 to 40 and 72), https://www.ftb.ca.gov/forms/2024/2024-540nr-booklet.pdf and
+/// https://www.ftb.ca.gov/forms/2025/2025-540nr-booklet.pdf, and the credit from the instructions of Schedule S,
+/// https://www.ftb.ca.gov/forms/2025/2025-540-s-instructions.html (general information C, D and E, and the lines of
+/// Part II). The 2026 booklet is not published (checked 2026-11-06): 2026 follows the method of 2025; verify it against the
+/// 2026 booklet when it is.
+system us/ca
+
+use us
+use us/hsa
+use us/states
+use std
+
+
+/// The California Franchise Tax Board.
+entity ftb : government
+  purpose state-tax
+
+/// A California payment made this calendar year for a prior tax year. It is
+/// still a state tax paid for federal cash-basis itemizing, but it is not a
+/// payment toward the current year's California liability.
+purpose prior-year-state-tax : state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to California for the year the payment is `for`. It is also a state
+/// tax paid, which the federal return itemizes up to a cap.
+///
+/// To fix: send the payment to a place of kind `ca-tax`, and say what year it is
+/// for with `for 2025`.
+law credit-ca-payments
+  on in
+  when to is ftb
+  when not purpose is #prior-year-state-tax
+  count amount as ca-withheld
+
+/// The exemption credits (R&TC §17054): a personal credit (twice as much on a joint return and for a surviving spouse)
+/// and a credit for each dependent (the dependents of the person or household), reduced when federal adjusted gross
+/// income is over the threshold of the filing status (R&TC §17054.1). For each 2,500 USD of income over it, or part of
+/// that (1,250 USD on a separate return), each credit is reduced by 6 USD (the personal credit once for each person it
+/// is for). A credit cannot go below nothing. Each filer 65 or older and each who is blind has one more credit of the
+/// amount of a person's (R&TC §17054(c), (e), (f); Form 540 lines 8 and 9), reduced in the same way and counted apart.
+/// The filers are the person the return is for and, on a joint return, the spouse; a household's members are its
+/// filers. Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`,
+/// which `us` counts once; a birthday not written is said there.
+///
+/// To fix: the credits depend on `filing` and on the dependents: set `filing` on the person or household that lives
+/// here, declare each dependent as a person `claimed-by` that household or person, and set `born` on each person who
+/// files and `blind true` on the one who is blind.
+law exemption-credits
+  each year closing 04-15
+  let excess = max(round(value(tally(agi), USD), 1 USD) - phase-out-threshold[year, owner.filing], empty)
+  let step = phase-out-step[owner.filing]
+  let steps = round-up(excess / step, 1)
+  let personal = max(personal-credit[year, owner.filing] - 6 USD * steps * personal-credits[owner.filing], empty)
+  let for-dependents = max(dependent-credit[year] - 6 USD * steps, empty) * dependents(true)
+  count personal + for-dependents as ca-exemption-credits
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count max(personal-credit[year, owner.filing] / personal-credits[owner.filing] - 6 USD * steps, empty) * (aged + blind) as ca-age-blind-credits
+
+/// The rent paid for a principal residence in California, for the nonrefundable renter's credit (R&TC §17053.5(c): the
+/// renter "rented and occupied" a California home as the principal residence "for at least 50 percent of the taxable
+/// year"; the Qualification Record in the booklet reads that as rent paid "for at least six months"). The book knows
+/// the day of each payment of `#rent` to a `landlord`, and a payment is the rent of the month it falls in: what was
+/// paid is counted into a tally for each month, and the renter's credit counts the months with rent, however many
+/// payments each had. Six of them are the half of the year.
+///
+/// To fix: pay the rent to an entity of kind `landlord` with `#rent`, in the months you lived there. Rent that you
+/// receive does not count, it arrives at your own account.
+law count-rent
+  on in
+  when purpose is #rent
+  when to is landlord
+  count (if date >= date(year, 1, 1) and date < date(year, 2, 1) then amount else empty) as ca-rent-january
+  count (if date >= date(year, 2, 1) and date < date(year, 3, 1) then amount else empty) as ca-rent-february
+  count (if date >= date(year, 3, 1) and date < date(year, 4, 1) then amount else empty) as ca-rent-march
+  count (if date >= date(year, 4, 1) and date < date(year, 5, 1) then amount else empty) as ca-rent-april
+  count (if date >= date(year, 5, 1) and date < date(year, 6, 1) then amount else empty) as ca-rent-may
+  count (if date >= date(year, 6, 1) and date < date(year, 7, 1) then amount else empty) as ca-rent-june
+  count (if date >= date(year, 7, 1) and date < date(year, 8, 1) then amount else empty) as ca-rent-july
+  count (if date >= date(year, 8, 1) and date < date(year, 9, 1) then amount else empty) as ca-rent-august
+  count (if date >= date(year, 9, 1) and date < date(year, 10, 1) then amount else empty) as ca-rent-september
+  count (if date >= date(year, 10, 1) and date < date(year, 11, 1) then amount else empty) as ca-rent-october
+  count (if date >= date(year, 11, 1) and date < date(year, 12, 1) then amount else empty) as ca-rent-november
+  count (if date >= date(year, 12, 1) and date < date(year + 1, 1, 1) then amount else empty) as ca-rent-december
+
+/// The differences from federal income that lower California income
+/// (Schedule CA (540), Part I, column B, carried to Form 540, line 14):
+/// California does not tax Social Security benefits (line 6), interest on
+/// obligations of the United States, which the federal law taxes and states may
+/// not (31 U.S.C. §3124; line 2), or the refund of a state or local income tax
+/// (line 1), because it allows no deduction for the tax. What the federal
+/// return counts in `agi` of each is read from the tallies the income laws
+/// count. A mutual fund's share of Treasury interest is counted as the book
+/// counts it.
+///
+/// To fix: the amounts are those counted into `taxable-social-security`,
+/// `us-obligation-interest` and `taxable-state-refunds`; `axiom why` lists them.
+law schedule-ca-subtractions
+  each year closing 04-15
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let treasury = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let social-security = round(value(tally(taxable-social-security), USD), 1 USD)
+  count refunds as ca-refund-subtraction
+  count treasury as ca-treasury-subtraction
+  count social-security as ca-social-security-subtraction
+  count refunds + treasury + social-security as ca-subtractions
+
+/// The differences that raise California income (Schedule CA (540), Part I, column C or, for an adjustment to income,
+/// column B, carried to Form 540, line 16): California does not recognize a health savings account (R&TC §17215.4:
+/// "Section 223 of the Internal Revenue Code, relating to health savings accounts, shall not apply"), so the deduction
+/// for what the owner paid into one is added back (Schedule CA, Section C, line 13, column B), and so is what an
+/// employer or a cafeteria plan paid in, which the federal return leaves out of wages (line 1h, column C: "the amount
+/// of any employer HSA contribution from federal Form W-2, box 12, code W"). California taxes the interest and
+/// dividends earned inside an HSA, and does not tax a distribution that was not used for medical expenses, which the
+/// book cannot show; neither is modeled.
+///
+/// To fix: the amount is what `us/hsa` counts into `hsa-deduction` (a contribution you made) and `hsa-excluded` (your
+/// employer's, or a cafeteria plan's, which Form W-2 shows in box 12 with code W).
+law schedule-ca-additions
+  each year closing 04-15
+  let contributions = round(value(tally(hsa-deduction), USD) + value(tally(hsa-excluded), USD), 1 USD)
+  count contributions as ca-hsa-addition
+  count contributions as ca-additions
+
+/// California itemized deductions (Schedule CA (540), Part II; the limitation
+/// is R&TC §17077). They are the federal Schedule A of before 2018 as to what it
+/// allows, without the state income and sales tax (line 5a) and without the
+/// cap on state and local taxes (line 5e, "California does not conform"):
+/// medical expenses over 7.5% of federal AGI (line 4: the federal deduction, which `us` counts into `medical-expenses`),
+/// property taxes (line 5b
+/// and 5c), home mortgage interest (line 8), and gifts to charity, limited to
+/// 50% of federal AGI (lines 11 and 12). When federal AGI is over a threshold
+/// by filing status, they are cut by the lesser of 6% of the excess and 80% of
+/// the itemized deductions other than medical expenses (investment interest and
+/// casualty losses, which the book has no tally for, are the other two the
+/// worksheet leaves out; line 29, Itemized Deductions Worksheet). The
+/// thresholds are those of the exemption credits.
+///
+/// To fix: count what was paid into `medical-expenses`, `property-taxes`,
+/// `home-interest` and `charity-gifts` (the federal laws do for the purposes
+/// that name them); the standard deduction is taken whenever it is larger.
+law itemized-deductions
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD)
+  let medical = round(value(tally(medical-expenses), USD), 1 USD)
+  let gifts = round(min(value(tally(charity-gifts), USD), 50% * income), 1 USD)
+  let others = round(value(tally(property-taxes), USD), 1 USD) + round(value(tally(home-interest), USD), 1 USD) + gifts
+  let excess = max(income - phase-out-threshold[year, owner.filing], empty)
+  let cut = round(min(6% * excess, 80% * others), 1 USD)
+  count medical as ca-medical-deduction
+  count cut as ca-itemized-limitation
+  count medical + others - cut as ca-itemized-deductions
+
+/// California personal income tax for the year (R&TC §17041), on federal adjusted gross income less the Schedule CA
+/// subtractions plus its additions (Form 540, line 17), less the larger of the standard deduction (R&TC §17073.5) and
+/// the itemized deductions (line 18). Long-term gains are taxed as ordinary income here. The tax of a taxable income of
+/// 100,000 USD or less is the Tax Table's (line 31): the tax of the schedule at the middle of the 100 USD step the
+/// income falls in, rounded to the dollar, the last step (99,951 to 100,000) being 50 USD wide; above that it is the
+/// schedule's, rounded to the dollar. The Behavioral Health Services Tax is 1% of taxable income over 1,000,000 USD on
+/// every filing status, not doubled on a joint return and not reduced by credits (R&TC §17043).
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here.
+law state-income-tax
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD) - value(tally(ca-subtractions), USD) + value(tally(ca-additions), USD)
+  count income as ca-adjusted-gross-income
+  let deduction-taken = max(deduction[year, owner.filing], value(tally(ca-itemized-deductions), USD))
+  count deduction-taken as ca-deduction
+  let taxable = max(income - deduction-taken, empty)
+  count taxable as ca-taxable-income
+  let middle = min(round-up(taxable - 50 USD, 100 USD), 99_975 USD)
+  let liability = round(progressive(brackets[year, owner.filing], if taxable <= 100_000 USD then middle else taxable), 1 USD)
+  count liability as ca-income-tax
+  let mental-health = round(1% * max(taxable - 1_000_000 USD, empty), 1 USD)
+  count mental-health as ca-mental-health-tax
+
+/// The nonrefundable renter's credit (R&TC §17053.5; Form 540, line 46): 60
+/// USD, or 120 USD for a joint return, a head of household and a surviving
+/// spouse, to a renter whose California adjusted gross income (line 17) is not
+/// over a limit by filing status, who rented and occupied the home for at least
+/// half the year: six months with rent paid (`count-rent`). It cannot take the tax
+/// below nothing; the total-tax law applies that.
+///
+/// To fix: rent is counted from payments of `#rent` to a `landlord`; the credit
+/// needs rent paid in six months of the year.
+law renters-credit
+  each year closing 04-15
+  let income = value(tally(ca-adjusted-gross-income), USD)
+  let months = (if tally(ca-rent-january) > empty then 1 else 0) + (if tally(ca-rent-february) > empty then 1 else 0) + (if tally(ca-rent-march) > empty then 1 else 0) + (if tally(ca-rent-april) > empty then 1 else 0) + (if tally(ca-rent-may) > empty then 1 else 0) + (if tally(ca-rent-june) > empty then 1 else 0) + (if tally(ca-rent-july) > empty then 1 else 0) + (if tally(ca-rent-august) > empty then 1 else 0) + (if tally(ca-rent-september) > empty then 1 else 0) + (if tally(ca-rent-october) > empty then 1 else 0) + (if tally(ca-rent-november) > empty then 1 else 0) + (if tally(ca-rent-december) > empty then 1 else 0)
+  count if months >= 6 and income <= renter-income-limit[year, owner.filing] then renter-credit[owner.filing] else empty as ca-renters-credit
+
+/// California alternative minimum tax (R&TC §17062; Schedule P (540), Part I
+/// and II; Form 540, line 61). Alternative minimum taxable income starts from
+/// taxable income (line 15, which is below nothing when the deduction is more
+/// than California income) and adds back what the tax allowed and the minimum
+/// tax does not: the standard deduction (line 1); or, for an itemizer, medical
+/// expenses up to 2.5% of federal AGI (line 2), property taxes (line 3) and the
+/// itemized limitation (line 18). The exemption is 25% less for each dollar of
+/// AMTI above a start, to nothing four exemptions above it; on a separate
+/// return AMTI over the end of the exemption is raised by 25% of the excess, up
+/// to the exemption (line 21's worksheet). The tax is 7% of AMTI over the
+/// exemption (line 24), and the AMT is what it adds to the regular tax before
+/// credits (line 25, Form 540 line 31). The adjustments and preferences the
+/// book cannot count are not here: see the doc of the system.
+///
+/// To fix: the AMT of a return like this comes from large property taxes or
+/// medical expenses taken as itemized deductions; it is the add-backs above.
+law alternative-minimum-tax
+  each year closing 04-15
+  let income = value(tally(ca-adjusted-gross-income), USD)
+  let standard = deduction[year, owner.filing]
+  let itemizing = value(tally(ca-itemized-deductions), USD) > standard
+  let medical-added = min(value(tally(ca-medical-deduction), USD), 2.5% * value(tally(agi), USD))
+  let added = if itemizing then medical-added + value(tally(property-taxes), USD) + value(tally(ca-itemized-limitation), USD) else standard
+  let before = income - value(tally(ca-deduction), USD) + added
+  let base = amt-exemption[year, owner.filing]
+  let start = amt-exemption-start[year, owner.filing]
+  let ceiling = start + 4 * base
+  let amti = if owner.filing is separate then before + min(25% * max(before - ceiling, empty), base) else before
+  let exemption = round(max(base - 25% * max(amti - start, empty), empty), 1 USD)
+  let tentative = round(7% * max(amti - exemption, empty), 1 USD)
+  count amti as ca-amt-income
+  count exemption as ca-amt-exemption
+  count tentative as ca-tentative-minimum-tax
+  count max(tentative - value(tally(ca-income-tax), USD), empty) as ca-alternative-minimum-tax
+
+/// California's income for a nonresident or a part-year resident (Schedule CA (540NR), Part II, column E): the income of the
+/// days of the residence from every source, and of the others what was earned in California (`here(...)` counts them),
+/// each line less what the federal return took off it: wages (the deferrals taken off), interest, dividends, business income,
+/// gain or loss, taxable pensions and IRA distributions of the days of the residence. The refunds and the Social Security
+/// benefits California subtracts are subtracted from both columns whole, so neither is counted in the column; the interest on
+/// United States obligations in the column is subtracted from it. Income that no line places is taken as earned evenly through
+/// the year, and the federal adjustments and the additions are California's in proportion to the income. A resident of the
+/// whole year files Form 540 on the whole year's income, so this law does not run for one.
+///
+/// To fix: the pay of a nonresident is California's when the employer says where it works: `works-in us/ca` under it; a
+/// business's when it does under the business; the gain on a property when the asset says `located-in us/ca`.
+law ca-source-income
+  each year closing 04-15
+  when days-home != days-in-year
+  let share = days-home / days-in-year
+  let gains-short = value(tally(short-term-gains), USD)
+  let gains-long = value(tally(long-term-gains), USD)
+  let short = here(gains-short)
+  let long = here(gains-long)
+  let short-net = max(short + min(long, empty), empty)
+  let long-net = max(long + min(short, empty), empty)
+  let capital = short-net + long-net - min(max(-(short + long), empty), capital-loss-limit[year, owner.filing])
+  let pay = value(tally(wages), USD) - value(tally(pretax), USD)
+  let lines = pay + value(tally(interest), USD) + value(tally(dividends), USD) + value(tally(distributions), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let refunds = value(tally(taxable-state-refunds), USD)
+  let other = value(tally(total-income), USD) - refunds - lines
+  let rents = value(tally(rental-net), USD)
+  let rent-lines = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let rents-here = if rent-lines != empty then rents * (here(rent-lines) / rent-lines) else empty
+  let income = here(lines) + capital + rents-here + other * share
+  count income as ca-e-income
+  let federal = value(tally(total-income), USD) - refunds + value(tally(capital-gain), USD) + rents
+  let ratio = if federal > empty then income / federal else 0
+  let adjustments = (value(tally(adjustments), USD) + value(tally(ira-deduction), USD) + value(tally(student-loan-interest-deduction), USD)) * ratio
+  count adjustments as ca-e-adjustments
+  let additions = value(tally(ca-additions), USD) * ratio
+  count round(income - adjustments - here(value(tally(us-obligation-interest), USD)) + additions, 1 USD) as ca-source-agi
+
+/// California's tax on its income for a nonresident or a part-year resident (Form 540NR, lines 31 to 40). The tax is that of the
+/// whole year's taxable income (line 19, the schedule's or the table's tax, line 31), at its rate (line 36: the tax over the
+/// taxable income, to four decimals). California taxable income (line 35) is its income (Schedule CA (540NR), Part IV line 1)
+/// less the deduction in the share that income is of the whole (Part IV line 3, to four decimals, not over 1). The tax before the
+/// exemption credits (line 37) is the rate times that. The credits are prorated by the share California's taxable income is of the
+/// whole (line 38) (the credits are those of the whole year, as the phase-out leaves them). The Behavioral Health Services Tax is
+/// 1% of California's taxable income over 1,000,000 USD (line 72). The figures are of the whole year for a resident of the
+/// whole year, by the same lines.
+///
+/// To fix: the whole-year figures are `state-income-tax`'s and `exemption-credits`'s; the income is `ca-source-income`'s.
+law ca-source-tax
+  each year closing 04-15
+  when days-home != days-in-year
+  let whole-income = value(tally(ca-adjusted-gross-income), USD)
+  let source-income = value(tally(ca-source-agi), USD)
+  let line-19 = value(tally(ca-taxable-income), USD)
+  let share = if whole-income > empty then min(round(source-income / whole-income, 0.0001), 1) else 0
+  count share as ca-deduction-percentage
+  let line-35 = max(source-income - value(tally(ca-deduction), USD) * share, empty)
+  count line-35 as ca-source-taxable-income
+  let rate = if line-19 > empty then round(value(tally(ca-income-tax), USD) / line-19, 0.0001) else 0
+  count rate as ca-tax-rate
+  count round(line-35 * rate, 1 USD) as ca-tax-on-source
+  let credit-share = if line-19 > empty then min(round(line-35 / line-19, 0.0001), 1) else 0
+  count credit-share as ca-exemption-percentage
+  count (value(tally(ca-exemption-credits), USD) + value(tally(ca-age-blind-credits), USD)) * credit-share as ca-prorated-exemption-credits
+  count round(1% * max(line-35 - 1_000_000 USD, empty), 1 USD) as ca-source-mental-health-tax
+
+/// California's tax before the credit for tax paid to another state: the tax on the schedule (or on California's income, line 37
+/// of Form 540NR), less the exemption credits (not below nothing) and the renter's credit (not below nothing). This is the tax
+/// the other states give their credit for. A resident of the whole year has the first, a nonresident or a part-year resident the
+/// second. The renter's credit is not prorated (the instructions of line 38 say so).
+///
+/// To fix: the credits come from `exemption-credits` and `renters-credit`; `axiom why ca-net-tax` lists them.
+law ca-net-tax
+  each year closing 04-15
+  let whole = days-home == days-in-year
+  let before = if whole then value(tally(ca-income-tax), USD) else value(tally(ca-tax-on-source), USD)
+  let credits = if whole then value(tally(ca-exemption-credits), USD) + value(tally(ca-age-blind-credits), USD) else value(tally(ca-prorated-exemption-credits), USD)
+  let after-exemptions = max(before - credits, empty)
+  let renters = min(value(tally(ca-renters-credit), USD), after-exemptions)
+  count renters as ca-renters-credit-taken
+  count after-exemptions - renters as ca-net-tax
+  count if whole then empty else after-exemptions - renters as ca-credit-tax
+  count if whole then empty else value(tally(ca-source-agi), USD) as ca-credit-income
+
+/// The credit for tax paid to another state (Schedule S, carried to Form 540, line 48, and Form 540NR, line 63), for each of New
+/// York, New Jersey, Pennsylvania and Massachusetts, for a resident: the lesser of California's tax on the income that was sourced
+/// there and taxed here, in the days of the residence (line 6: line 2, the tax after the other credits, times line 5, the share
+/// that income is of California adjusted gross income, to four decimals, not over 1) and the other state's tax on it (line 11: its
+/// tax, line 7, times line 10, the share that income is of what it taxed). Income from intangibles has no source, so it is
+/// never double-taxed here. A nonresident who lives in Arizona, Oregon or Virginia has the credit for their state's tax on the
+/// California source income of the days away (the reverse credit), by the same lines; that state counts its tax into `us/states`.
+///
+/// To fix: the income is the pay of an employer that `works-in` the other state, the profit of a business that does, and the
+/// gain on property `located-in` it, in the days you lived in California.
+law ca-other-state-credit
+  each year closing 04-15
+  let whole = days-home == days-in-year
+  let net = value(tally(ca-net-tax), USD)
+  let income = if whole then value(tally(ca-adjusted-gross-income), USD) else value(tally(ca-source-agi), USD)
+  let lines = value(tally(wages), USD) - value(tally(pretax), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) + value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let ny = max(sourced(lines, us/ny), empty)
+  let ny-tax = if value(tally(ny-credit-income), USD) > empty then value(tally(ny-credit-tax), USD) * min(ny / value(tally(ny-credit-income), USD), 1) else empty
+  count min(if income > empty then net * min(round(ny / income, 0.0001), 1) else empty, ny-tax) as ca-credit-for-new-york
+  let nj = max(sourced(lines, us/nj), empty)
+  let nj-tax = if value(tally(nj-credit-income), USD) > empty then value(tally(nj-credit-tax), USD) * min(nj / value(tally(nj-credit-income), USD), 1) else empty
+  count min(if income > empty then net * min(round(nj / income, 0.0001), 1) else empty, nj-tax) as ca-credit-for-new-jersey
+  let pa = max(sourced(lines, us/pa), empty)
+  let pa-tax = if value(tally(pa-credit-income), USD) > empty then value(tally(pa-credit-tax), USD) * min(pa / value(tally(pa-credit-income), USD), 1) else empty
+  count min(if income > empty then net * min(round(pa / income, 0.0001), 1) else empty, pa-tax) as ca-credit-for-pennsylvania
+  let ma = max(sourced(lines, us/ma), empty)
+  let ma-tax = if value(tally(ma-credit-income), USD) > empty then value(tally(ma-credit-tax), USD) * min(ma / value(tally(ma-credit-income), USD), 1) else empty
+  count min(if income > empty then net * min(round(ma / income, 0.0001), 1) else empty, ma-tax) as ca-credit-for-massachusetts
+  let source = max(here(lines) - home(lines), empty)
+  let source-share = if income > empty then min(round(source / income, 0.0001), 1) else 0
+  let az-tax = if value(tally(az-credit-income), USD) > empty then value(tally(az-credit-tax), USD) * min(source / value(tally(az-credit-income), USD), 1) else empty
+  count min(net * source-share, az-tax) as ca-credit-for-arizona
+  let or-tax = if value(tally(or-credit-income), USD) > empty then value(tally(or-credit-tax), USD) * min(source / value(tally(or-credit-income), USD), 1) else empty
+  count min(net * source-share, or-tax) as ca-credit-for-oregon
+  let va-tax = if value(tally(va-credit-income), USD) > empty then value(tally(va-credit-tax), USD) * min(source / value(tally(va-credit-income), USD), 1) else empty
+  count min(net * source-share, va-tax) as ca-credit-for-virginia
+
+/// California tax for the year (Form 540, lines 31 to 64, and Form 540NR, lines 31 to 74): the tax before the credit for tax paid
+/// to another state, less that credit (not below nothing), plus the alternative minimum tax of a resident of the whole year and the
+/// Behavioral Health Services Tax (on the whole taxable income of a resident, on California's of the others). What was paid
+/// by the end of the year is set against the total, and the rest is owed by April 15. When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the credits come from `exemption-credits`, `renters-credit` and `ca-other-state-credit`, the
+/// taxes from the laws above; `axiom why ca-total-tax` lists them.
+law total-tax
+  each year closing 04-15
+  let whole = days-home == days-in-year
+  let credit = value(tally(ca-credit-for-new-york), USD) + value(tally(ca-credit-for-new-jersey), USD) + value(tally(ca-credit-for-pennsylvania), USD) + value(tally(ca-credit-for-massachusetts), USD) + value(tally(ca-credit-for-arizona), USD) + value(tally(ca-credit-for-oregon), USD) + value(tally(ca-credit-for-virginia), USD)
+  let net = value(tally(ca-net-tax), USD)
+  let taken = min(credit, net)
+  count taken as ca-other-state-credit-taken
+  let total = net - taken + (if whole then value(tally(ca-alternative-minimum-tax), USD) + value(tally(ca-mental-health-tax), USD) else value(tally(ca-source-mental-health-tax), USD))
+  count total as ca-total-tax
+  owe total - value(tally(ca-withheld), USD) to ftb by date(year + 1, 4, 15) as ca-income-tax
+
+// The marginal rate above each threshold (R&TC §17041): Schedule X for single
+// and separate, Schedule Y for joint and surviving spouse, Schedule Z for head
+// of household. Indexed every year by the change of the California consumer
+// price index (R&TC §17041(h)): 3.0% for 2025, 3.4% for 2026.
+//
+// 2024: the Franchise Tax Board's "2024 California Tax Rate Schedules"
+// (Booklet page 75), read at
+// https://taxsim.nber.org/historical_state_tax_forms/CA/2024/2024-540-tax-rate-schedules.pdf
+// 2025: the Franchise Tax Board's "2025 California Tax Rate Schedules" (booklet page 74), read in the 2025 Personal
+// Income Tax Booklet at https://www.ftb.ca.gov/forms/2025/2025-540-booklet.pdf. The single and head of household rows
+// are the 2024 rows indexed by 3.0% exactly; the joint rows differ from that arithmetic by 1 USD in some thresholds, as
+// the printed ones do. The Tax Table of the booklet (page 69) agrees with them: taxable income of 12,951 to 13,050 owes
+// 149 USD single and 130 USD joint, 94,451 to 94,550 owes 5,227 single and 2,740 joint, and 99,951 to 100,000 owes 5,736
+// single.
+// 2026: the Franchise Tax Board's memorandum "Indexing, Personal Income Tax Law,
+// 2026 Tax Year" of 09.03.2026, Attachment 2, read at
+// https://www.caltax.org/regulatory-issues/ftb/2026-PIT-Indexing-Memo.pdf
+param brackets
+  2024 single                0 USD 1% |  10_756 USD 2% |  25_499 USD 4% |  40_245 USD 6% |  55_866 USD 8% |  70_606 USD 9.3% | 360_659 USD 10.3% | 432_787 USD 11.3% |   721_314 USD 12.3%
+  2024 separate              0 USD 1% |  10_756 USD 2% |  25_499 USD 4% |  40_245 USD 6% |  55_866 USD 8% |  70_606 USD 9.3% | 360_659 USD 10.3% | 432_787 USD 11.3% |   721_314 USD 12.3%
+  2024 joint                 0 USD 1% |  21_512 USD 2% |  50_998 USD 4% |  80_490 USD 6% | 111_732 USD 8% | 141_212 USD 9.3% | 721_318 USD 10.3% | 865_574 USD 11.3% | 1_442_628 USD 12.3%
+  2024 surviving-spouse      0 USD 1% |  21_512 USD 2% |  50_998 USD 4% |  80_490 USD 6% | 111_732 USD 8% | 141_212 USD 9.3% | 721_318 USD 10.3% | 865_574 USD 11.3% | 1_442_628 USD 12.3%
+  2024 head-of-household     0 USD 1% |  21_527 USD 2% |  51_000 USD 4% |  65_744 USD 6% |  81_364 USD 8% |  96_107 USD 9.3% | 490_493 USD 10.3% | 588_593 USD 11.3% |   980_987 USD 12.3%
+  2025 single                0 USD 1% |  11_079 USD 2% |  26_264 USD 4% |  41_452 USD 6% |  57_542 USD 8% |  72_724 USD 9.3% | 371_479 USD 10.3% | 445_771 USD 11.3% |   742_953 USD 12.3%
+  2025 separate              0 USD 1% |  11_079 USD 2% |  26_264 USD 4% |  41_452 USD 6% |  57_542 USD 8% |  72_724 USD 9.3% | 371_479 USD 10.3% | 445_771 USD 11.3% |   742_953 USD 12.3%
+  2025 joint                 0 USD 1% |  22_158 USD 2% |  52_528 USD 4% |  82_904 USD 6% | 115_084 USD 8% | 145_448 USD 9.3% | 742_958 USD 10.3% | 891_542 USD 11.3% | 1_485_906 USD 12.3%
+  2025 surviving-spouse      0 USD 1% |  22_158 USD 2% |  52_528 USD 4% |  82_904 USD 6% | 115_084 USD 8% | 145_448 USD 9.3% | 742_958 USD 10.3% | 891_542 USD 11.3% | 1_485_906 USD 12.3%
+  2025 head-of-household     0 USD 1% |  22_173 USD 2% |  52_530 USD 4% |  67_716 USD 6% |  83_805 USD 8% |  98_990 USD 9.3% | 505_208 USD 10.3% | 606_251 USD 11.3% | 1_010_417 USD 12.3%
+  2026 single                0 USD 1% |  11_456 USD 2% |  27_157 USD 4% |  42_861 USD 6% |  59_498 USD 8% |  75_197 USD 9.3% | 384_109 USD 10.3% | 460_927 USD 11.3% |   768_213 USD 12.3%
+  2026 separate              0 USD 1% |  11_456 USD 2% |  27_157 USD 4% |  42_861 USD 6% |  59_498 USD 8% |  75_197 USD 9.3% | 384_109 USD 10.3% | 460_927 USD 11.3% |   768_213 USD 12.3%
+  2026 joint                 0 USD 1% |  22_912 USD 2% |  54_314 USD 4% |  85_722 USD 6% | 118_996 USD 8% | 150_394 USD 9.3% | 768_218 USD 10.3% | 921_854 USD 11.3% | 1_536_426 USD 12.3%
+  2026 surviving-spouse      0 USD 1% |  22_912 USD 2% |  54_314 USD 4% |  85_722 USD 6% | 118_996 USD 8% | 150_394 USD 9.3% | 768_218 USD 10.3% | 921_854 USD 11.3% | 1_536_426 USD 12.3%
+  2026 head-of-household     0 USD 1% |  22_927 USD 2% |  54_316 USD 4% |  70_018 USD 6% |  86_654 USD 8% | 102_356 USD 9.3% | 522_385 USD 10.3% | 626_864 USD 11.3% | 1_044_771 USD 12.3%
+
+// The California standard deduction (R&TC §17073.5).
+// 2024: the Franchise Tax Board's 2024 Personal Income Tax Booklet, the chart
+// of standard deductions, read at
+// https://taxsim.nber.org/historical_state_tax_forms/CA/2025/taxformfinder-2024-california-form-540-booklet.pdf
+// 2025: the Franchise Tax Board's 2025 Form 540, side 2, read at
+// https://taxsim.nber.org/historical_state_tax_forms/CA/2025/2025-540.pdf
+// 2026: the Franchise Tax Board's 2026 indexing memorandum (see `brackets`).
+param deduction
+  2024 single               5_540 USD
+  2024 separate             5_540 USD
+  2024 joint               11_080 USD
+  2024 surviving-spouse    11_080 USD
+  2024 head-of-household   11_080 USD
+  2025 single               5_706 USD
+  2025 separate             5_706 USD
+  2025 joint               11_412 USD
+  2025 surviving-spouse    11_412 USD
+  2025 head-of-household   11_412 USD
+  2026 single               5_900 USD
+  2026 separate             5_900 USD
+  2026 joint               11_800 USD
+  2026 surviving-spouse    11_800 USD
+  2026 head-of-household   11_800 USD
+
+// The personal exemption credit for the filing status (R&TC §17054(a)): the
+// credit of one person, twice for a joint return and a surviving spouse.
+// 2024: 149 USD a person, 2025: 153 USD a person (the lines "X $149 =" and
+// "X $153 =" of the 2024 booklet and the 2025 Form 540, read at the URLs above),
+// 2026: "from $153 to $158" for single, separate and head of household and
+// "from $306 to $316" for joint and surviving spouse (the 2026 memorandum).
+param personal-credit
+  2024 single                 149 USD
+  2024 separate               149 USD
+  2024 head-of-household      149 USD
+  2024 joint                  298 USD
+  2024 surviving-spouse       298 USD
+  2025 single                 153 USD
+  2025 separate               153 USD
+  2025 head-of-household      153 USD
+  2025 joint                  306 USD
+  2025 surviving-spouse       306 USD
+  2026 single                 158 USD
+  2026 separate               158 USD
+  2026 head-of-household      158 USD
+  2026 joint                  316 USD
+  2026 surviving-spouse       316 USD
+
+// How many people the personal credit is for (R&TC §17054(a), (b)): the
+// phase-out takes its reduction from each of them.
+param personal-credits
+  single 1
+  separate 1
+  head-of-household 1
+  joint 2
+  surviving-spouse 2
+
+// The credit for each dependent (R&TC §17054(a)(2)): 461 USD for 2024 and
+// 475 USD for 2025 (the "X $461 =" and "X $475 =" lines of the booklet and the
+// Form 540), 491 USD for 2026 ("$491 each", the 2026 memorandum).
+param dependent-credit
+  2024 461 USD
+  2025 475 USD
+  2026 491 USD
+
+// The federal adjusted gross income above which the exemption credits are
+// reduced (R&TC §17054.1(b), indexed by §17054.1(f)): 100,000 USD for single and
+// separate, 150,000 USD for head of household, 200,000 USD for joint and
+// surviving spouse, as indexed. 2024: the 2024 booklet (line 32 worksheet and
+// its chart); 2025: the single figure on the 2025 Form 540 and the others as the
+// Western CPE and Plante Moran publications above print them; 2026: the
+// indexing memorandum.
+param phase-out-threshold
+  2024 single               244_857 USD
+  2024 separate             244_857 USD
+  2024 head-of-household    367_291 USD
+  2024 joint                489_719 USD
+  2024 surviving-spouse     489_719 USD
+  2025 single               252_203 USD
+  2025 separate             252_203 USD
+  2025 head-of-household    378_310 USD
+  2025 joint                504_411 USD
+  2025 surviving-spouse     504_411 USD
+  2026 single               260_778 USD
+  2026 separate             260_778 USD
+  2026 head-of-household    391_173 USD
+  2026 joint                521_561 USD
+  2026 surviving-spouse     521_561 USD
+
+// The step of the phase-out: "for each $2,500 ($1,250 if married filing
+// separate) of AGI or fraction thereof, which exceeds the threshold value"
+// (R&TC §17054.1(a), the 2026 memorandum under "Reduction of Exemption
+// Credits"). Fixed in the statute, not indexed.
+param phase-out-step
+  single 2_500 USD
+  separate 1_250 USD
+  head-of-household 2_500 USD
+  joint 2_500 USD
+  surviving-spouse 2_500 USD
+
+// The AGI under which the nonrefundable renter's credit is allowed, California adjusted gross income (Form 540, line
+// 17): 50,000 USD for single and separate, 100,000 USD for the other statuses, as indexed (R&TC §17053.5, indexed
+// as §17041(h) indexes the brackets). The Qualification Record of each year's booklet: 2024 "$52,421 or less if single or
+// married/RDP filing separately; or $104,842 or less if married/RDP filing jointly, head of household, or qualifying
+// surviving spouse/RDP" (https://www.ftb.ca.gov/forms/2024/2024-540-booklet.pdf, page 25); 2025 53,994 USD and 107,988 USD
+// (https://www.ftb.ca.gov/forms/2025/2025-540-booklet.pdf, page 25); 2026 "55,830 or less for single filers and 111,660
+// or less for joint filers", the Franchise Tax Board's indexing memorandum of 09.03.2026 (see `brackets`), which gives
+// no figure for a head of household or a surviving spouse: the joint one is taken, as the booklets of 2024 and 2025
+// give it for them. verify: the 2026 Qualification Record for a head of household when it is published.
+param renter-income-limit
+  2024 single                52_421 USD
+  2024 separate              52_421 USD
+  2024 joint                104_842 USD
+  2024 head-of-household    104_842 USD
+  2024 surviving-spouse     104_842 USD
+  2025 single                53_994 USD
+  2025 separate              53_994 USD
+  2025 joint                107_988 USD
+  2025 head-of-household    107_988 USD
+  2025 surviving-spouse     107_988 USD
+  2026 single                55_830 USD
+  2026 separate              55_830 USD
+  2026 joint                111_660 USD
+  2026 head-of-household    111_660 USD
+  2026 surviving-spouse     111_660 USD
+
+// The nonrefundable renter's credit (R&TC §17053.5): 60 USD, or 120 USD for a joint return, a head of household
+// and a surviving spouse; it is not indexed. "Single, enter $60 ... Head of household or qualifying surviving
+// spouse/RDP, enter $120 ... Married/RDP filing separately: ... each spouse/RDP may claim half the amount ($60 each)
+// ... Married/RDP filing jointly, enter $120", line 11 of the Qualification Record in the 2025 booklet (URL at
+// `renter-income-limit`); the 2024 booklet is the same. A separate return is given 60 USD: the 120 USD of one spouse
+// who claims the whole credit for both is not modeled.
+param renter-credit
+  single 60 USD
+  separate 60 USD
+  joint 120 USD
+  head-of-household 120 USD
+  surviving-spouse 120 USD
+
+// The alternative minimum tax exemption (R&TC §17062, indexed by §17041(h)): one amount for single and head of
+// household, one for joint and surviving spouse, and one for separate. The 25% phase-out starts at `amt-exemption-start`.
+// 2024 and 2025: the chart of line 22 of Schedule P (540), "Single or head of household $337,678 / $90,048; Married/RDP
+// filing jointly or qualifying surviving spouse/RDP $450,238 / $120,065; Married/RDP filing separately $225,115 /
+// $60,029" (https://www.ftb.ca.gov/forms/2024/2024-540-p.pdf) and for 2025 "$347,808 / $92,749; $463,745 / $123,667;
+// $231,868 / $61,830" (https://www.ftb.ca.gov/forms/2025/2025-540-p.pdf), with the instructions of each year
+// (https://www.ftb.ca.gov/forms/2024/2024-540-p-instructions.html and
+// https://www.ftb.ca.gov/forms/2025/2025-540-p-instructions.html, "Exemption Worksheet"). 2026: the indexing memorandum
+// of 09.03.2026, "Alternative Minimum Tax (AMT) Exemption", exemption "Joint, or surviving spouse -- $127,872; Single,
+// or unmarried -- $95,902; Separate -- $63,932" and the starts "$479,512; $359,633; $239,752"
+// (https://www.caltax.org/regulatory-issues/ftb/2026-PIT-Indexing-Memo.pdf).
+param amt-exemption
+  2024 single               90_048 USD
+  2024 head-of-household    90_048 USD
+  2024 joint               120_065 USD
+  2024 surviving-spouse    120_065 USD
+  2024 separate             60_029 USD
+  2025 single               92_749 USD
+  2025 head-of-household    92_749 USD
+  2025 joint               123_667 USD
+  2025 surviving-spouse    123_667 USD
+  2025 separate             61_830 USD
+  2026 single               95_902 USD
+  2026 head-of-household    95_902 USD
+  2026 joint               127_872 USD
+  2026 surviving-spouse    127_872 USD
+  2026 separate             63_932 USD
+
+// The AMTI above which the exemption falls by 25 cents on the dollar (R&TC §17062): the middle column of the chart
+// of line 22. Sources as for `amt-exemption`. The exemption is gone at the start plus four times the exemption, which
+// is the printed "equal to or more than $697,870 if single or head of household; $930,498 ...; $465,231 if separately"
+// of the 2024 worksheet and $718,804, $958,413 and $479,188 of 2025.
+param amt-exemption-start
+  2024 single              337_678 USD
+  2024 head-of-household   337_678 USD
+  2024 joint               450_238 USD
+  2024 surviving-spouse    450_238 USD
+  2024 separate            225_115 USD
+  2025 single              347_808 USD
+  2025 head-of-household   347_808 USD
+  2025 joint               463_745 USD
+  2025 surviving-spouse    463_745 USD
+  2025 separate            231_868 USD
+  2026 single              359_633 USD
+  2026 head-of-household   359_633 USD
+  2026 joint               479_512 USD
+  2026 surviving-spouse    479_512 USD
+  2026 separate            239_752 USD

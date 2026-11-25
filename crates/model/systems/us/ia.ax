@@ -1,0 +1,509 @@
+/// Iowa individual income tax (Form IA 1040), for tax years 2024, 2025 and 2026.
+///
+/// Everyone who `lives us/ia` files an Iowa return on top of the federal one.
+/// Iowa starts from federal taxable income (IA 1040 line 2, "federal taxable
+/// income as reported on federal 1040, line 15"), so Iowa has no standard
+/// deduction of its own: the federal standard or itemized deduction already
+/// taken in the federal return is the deduction, and this system reads the
+/// federal `taxable-income` tally (the line 15 of the federal return, after the
+/// deduction for qualified business income). Iowa tax is the rate times Iowa
+/// taxable income, less the exemption credits, which are credits against the tax
+/// and never a deduction.
+///
+/// Rates: tax year 2024 is graduated (4.40%, 4.82% and 5.70%; joint filers
+/// have wider brackets), per the 2024 Tax Calculation Worksheets. From tax
+/// year 2025 Iowa has a flat 3.8% on all taxable income (Iowa Code section
+/// 422.5(1)(a), as amended by Senate File 2442 of 2024); the Iowa Department of
+/// Revenue confirms 3.8% for 2026 as well.
+///
+/// Exemption credits (IA 1040 Step 3, line 8; Iowa Code section 422.12(2)(a)):
+/// 40 USD for the filer (two such credits, 80 USD, for a joint return or a head
+/// of household), and 40 USD for each dependent. The credit cannot take the
+/// tax below zero (the Code deducts it "but not to exceed the tax").
+///
+/// Iowa net income (Iowa Code section 422.7) is federal taxable income with the
+/// modifications of IA 1040 Schedule 1: this system subtracts the interest on
+/// federal securities (line 1, `us-obligation-interest`), the Social Security
+/// benefits that are taxed federally (line 5, `taxable-social-security`), the
+/// retirement income of a filer 55 or older (line 7, from `distributions`) and
+/// the contributions to College Savings Iowa (line 14, kind `ia-529-plan`). The
+/// low-income exemption, the alternate tax of a joint return, a head of
+/// household and a surviving spouse, and the income tax reduction of a single
+/// filer (Iowa Code section 422.5(2), (3); IA 1040 Step 5) lower the tax of a
+/// filer with a low income.
+///
+/// Part-year residence: the laws govern on the days of the residence (`lives
+/// us/ia from ... until ...`), but the year's income is not apportioned: the
+/// whole year's federal taxable income is taxed (the Iowa IA 126 apportionment
+/// is not modeled).
+///
+/// The credits that follow the federal return and the family are modeled: the Iowa earned income credit (IA 1040 line 25:
+/// 15% of the federal credit, refundable), the child and dependent care credit or the early childhood development credit
+/// (line 24: refundable, one or the other, for an Iowa taxable income under 90,000 USD) and the tuition and textbook credit
+/// (line 9: nonrefundable, 25% of the first 2,000 USD paid for each dependent). Iowa has no child tax credit of its own,
+/// and no choice between a standard and an itemized deduction to follow from the federal return: the return starts from
+/// federal taxable income, which already has the deduction the federal return took.
+///
+/// Due date: April 30 (Iowa Code section 422.21(1), the last day of the fourth
+/// month after the end of the tax year).
+///
+/// NOT modeled:
+///   - The other Iowa modifications of Schedule 1: the dividends of mutual funds
+///     that invest in federal securities (line 2: the book has no share of a
+///     fund's dividends to read), the interest of other states' bonds (line 1,
+///     column A), the military pay and retirement lines (4, 6), railroad
+///     retirement and unemployment income (7, 8), bonus depreciation (9), the
+///     net operating loss lines (10, 17), the other income and adjustment codes
+///     (11, 19), the health insurance deduction of a filer 65 or older (line 15,
+///     the premiums paid with taxed money: no tally knows them), the capital
+///     gains deduction (16, form IA 100), the farm tenancy exclusion (18), and
+///     the add-back of a 529 withdrawal that did not pay education (line 11 code
+///     d). Iowa makes no adjustment for a refund of state income tax: it starts
+///     from federal taxable income, which includes the refund only when the tax
+///     was deducted, so there is nothing to subtract. Federal tax is no longer
+///     deductible in Iowa (2024).
+///   - The retirement exclusion is split by the filers' ages: the share of
+///     `distributions` of the filers 55 or older is excluded, since the book
+///     cannot say whose a distribution was. A filer who is disabled, the
+///     survivor of one who qualified, and railroad retirement income, qualify at
+///     any age: not modeled. Nonqualified deferred compensation and nonqualified
+///     annuities do not qualify, and are taken as qualifying.
+///   - The 529 deduction is limited once per return; Iowa allows the limit for
+///     each beneficiary and each participant of a joint return, so a return with
+///     two beneficiaries or two contributing spouses is limited too much. The
+///     contributions made by April 30 that a participant may elect to count as
+///     of the year before are counted in the year they are made.
+///   - The low-income exemption of a married filing separately return, whose
+///     second condition is the combined income of both spouses (the book has one
+///     spouse), and the alternate tax of a separate return, which uses the
+///     combined income of both and prorates: only the first condition (the
+///     filer's own income at or below the limit) is applied; the alternate tax
+///     is not. The exceptions for a filer claimed as a dependent and for a net
+///     operating loss carried, and the add-back of a lump-sum distribution taxed
+///     on federal Form 4972 to the income of the tests, are not modeled.
+///   - The school district surtax and the EMS surtax (IA 1040 lines 19, 20), a
+///     percentage of the tax by school district (about 260, set by their
+///     voters), which needs the district as a slot of the resident and a row for
+///     each.
+///   - The tuition and textbook credit is for dependents in kindergarten to the 12th grade of an accredited Iowa school
+///     or in private instruction; the age and the school are not tested, and the expenses are the `#k12-tuition` that
+///     the book writes `for` the dependent, textbooks and publications among them. The Students First ESA money that
+///     paid part of them (the expenses it paid do not count) is not told. The early childhood development expenses are
+///     written `#early-childhood`, `for` the dependent, and the dependent is taken as three to five years old at the end
+///     of the year. The care credit is figured from the federal credit before the limit by the federal tax (Form 2441
+///     line 9c), which `us` does not count by itself, so it is found again here from the expenses and the percentage of
+///     the federal law. The expenses of the year before, paid in this one (line 9b), are not told. The credits of
+///     nonresidents and part-year residents are not apportioned.
+///   - All other credits: the fuel tax credit, the volunteer firefighter credit, the business credits (form
+///     IA 148) are not modeled, nor is the out-of-state tax credit (IA 130): the
+///     book knows no income by the state it was earned in, so the share of income
+///     taxed by another state that the credit needs cannot be figured.
+///   - The Iowa lump-sum tax (line 6), the distressed-sale limit and the Iowa
+///     interest and penalty.
+///   - Rounding of the subtractions, which are summed with their cents. The return rounds the lines to whole dollars
+///     ("drop amounts under 50 cents and increase amounts of 50 cents or more"), and so do the lines here that start
+///     from a tally of another system. No tax table is used from 2025 (a flat rate); for 2024 the rate schedule is used,
+///     as the Tax Calculation Worksheet does.
+///   - The federal deductions, the deduction for seniors of 2025 among them, are taken off federal taxable income, and
+///     Iowa adds them back for the tests of the low-income exemption, the alternate tax and the reduction, and so does
+///     this system (the income of those tests is federal adjusted gross income less the Iowa subtractions).
+///
+/// Sources: the Iowa Department of Revenue's 2024 and 2025 IA 1040 Expanded
+/// Instructions, its 2024 and 2025 Income Tax Reduction Worksheets (41-146), and
+/// the Iowa Code (legis.iowa.gov/docs/code/422.5.pdf, 422.7.pdf, 422.12.pdf,
+/// 422.21.pdf, 12D.3.pdf). There is no 2026 IA 1040 yet: the 2026 rate and
+/// limits come from the Code (2026 edition) and the Department's 2026 rate
+/// announcement, and the 2026 exemption credit amounts are the Code's (40 USD,
+/// unindexed).
+system us/ia
+
+use us
+use us/529
+use std
+
+/// The Iowa Department of Revenue.
+entity ia-dor : government
+  purpose state-tax
+
+/// College Savings Iowa and Iowa Advisor 529, the plans of the Iowa Educational
+/// Savings Plan Trust (Iowa Code chapter 12D), whose contributions Iowa deducts
+/// (sections 12D.3 and 422.7(22)). An account of this kind is an Iowa plan: any
+/// other 529 plan is a plain `529-plan`, whose contributions Iowa does not
+/// deduct.
+kind ia-529-plan : 529-plan
+
+  /// Money paid into an Iowa plan counts for the deduction, whoever paid it. The
+  /// growth of the plan and a transfer from another plan are no contribution
+  /// (IA 1040 Schedule 1, line 14: "Only Iowa 529 plan contributions qualify").
+  ///
+  /// To fix: declare the account `: ia-529-plan` if it is College Savings Iowa
+  /// or Iowa Advisor 529.
+  law count-ia-529
+    on in
+    when not from is market | tax-deferred
+    count amount as ia-529-contributions
+
+/// Iowa income tax withheld from pay, or paid to the Department of Revenue
+/// (estimates, extension payments), is credited against the Iowa tax owed
+/// (2025 Form IA 1040, line 28 Iowa income tax withheld and line 29 estimated and
+/// other payments; https://revenue.iowa.gov/media/4435/download).
+///
+/// To fix: send the payment to `ia-dor`, in the year it is for.
+law ia-withheld
+  on in
+  when to is ia-dor
+  count amount as ia-withheld
+
+/// The additional personal credit for each filer who is 65 or older and for each who is blind (Iowa Code §422.12(2)(a);
+/// IA 1040 Step 3), 20 USD each. The filers are the person the return is for and, on a joint return, the spouse; a
+/// household's members are its filers. Which of them are 65 or older, and which are blind, is the federal count,
+/// `aged-filers` and `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ia-age-blind
+  each year closing 04-30
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-credit[year] * (aged + blind) as ia-age-blind-credit
+
+/// The Iowa modifications that subtract from federal taxable income (Iowa Code
+/// section 422.7; IA 1040 Schedule 1, column B): the interest on federal
+/// securities (subsection 1, line 1), the Social Security benefits taxable under
+/// section 86 of the Internal Revenue Code (subsection 8, line 5), the pension
+/// and retirement income received by a person disabled or 55 or older
+/// (subsection 19, line 7) and the contributions to the Iowa 529 plan up to the
+/// limit of the year (subsection 22, line 14; section 12D.3 sets the limit). Of a
+/// household's `distributions` the share by the number of its filers 55 or older
+/// is excluded, because the book does not say whose a distribution was. A person
+/// is 55 on December 31 if born by that day fifty-five years before it.
+///
+/// To fix: set `born` on each person who files; declare the 529 account
+/// `: ia-529-plan`; count interest on Treasury obligations into
+/// `us-obligation-interest` (it is already inside `interest`).
+law ia-modifications
+  each year closing 04-30
+  let obligations = value(tally(us-obligation-interest), USD)
+  let benefits = value(tally(taxable-social-security), USD)
+  let aged = filers(self.born < date(year - 54, 1, 1))
+  let younger = filers(not (self.born < date(year - 54, 1, 1)))
+  let retirement = value(tally(distributions), USD) * aged / (aged + younger)
+  let plan = min(value(tally(ia-529-contributions), USD), plan-limit[year])
+  count obligations as ia-obligation-subtraction
+  count benefits as ia-social-security-subtraction
+  count retirement as ia-retirement-subtraction
+  count plan as ia-529-subtraction
+  count round(obligations + benefits + retirement + plan, 1 USD) as ia-subtractions
+
+/// Iowa income tax for the year (Iowa Code section 422.5, IA 1040 line 5),
+/// less the exemption credits (section 422.12(2)(a), IA 1040 line 8).
+///
+/// Iowa taxable income (IA 1040 line 4) is federal taxable income (line 2: the
+/// federal adjusted gross income less the deductions, which may be negative)
+/// plus the net Iowa modifications (line 3). The `brackets` schedule is applied
+/// to it (graduated in 2024, a flat 3.8% from 2025). The exemption credits are
+/// 40 USD for each filer and each dependent (the people claimed by the person or household), counting two
+/// filers for a joint return or a head of household, and 20 USD more for each
+/// filer who is 65 or older and for each who is blind. The credit cannot take
+/// the tax below zero.
+///
+/// Low income lowers the tax (Iowa Code section 422.5(2), (3)). The income of
+/// the tests is Iowa taxable income with the deductions added back, that is
+/// federal adjusted gross income less the Iowa subtractions. A joint return, a
+/// head of household and a surviving spouse with income over the limit (13,500
+/// USD, or 32,000 USD if a filer is 65 or older on December 31) pay the lesser
+/// of the tax and 4.3% (5.7% in 2024) of the income over the limit (the alternate
+/// tax, instead of the tax of line 5), and none with income at or below it (the
+/// exemption). A single filer's balance after the credits is the lesser of
+/// itself and the income over 9,000 USD (24,000 USD if 65 or older), the income
+/// tax reduction of worksheet 41-146, which is no tax at or below the limit. A
+/// married filing separately return has no tax at or below that limit; its
+/// alternate tax is not figured. What was withheld or paid is set against the
+/// tax and the rest is owed by April 30 (Iowa Code section 422.21), or refunded
+/// when it is negative.
+///
+/// To fix: the brackets, filers and credits depend on `filing`: set `filing` on the person or household that lives
+/// here, and declare each dependent as a person `claimed-by` that household or person.
+law ia-income-tax
+  each year closing 04-30
+  let line-two = round(value(tally(taxable-income), USD), 1 USD)
+  let taxable = line-two - value(tally(ia-subtractions), USD)
+  count max(taxable, empty) as ia-taxable-income
+  let net-income = max(round(value(tally(agi), USD), 1 USD) - value(tally(ia-subtractions), USD), empty)
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let limit = if aged > 0 then low-income-limit-aged[year, owner.filing] else low-income-limit[year, owner.filing]
+  let excess = max(net-income - limit, empty)
+  let regular = round(progressive(brackets[year, owner.filing], max(taxable, empty)), 1 USD)
+  let alternate = min(regular, round(alternate-rate[year] * excess, 1 USD))
+  let before-credits = if owner.filing is single then regular else if owner.filing is separate then (if excess == empty then empty else regular) else alternate
+  count before-credits as ia-tax-before-credits
+  let credit = exemption-credit[year] * (filers[owner.filing] + dependents(true)) + value(tally(ia-age-blind-credit), USD)
+  count credit as ia-exemption-credit
+  let tuition = dependents-total(tuition-share[year] * min(tally(ia-school-expenses), tuition-limit[year]))
+  count tuition as ia-tuition-credit
+  let balance = max(before-credits - credit - tuition, empty)
+  let liability = if owner.filing is single then min(balance, excess) else balance
+  count liability as ia-income-tax
+
+/// The credits that are paid beyond the tax (IA 1040 lines 24 and 25; Iowa Code §422.12B, §422.12C): the Iowa earned
+/// income credit, 15% of the federal credit, and either the child and dependent care credit or the early childhood
+/// development credit, for an Iowa taxable income under 90,000 USD (a joint return's is both spouses'). The care credit is
+/// a percentage of the federal credit "without regard to whether or not the federal credit was limited by the taxpayer's
+/// federal tax liability" (§422.12C(1)), by the Iowa taxable income of line 4: 75% under 10,000 USD, 65% under 20,000,
+/// 55% under 25,000, 50% under 35,000, 40% under 40,000 and 30% under 90,000. The federal credit is the expenses (up to
+/// 3,000 USD for one person, 6,000 USD for two or more, less the dependent care benefits left out of income and up to the
+/// earned income of the lower earner) times the percentage of Form 2441 (35% falling by a point for each 2,000 USD of
+/// income over 15,000 USD, to 20%; from 2026 the percentages of Public Law 119-21), as `child-care-credit` of `us` finds
+/// it before its limit by the tax. The early childhood development credit is 25% of the first 1,000 USD paid for each
+/// dependent aged three to five. The taxpayer chooses one; the larger is taken. A separate return has no care credit
+/// (unless the spouses lived apart, as the federal credit says) and the credit of the early childhood expenses is the
+/// claimant's own. Each is rounded to the dollar, as the return is. The credits are paid in full: Iowa refunds what is
+/// over the tax (§422.12B(1)(b), §422.12C(3)).
+///
+/// To fix: the federal credit is `axiom why earned-income-credit`; the care is `#childcare`, as for the federal return;
+/// write the early childhood expenses of a dependent `#early-childhood` `for` them.
+law ia-refundable-credits
+  each year closing 04-30
+  let income = value(tally(ia-taxable-income), USD)
+  let persons = tally(care-persons)
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let base = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  let counted = max(min(base, value(tally(care-earned-income), USD)), empty)
+  let federal-income = value(tally(agi), USD)
+  let first = round-up(max(federal-income - 15_000 USD, empty), 2_000 USD) / 2_000 USD
+  let second-start = if owner.filing is joint then 150_000 USD else 75_000 USD
+  let second-step = if owner.filing is joint then 4_000 USD else 2_000 USD
+  let second = if year >= 2026 then round-up(max(federal-income - second-start, empty), second-step) / second-step else 0
+  let federal-rate = max(max(care-rate[year] - 1% * first, care-floor[year]) - 1% * second, 20%)
+  let share = if income < 10_000 USD then 75% else if income < 20_000 USD then 65% else if income < 25_000 USD then 55% else if income < 35_000 USD then 50% else if income < 40_000 USD then 40% else 30%
+  let care = if persons > 0 and not (owner.filing is separate and not owner.lived-apart) then round(share * counted * federal-rate, 1 USD) else empty
+  let early = dependents-total(if self.born > date(year - 6, 12, 31) and self.born <= date(year - 3, 12, 31) then early-share[year] * min(tally(ia-early-childhood-expenses), early-limit[year]) else empty)
+  let chosen = if income < care-income-limit[year] then max(care, round(early, 1 USD)) else empty
+  count chosen as ia-care-credit
+  count round(earned-share[year] * value(tally(earned-income-credit), USD), 1 USD) as ia-earned-income-credit
+
+/// What is owed to Iowa for the year (IA 1040 lines 18 to 33): the tax less what was withheld or paid to the Department of
+/// Revenue and the credits that are paid. It is owed by April 30 (Iowa Code section 422.21), or refunded when it is
+/// negative. The surtaxes of the school districts (line 19) are not figured.
+///
+/// To fix: the parts are `axiom why ia-income-tax`, `ia-withheld`, `ia-care-credit` and `ia-earned-income-credit`.
+law ia-balance
+  each year closing 04-30
+  owe value(tally(ia-income-tax), USD) - value(tally(ia-withheld), USD) - value(tally(ia-care-credit), USD) - value(tally(ia-earned-income-credit), USD) to ia-dor by date(year + 1, 4, 30) as ia-income-tax
+
+/// What was paid for the tuition and textbooks of a dependent in an accredited Iowa school or in private instruction, from
+/// kindergarten to the 12th grade (IA 1040 line 9; Iowa Code §422.12(2)(b)): tuition, fees and the books and materials used
+/// in teaching. A dependent's are what was paid `for` them; the plan or the account that paid them (a 529 plan, for
+/// tuition) does not matter, but money from the Students First ESA does not count and is not told.
+///
+/// To fix: write the payment `#k12-tuition`, `for` the dependent.
+law ia-school-expenses
+  on in
+  when purpose is #k12-tuition
+  count amount as ia-school-expenses
+
+/// What was paid for the early childhood development of a dependent (IA 1040 line 24; Iowa Code §422.12C(2)): a preschool,
+/// books, instructional materials and the activities outside the home that the instructions list.
+///
+/// To fix: write the payment `#early-childhood`, `for` the child.
+law ia-early-childhood-expenses
+  on in
+  when purpose is #early-childhood
+  count amount as ia-early-childhood-expenses
+
+/// Early childhood development expenses: a preschool, books and materials, and activities for a child of three to five
+/// (Iowa Code §422.12C(2)(b)).
+purpose early-childhood
+
+/// The additional credit for each filer who is 65 or older and for each who is blind (Iowa Code §422.12(2)(a)(4), (5):
+/// "an additional exemption of twenty dollars for each of said individuals who has attained the age of sixty-five years
+/// before the close of the tax year or on the first day following the end of the tax year", and the same for each who "is
+/// blind at the close of the tax year", https://www.legis.iowa.gov/docs/code/422.12.pdf). The 2025 expanded
+/// instructions: "Add the number of credits for 65 or older and blind and multiply by $20"
+/// (https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/exemption-credits), and
+/// the boxes of the 2024 IA 1040, "x $20 =" (https://revenue.iowa.gov/media/4091/download). The Code's amount is the
+/// same in 2026, for which no instructions are published.
+param age-blind-credit
+  2024 20 USD
+  2025 20 USD
+  2026 20 USD
+
+/// The number of personal exemption credits of the filer (IA 1040 Step 3, line
+/// a): one for single, married filing separately and a qualifying surviving
+/// spouse; two ("an extra credit") for married filing jointly and head of
+/// household. Source: the 2024 and 2025 IA 1040 Expanded Instructions, Step 3
+/// (revenue.iowa.gov/media/4152/download, revenue.iowa.gov/media/4435/download)
+/// and Iowa Code section 422.12(2)(a) (legis.iowa.gov/docs/code/422.12.pdf).
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 2
+  surviving-spouse 1
+
+/// The personal exemption credit for each filer credit and each dependent, in
+/// USD (Iowa Code section 422.12(2)(a): 40 USD, and 40 USD more for each
+/// dependent; IA 1040 Step 3, lines a and c). 2024 and 2025: the Iowa
+/// Department of Revenue's IA 1040 Expanded Instructions for those years
+/// (https://revenue.iowa.gov/media/4152/download and
+/// https://revenue.iowa.gov/media/4435/download; 2025 page
+/// https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/exemption-credits).
+/// 2026: no 2026 instructions are published yet; the amount is the Code's
+/// (https://www.legis.iowa.gov/docs/code/422.12.pdf).
+param exemption-credit
+  2024 40 USD
+  2025 40 USD
+  2026 40 USD
+
+/// The most of the contributions to College Savings Iowa and Iowa Advisor 529
+/// that may be deducted for a beneficiary and a participant (Iowa Code section
+/// 12D.3(1)(b): "five thousand five hundred dollars per beneficiary per year",
+/// adjusted for inflation each year, https://www.legis.iowa.gov/docs/code/12D.3.pdf).
+/// 2024: "the deduction limit for contributions to Iowa 529 plans has increased to
+/// $5,500 per beneficiary" (2024 IA 1040 Expanded Instructions, What's New,
+/// https://revenue.iowa.gov/media/4152/download). 2025: "Deduct up to $5,800 per
+/// beneficiary per participant" (IA 1040 Schedule 1, line 14, 2025 instructions,
+/// https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/ia-1040-schedule-1).
+/// 2026: "Iowa taxpayers can deduct up to $6,100 per beneficiary account", the
+/// plan's own page (https://www.isave529.com/save/tax-benefits); verify against
+/// the 2026 instructions when they are published.
+param plan-limit
+  2024 5_500 USD
+  2025 5_800 USD
+  2026 6_100 USD
+
+/// The net income at or below which no tax is imposed on a filer (the low-income
+/// exemption, Iowa Code section 422.5(2)(a)): 13,500 USD for married persons
+/// filing jointly, heads of household and surviving spouses, and 9,000 USD "in
+/// the case of all other persons". Not indexed. 2024 and 2025: the 2024 and 2025
+/// IA 1040 Expanded Instructions, "Filing status 1, Single", "Filing status 3"
+/// and "All other filing statuses"
+/// (https://revenue.iowa.gov/media/4152/download and
+/// https://revenue.iowa.gov/media/4435/download); 2026: the Code of 2026,
+/// https://www.legis.iowa.gov/docs/code/422.5.pdf.
+param low-income-limit
+  2024 single 9_000 USD
+  2024 joint 13_500 USD
+  2024 separate 9_000 USD
+  2024 head-of-household 13_500 USD
+  2024 surviving-spouse 13_500 USD
+  2025 single 9_000 USD
+  2025 joint 13_500 USD
+  2025 separate 9_000 USD
+  2025 head-of-household 13_500 USD
+  2025 surviving-spouse 13_500 USD
+  2026 single 9_000 USD
+  2026 joint 13_500 USD
+  2026 separate 9_000 USD
+  2026 head-of-household 13_500 USD
+  2026 surviving-spouse 13_500 USD
+
+/// The same limits for a filer who is 65 or older on December 31 (Iowa Code
+/// section 422.5(3)(a)): 32,000 USD for married persons filing jointly, heads of
+/// household and surviving spouses (even if only one spouse is 65, subsection
+/// (3)(c)), 24,000 USD for all other persons. Sources as for `low-income-limit`.
+param low-income-limit-aged
+  2024 single 24_000 USD
+  2024 joint 32_000 USD
+  2024 separate 24_000 USD
+  2024 head-of-household 32_000 USD
+  2024 surviving-spouse 32_000 USD
+  2025 single 24_000 USD
+  2025 joint 32_000 USD
+  2025 separate 24_000 USD
+  2025 head-of-household 32_000 USD
+  2025 surviving-spouse 32_000 USD
+  2026 single 24_000 USD
+  2026 joint 32_000 USD
+  2026 separate 24_000 USD
+  2026 head-of-household 32_000 USD
+  2026 surviving-spouse 32_000 USD
+
+/// The alternate rate of the tax of a joint return, a head of household and a
+/// surviving spouse over the low-income limit (Iowa Code section 422.5(2)(b),
+/// (3)(b): "the alternate state individual income tax rate of four and
+/// three-tenths percent times the portion of the net income in excess of"
+/// the limit; https://www.legis.iowa.gov/docs/code/422.5.pdf). 2024: 5.7%,
+/// "Multiply line 3 by 5.7% (.057)", the alternate tax worksheet of the 2024
+/// Expanded Instructions (https://revenue.iowa.gov/media/4152/download). 2025:
+/// 4.3%, the worksheet of the 2025 instructions
+/// (https://revenue.iowa.gov/media/4435/download). 2026: 4.3%, the Code of 2026.
+param alternate-rate
+  2024 5.7%
+  2025 4.3%
+  2026 4.3%
+
+/// The Iowa rate schedule: the marginal rate above each threshold. 2024: the
+/// Department's 2024 Tax Calculation Worksheets 41-026a (non-joint filers:
+/// filing statuses 1, 3, 4 and 5; https://revenue.iowa.gov/media/4093/download)
+/// and 41-026b (joint filers, status 2, the same file, page 2): 4.40% up to
+/// 6_210 USD (12_420 USD joint), 4.82% up to 31_050 USD (62_100 USD joint), and
+/// 5.70% above. Tax year 2025 and later: a flat 3.8% (Iowa Code section
+/// 422.5(1)(a), https://www.legis.iowa.gov/docs/code/422.5.pdf, enacted by
+/// Senate File 2442 of 2024; the 2025 IA 1040 Expanded Instructions, line 5,
+/// https://revenue.iowa.gov/media/4435/download; and the Department's October
+/// 2025 announcement for 2026,
+/// https://revenue.iowa.gov/press-release/2025-10-21/idr-announces-2026-individual-income-tax-and-interest-rates).
+param brackets
+  2024 single           0 USD 4.4% | 6_210 USD 4.82% | 31_050 USD 5.7%
+  2024 joint            0 USD 4.4% | 12_420 USD 4.82% | 62_100 USD 5.7%
+  2024 separate         0 USD 4.4% | 6_210 USD 4.82% | 31_050 USD 5.7%
+  2024 head-of-household 0 USD 4.4% | 6_210 USD 4.82% | 31_050 USD 5.7%
+  2024 surviving-spouse 0 USD 4.4% | 6_210 USD 4.82% | 31_050 USD 5.7%
+  2025 single           0 USD 3.8%
+  2025 joint            0 USD 3.8%
+  2025 separate         0 USD 3.8%
+  2025 head-of-household 0 USD 3.8%
+  2025 surviving-spouse 0 USD 3.8%
+  2026 single           0 USD 3.8%
+  2026 joint            0 USD 3.8%
+  2026 separate         0 USD 3.8%
+  2026 head-of-household 0 USD 3.8%
+  2026 surviving-spouse 0 USD 3.8%
+
+/// The share of the tuition and textbook expenses of a dependent that is the credit (IA 1040 line 9: "25% of the first
+/// $2,000 of qualifying expenses paid for each dependent's tuition and textbooks"; Iowa Code §422.12(2)(b)). The 2026
+/// instructions are not published, and the laws use 2025's.
+/// 2024: https://revenue.iowa.gov/media/4152/download
+/// 2025: https://revenue.iowa.gov/media/4435/download
+/// https://www.legis.iowa.gov/docs/code/422.12.pdf
+param tuition-share
+  2024 25%
+  2025 25%
+
+/// The most of the expenses of a dependent that the tuition and textbook credit is figured on (the same lines).
+param tuition-limit
+  2024 2_000 USD
+  2025 2_000 USD
+
+/// The share of the first part of the early childhood development expenses of a dependent that is the credit (IA 1040 line
+/// 24: "25% of the first $1,000 of qualifying expenses paid ... for each dependent from the ages of three through five";
+/// Iowa Code §422.12C(2)(a)), and that first part.
+/// 2024: https://revenue.iowa.gov/media/4152/download
+/// 2025: https://revenue.iowa.gov/media/4435/download
+/// https://www.legis.iowa.gov/docs/code/422.12C.pdf
+param early-share
+  2024 25%
+  2025 25%
+
+param early-limit
+  2024 1_000 USD
+  2025 1_000 USD
+
+/// The Iowa taxable income at or over which neither the child and dependent care credit nor the early childhood development
+/// credit is allowed (IA 1040 line 24: "Only taxpayers with Iowa taxable income of less than $90,000 are eligible";
+/// Iowa Code §422.12C(1)(g), (2)(a)).
+/// 2024: https://revenue.iowa.gov/media/4152/download
+/// 2025: https://revenue.iowa.gov/media/4435/download
+param care-income-limit
+  2024 90_000 USD
+  2025 90_000 USD
+
+/// The share of the federal earned income credit that is the Iowa credit (IA 1040 line 25: "multiply your federal EITC by
+/// 15% (.15)"; Iowa Code §422.12B(1)(a)(2): "fifteen percent" for tax years beginning on or after January 1, 2014). The
+/// 2026 instructions are not published; the Code of 2026 has the same percentage.
+/// 2024: https://revenue.iowa.gov/media/4152/download
+/// 2025: https://revenue.iowa.gov/media/4435/download
+/// https://www.legis.iowa.gov/docs/code/422.12B.pdf
+param earned-share
+  2024 15%
+  2025 15%

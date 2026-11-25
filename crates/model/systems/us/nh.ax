@@ -1,0 +1,105 @@
+/// New Hampshire: no tax on pay or capital gains, and an interest and dividends
+/// tax that is gone from 2025.
+///
+/// Everyone who `lives us/nh` pays no New Hampshire tax on wages, on pensions or
+/// on capital gains, as the state has no tax on them. What New Hampshire taxed
+/// was interest and dividends (RSA 77): 3% of the interest and dividends of the
+/// year over the exemption (Form DP-10, due April 15), for 2024, the last year
+/// of the tax. Chapter 77 was repealed for taxable periods beginning after
+/// December 31, 2024 (2021 HB 2, chapter 91, §91:99, II; the 2023 HB 2, chapter
+/// 79, moved the repeal up from 2027 and set the 2024 rate at 3%): nothing is
+/// owed for 2025 or 2026, and the rate there is written as 0%. This system
+/// reads interest and dividends from the federal tallies, takes the exemption
+/// off and taxes the rest. Tax paid to the Department of Revenue Administration
+/// is credited to the year it is `for`, and what is left is owed by April 15 of
+/// the next year. New Hampshire has no earned income credit, child tax credit, credit for dependents or credit for child and dependent care,
+/// and no standard or itemized deduction, so nothing of the federal return's family credits or choice to itemize has any part in it.
+///
+/// What is NOT in the return:
+///
+///   - the exemption of a partnership or fiduciary;
+///   - the exclusion of interest and dividends of a tax-exempt kind, and the
+///     proration of the exemption for a part-year resident;
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/nh from ... until ...`)
+///     but the year's income is not apportioned.
+///
+/// The Department of Revenue Administration's pages (revenue.nh.gov) answer 403 Forbidden to every request (checked
+/// 2026-11-06), so the rate and the repeal are read from the enacted laws, and the exemptions from the legislature's
+/// description of the law as it stood in the fiscal note of 2021 HB 568 (https://gc.nh.gov/legislation/2021/HB0568.html:
+/// "gross interest and dividend income ... exceeds $2,400", RSA 77:5 exemption of $2,400 each, "$1,200" more "if either or
+/// both taxpayers are 65 years of age or older on the last day of the tax year", "if either or both taxpayers are blind", "if
+/// either or both taxpayers are disabled, unable to work, and have not yet reached their sixty-fifth birthday"); a joint
+/// return has two taxpayers' exemptions. They are NOT read from the Form DP-10 instructions (not reachable), and the bill
+/// that would have raised them was not found enacted in the two acts that changed the tax (2021 HB 2, 2023 HB 2): verify.
+system us/nh
+
+use us
+use std
+
+
+/// The New Hampshire Department of Revenue Administration.
+entity nh-dra : government
+  purpose state-tax
+
+/// Tax paid to the Department is credited against the tax owed to New
+/// Hampshire for the year the payment is `for`. It is also a state tax paid
+/// (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Department (`nh-dra`), and say what year it
+/// is for with `for 2024`.
+law nh-withheld
+  on in
+  when to is nh-dra
+  count amount as nh-withheld
+
+/// New Hampshire interest and dividends tax for the year (RSA 77:1 and 77:3),
+/// on interest and dividends over the exemption (RSA 77:5). What was paid by
+/// the end of the year is set against it, and the rest is owed by April 15
+/// (Form DP-10). When more was paid than is due, the amount is negative: a
+/// refund.
+///
+/// To fix: the exemption depends on `filing`: set `filing` on the person or
+/// household that lives here; the additional exemptions need `born` on each filer, and `blind true` or `disabled true`.
+law nh-interest-and-dividends-tax
+  each year closing 04-15
+  let income = value(tally(interest), USD) + value(tally(dividends), USD)
+  let aged = tally(aged-filers) > 0
+  let blind = tally(blind-filers) > 0
+  let disabled = filers(self.disabled and not self.born < date(year - 64, 1, 2)) > 0
+  let additional = (if aged then additional-exemption[year] else empty) + (if blind then additional-exemption[year] else empty) + (if disabled then additional-exemption[year] else empty)
+  let taxable = if rate[year] > 0% then max(income - exemption[year, owner.filing] - additional, empty) else empty
+  count taxable as nh-taxable-income
+  let liability = rate[year] * taxable
+  count liability as nh-income-tax
+  owe liability - value(tally(nh-withheld), USD) to nh-dra by date(year + 1, 4, 15) as nh-income-tax
+
+/// The rate. 2024: 3% (RSA 77:1, III, "3 percent for all taxable periods ending
+/// on or after December 31, 2024", as the 2023 HB 2, chapter 79, §79:85 amended
+/// it,
+/// https://gc.nh.gov/lba/budget/operating_budgets/2024-2025/House_Finance/HB%202%20Chapter%20Law.pdf).
+/// 2025 and after: none, as RSA chapter 77 is "Repealed by 2021, 91:99, II, eff.
+/// Jan. 1, 2025" (https://gc.nh.gov/rsa/html/V/77/77-mrg.htm).
+param rate
+  2024 3%
+  2025 0%
+  2026 0%
+
+/// The exemption of the taxpayer, or of the two taxpayers of a joint return
+/// (RSA 77:5, I; see the note above on where it was read). The tax is repealed
+/// after 2024, so only 2024 has a row; the rate of the later years is 0%.
+param exemption
+  2024 single            2_400 USD
+  2024 joint             4_800 USD
+  2024 separate          2_400 USD
+  2024 head-of-household 2_400 USD
+  2024 surviving-spouse  2_400 USD
+
+/// The exemption added for each of three conditions, once if either or both taxpayers have it (RSA 77:5, II, III and IV, as
+/// the fiscal note of 2021 HB 568 prints current law): age 65 or older on the last day of the tax year, blindness, and
+/// disability ("unable to work, and have not yet reached their sixty-fifth birthday"), 1,200 USD each; see the note on the
+/// sources above. The tax is repealed after 2024, so only 2024 has a row.
+param additional-exemption
+  2024 1_200 USD
+

@@ -1,0 +1,328 @@
+/// South Carolina individual income tax.
+///
+/// Everyone who `lives us/sc` files a South Carolina resident return (Form SC1040) on top of the federal one. Tax
+/// withheld from pay or paid to the South Carolina Department of Revenue is credited to the year it is `for`, and what
+/// is left is owed by April 15 of the next year. When more was paid than is due, the amount is negative: a refund.
+///
+/// The starting point changes with the year, and this is the one thing about the state to know:
+///   2024 and 2025  The return begins with FEDERAL TAXABLE INCOME (SC1040 line 1), that is, the `taxable-income` tally
+///                  of the federal return: adjusted gross income less the federal standard or itemized deduction.
+///                  South Carolina has no standard deduction of its own, it follows the federal one. The tax is 0% up
+///                  to the first bracket, 3% to the second and a top rate of 6.2% (2024) or 6% (2025).
+///   2026           Act 110 of 2026 (House Bill 4216, signed March 30, 2026, first applying to tax years beginning
+///                  after 2025) decouples the state from the federal standard and itemized deductions (and from the
+///                  federal senior, tip, overtime, car-loan-interest, QBI and non-itemizer charity deductions). The
+///                  return begins with FEDERAL ADJUSTED GROSS INCOME, takes the new South Carolina Income Adjusted
+///                  Deduction (SCIAD: 15,000 USD single or separate, 22,500 USD head of household, 30,000 USD joint or
+///                  surviving spouse, reduced as federal AGI passes 40,000, 60,000 or 80,000 USD and gone at 95,000,
+///                  142,500 or 190,000 USD), and taxes the rest at 1.99% below 30,000 USD and 5.21% (less 966 USD, which
+///                  is the same as 597 USD plus 5.21% of the excess) from 30,000 USD.
+/// The subtractions of SC1040 lines f, m, o, p and q (the refund of state tax that federal income holds, interest on US
+/// obligations, Social Security and railroad retirement, the retirement deduction and the age 65 deduction) are taken in all
+/// three years, from the federal taxable income of 2024 and 2025 and the adjusted gross income of 2026 (the 2026 SC1040
+/// booklet is not published, and Act 110 changes the starting point and not these subtractions: verify).
+///
+/// Both years take off the same further things: 44% of the net capital gain (SC1040 line i, the excess of net long-term gain
+/// over net short-term loss, counted from the federal return's `net-long-term-gains`), a dependent exemption for each dependent
+/// (line w) and the same again for each who had not reached 6 by the end of the year (line t). A return of 2024 or 2025 that
+/// itemized federally adds back the state tax it deducted (line a; `itemizes`): South Carolina follows the federal choice by
+/// beginning at the federal taxable income, and does not let the taxpayer choose again.
+///
+/// The credits are the earned income credit (125% of the federal one, nonrefundable; from 2026 at most 200 USD) and the credit for
+/// child and dependent care (7% of the federal expenses, up to 210 USD or 420 USD), both nonrefundable. South Carolina has no
+/// credit for children beyond the dependent exemption and its extra for a child under six: those are deductions from income, not
+/// credits.
+///
+/// What it does not model, on purpose (a person reading the return must not take these for zero):
+///   - the other additions to federal taxable income of SC1040 lines b to e: out-of-state losses, expenses of National Guard
+///     and Reserve income, state obligations' interest, and others;
+///   - the other subtractions of lines f to v: the military retirement deductions (and the reduction of the retirement
+///     and age deductions by them), the retirement income of a surviving spouse for a deceased spouse, the active trade or
+///     business income (taxed apart, I-335), contributions to the SC College Investment Program (Future Scholar) and the
+///     Tuition Prepayment Program, and the volunteer and subsistence deductions, and out-of-state income;
+///   - the lump-sum distribution tax (SC4972), the credits that are not a family's (the two wage earner credit of a joint return
+///     whose spouses both earned, 0.7% of the lesser spouse's qualified earned income up to 50,000 USD, at most 350 USD: the
+///     book does not say which spouse earned what once adjusted by each one's own deductions; the credits for tax paid to other
+///     states, for tuition, and the others of SC1040TC), and that the earned income credit and the care credit are for a
+///     full-year resident (the part-year resident of Schedule NR);
+///   - the tax on part-year residents and nonresidents (Schedule NR): the whole year's income is taxed, not only what is
+///     South Carolina's, and the laws govern on the days of the residence (`lives us/sc from ... until ...`);
+///   - the cut of the top rate that Act 110 requires from 2027 when revenue is projected to grow 5%: 2026 has the
+///     rates above, and the brackets are indexed to the chained CPI each year from 2027 (30,000 USD is the 2026 figure);
+///   - the 2026 tax tables, which are not published: the rows and the rule of 2025 are used with the rates of the statute (verify);
+///   - local income taxes: South Carolina has none.
+///
+/// NOT SOURCED: the dependent exemption of 2026. The department had not published it when this was written (its
+/// individual income tax page lists 4,930 USD for 2025 only, and the 2026 SC1040 booklet is not out), so there is no
+/// 2026 row, and the lookup applies the 2025 row (4,930 USD) to 2026 until one is written.
+system us/sc
+
+use us
+use std
+
+
+/// The South Carolina Department of Revenue.
+entity sc-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax owed to South Carolina for the year the
+/// payment is `for`. It is also a state tax paid (the department's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the place of the entity `sc-dor`, and say what year it is for with `for 2025`.
+law credit-sc-payments
+  on in
+  when to is sc-dor
+  count amount as sc-withheld
+
+/// The South Carolina Income Adjusted Deduction (S.C. Code §12-6-1140(15), added by Act 110 of 2026), for tax years
+/// after 2025: a fixed amount by filing status, reduced by the fraction of the way federal adjusted gross income has
+/// gone from the point where the reduction starts to the point where the deduction is gone, and not allowed at all
+/// when the fraction reaches one. The statute rounds the reduction down to a multiple of 10 USD.
+///
+/// To fix: the deduction depends on `filing`: set `filing single` or `filing joint` (or one of the other three) on the
+/// person or household that lives here.
+law sc-adjusted-deduction
+  each year closing 04-15
+  when year >= 2026
+  let excess = max(value(tally(agi), USD) - sciad-starts[year, owner.filing], empty)
+  let full = sciad[year, owner.filing] * 1 USD
+  let reduction = min(round-down(excess * sciad[year, owner.filing] / sciad-width[year, owner.filing], 10 USD), full)
+  count full - reduction as sc-sciad
+
+/// The subtractions of SC1040 that the tallies know (the IIT packets 2024 and 2025, "Subtractions From Federal Taxable
+/// Income"): a state tax refund included in the federal return (line f: the part federal income holds,
+/// `taxable-state-refunds`), interest on United States obligations (line m) and Social Security and railroad retirement
+/// that the federal return taxed (line o).
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law sc-subtractions
+  each year closing 04-15
+  count value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) as sc-subtractions
+
+/// The retirement deduction (SC1040 line p: up to 3,000 USD of qualified retirement income for a filer under 65, which is
+/// what `distributions` counts) and the age 65 deduction (line q: 15,000 USD for a filer from the year he or she reaches
+/// 65, "reduced by any individual retirement deduction claimed", which is up to 10,000 USD of the retirement income of a
+/// filer 65 or older: so the two together are 15,000 USD for each filer 65 or older). A filer is 65 in the year of the
+/// birthday (born before January 1, sixty-four years before it, a day earlier than the federal January 2). The book does
+/// not say whose each distribution is, so a return of one filer under 65 and one 65 or older takes the cap of the younger
+/// on all of them.
+///
+/// To fix: set `born` on each person who files.
+law sc-age-deductions
+  each year closing 04-15
+  let old = filers(self.born < date(year - 64, 1, 1))
+  let young = filers(true) - old
+  let retirement = min(value(tally(distributions), USD), retirement-deduction[year] * young)
+  count retirement + age-deduction[year] * old as sc-age-deductions
+
+/// The state tax addback (SC1040 line a; the Worksheet for state tax addback, 2024 and 2025 packets), for a return that
+/// itemized federally: "If you itemized your deductions on your federal Income Tax return and deducted state and local Income
+/// Tax or general Sales Tax, you may be required to add back all or part of this amount". It is the least of the itemized
+/// deductions over the standard deduction that would have been allowed (nothing for a married person filing separately: the
+/// worksheet's line 2 says to enter zero), the state and local income or general sales taxes of Schedule A line 5a, and what
+/// the federal limit leaves of them after the property taxes (lines 3 to 6). The return of 2026 begins at adjusted gross
+/// income and has no federal deduction to add back.
+///
+/// To fix: the addback is for a return that itemized: `axiom why itemizes`; what the cap allows of the taxes is
+/// `salt-capped`, less `property-taxes`.
+law sc-addback
+  each year closing 04-15
+  when year < 2026
+  when tally(itemizes) > 0
+  let standard = if owner.filing is separate then empty else standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let excess = max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - standard, empty)
+  let taxes = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  count min(excess, taxes) as sc-addback
+
+/// The earned income credit (SC1040TC, credit 060, TC-60; S.C. Code §12-6-3632): "an amount equal to one hundred twenty-five
+/// percent of the federal earned income tax credit (EITC) allowed the taxpayer pursuant to Internal Revenue Code Section 32", a
+/// nonrefundable credit for a full-year resident ("if you are not eligible for and do not claim the federal credit, you cannot
+/// claim the South Carolina EITC"). From 2026 (Act 110, H. 4216) it is "not to exceed two hundred dollars". It is taken with the other
+/// nonrefundable credits, which the tax limits (SC1040 lines 13 to 15).
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit`.
+law sc-earned-income-credit
+  each year closing 04-15
+  let credit = earned-income-share[year] * value(tally(earned-income-credit), USD)
+  count if year >= 2026 then min(credit, earned-income-maximum[year]) else credit as sc-earned-income-credit
+
+/// The credit for child and dependent care expenses (SC1040 line 11; S.C. Code §12-6-3380): "computed as provided in Internal
+/// Revenue Code Section 21, except that the term 'applicable percentage' means seven percent and is not reduced": 7% of the
+/// expenses that the federal credit counts, up to 3,000 USD for one person or 6,000 USD for two or more, less the benefits left out
+/// of income, and no more than the earned income of the filer who earned less, so that it is no more than 210 USD or 420 USD ("the
+/// maximum credit allowed"). A married person filing separately has none ("You cannot claim this credit if your filing status is
+/// Married Filing Separately"). The credit is nonrefundable, like the federal one, and the tax limits it with the others.
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` and `disabled` on the people cared for, and write each filer's
+/// pay `for` them.
+law sc-child-care-credit
+  each year closing 04-15
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let base = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  let counted = max(min(base, value(tally(care-earned-income), USD)), empty)
+  count care-share[year] * counted as sc-child-care-credit
+
+/// South Carolina income tax for the year (S.C. Code §12-6-510 for the rates, §12-6-1140 and §12-6-1150 for the
+/// subtractions; Form SC1040). For 2024 and 2025 it starts from the federal taxable income with the state tax addback, and for 2026
+/// from federal adjusted gross income less the SCIAD above. From it come off 44% of the net capital gain, the dependent exemption
+/// for each dependent, and, for each dependent who had not reached 6 by the end of the year, the same again (line t, S.C. Code
+/// §12-6-1160: "an additional deduction ... equal to the amount of the South Carolina dependent exemption"). The tax is the
+/// SC1040TT tables' for an income under 100,000 USD: for the 50 USD row (the rows are 50 USD wide up to 7,000 USD, 100 USD wide from
+/// there) the income is in, at the row's middle, to the dollar; from 100,000 USD the tax rate schedule, "multiply the amount on line 5 by
+/// 6.2%; subtract $659". The credits (the child and dependent care credit, the earned income credit) come off the tax and no
+/// further than the tax (line 15 is "If less than zero, enter zero"). What was paid for the year is set against what is left, and the
+/// rest is owed by April 15. When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: declare each dependent as a person `claimed-by` that household or person, for the dependents claimed on the
+/// federal return, with a `born`.
+law sc-income-tax
+  each year closing 04-15
+  let start = if year < 2026 then value(tally(taxable-income), USD) + value(tally(sc-addback), USD) else value(tally(agi), USD)
+  let gains = 44% * value(tally(net-long-term-gains), USD)
+  let for-dependents = dependent[year] * (dependents(true) + dependents(self.born > date(year - 6, 12, 31)))
+  let taxable = max(start - value(tally(sc-sciad), USD) - value(tally(sc-subtractions), USD) - value(tally(sc-age-deductions), USD) - gains - for-dependents, empty)
+  count taxable as sc-taxable-income
+  let width = if taxable < 7_000 USD then 50 USD else 100 USD
+  let middle = round-down(taxable, width) + width / 2
+  let schedule = if middle >= top-start[year] then top-rate[year] * middle - subtract[year] else progressive(brackets[year], middle)
+  let liability = if taxable < table-end[year] then round(schedule, 1 USD) else top-rate[year] * taxable - subtract[year]
+  count liability as sc-income-tax
+  let credits = min(value(tally(sc-child-care-credit), USD) + value(tally(sc-earned-income-credit), USD), liability)
+  owe liability - credits - value(tally(sc-withheld), USD) to sc-dor by date(year + 1, 4, 15) as sc-income-tax
+
+// The tax: the marginal rate above each threshold (S.C. Code §12-6-510, brackets indexed each year by §12-6-520).
+// The one schedule applies to every filing status.
+//   2024: 0% to 3,460 USD, 3% to 17,330 USD, 6.2% above. SCDOR form SC4972 (2024), "$3,460 ... 0% times the amount;
+//         $3,460 $17,330 3% times the amount minus $104; $17,330 or more 6.2% times the amount minus $659"
+//         https://dor.sc.gov/forms-site/Forms/SC4972_2024.pdf, and the 2024 SC1040 tables and tax rate schedule
+//         ("Multiply the amount on line 5 by 6.2%; Subtract $659"), IIT Packet 2024,
+//         https://dor.sc.gov/forms-site/Forms/IIT%20Packet_2024.pdf
+//   2025: 0% to 3,560 USD, 3% to 17,830 USD, 6% above. SCDOR WH-1603F (2025), "$3,560 $17,830 3%, then subtract $106.80",
+//         https://dor.sc.gov/sites/dor/files/forms/WH1603F_2025.pdf; and the 2025 SC1040 tax rate schedule ("Multiply the
+//         amount on line 5 by 6%; Subtract $642"), IIT Packet 2025,
+//         https://dor.sc.gov/sites/dor/files/forms/IITPacket_2025.pdf ("For tax year 2025, the top marginal Individual Income
+//         Tax rate changed to 6%")
+//   2026: 1.99% below 30,000 USD, 5.21% from there (minus 966 USD). Act 110 of 2026 (H. 4216), S.C. Code §12-6-510(C),
+//         https://www.scstatehouse.gov/sess126_2025-2026/bills/4216.htm, and SC Information Letter #26-20,
+//         https://dor.sc.gov/sites/dor/files/policies/IL26-20.pdf; summary at https://dor.sc.gov/news/information-about-h-4216
+param brackets
+  2024 0 USD 0% |  3_460 USD 3% | 17_330 USD 6.2%
+  2025 0 USD 0% |  3_560 USD 3% | 17_830 USD 6%
+  2026 0 USD 1.99% | 30_000 USD 5.21%
+
+// The dependent exemption (S.C. Code §12-6-1140; SC1040 line w), for each dependent claimed on the federal return.
+//   2024: 4,790 USD. IIT Packet 2024, "The South Carolina dependent exemption amount for 2024 is $4,790",
+//         https://dor.sc.gov/forms-site/Forms/IIT%20Packet_2024.pdf
+//   2025: 4,930 USD. IIT Packet 2025, "The South Carolina dependent exemption amount for 2025 is $4,930",
+//         https://dor.sc.gov/sites/dor/files/forms/IITPacket_2025.pdf
+//   2026: not published yet; no row, so the 2025 row applies (see the system's doc).
+param dependent
+  2024 4_790 USD
+  2025 4_930 USD
+
+// The South Carolina Income Adjusted Deduction, in whole dollars (S.C. Code §12-6-1140(15)(a), Act 110 of 2026): 15,000
+// for single and married filing separately, 22,500 for head of household, 30,000 for married filing jointly and surviving
+// spouse. SC Information Letter #26-20, https://dor.sc.gov/sites/dor/files/policies/IL26-20.pdf
+param sciad
+  2026 single                15_000
+  2026 separate              15_000
+  2026 head-of-household     22_500
+  2026 joint                 30_000
+  2026 surviving-spouse      30_000
+
+// The federal adjusted gross income above which the SCIAD starts to be reduced (§12-6-1140(15)(b)): 40,000 USD single and
+// separate, 60,000 USD head of household, 80,000 USD joint and surviving spouse. Same source.
+param sciad-starts
+  2026 single                40_000 USD
+  2026 separate              40_000 USD
+  2026 head-of-household     60_000 USD
+  2026 joint                 80_000 USD
+  2026 surviving-spouse      80_000 USD
+
+// The denominator of the reduction's fraction, in whole dollars (§12-6-1140(15)(b)): the excess of federal adjusted gross
+// income over the starting point is divided by 55,000, 82,500 or 110,000. Same source.
+param sciad-width
+  2026 single                55_000
+  2026 separate              55_000
+  2026 head-of-household     82_500
+  2026 joint                110_000
+  2026 surviving-spouse     110_000
+
+// The retirement deduction of a filer under 65: "An individual who is under age 65 may claim a retirement deduction up to
+// $3,000 on qualified retirement income from their own plan" (SC1040 instructions, line p, the 2024 and 2025 packets,
+// https://dor.sc.gov/forms-site/Forms/IIT%20Packet_2024.pdf and https://dor.sc.gov/sites/dor/files/forms/IITPacket_2025.pdf).
+// 2026: the booklet is not published (checked 2026-11-05): no row, and the 2025 amount applies (the lookup takes the latest earlier row).
+param retirement-deduction
+  2024 3_000 USD
+  2025 3_000 USD
+
+// The age 65 deduction: "they are entitled to a deduction of $15,000 against any South Carolina income" (line q, the packets
+// above). Same for 2026.
+param age-deduction
+  2024 15_000 USD
+  2025 15_000 USD
+
+// The income at which the tax rate schedule is used and the SC1040TT tables are not: "If your income subject to tax on line 5 is
+// less than $100,000, use the SC1040TT, South Carolina Individual Income Tax Tables ... If your income subject to tax on line 5
+// is $100,000 or more, use the tax rate schedule" (SC1040 instructions, line 6, the 2024 and 2025 packets, URLs at `brackets`).
+// The tables of 2024 and 2025 (https://dor.sc.gov/forms-site/Forms/SC1040TT_2024.pdf,
+// https://dor.sc.gov/sites/dor/files/forms/SC1040TT_2025.pdf) print the tax at the middle of each row, to the dollar: all of
+// the 1,068 rows of the 2025 tables (50 USD wide to 7,000 USD, 100 USD wide to 100,000 USD) are reproduced by this system, and
+// all of 2024's but 82, whose exact tax is a half dollar and which the department prints up in some rows and down in others
+// (this system rounds a half up). The 2026 tables are not published (checked 2026-11-05): the same rows and the same rule at the
+// rates of the statute (verify).
+param table-end
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 100_000 USD
+
+// The income above which the tax rate schedule's top rate applies and its constant, which are the form's own and not the exact
+// ones: the 2024 schedule is "Multiply the amount on line 5 by 6.2%; Subtract $659" (the exact constant is 658.36), the 2025
+// "by 6%; Subtract $642" (641.70), the 2024 and 2025 SC1040TT tax rate schedules (URLs at `table-end`); 2026 "5.21% times the
+// amount minus $966" for 30,000 USD or more (Act 110 of 2026, H. 4216, S.C. Code §12-6-510(C),
+// https://www.scstatehouse.gov/sess126_2025-2026/bills/4216.htm; SC Information Letter #26-20). The rows of the tables are
+// computed with them: row 17,400 to 17,500 of 2024 prints 423, which is 6.2% of 17,450 less 659.
+param top-start
+  2024 17_330 USD
+  2025 17_830 USD
+  2026 30_000 USD
+
+param top-rate
+  2024 6.2%
+  2025 6%
+  2026 5.21%
+
+param subtract
+  2024 659 USD
+  2025 642 USD
+  2026 966 USD
+
+// The share of the federal earned income credit that is South Carolina's: "an amount equal to one hundred twenty-five percent of
+// the federal earned income tax credit (EITC) allowed the taxpayer pursuant to Internal Revenue Code Section 32" (S.C. Code
+// §12-6-3632, as 2017 Act No. 40 added it, phased in by 20.83 points a year to 2023, and as the Code reprints it,
+// https://www.scstatehouse.gov/code/t12c006.php; "South Carolina's EITC remains 125% of the federal EITC", the department's
+// page https://dor.sc.gov/tax-tips/take-advantage-these-family-tax-credits-and-deductions, tax year 2024; SC1040TC 2024 and 2025,
+// credit 060). 2026: the statute, as Act 110 of 2026 amends it.
+param earned-income-share
+  2024 125%
+  2025 125%
+  2026 125%
+
+// The most of the earned income credit: "but not to exceed two hundred dollars", added by Act 110 of 2026 (S.C. Code §12-6-3632,
+// https://www.scstatehouse.gov/sess126_2025-2026/bills/4216.htm, section 7, "first applies to tax years beginning after 2025";
+// SC Information Letter #26-20, https://dor.sc.gov/sites/dor/files/policies/IL26-20.pdf). The years before have no limit, and no row.
+param earned-income-maximum
+  2026 200 USD
+
+// The percentage of the child and dependent care expenses that is South Carolina's credit: "the term 'applicable percentage' means
+// seven percent and is not reduced" (S.C. Code §12-6-3380); "the credit is calculated at 7% of the federal child and dependent care
+// expense ... The maximum credit allowed is $210 for one child or $420 for two or more children" (SC1040 instructions, line 11, the
+// 2024 and 2025 packets, URLs at `brackets`). 2026: the statute, which sets no year.
+param care-share
+  2024 7%
+  2025 7%
+  2026 7%

@@ -1,0 +1,18 @@
+$ axiom register checking --from 2025-12-01 --on 2026-04-16
+checking from 2025-12-01 through 2026-04-16
+
+day         other end    for                 amount        balance
+──────────────────────────────────────────────────────────────────
+2025-12-01  landlord     #rent        -2_650.00 USD  73_282.59 USD
+2025-12-02  market                     1_825.72 USD  75_108.31 USD
+2025-12-04  market                     2_649.12 USD  77_757.43 USD
+2025-12-05  market                    -1_499.98 USD  76_257.45 USD
+2025-12-09  utility-co   #utilities     -176.50 USD  76_080.95 USD
+2025-12-09  market                     3_027.21 USD  79_108.16 USD
+2025-12-12  grocer       #groceries     -383.30 USD  78_724.86 USD
+2025-12-16  cafe         #dining        -294.34 USD  78_430.52 USD
+2025-12-16  market                    10_261.70 USD  88_692.22 USD
+2025-12-16  market                   -10_400.00 USD  78_292.22 USD
+2025-12-20  grocer       #groceries     -284.77 USD  78_007.45 USD
+2025-12-24  misc-vendor  #misc          -374.04 USD  77_633.41 USD
+2025-12-31  me           #wages        6_920.67 USD  84_554.08 USD

@@ -1,0 +1,6 @@
+$ axiom register best-buy --on 2026-04-16
+best-buy through 2026-04-16
+
+day         other end  for                                 amount       balance
+───────────────────────────────────────────────────────────────────────────────
+2026-01-24  visa       #purchase  1_739.13 USD (138.09 sales tax)  1_739.13 USD

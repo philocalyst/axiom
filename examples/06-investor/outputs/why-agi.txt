@@ -1,0 +1,13 @@
+$ axiom why agi --year 2025 --on 2026-04-16
+agi, a tally of the `us` system
+  holds       amounts
+  declared    <us>:137
+
+Adjusted gross income (Form 1040, line 11): total income, the rental income, the capital gain and the taxable social security benefits, less the income excluded, the adjustments, the IRA deduction and the student loan interest deduction.
+
+me in 2025: 200_506.81 USD
+
+day                 amount  law                    system  counted from                                                                                                                                                                written
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2026-04-15  200_506.81 USD  adjusted-gross-income  us      closing: read adjustments, total-income, taxable-social-security, student-loan-interest-deduction, capital-gain, nol-deduction, rental-net, excluded-income, ira-deduction  <us>:1873
+

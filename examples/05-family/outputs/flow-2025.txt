@@ -1,0 +1,41 @@
+$ axiom flow --year 2025 --on 2026-04-16
+Income and spending, 2025-01-01 to 2025-12-31
+
+                                     amount
+───────────────────────────────────────────
+income
+  #transfer                   13_071.34 USD
+    #contribution             13_071.34 USD
+  #wages                     247_440.07 USD
+total income                 260_511.41 USD
+spending
+  #payroll-tax                17_697.50 USD
+  #kids                        2_440.97 USD
+  #food                       12_214.59 USD
+    #groceries                 9_166.74 USD
+    #dining                    3_047.85 USD
+  #utilities                   4_763.43 USD
+  #transport                   1_404.18 USD
+  #travel                      2_026.70 USD
+  #interest                   22_596.76 USD
+  #home                        3_886.53 USD
+    #household                 3_886.53 USD
+  #insurance                   2_948.00 USD
+  #repair                      1_132.48 USD
+  #streaming                     455.76 USD
+  #childcare                  16_760.00 USD
+  #tax-paid                   42_021.75 USD
+    #state-disability          2_776.15 USD
+    #federal-tax              27_594.00 USD
+    #state-tax                11_651.60 USD
+      #state-tax itself       11_239.60 USD
+      #prior-year-state-tax      412.00 USD
+  #education                   5_150.00 USD
+  #medical                     1_251.35 USD
+  #pretax-benefit              5_100.00 USD
+    #household-pre-tax         5_100.00 USD
+  #property-tax                6_480.00 USD
+  #charity                     3_900.00 USD
+total spending               152_230.00 USD
+───────────────────────────────────────────
+net                          108_281.41 USD

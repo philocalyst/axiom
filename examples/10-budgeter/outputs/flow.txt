@@ -1,0 +1,31 @@
+$ axiom flow --on 2026-02-14
+Income and spending, 2026-02-01 to 2026-02-14
+
+                           amount
+─────────────────────────────────
+income
+  #wages             2_307.69 USD
+total income         2_307.69 USD
+spending
+  #subscriptions        32.82 USD
+  #personal-care        35.00 USD
+  #car                 285.40 USD
+  #payroll-tax         176.54 USD
+  #food                200.61 USD
+    #groceries         150.35 USD
+    #dining             50.26 USD
+  #utilities            61.84 USD
+  #transport            63.54 USD
+  #home              1_190.00 USD
+    #rent            1_150.00 USD
+    #phone              40.00 USD
+  #fun                  29.00 USD
+  #insurance            43.73 USD
+  #tax-paid            226.00 USD
+    #federal-tax       226.00 USD
+  #pretax-benefit       60.00 USD
+    #pretax-premium     60.00 USD
+total spending       2_404.48 USD
+─────────────────────────────────
+net                    -96.79 USD
+flows that cover days (`covers the year`) count a little on each day they cover

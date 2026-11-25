@@ -1,0 +1,24 @@
+$ axiom why riverfront --year 2025 --on 2026-04-16
+riverfront, a place
+  class       outside: another party's
+  kind        grant
+  grant-purpose #garden  (accounts.ax:72)
+  until       2025-10-31  (accounts.ax:73)
+  declared    accounts.ax:71
+
+Laws
+
+law       system  written
+───────────────────────────
+purpose   std     <std>:297
+deadline  std     <std>:300
+
+Money between you and riverfront
+
+                         all time          2025
+───────────────────────────────────────────────
+you paid
+  (no purpose said)     57.25 USD     57.25 USD
+you were paid
+  #grant             6_000.00 USD  6_000.00 USD
+

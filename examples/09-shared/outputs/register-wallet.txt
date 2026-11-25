@@ -1,0 +1,16 @@
+$ axiom register wallet --from 2025-08-01 --on 2025-08-31
+wallet from 2025-08-01 through 2025-08-31
+
+day         other end  for                amount       balance
+──────────────────────────────────────────────────────────────
+2025-08-03  ?          #tips          230.75 USD    655.66 USD
+2025-08-06  ?          #dining         -7.07 USD    648.59 USD
+2025-08-10  ?          #tips          135.77 USD    784.36 USD
+2025-08-13  ?          #dining        -19.72 USD    764.64 USD
+2025-08-17  ?          #tips          167.80 USD    932.44 USD
+2025-08-18  ?          #transport      -6.49 USD    925.95 USD
+2025-08-24  ?          #tips          225.65 USD  1_151.60 USD
+2025-08-24  checking               -1_000.00 USD    151.60 USD
+2025-08-27  ?          #dining         -9.98 USD    141.62 USD
+2025-08-31  ?          #tips          249.28 USD    390.90 USD
+2025-08-31  ?                         -23.00 USD    367.90 USD

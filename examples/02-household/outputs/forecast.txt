@@ -1,0 +1,21 @@
+$ axiom forecast
+Money in hand, 2026-03-31 to 2027-03-31
+
+month end             p10            p50            p90  below zero
+───────────────────────────────────────────────────────────────────
+2026-04-30  28_958.75 USD  28_958.75 USD  28_958.75 USD          0%
+2026-05-31  31_326.75 USD  31_326.75 USD  31_326.75 USD          0%
+2026-06-30  33_694.75 USD  33_694.75 USD  33_694.75 USD          0%
+2026-07-31  33_862.75 USD  33_862.75 USD  33_862.75 USD          0%
+2026-08-31  32_630.75 USD  32_630.75 USD  32_630.75 USD          0%
+2026-09-30  34_998.75 USD  34_998.75 USD  34_998.75 USD          0%
+2026-10-31  37_366.75 USD  37_366.75 USD  37_366.75 USD          0%
+2026-11-30  39_734.75 USD  39_734.75 USD  39_734.75 USD          0%
+2026-12-31  44_107.75 USD  44_107.75 USD  44_107.75 USD          0%
+2027-01-31  45_845.75 USD  45_845.75 USD  45_845.75 USD          0%
+2027-02-28  48_213.75 USD  48_213.75 USD  48_213.75 USD          0%
+2027-03-31  50_581.75 USD  50_581.75 USD  50_581.75 USD          0%
+
+safe to spend 23_740.75 USD: spent today, nine paths in ten stay at or above zero every day (tightest on 2026-04-01)
+no path goes below zero
+planned flows only: fewer than 3 months of history to resample

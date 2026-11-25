@@ -1,0 +1,24 @@
+$ axiom tax 2025 --on 2026-01-06
+Taxes 2025 for me
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  std
+    mortgage-balance  139_500.00 USD
+  us
+    total-income         96_000.00 USD
+    wages                96_000.00 USD
+    long-term-gains      23_659.67 USD
+    payments             14_580.00 USD
+    rental-income        24_725.00 USD
+    rental-expenses      31_886.76 USD
+    rental-depreciation  10_178.42 USD
+  us/rental
+    rentals-held                   1
+    rental-sales       23_659.67 USD
+    section-1250-gain  10_178.42 USD
+    rentals-sold                   1
+
+Owed
+  not figured yet

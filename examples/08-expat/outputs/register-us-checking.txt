@@ -1,0 +1,17 @@
+$ axiom register us-checking --from 2025-04-01 --on 2025-04-30
+us-checking from 2025-04-01 through 2025-04-30
+
+day         other end     for                            amount        balance
+──────────────────────────────────────────────────────────────────────────────
+2025-04-01  landlord-sf   #rent                   -3_400.00 USD  22_366.47 USD
+2025-04-05  student-loan                            -305.96 USD  22_060.51 USD
+2025-04-05  mohela        #student-loan-interest    -114.04 USD  21_946.47 USD
+2025-04-14  irs           #federal-tax              -640.00 USD  21_306.47 USD
+2025-04-14  ftb           #prior-year-state-tax     -215.00 USD  21_091.47 USD
+2025-04-20  visa                                    -886.34 USD  20_205.13 USD
+2025-04-30  acme          #wages                  10_416.67 USD  30_621.80 USD
+2025-04-30  us-401k       #payroll-deferral         -625.00 USD  29_996.80 USD
+2025-04-30  irs           #federal-tax            -1_180.00 USD  28_816.80 USD
+2025-04-30  ftb           #state-tax                -470.00 USD  28_346.80 USD
+2025-04-30  ssa           #payroll-tax              -796.87 USD  27_549.93 USD
+2025-04-30  edd           #payroll-tax              -125.00 USD  27_424.93 USD

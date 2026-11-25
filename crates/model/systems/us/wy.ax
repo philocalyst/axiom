@@ -1,0 +1,22 @@
+/// Wyoming: no individual income tax.
+///
+/// Everyone who `lives us/wy` files no state income tax return. Wyoming has no
+/// tax on the income of individuals, so this system has no law and no figure: it
+/// exists so that `lives us/wy` says where the resident lives, and the federal
+/// laws of `us` govern as they would anywhere.
+///
+/// Sourcing: Wyoming's Department of Revenue publishes divisions for excise,
+/// mineral and property taxes only (https://revenue.wyo.gov), and no individual
+/// income tax appears in them; this system does not rest on a statement of the
+/// Department that says so in words, which was not found. The Wyoming
+/// Constitution, Article 15, Section 18, would allow an income tax only with full
+/// credit against it for sales, use and ad valorem taxes paid in Wyoming
+/// (https://sos.wyo.gov/Forms/Publications/WYConstitution.pdf), and none is
+/// imposed.
+///
+/// What Wyoming taxes instead (sales and use, property, severance and other
+/// excise taxes) is not modeled.
+system us/wy
+
+use us
+use std

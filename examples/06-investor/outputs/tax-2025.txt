@@ -1,0 +1,37 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  us
+    pretax                    23_499.96 USD
+    total-income             194_662.44 USD
+    wages                    210_832.45 USD
+    interest                   5_866.24 USD
+    investment-income         12_910.92 USD
+    dividends                  1_200.31 USD
+    qualified-dividends          296.45 USD
+    short-term-gains           6_429.04 USD
+    long-term-gains             -584.67 USD
+    payments                  40_491.54 USD
+    capital-gain               5_844.37 USD
+    agi                      200_506.81 USD
+    deductions                15_750.00 USD
+    other-taxes                  116.75 USD
+    additional-medicare-tax       97.49 USD
+    taxable-income           184_756.81 USD
+    income-tax                37_161.96 USD
+    capital-rate-income          296.45 USD
+    ordinary-rate-income     184_460.36 USD
+    total-tax                 37_278.71 USD
+    earned-income            187_332.49 USD
+  us/401k
+    elective-deferrals  23_499.96 USD
+    retirement-savings  23_499.96 USD
+    plan-contributions  23_499.96 USD
+  project
+    staking  263.40 USD
+
+Owed
+  federal-income-tax  to irs  by 2026-04-15  -3_212.83 USD  refund
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

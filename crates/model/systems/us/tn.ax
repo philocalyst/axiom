@@ -1,0 +1,37 @@
+/// Tennessee: no individual income tax.
+///
+/// Everyone who `lives us/tn` is under the federal laws of `us` and under no
+/// state income tax on wages: Tennessee levies no tax on earned income, and
+/// the Department of Revenue's guidance on withholding says employers have no
+/// state income tax to withhold (GEN-34,
+/// https://revenue.support.tn.gov/hc/en-us/articles/360057595051-GEN-34-Income-Tax-Withholding,
+/// found by search; the page itself would not load when this was written).
+///
+/// The one tax Tennessee had on an individual's investment income, the Hall
+/// income tax on interest and dividends, was phased down from 4% (2017) to 1%
+/// (2020) and repealed: "The Hall Income Tax was repealed for tax periods that
+/// begin on January 1, 2021, or later. Please do not file a return for any tax
+/// year that begins on or after January 1, 2021"
+/// (https://www.tn.gov/revenue/taxes/hall-income-tax.html). So for 2024, 2025
+/// and 2026 a resident owes the state nothing on wages, interest, dividends,
+/// gains or any other income. This system has no laws, no authority to pay and
+/// no figures, and the return the book figures for the state is empty. For the
+/// same reason Tennessee has no earned income credit, no child tax credit and no
+/// credit for child and dependent care: they are credits against an income tax,
+/// and a family's federal credits are all it has.
+///
+/// What Tennessee does tax, and this system does not model: the franchise and
+/// excise taxes on businesses (the excise tax on net earnings, the franchise tax
+/// on net worth or property, of corporations, LLCs, limited partnerships and
+/// business trusts; Department of Revenue,
+/// https://www.tn.gov/revenue/taxes/franchise---excise-tax/due-dates-and-tax-rates.html),
+/// which an individual's wages never reach; the sales and use tax; and local
+/// property taxes (counted by `us` when booked under `property-tax`).
+///
+/// A resident who moves in or out of Tennessee during the year lives under
+/// this system only on the days of the residence; since this system taxes
+/// nothing, they decide nothing here.
+system us/tn
+
+use us
+use std

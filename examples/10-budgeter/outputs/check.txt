@@ -1,0 +1,74 @@
+$ axiom check --on 2026-02-14
+warning[budget]: fun: 323.02 USD spent in 2025-10, 203.02 USD over its budget of 120.00 USD
+   ┌─ journal/2025/10.ax:6
+   │
+ 3 │ 01 checking -> gym         29 USD
+   │ ───────────────────────────────── 29.00 USD of it
+   ┆
+ 6 │ 02 checking -> jo              (240    USD) ^check-1027
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this crossed it, on 2025-10-02
+   ┆
+31 │ 16 ^check-1027 settled
+   │ ────────────────────── 240.00 USD of it
+   ├─ accounts.ax:69
+   │
+69 │ budget fun 120 USD monthly
+   │ ────────────────────────── 120.00 USD a month
+   │
+   = crossed with 29 days of the month still to go
+   = 6 flows counted, from 2025-10-01 to 2025-10-31
+help: a budget only warns; to make room, raise it (`budget fun 323.02 USD monthly`) or spend less under `#fun`
+
+warning[budget]: dining: 163.17 USD spent in 2025-11, 13.17 USD over its budget of 150.00 USD
+   ┌─ journal/2025/11.ax:57
+   │
+28 │ 10 visa     -> ?                 43.09 USD #dining
+   │ ────────────────────────────────────────────────── 43.09 USD of it
+   ┆
+48 │ 23 visa     -> ?              36.42 USD #dining
+   │ ─────────────────────────────────────────────── 36.42 USD of it
+   ┆
+57 │ 28 visa     -> ?              18.83 USD #dining
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this crossed it, on 2025-11-28
+   ├─ accounts.ax:65
+   │
+65 │ budget dining 150 USD monthly
+   │ ───────────────────────────── 150.00 USD a month
+   │
+   = crossed with 2 days of the month still to go
+   = 7 flows counted, from 2025-11-01 to 2025-11-30
+help: a budget only warns; to make room, raise it (`budget dining 163.17 USD monthly`) or spend less under `#dining`
+
+warning[budget]: dining: 160.00 USD spent in 2025-12, 10.00 USD over its budget of 150.00 USD
+   ┌─ journal/2025/12.ax:58
+   │
+39 │ 16 visa     -> ?            32.76 USD #dining
+   │ ───────────────────────────────────────────── 32.76 USD of it
+   ┆
+49 │ 23 visa     -> ?              45.56 USD #dining
+   │ ─────────────────────────────────────────────── 45.56 USD of it
+   ┆
+58 │ 28 visa     -> ?              14.47 USD #dining
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this crossed it, on 2025-12-28
+   ├─ accounts.ax:65
+   │
+65 │ budget dining 150 USD monthly
+   │ ───────────────────────────── 150.00 USD a month
+   │
+   = crossed with 3 days of the month still to go
+   = 7 flows counted, from 2025-12-01 to 2025-12-31
+help: a budget only warns; to make room, raise it (`budget dining 160 USD monthly`) or spend less under `#dining`
+
+note[gap]: checking differs from its statement by 27.60 USD, accepted with `!`
+   ┌─ journal/2025/10.ax:61
+   │
+61 │ 31 checking =  5_464.24 USD !
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 27.60 USD went to `?`
+
+note[gap]: wallet differs from its statement by 14.00 USD, accepted with `!`
+   ┌─ journal/2025/12.ax:62
+   │
+62 │ 31 wallet   =     57.22 USD !
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 14.00 USD went to `?`
+
+0 errors, 3 warnings in 258 flows through 2026-02-14, 8 planned after.

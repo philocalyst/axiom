@@ -1,0 +1,320 @@
+/// Delaware personal income tax.
+///
+/// Everyone who `lives us/de` files Delaware's resident return (Form PIT-RES, formerly 200-01) on top of federal tax.
+/// The return starts from federal adjusted gross income, subtracts the Delaware standard deduction (2,500 USD more for
+/// each filer 65 or older and for each who is blind, a household's members being the filers) and taxes the rest on the
+/// rate schedule (the same for every filing status, not indexed), and then takes the personal credit of 110 USD for
+/// every exemption (the taxpayer, a spouse on a joint return and each of its dependents) off the tax, which it cannot
+/// take below nothing. Tax withheld or paid to Delaware is credited to the year it is `for`, and what is left is owed
+/// by April 30 of the next year (30 Del. C. §1168; payment is due the same day).
+///
+/// The return takes out of federal adjusted gross income the interest received on obligations of the United States, the
+/// taxable Social Security and railroad retirement benefits and the pension exclusion (2,000 USD for a filer under 60, up to
+/// 12,500 USD for one 60 or older), and takes the larger of the standard deduction and the itemized deductions of Form
+/// PIT-RSA (medical expenses over 7.5% of federal adjusted gross income, real estate and personal property taxes and the
+/// income taxes of other states or the sales tax within the federal cap, home mortgage interest, investment interest and
+/// gifts to charity). Each filer 60 or older has 110 USD more of credit.
+///
+/// The tax is the Division's tax table where it is printed, for taxable income under 60,000 USD: the tax at the middle of
+/// its 50 USD line, to a whole dollar; from 60,000 USD the rate schedule, to the cent.
+///
+/// Delaware has no `surviving-spouse` status in its instructions, so that
+/// status has no row and the return says so; the other four have figures for
+/// tax years 2024, 2025 and 2026.
+///
+/// The credits are the personal credits, the child care credit (50% of the federal credit, nonrefundable) and the earned
+/// income credit (the taxpayer's choice of a refundable 4.5% of the federal credit, of which the part over the tax is paid,
+/// or a nonrefundable 20% of it, the larger being taken here). The nonrefundable credits together cannot take the tax below
+/// nothing. The deduction is the larger of the standard deduction and the itemized ones: the instructions let a filer who took
+/// the federal standard deduction itemize in Delaware, and do not require one who itemized to.
+///
+/// What is NOT in the return:
+///
+///   - the additions to and subtractions from federal adjusted gross income
+///     beyond interest on obligations of the United States and Social Security:
+///     the pension exclusion's early distributions and military pensions (the
+///     1099-R codes and the branch of service, which the tallies do not tell
+///     apart), the part of it that the book cannot say is the filer's own (the
+///     pension of a couple is allotted to the older spouse, and `distributions`
+///     is all the money out of tax-deferred accounts, taken for a pension, less
+///     the part that came out of a traditional IRA, which the exclusion of a filer under 60 does not
+///     take), the eligible retirement income of net rental income, the Delaware state
+///     tax refund (the book does not say which state paid a refund), the earned
+///     income exclusion of 2,500 USD, interest of other states' bonds, and the
+///     others;
+///   - the itemized deductions of casualty losses, the foreign taxes, the
+///     charitable mileage and the union dues that PIT-RSA adds, and the
+///     allotment of a separate return's deductions between spouses;
+///   - every credit but the personal credits, the child care credit and the earned income credit (the credit for tax paid to
+///     another state, the volunteer firefighter and the other credits); there is no child tax credit in Delaware's return
+///     ("The Child Care Credit should not be confused with the Child Tax Credit, which is not an allowable credit on the
+///     Delaware return"). The child care credit is 50% of the federal credit of Form 2441 line 11, the credit after the
+///     federal tax limits it, which is what `child-care-credit` is. The credits of spouses who file a joint federal return and
+///     separate Delaware returns, which each go to one spouse's tax, are not told, as the book has one return;
+///   - the tax of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/de from ... until ...`)
+///     but the year's income is not apportioned.
+system us/de
+
+use us
+use us/ira
+use std
+
+
+/// The Delaware Division of Revenue.
+entity de-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Delaware for the year the payment is `for`. It is also a state tax
+/// paid (the Division's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Division (`de-dor`), and say what year it is
+/// for with `for 2025`.
+law de-withheld
+  on in
+  when to is de-dor
+  count amount as de-withheld
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (30 Del. C.
+/// §1108(b)), 2,500 USD each. The filers are the person the return is for and, on a joint return, the spouse; a
+/// household's members are its filers. Which of them are 65 or older, and which are blind, is the federal count,
+/// `aged-filers` and `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law de-age-blind
+  each year closing 04-30
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count additional-deduction[year] * (aged + blind) as de-age-blind-deduction
+
+/// What came out of a traditional IRA in the year and is income: the part of `distributions` that is the IRA's (IRC §408(d)), a
+/// conversion to a Roth account included. The exclusion of a filer under 60 is for "amounts received as pensions from
+/// employers" (PIT-RES instructions, line 6), which an IRA's money is not, so the exclusion takes it out of the pension.
+tally de-ira-distributions
+
+/// Counts what `us/ira` counts as a distribution of a traditional IRA into `de-ira-distributions`: the gain that leaves
+/// for a place that is not a market or another tax-deferred account, unless it pays what the account is for, and the
+/// gain that is converted to a Roth account.
+///
+/// To fix: pay what an IRA holds from the account itself; money that goes to another tax-deferred account is no distribution.
+law de-ira-income
+  on gain
+  when from is traditional-ira
+  when gain > empty
+  when not from.taxed-by-kind
+  when to is roth-ira | roth-401k or (not to is market | tax-deferred and not taking is paid)
+  count gain as de-ira-distributions
+
+/// The pension exclusion (PIT-RES instructions, line 6): for a filer who was under 60 on December
+/// 31, 2,000 USD or the pension if less; for one who was 60 or older, the smaller of 12,500 USD and the pension and the
+/// "eligible retirement income" together (dividends, capital gains net of losses, interest, net rental income and the
+/// money of qualified plans), each taxpayer having one exclusion. The pension is what `distributions` counts; the book does
+/// not say whose each is, so a couple of whom one is 60 or older has the exclusion of the older, and the eligible
+/// retirement income counted is the return's whole (a joint account is split equally by the form, so a couple's is
+/// overstated here by the half the younger spouse has: not modeled). An IRA is no pension of an employer: for a filer under 60 what
+/// came out of a traditional IRA (`de-ira-distributions`) is not part of the pension, while for one 60 or older it is
+/// eligible retirement income of a qualified plan, and counts the same.
+///
+/// To fix: set `born` on each person who files.
+law de-pension-exclusion
+  each year closing 04-30
+  let old = filers(self.born < date(year - 59, 1, 1))
+  let eligible = value(tally(interest), USD) + value(tally(dividends), USD) + max(value(tally(capital-gain), USD), empty)
+  let pension = value(tally(distributions), USD)
+  let employer = max(pension - value(tally(de-ira-distributions), USD), empty)
+  count if old > 0 then min(pension + eligible, pension-maximum[year] * old) else min(employer, pension-minimum[year] * filers(true)) as de-pension-exclusion
+
+/// The itemized deductions of Form PIT-RSA (instructions, page 12): medical and dental expenses over 7.5% of federal
+/// adjusted gross income, "state and local income taxes or sales taxes, but not both" with real estate and personal
+/// property taxes, limited by the federal cap, home mortgage interest, investment interest and gifts to charity. "DO NOT
+/// INCLUDE any Delaware tax paid" (line 5a), so the tax paid to the Division comes off the income taxes. The filer may itemize
+/// whatever the federal return took.
+///
+/// To fix: write what the return itemizes as for the federal return; the larger of this and the standard deduction is taken.
+law de-itemized-deductions
+  each year closing 04-30
+  let income-taxes = max(value(tally(state-income-taxes), USD) - value(tally(de-withheld), USD), empty)
+  let taxes = min(value(tally(property-taxes), USD) + max(income-taxes, value(tally(sales-taxes), USD)), value(tally(salt-capped), USD))
+  count value(tally(medical-expenses), USD) + taxes + value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD) as de-itemized
+
+/// The subtractions of PIT-RES that the tallies know: interest received on obligations of the United States (line 5: "exempt
+/// from Delaware tax"; not Fannie Mae or Freddie Mac, which the United States does not guarantee by its full faith and
+/// credit), and taxable Social Security and railroad retirement benefits (line 8a: "excluded from Delaware taxable income").
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law de-subtractions
+  each year closing 04-30
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) as de-subtractions
+
+/// Delaware's tax before the credits (Form PIT-RES, lines 24 to 26; 30 Del. C. §1102), on federal adjusted gross income less
+/// the subtractions, the pension exclusion and the deduction (§1108). For taxable income under 60,000 USD it is the
+/// Division's tax table, the tax at the middle of its 50 USD line to a whole dollar (every line of the tables of 2024 and 2025
+/// was read against it); from 60,000 USD the rate schedule, to the cent.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here (`surviving-spouse` is not a Delaware status).
+law de-tax
+  each year closing 04-30
+  let deduction = max(standard-deduction[year, owner.filing] + value(tally(de-age-blind-deduction), USD), value(tally(de-itemized), USD))
+  let taxable = max(value(tally(agi), USD) - value(tally(de-subtractions), USD) - value(tally(de-pension-exclusion), USD) - deduction, empty)
+  count taxable as de-taxable-income
+  let line = round-down(taxable, 50 USD) + 25 USD
+  count if taxable < 60_000 USD then round(progressive(brackets[year], line), 1 USD) else progressive(brackets[year], taxable) as de-tax
+
+/// The personal credit (30 Del. C. §1110): 110 USD for each exemption, and 110 USD more for each filer 60 or older, and the child
+/// care credit (§1114, PIT-RES line 31): 50% of the federal credit for child and dependent care, which is the credit of Form
+/// 2441 line 11. Both are nonrefundable: together they cannot take the tax below nothing (line 32), the personal credit
+/// first.
+///
+/// To fix: the credit is for each person the filer claims: declare each dependent as a person `claimed-by` that household or
+/// person, and set `born` on each filer; the federal credit for care is `axiom why child-care-credit`.
+law de-credits
+  each year closing 04-30
+  let sixties = filers(self.born < date(year - 59, 1, 1))
+  let tax = value(tally(de-tax), USD)
+  let personal = min(tax, personal-credit[year] * (filers[year, owner.filing] + dependents(true) + sixties))
+  count personal as de-personal-credit
+  count min(care-share[year] * value(tally(child-care-credit), USD), tax - personal) as de-child-care-credit
+
+/// The earned income credit (30 Del. C. §1117; PIT-RES line 34 and Schedule II, PIT-RSS): the filer takes either 4.5% of
+/// the federal credit, of which the part over the tax is paid (the refundable credit, line 16 of the schedule), or 20% of it,
+/// up to the tax (the nonrefundable credit, line 17). The schedule has the refundable one when it is at least the tax after
+/// the other credits, and the smaller of that tax and the 20% when it is not, which is the better of the two, and is what is
+/// figured. A filer with no federal credit has none.
+///
+/// To fix: set `born` on each filer and dependent, `student true` or `disabled true` where they hold, and write the
+/// children's claims with `claimed-by`; `axiom why earned-income-credit` is the federal credit.
+law de-earned-income-credit
+  each year closing 04-30
+  let federal = value(tally(earned-income-credit), USD)
+  let tax = value(tally(de-tax), USD) - value(tally(de-personal-credit), USD) - value(tally(de-child-care-credit), USD)
+  let refundable = eic-refundable-share[year] * federal
+  count if refundable >= tax then refundable else min(tax, eic-share[year] * federal) as de-earned-income-credit
+
+/// Delaware personal income tax for the year (30 Del. C. §1102): the tax of the table or the schedule less the nonrefundable
+/// credits (the personal and child care credits), and the earned income credit, which is paid when it is the refundable one
+/// and more than the tax. What was paid by the end of the year is set against it, and the rest is owed by April 30 (Form
+/// PIT-RES). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here (`surviving-spouse` is not a Delaware status).
+law de-income-tax
+  each year closing 04-30
+  let before = value(tally(de-tax), USD) - value(tally(de-personal-credit), USD) - value(tally(de-child-care-credit), USD)
+  let paid = value(tally(de-earned-income-credit), USD)
+  count max(before - paid, empty) as de-income-tax
+  owe before - paid - value(tally(de-withheld), USD) to de-dor by date(year + 1, 4, 30) as de-income-tax
+
+/// The marginal rate above each threshold (30 Del. C. §1102(a)(14), "taxable
+/// years beginning after December 31, 2013": 2.2% over 2,000 USD, 3.9% over
+/// 5,000 USD, 4.8% over 10,000 USD, 5.2% over 20,000 USD, 5.55% over 25,000
+/// USD, 6.6% over 60,000 USD, and nothing below 2,000 USD),
+/// https://delcode.delaware.gov/title30/c011/sc01/index.html and the Division's
+/// table, https://revenue.delaware.gov/software-developer/tax-rate-changes/
+/// ("for tax years 2014 and later"). The tax tables of 2024 and 2025 print the
+/// same schedule (https://revenuefiles.delaware.gov/2025/TY25_taxtable.pdf).
+param brackets
+  2024 0 USD 0% | 2_000 USD 2.2% | 5_000 USD 3.9% | 10_000 USD 4.8% | 20_000 USD 5.2% | 25_000 USD 5.55% | 60_000 USD 6.6%
+  2025 0 USD 0% | 2_000 USD 2.2% | 5_000 USD 3.9% | 10_000 USD 4.8% | 20_000 USD 5.2% | 25_000 USD 5.55% | 60_000 USD 6.6%
+  2026 0 USD 0% | 2_000 USD 2.2% | 5_000 USD 3.9% | 10_000 USD 4.8% | 20_000 USD 5.2% | 25_000 USD 5.55% | 60_000 USD 6.6%
+
+/// The standard deduction (30 Del. C. §1108(a)(3): 3,250 USD, 6,500 USD on a
+/// joint return, 3,250 USD on a separate return; head of household 3,250 USD as
+/// the Division's instructions state), PIT-RES instructions of 2025,
+/// https://revenuefiles.delaware.gov/2025/PITForms_Instructions/Instructions/PIT-RES_Instructions_2025-01.pdf
+/// and of 2024,
+/// https://revenuefiles.delaware.gov/2024/PIT_2024_Forms/PIT_Instructions/PIT-RES_TY24_2024-01_Instructions.pdf;
+/// 2026: the 2026 PIT-EST instructions ("$3,250 single ... ($6,500 if married
+/// filing jointly) ... ($3,250 if married ... filing separately)"),
+/// https://revenuefiles.delaware.gov/2025/PITForms_Instructions/Instructions/PIT-EST_Instructions_2026-01.pdf
+param standard-deduction
+  2024 single            3_250 USD
+  2024 joint             6_500 USD
+  2024 separate          3_250 USD
+  2024 head-of-household 3_250 USD
+
+  2025 single            3_250 USD
+  2025 joint             6_500 USD
+  2025 separate          3_250 USD
+  2025 head-of-household 3_250 USD
+
+  2026 single            3_250 USD
+  2026 joint             6_500 USD
+  2026 separate          3_250 USD
+  2026 head-of-household 3_250 USD
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (30
+/// Del. C. §1108(b): "The sum of $2,500 shall be added to the standard deduction", for a taxpayer who "reached age
+/// 65 before the close of the taxable year" or is blind at its end, https://delcode.delaware.gov/title30/c011/sc02/index.html);
+/// PIT-RES line 21, "Multiply the number of boxes checked below by $2500", of 2024 and 2025 (URLs above); 2026: the
+/// PIT-EST instructions, "Additional Standard Deduction Allowance(s) of $2,500 for taxpayer &/or spouse. If 65 years
+/// old or over or blind and filing Standard Deduction" (URL above). A filer both 65 and blind has both.
+param additional-deduction
+  2024 2_500 USD
+  2025 2_500 USD
+  2026 2_500 USD
+
+/// The most of a pension a filer under 60 excludes, 2,000 USD, and the most a filer 60 or older excludes, 12,500 USD (PIT-RES instructions, line 6: "your exclusion equals $2,000 or the amount of your pension, whichever
+/// is less"; "Enter Line 3 or $12,500, whichever is less"), the instructions of 2025 and 2024 (URLs at `standard-deduction`).
+/// The statute has no indexing. There is no 2026 row, and the 2025 one applies.
+param pension-minimum
+  2024 2_000 USD
+  2025 2_000 USD
+
+/// See `pension-minimum`.
+param pension-maximum
+  2024 12_500 USD
+  2025 12_500 USD
+
+/// The personal credit for each exemption (30 Del. C. §1110(b): 110 USD for each
+/// personal exemption the filer is entitled to for federal income tax purposes;
+/// the PIT-RES instructions of 2025 and 2024 above say to multiply by 110).
+param personal-credit
+  2024 110 USD
+  2025 110 USD
+  2026 110 USD
+
+/// How many exemptions the filer takes for themselves: one, and a second for the spouse on a joint return (each of its
+/// dependents is one more).
+param filers
+  2024 single            1
+  2024 joint             2
+  2024 separate          1
+  2024 head-of-household 1
+
+  2025 single            1
+  2025 joint             2
+  2025 separate          1
+  2025 head-of-household 1
+
+  2026 single            1
+  2026 joint             2
+  2026 separate          1
+  2026 head-of-household 1
+
+/// The share of the federal credit for child and dependent care that is Delaware's: "a credit against their individual tax in
+/// the amount of fifty percent (50%) of the child and dependent care credit allowable for federal income tax purposes"
+/// (PIT-RES instructions, line 31, of 2025 and 2024; 30 Del. C. §1114(a), https://delcode.delaware.gov/title30/c011/sc02/index.html,
+/// which is the 2026 authority, no 2026 return being published). The credit cannot be more than the tax (§1114(a)).
+param care-share
+  2024 50%
+  2025 50%
+  2026 50%
+
+/// The share of the federal earned income credit that is the refundable credit: "A Resident individual is allowed a refundable
+/// credit of 4.5% of the federal earned income credit or a nonrefundable credit of 20% of the federal earned income credit"
+/// (PIT-RES instructions, line 34, of 2025 and 2024, and PIT-RSS line 14, "Multiply Line 13 x 0.045"; 30 Del. C.
+/// §1117(a)(2)b., URL at `care-share`, the 2026 authority).
+param eic-refundable-share
+  2024 4.5%
+  2025 4.5%
+  2026 4.5%
+
+/// The share that is the nonrefundable credit, 20% (PIT-RSS line 15, "Multiply Line 13 x 0.20"; §1117(a)(2)a.; sources of
+/// `eic-refundable-share`).
+param eic-share
+  2024 20%
+  2025 20%
+  2026 20%

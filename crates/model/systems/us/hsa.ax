@@ -1,0 +1,146 @@
+/// United States health savings accounts.
+///
+/// An HSA is a tax-deferred account for people with a high-deductible health
+/// plan. Contributions from pay are untaxed, contributions from a bank account
+/// are deducted (`deductible true`, and the money arrives with no basis),
+/// growth is untaxed, and money that pays a qualified medical expense comes out
+/// untaxed. Anything else that comes out is income, with a 20% tax added before
+/// age 65.
+///
+/// Set `coverage` on each account to `self-only` or `family`: the yearly limit
+/// depends on it. Pay medical costs straight from the account into a place of
+/// kind `medical`, and the withdrawal is qualified (`taking is paid`).
+///
+/// The tallies it counts for the person who owns the account are declared below, each with what it holds; a closing law
+/// counts the excess into `excess-contributions`.
+///
+/// The figures are Revenue Procedures 2023-23, 2024-25 and 2025-19, each sourced
+/// above its `param`.
+///
+/// Not modelled, and why:
+///
+///   - The limit for a person who is covered only part of the year: it is the sum of
+///     twelfths by month (IRC §223(b)(1), (2)), or the whole year's for someone eligible
+///     in December who stays so for a year (IRC §223(b)(8)). The book holds the
+///     coverage of the account, not the months; the year's limit here is the whole.
+///   - Spouses with family coverage, whose single limit is divided between them (IRC
+///     §223(b)(5)), and the lower limit of a person on Medicare (IRC §223(b)(7)): the
+///     catch-up and the limit are counted for each owner on their own.
+///   - A qualified HSA funding distribution from an IRA (IRC §408(d)(9)), which uses up
+///     the limit but is a move between retirement accounts here, and the tax-free
+///     rollover of a distribution within 60 days (IRC §223(f)(5)).
+///   - An excess withdrawn by the due date with its earnings (IRC §223(f)(3)): it is
+///     counted as the excess it was, and the withdrawal as a distribution. An excess
+///     left in the account the next year is not carried forward, nor reduced by the
+///     room a later year has (IRC §4973(g), (b)(2)); and the tax cannot exceed 6% of the
+///     account.
+system us/hsa
+
+use us
+use std
+
+
+/// Everything that went into the owner's HSAs in the year: pay, the employer's, and the owner's own money.
+tally hsa-contributions
+
+/// What went in over the year's limit.
+tally hsa-excess
+
+/// Of the contributions within the limit, what the owner paid in from money that was taxed, which the return deducts
+/// (IRC §223(a); Form 8889, line 13). A state that does not recognize an HSA adds it back (California, R&TC §17215.4).
+tally hsa-deduction
+
+/// Of the contributions within the limit, what an employer or a cafeteria plan paid in, which the return leaves out of
+/// wages (IRC §106(d), §125; Form 8889, line 9; Form W-2, box 12, code W). A state that does not recognize an HSA adds it
+/// back (California; New Jersey, whose gross income tax has not followed the federal treatment).
+tally hsa-excluded
+
+
+/// A health savings account (IRC §223).
+kind hsa : tax-deferred
+  basis zero
+  deductible true
+  liquidity 3d
+  pays medical
+  has coverage one of self-only | family
+
+  /// Contributions to an HSA are capped for each person and calendar year,
+  /// with a catch-up from the year of turning 55 (IRC §223(b)). This deposit took
+  /// the year over the cap for the account's `coverage`, counting your employer's
+  /// contributions too. What is over the cap is not deductible, and what came from
+  /// pay or from the employer is income (IRC §223(b)(1), §106(d)(1)), and
+  /// excess contributions are charged 6% for every year they stay (IRC §4973(g)). The
+  /// market's growth is not a contribution. What the owner paid in within the cap is
+  /// counted as `hsa-deduction` (IRC §223(a), Form 8889 line 13), and what came from an
+  /// employer or from pay, left out of wages (IRC §106(d), §125), as `hsa-excluded`
+  /// (Form 8889 line 9).
+  ///
+  /// To fix: ask payroll to lower the contribution, and withdraw the excess
+  /// before the tax filing deadline.
+  law contribution-limit
+    on in
+    when not from is market | tax-deferred
+    when not purpose is #interest | #dividend | #gain
+    count amount as hsa-contributions
+    let extra = if year - owner.born.year >= 55 then catch-up[year] else empty
+    let cap = limit[year, self.coverage] + extra
+    let now = value(tally(hsa-contributions), USD)
+    let over = max(now - cap, empty) - max(now - value(amount, USD) - cap, empty)
+    warn now <= cap "HSA contributions over the yearly limit"
+    let personal = from is asset and not from is tax-deferred and not purpose is #pretax-benefit | #pre-tax-deferral | #nondeductible
+    count over as hsa-excess
+    count (if personal then -over else empty) as adjustments
+    let own = from is asset and not from is tax-deferred
+    let within = value(amount, USD) - over
+    count (if personal then within else empty) as hsa-deduction
+    count (if own and not purpose is #pretax-benefit | #pre-tax-deferral then empty else within) as hsa-excluded
+    count (if personal then empty else over) as total-income
+
+  /// A withdrawal that did not pay a qualified medical expense owes an
+  /// additional 20% of what is taxable (IRC §223(f)(4)(A)), unless the owner is
+  /// 65 or older (the Medicare age of §223(f)(4)(C)) or disabled (§223(f)(4)(B)).
+  /// This withdrawal paid for nothing the account pays (`taking is paid`: a place
+  /// or purpose of the kind `medical`), so it is priced at that 20%.
+  ///
+  /// To fix: to reimburse yourself for an expense the account should have paid,
+  /// which the IRS allows with your receipts, or when an exception applies
+  /// (death), keep the withdrawal and mark it `!` with the reason.
+  law nonqualified-hsa-penalty
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    require taking is paid or owner.age >= 65y or owner.disabled else owe 20% * gain to irs by date(year + 1, 4, 15) as nonqualified-hsa-penalty "HSA withdrawal that did not pay a medical expense"
+
+/// The tax on what went into an HSA over its limit (IRC §4973(a), (g); Form 5329,
+/// Part VII): 6% of the excess of the year.
+///
+/// To fix: withdraw the excess and its earnings before the tax filing deadline;
+/// the law cannot see it, and the tax it prices is the price of leaving it.
+law excess-hsa-contributions
+  each year closing 04-15
+  let excess = value(tally(hsa-excess), USD)
+  count excess as excess-contributions
+  warn excess == empty "HSA contributions over the yearly limit"
+  owe 6% * excess to irs by date(year + 1, 4, 15) as hsa-excess-tax
+
+
+// The contribution limit by coverage (IRC §223(b)(2)).
+// Rev. Proc. 2023-23 §3.01(1) (2024), Rev. Proc. 2024-25 §2.01(1) (2025), Rev. Proc. 2025-19 §2.01(1) (2026): "For
+// calendar year 2026, the annual limitation on deductions under § 223(b)(2)(A) for an individual with self-only
+// coverage under a high deductible health plan is $4,400", and the same for family coverage "$8,750"
+// (https://www.irs.gov/pub/irs-drop/rp-23-23.pdf, https://www.irs.gov/pub/irs-drop/rp-24-25.pdf,
+// https://www.irs.gov/pub/irs-drop/rp-25-19.pdf).
+param limit
+  2024 self-only 4_150 USD
+  2024 family    8_300 USD
+  2025 self-only 4_300 USD
+  2025 family    8_550 USD
+  2026 self-only 4_400 USD
+  2026 family    8_750 USD
+
+// The catch-up for those who reach 55 in the year (IRC §223(b)(3)(B)): 1,000 USD, not indexed
+// (https://www.law.cornell.edu/uscode/text/26/223).
+param catch-up
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD

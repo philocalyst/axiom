@@ -1,0 +1,9 @@
+$ axiom balance --on 2026-04-16
+Balances at the end of 2026-04-16
+
+place              balance           worth
+──────────────────────────────────────────
+bank
+  checking  173_866.60 USD
+──────────────────────────────────────────
+net worth                   173_866.60 USD

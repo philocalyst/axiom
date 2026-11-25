@@ -1,0 +1,368 @@
+/// Nebraska individual income tax (Form 1040N) for tax years 2024, 2025 and 2026.
+///
+/// Everyone who `lives us/ne` files a Nebraska return on top of the federal one. It starts from federal adjusted gross
+/// income (line 5, the `agi` tally), subtracts the Nebraska standard deduction for the filing status (line 6), taxes
+/// what is left on the Nebraska Tax Calculation Schedule (line 15), and subtracts the personal exemption credit (line
+/// 18: a fixed amount for the filer, the spouse of a joint return, and each dependent). What was withheld or paid to
+/// the Nebraska Department of Revenue is set against the result, and the rest is owed by April 15 of the next year. The
+/// liability is never below zero: the credit is nonrefundable (line 35).
+///
+/// The Nebraska itemized deductions are the federal ones less the state and local income taxes (lines 7 to 9), taken
+/// when the federal return itemized and they are more than the Nebraska standard deduction: "If you use the standard
+/// deduction on the federal return, you must use the Nebraska standard deduction on the Nebraska return. All taxpayers
+/// that claimed itemized deductions on their federal return are allowed the larger of the Nebraska standard deduction or
+/// federal itemized deductions, minus state and local income taxes" (the booklet, line 6), so the federal choice is the
+/// `itemizes` tally of `us`. The credits for the elderly or the disabled and for child and dependent care (lines 20 and 23,
+/// from the federal credits), the refundable child and dependent care credit of the lowest incomes (line 42, Form 2441N)
+/// and the earned income credit (line 44: 10% of the federal credit) are modeled. Nebraska Schedule I is
+/// modeled for what the book can know: it subtracts the state income tax refund that federal income includes, the
+/// interest on obligations of the United States, the Social Security benefits (all of them, from 2024) and the
+/// contributions to the Nebraska college savings plans (up to 10,000 USD, 5,000 USD on a separate return).
+///
+/// What is not modeled, so a reader of the return can see what is missing:
+///
+/// - The rest of Nebraska Schedule I. Increasing AGI (lines 1 to 12): the interest on the obligations of other states
+///   and of local governments (line 1: the book cannot tell the state that issued an obligation, and the interest
+///   on a Nebraska obligation is subtracted again on line 2), the recapture of college savings deductions and the
+///   other recaptures, the federal net operating loss, and the rest. Decreasing AGI (lines 14 to 44): the military
+///   retirement and the Civil Service Retirement annuities (the book cannot tell the payer of a pension, only that a
+///   `distribution` was taxed), the Railroad Retirement Board benefits, the employer's contribution to a Nebraska
+///   plan, the Enable (ABLE) plan contributions, the special capital gains and extraordinary dividends deduction (Form
+///   4797N), the income of S corporations from other states, the National Guard and Native American income, the
+///   bullion gains, and the other adjustments.
+/// - The rules for a filer whom someone else can claim as a dependent (lines 2a and 2b): the smaller standard
+///   deduction, and no personal exemption.
+/// - Every other credit on lines 19 to 33 and 36 to 52. The credit for tax paid to another state (line 19, Schedule
+///   II): the book knows no income by the state that sourced it, so the credit cannot be figured. The credit for the
+///   elderly or disabled (line 20) is the lesser of the federal credit and the federal tax, which is the `elderly-credit`
+///   of `us`; a Nebraska return that is separate while the federal was joint cannot take it or the care credits (not
+///   told). The community college property tax credit (line 45, Form PTC) needs the community college property tax of
+///   each parcel, which the book does not tell from the rest of the property tax. The child care tax credit for a parent
+///   (line 48, Form 7203) is reserved by the Department before the year and claimed by a certificate number. The care
+///   credits are for residents only, and the earned income credit is none for a nonresident (not told: the year's
+///   income is not apportioned). The earned income of the worksheet for a net operating loss carryforward (line 44) is
+///   not modeled. The business credits need their forms.
+/// - Nebraska tax on lump-sum distributions and early distributions (line 16, 29.6% of the federal tax), the limit of
+///   the tax to the federal tax liability (line 35), the use tax (line 58) and the underpayment penalty.
+/// - Local taxes, any alternative minimum tax and any surtax: none appears in the instructions or in Neb. Rev. Stat. 77-2715.03.
+/// - The Nebraska Tax Table that paper filers may use (in $50 steps) is not used: the Tax Calculation Schedule is, as the
+///   form allows for everyone, and the table differs from it by a few dollars. The lines of the form are rounded to
+///   whole dollars ("Enter all amounts as whole dollars ... Round any amount from 50 cents to 99 cents to the next
+///   higher dollar", 2025 instructions, page 4) as far as the laws here count them in a tally of their own.
+/// - The part of the year of a part-year resident. The laws govern on the days of the residence (`lives us/ne from ...
+///   until ...`), but the year's income is not apportioned (Nebraska Schedule III is not modeled), and the whole
+///   year's AGI is taxed.
+/// - The dependents are the people claimed, whatever their age, as the form counts them on line 4c; a spouse is counted
+///   only on a joint return (a surviving spouse counts one, as the statute says).
+///
+/// The tallies of other systems it reads: `itemized`, `state-income-taxes`, `sales-taxes` (the federal itemized
+/// deductions and the state taxes of Schedule A line 5a), `taxable-state-refunds`, `us-obligation-interest`,
+/// `taxable-social-security`.
+///
+/// The figures of each year are those the Department of Revenue published for it
+/// (see each param). 2024, 2025 and 2026 all have rows: no year borrows another's, except the contribution limit and
+/// the Social Security share, which the statute does not index (Neb. Rev. Stat. 77-2716(8)(b), (14)).
+system us/ne
+
+use us
+use us/529
+use std
+
+/// The Nebraska Department of Revenue.
+entity ne-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid to the Department of Revenue in estimated
+/// installments or with the return, counts as Nebraska tax already paid
+/// (Form 1040N lines 36 to 40). It is also a state tax paid, which the federal
+/// return counts once.
+///
+/// To fix: send the payment to `ne-dor`, and say what year it is for with
+/// `for 2025`.
+law ne-withheld
+  on in
+  when to is ne-dor
+  count amount as ne-withheld
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (the Nebraska
+/// Standard Deduction Chart, Form 1040N line 6). The filers are the person the return is for and, on a joint return,
+/// the spouse; a household's members are its filers. Which of them are 65 or older, and which are blind, is the federal
+/// count, `aged-filers` and `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ne-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year, owner.filing] * (aged + blind) as ne-age-blind-deduction
+
+/// Contributions to the Nebraska college savings plans (the NEST Direct and Advisor plans and the others of the Nebraska
+/// Educational Savings Plan Trust, Neb. Rev. Stat. 77-1415 to 77-1430). Nebraska deducts only these, not a plan of
+/// another state (Schedule I, "You cannot deduct contributions made to other states' 529 college savings plans"). A
+/// Nebraska plan is an account of this kind; money that came from another 529 or from the market is not a contribution.
+///
+/// To fix: write the account as `ne-529-plan` in place of `529-plan`.
+kind ne-529-plan : 529-plan
+  law count-ne-529-contributions
+    on in
+    when not from is market | tax-deferred
+    count amount as ne-529-contributions
+
+/// The subtractions from federal AGI that Nebraska Schedule I allows and the book can know (Neb. Rev. Stat. 77-2716;
+/// Form 1040N line 13, Schedule I Part B): the state income tax refund that the federal return included (2025 line 14,
+/// 2024 line 11: "the amount shown on line 1, Schedule 1, of your Federal Form 1040"), the interest on obligations of the
+/// United States (line 15, 2024 line 12), and the Social Security benefits included in federal AGI (all of them from
+/// 2024, 77-2716(14)(a)(iv): the line is limited to the amount of line 6b of the federal form, the taxable part). A
+/// Treasury interest that is a regulated investment company's dividend is subtracted by the share the fund reports,
+/// which the book cannot know: counted whole when the project counts it into `us-obligation-interest`.
+///
+/// To fix: count the interest on Treasury bills, notes and bonds into `us-obligation-interest` (in `us`, the income
+/// system does when the interest is booked as such), and a refund of a state tax as a `taxable-state-refunds` income.
+law ne-schedule-i-subtractions
+  each year closing 04-15
+  count round(value(tally(taxable-state-refunds), USD), 1 USD) as ne-subtractions
+  count round(value(tally(us-obligation-interest), USD), 1 USD) as ne-subtractions
+  count round(value(tally(taxable-social-security), USD), 1 USD) as ne-subtractions
+
+/// The deduction for contributions to a Nebraska college savings plan (Neb. Rev. Stat. 77-2716(8)(b); Schedule I line
+/// 20, 2024 line 17): what the owner contributed in the year, up to 10,000 USD, or 5,000 USD on a separate return. The
+/// recapture of a deduction when the money is withdrawn for a non-qualified use (line 5) and the deduction for the
+/// employer's contribution (line 21) are not modeled.
+///
+/// To fix: the limit is a fact of the statute; a contribution above it is not deducted in a later year.
+law ne-529-deduction
+  each year closing 04-15
+  count min(value(tally(ne-529-contributions), USD), plan-limit[owner.filing]) as ne-subtractions
+
+/// The Nebraska income tax of the year (Neb. Rev. Stat. 77-2715.03, 77-2716.01;
+/// Form 1040N lines 5 to 18 and 35), on federal adjusted gross income less the
+/// Nebraska deduction, and less the subtractions of Schedule I. The deduction is the standard deduction of
+/// the filing status with the additions for age and blindness; a return that itemized on the federal return takes the
+/// larger of that and the federal itemized deductions less the state and local income taxes of Schedule A line 5a
+/// (lines 7 to 10: the whole line 5a, even when the cap of the federal deduction cut it; none when the federal return
+/// took the general sales tax, which is `sales-taxes` more than `state-income-taxes`). The federal return itemized
+/// when `itemizes` says so. The Tax Calculation Schedule is the marginal
+/// rates of `brackets` by filing status; the nonrefundable credits (lines 18 to 34: the personal exemption credit, a fixed
+/// amount for each of the filer, the spouse of a joint return and each of the dependents, the credit for the elderly or
+/// the disabled, which is the federal credit of Schedule R, and the credit for child and dependent care, 25% of the federal
+/// credit when the federal adjusted gross income is over 29,000 USD) are taken from the tax, down to zero at the least
+/// (line 35). The credits that are paid, and what was paid by the end of the year, are set against it in `ne-balance`.
+///
+/// The standard deduction is raised for each filer who is 65 or older and for each
+/// who is blind, the members of a household being the filers (the Nebraska
+/// Standard Deduction Chart, line 6).
+///
+/// To fix: the deduction, the brackets and the number of exemptions depend on `filing`: set it on the person or
+/// household that lives here. Declare each dependent as a person `claimed-by` that household or person. A year with no
+/// row of a param uses the latest earlier row; add the new year's figures from the Department's schedule.
+law ne-income-tax
+  each year closing 04-15
+  let start = round(value(tally(agi), USD), 1 USD)
+  let standard = deduction[year, owner.filing] + value(tally(ne-age-blind-deduction), USD)
+  let itemized = value(tally(itemized), USD)
+  let income-taxes = if value(tally(state-income-taxes), USD) >= value(tally(sales-taxes), USD) then value(tally(state-income-taxes), USD) else empty
+  let ne-itemized = round(itemized - income-taxes, 1 USD)
+  count ne-itemized as ne-itemized-deductions
+  let deduction = if tally(itemizes) > 0 then max(standard, ne-itemized) else standard
+  let income = max(start - deduction, empty)
+  count income as ne-income-before-adjustments
+  let taxable = max(income - value(tally(ne-subtractions), USD), empty)
+  count taxable as ne-taxable-income
+  let schedule = round(progressive(brackets[year, owner.filing], taxable), 1 USD)
+  let credit = exemption-credit[year] * (filers[owner.filing] + dependents(true))
+  count credit as ne-exemption-credit
+  let elderly = value(tally(elderly-credit), USD)
+  count elderly as ne-elderly-credit
+  let care = if start > care-refund-limit[year] then round(care-share[year] * value(tally(child-care-credit), USD), 1 USD) else empty
+  count care as ne-care-credit
+  let liability = max(schedule - credit - elderly - care, empty)
+  count liability as ne-income-tax
+
+/// The credits that are paid beyond the tax: the child and dependent care credit of a federal adjusted gross income of
+/// 29,000 USD or less (Form 1040N line 42; Form 2441N) and the earned income credit (line 44). The first is the care
+/// expenses, up to 3,000 USD for one person and 6,000 USD for two or more, less the dependent care benefits left out of
+/// income and up to the earned income of the lower earner (lines 3 to 6: the `child-care-credit` of `us` is found the same
+/// way, but limited by the federal tax and by the percentage of the federal form, so the amount is found again here), times
+/// a federal decimal that is .35 up to 15,000 USD and falls by .01 for each 2,000 USD or part of it over, to .28 at 29,000
+/// USD (line 8), rounded to the dollar, times a state decimal that is 1.00 up to 22,000 USD and falls by .10 for each 1,000
+/// USD or part of it over (line 9), rounded to the dollar. A married person filing separately has the credit by the
+/// instructions of the form and is not modeled. The earned income credit is 10% of the federal credit (line 44), rounded
+/// to the dollar.
+///
+/// To fix: the expenses are `axiom why care-expenses`; the federal credit is `axiom why earned-income-credit`.
+law ne-refundable-credits
+  each year closing 04-15
+  let start = round(value(tally(agi), USD), 1 USD)
+  let persons = tally(care-persons)
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let expenses = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  let counted = max(min(expenses, value(tally(care-earned-income), USD)), empty)
+  let federal-steps = round-up(max(start - 15_000 USD, empty), 2_000 USD) / 2_000 USD
+  let state-steps = round-up(max(start - 22_000 USD, empty), 1_000 USD) / 1_000 USD
+  let federal = 35% - 1% * federal-steps
+  let state = 100% - 10% * state-steps
+  let federal-part = round(counted * federal, 1 USD)
+  let care = if persons > 0 and start <= care-refund-limit[year] and not owner.filing is separate then round(federal-part * state, 1 USD) else empty
+  count care as ne-care-refundable-credit
+  count round(earned-share[year] * value(tally(earned-income-credit), USD), 1 USD) as ne-earned-income-credit
+
+/// What is owed to Nebraska for the year (Form 1040N lines 35 to 59): the tax after the nonrefundable credits, less what
+/// was withheld or paid to the Department of Revenue and the credits that are paid, owed by April 15 of the next year. When
+/// more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the parts are `axiom why ne-income-tax`, `ne-withheld`, `ne-care-refundable-credit` and `ne-earned-income-credit`.
+law ne-balance
+  each year closing 04-15
+  owe value(tally(ne-income-tax), USD) - value(tally(ne-withheld), USD) - value(tally(ne-care-refundable-credit), USD) - value(tally(ne-earned-income-credit), USD) to ne-dor by date(year + 1, 4, 15) as ne-income-tax
+
+/// The number of personal exemptions of the filer and the spouse (Form 1040N line 4, lines 4a and 4b; Neb. Rev. Stat.
+/// 77-2716.01(1)(b): "two for married filing jointly or one for other returns"). The spouse counts only on a joint
+/// return, so a qualifying surviving spouse counts one. Dependents are added from the people claimed. Source:
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf and
+/// https://nebraskalegislature.gov/laws/statutes.php?statute=77-2716.01
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+/// The personal exemption credit for each exemption (Form 1040N line 18, "NE
+/// personal exemption credit for residents only"; Neb. Rev. Stat. 77-2716.01(1)(b),
+/// indexed to the consumer price index). 166 USD in 2024, 171 USD in 2025, 176 USD in 2026.
+/// Sources: the 2024 Form 1040N, line 18
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_1040N.pdf ,
+/// the 2025 Form 1040N, line 18
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_1040N.pdf ,
+/// the 2026 Form 1040N, line 18
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf
+param exemption-credit
+  2024 166 USD
+  2025 171 USD
+  2026 176 USD
+
+/// The most of contributions to a Nebraska college savings plan that is deducted (Neb. Rev. Stat. 77-2716(8)(b): "not to
+/// exceed five thousand dollars per married filing separate return or ten thousand dollars for any other return"; the
+/// instructions of 2024 and 2025, Schedule I, "up to a maximum of $10,000 ($5,000 if married, filing separately)",
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_Individual_Income_Tax_Booklet.pdf). Not indexed.
+param plan-limit
+  single 10_000 USD
+  joint 10_000 USD
+  separate 5_000 USD
+  head-of-household 10_000 USD
+  surviving-spouse 10_000 USD
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (the
+/// Nebraska Standard Deduction Chart, by the boxes checked on line 2a of Form 1040N): 1,950 USD for a single filer
+/// and a head of household and 1,600 USD for the others in 2024; 2,000 USD and 1,650 USD in 2025; 2,050 USD and
+/// 1,700 USD in 2026. The 2024 and 2025 individual income tax booklets, "Nebraska Standard Deduction Chart",
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_Individual_Income_Tax_Booklet.pdf and
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_Individual_Income_Tax_Booklet.pdf; 2026,
+/// the estimated tax voucher, "Your Nebraska standard deduction is increased by this amount if, at the end of
+/// 2026, you will be ... 65 or older, or blind", https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_1040N-ES.pdf.
+/// A married person filing separately has the amount of the married filers, as the chart says.
+param age-blind-deduction
+  2024 single 1_950 USD
+  2024 joint 1_600 USD
+  2024 separate 1_600 USD
+  2024 head-of-household 1_950 USD
+  2024 surviving-spouse 1_600 USD
+  2025 single 2_000 USD
+  2025 joint 1_650 USD
+  2025 separate 1_650 USD
+  2025 head-of-household 2_000 USD
+  2025 surviving-spouse 1_650 USD
+  2026 single 2_050 USD
+  2026 joint 1_700 USD
+  2026 separate 1_700 USD
+  2026 head-of-household 2_050 USD
+  2026 surviving-spouse 1_700 USD
+
+/// The Nebraska standard deduction by filing status (Form 1040N line 6;
+/// Neb. Rev. Stat. 77-2716.01, indexed every year). Married filing separately gets
+/// the single amount, and a qualifying surviving spouse the joint amount, as the
+/// form says.
+/// Sources: the line 6 of the 2024, 2025 and 2026 Form 1040N:
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_1040N.pdf ,
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_1040N.pdf ,
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf
+param deduction
+  2024 single 8_350 USD
+  2024 joint 16_700 USD
+  2024 separate 8_350 USD
+  2024 head-of-household 12_250 USD
+  2024 surviving-spouse 16_700 USD
+  2025 single 8_600 USD
+  2025 joint 17_200 USD
+  2025 separate 8_600 USD
+  2025 head-of-household 12_600 USD
+  2025 surviving-spouse 17_200 USD
+  2026 single 8_850 USD
+  2026 joint 17_700 USD
+  2026 separate 8_850 USD
+  2026 head-of-household 12_950 USD
+  2026 surviving-spouse 17_700 USD
+
+/// The Nebraska Tax Calculation Schedule: the marginal rate above each
+/// threshold (Neb. Rev. Stat. 77-2715.03; the Department of Revenue's schedule
+/// 8-460, which the form's line 15 sends everyone to). The rates are those of the
+/// statute as amended by LB 754 (2023): 2.46%, 3.51%, 5.01% and a top rate that
+/// falls from 6.84% (2022) to 5.84% in 2024 and 5.20% in 2025; in 2026 the third
+/// and fourth rates are both 4.55% (the schedule keeps the fourth line, and so do
+/// these rows). The thresholds are indexed every year. Each slice is rounded to
+/// the cent, which reproduces the form's constants (for instance 825.71 and
+/// 1,514.58 for 2026 single). Married filing separately has the single
+/// thresholds, and a qualifying surviving spouse the joint ones.
+/// Sources: the Department of Revenue's Tax Calculation Schedules:
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/2024_Tax_Calculation_Schedule.pdf ,
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/2025_Tax_Calculation_Schedule.pdf ,
+/// https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/2026_tax_calculation_schedule.pdf ;
+/// the rates: https://nebraskalegislature.gov/laws/statutes.php?statute=77-2715.03
+param brackets
+  2024 single 0 USD 2.46% | 3_900 USD 3.51% | 23_370 USD 5.01% | 37_670 USD 5.84%
+  2024 joint 0 USD 2.46% | 7_790 USD 3.51% | 46_760 USD 5.01% | 75_340 USD 5.84%
+  2024 separate 0 USD 2.46% | 3_900 USD 3.51% | 23_370 USD 5.01% | 37_670 USD 5.84%
+  2024 head-of-household 0 USD 2.46% | 7_270 USD 3.51% | 37_400 USD 5.01% | 55_850 USD 5.84%
+  2024 surviving-spouse 0 USD 2.46% | 7_790 USD 3.51% | 46_760 USD 5.01% | 75_340 USD 5.84%
+  2025 single 0 USD 2.46% | 4_030 USD 3.51% | 24_120 USD 5.01% | 38_870 USD 5.20%
+  2025 joint 0 USD 2.46% | 8_040 USD 3.51% | 48_250 USD 5.01% | 77_730 USD 5.20%
+  2025 separate 0 USD 2.46% | 4_030 USD 3.51% | 24_120 USD 5.01% | 38_870 USD 5.20%
+  2025 head-of-household 0 USD 2.46% | 7_510 USD 3.51% | 38_590 USD 5.01% | 57_630 USD 5.20%
+  2025 surviving-spouse 0 USD 2.46% | 8_040 USD 3.51% | 48_250 USD 5.01% | 77_730 USD 5.20%
+  2026 single 0 USD 2.46% | 4_130 USD 3.51% | 24_760 USD 4.55% | 39_900 USD 4.55%
+  2026 joint 0 USD 2.46% | 8_250 USD 3.51% | 49_530 USD 4.55% | 79_800 USD 4.55%
+  2026 separate 0 USD 2.46% | 4_130 USD 3.51% | 24_760 USD 4.55% | 39_900 USD 4.55%
+  2026 head-of-household 0 USD 2.46% | 7_700 USD 3.51% | 39_620 USD 4.55% | 59_160 USD 4.55%
+  2026 surviving-spouse 0 USD 2.46% | 8_250 USD 3.51% | 49_530 USD 4.55% | 79_800 USD 4.55%
+
+/// The federal adjusted gross income over which the Nebraska credit for child and dependent care is a nonrefundable 25% of
+/// the federal credit, and up to which it is the refundable credit of Form 2441N (Form 1040N lines 23 and 42: "only if line 5
+/// is more than $29,000"; "if line 5 is $29,000 or less"; Form 2441N: "File Form 2441N ONLY if your federal adjusted gross
+/// income (AGI) is $29,000 or less"). The 2026 Form 1040N has the same lines; its Form 2441N is not published and the laws use
+/// 2025's.
+/// 2024: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_2441N.pdf
+/// 2025: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_2441N.pdf
+/// 2026: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf
+param care-refund-limit
+  2024 29_000 USD
+  2025 29_000 USD
+  2026 29_000 USD
+
+/// The share of the federal credit for child and dependent care that is the nonrefundable Nebraska credit (Form 1040N line
+/// 23, instructions: "Multiply the amount on line 2 of Schedule 3, Federal Form 1040 by 25% (.25)").
+/// 2024: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_Individual_Income_Tax_Booklet.pdf
+/// 2025: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_Individual_Income_Tax_Booklet.pdf
+/// 2026: the 2026 Form 1040N has the line; its instructions are not published, and the laws use 2025's.
+param care-share
+  2024 25%
+  2025 25%
+
+/// The share of the federal earned income credit that is the Nebraska credit (Form 1040N line 44: "Federal credit ... x .10
+/// (10%)"; the instructions: "a state credit equal to 10% of the federal credit").
+/// 2024: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2024/f_Individual_Income_Tax_Booklet.pdf
+/// 2025: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_Individual_Income_Tax_Booklet.pdf
+/// 2026: https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf
+param earned-share
+  2024 10%
+  2025 10%
+  2026 10%

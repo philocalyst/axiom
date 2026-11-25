@@ -1,0 +1,365 @@
+/// New Jersey gross income tax.
+///
+/// Everyone who `lives us/nj` files New Jersey's gross income tax (Form NJ-1040) on top of federal tax. New Jersey does
+/// not start from federal adjusted gross income: it taxes the income of its own categories and allows the federal
+/// adjustments of none, and it has no standard deduction. This system reads New Jersey gross income as the federal
+/// tallies' total income (pay less what was deferred before tax, interest, dividends, money out of tax-deferred
+/// accounts) plus net gains, subtracts the personal exemptions (1,000 USD for the taxpayer, and for a spouse on a joint
+/// return; 1,500 USD for each dependent; and 1,000 USD more for each filer 65 or older and for each who is blind) and
+/// taxes the rest on the rate schedule of the filing status. Tax withheld or paid to New Jersey is credited to the year
+/// it is `for`, and what is left is owed by April 15 of the next year.
+///
+/// The gross income of this return is the federal total income and net gains (the Social Security benefits are not in the
+/// total income, which New Jersey does not tax either) less what New Jersey does not tax of it (interest on direct federal
+/// obligations and a refund of state income tax, which its categories do not hold), plus the contributions to a health savings
+/// account that federal law kept out of the pay (`hsa-excluded`: New
+/// Jersey does not follow the federal treatment of health savings accounts, see the law `nj-adjustments`). A filer 62 or
+/// older, or blind or disabled, has the pension, annuity and IRA income excluded up to 100,000 USD joint, 75,000 USD single,
+/// head of household and surviving spouse and 50,000 USD separate when the income is 100,000 USD or less, and a part of it
+/// when it is over 100,000 and over 125,000 USD, and nothing over 150,000 USD (Form NJ-1040, line 28a). For taxable income
+/// under 100,000 USD the tax is the Division's Tax Table, the tax at the middle of its 50 USD line to a whole dollar.
+///
+/// New Jersey has no part-year resident return. A person who lived in New Jersey for part of the year files Form NJ-1040 for
+/// the income of the months of the residence, with the exemptions of those months (15 days or more is a month), and Form
+/// NJ-1040NR for the New Jersey source income of the others. A nonresident files the second alone: the tax is figured on the
+/// income of every source in the period as if it were a resident's (column A), after the exemptions of the months of the
+/// period, and charged in the share that New Jersey's income is of it (the income percentage, line 41, column B over column A,
+/// to four decimals). New Jersey source income is wages for work done in the state (the employer `works-in us/nj`), the
+/// profit of a business carried on in it, the rent of property in it and the gain on selling it (`located-in us/nj`);
+/// interest, dividends and gains on securities have no source, and are New Jersey's only for the days of the residence. A
+/// resident takes the credit of Schedule NJ-COJ for the tax that New York, California, Pennsylvania and Massachusetts charged
+/// on income that was sourced there.
+///
+/// All five filing statuses have figures for tax years 2024, 2025 and 2026:
+/// `separate` and `single` use Table A; `joint`, `head-of-household` and
+/// `surviving-spouse` use Table B (the instructions' "qualifying widow(er) /
+/// surviving civil union partner").
+///
+/// What is NOT in the return:
+///
+///   - the property tax deduction (up to 15,000 USD of property tax paid, or 18%
+///     of rent) or the 50 USD property tax credit, whichever is better: a
+///     homeowner's or renter's New Jersey tax is higher here than on the form;
+///   - the additional exemptions for veterans (6,000 USD), and the 1,000 USD for a
+///     dependent who is a full-time student;
+///   - the other exempt income beyond Social Security, interest on federal
+///     obligations and a refund of state income tax (unemployment, and the
+///     others), and the other retirement income exclusion (line 28b);
+///   - the deductions of lines 31 to 37c: medical expenses over 2% of gross
+///     income, alimony paid, the college affordability deductions, and others;
+///   - credits: the earned income credit, the child and dependent care credit, the credit for taxes paid to a jurisdiction other
+///     than the four this system lists (another state, a city or a country), and every other credit; and the property tax
+///     credit or deduction, which Worksheet I of the instructions weighs against the credit for other jurisdictions;
+///   - the contributions to 403(b), 457, SEP and Thrift Savings Plans, which New
+///     Jersey taxes in the year earned although the federal return defers them
+///     (only 401(k) deferrals are excluded by New Jersey, and this system
+///     excludes every deferral the federal tallies do);
+///   - net gains are one category: a loss in the category is not set against any
+///     other income, and is not carried over, as in the instructions (a loss in
+///     another category, such as a rental loss, is not tracked here);
+///   - the filing threshold (a return with gross income up to 20,000 USD joint,
+///     10,000 USD single owes nothing);
+///   - on Forms NJ-1040 and NJ-1040NR, what the tallies do not carry: the allocation of wages earned partly inside and partly
+///     outside New Jersey (Part II of the form: write the pay of the days worked there as pay of an employer that works
+///     there), the allocation of business income (Part III), partnership and S corporation shares, gambling, the exclusion of
+///     the wages of a Pennsylvania resident under the reciprocal agreement, and the deductions of the nonresident return
+///     (medical expenses and the others of lines 31 to 37c). Income that no line places (the taxable money out of a 529 plan)
+///     is taken as earned evenly through the year. The pension exclusion of a part-year resident is the whole year's, in the
+///     share of the months of the residence, and a nonresident has the rest of it for the pensions of the other months;
+///   - rent: net rents are New Jersey income (category 20 of the return), and this system adds them to the gross income
+///     because the federal tallies do not carry Schedule E; when `us` counts rents into the total income, the addition is to
+///     be taken out;
+///   - local taxes (Newark's payroll tax and other municipal taxes).
+///
+/// The figures of 2026 come from the statutes N.J.S.A. 54A:2-1 and 54A:3-1,
+/// which have no end date, and no later law changing them was found; the
+/// Division of Taxation has not published the 2026 NJ-1040 instructions
+/// (checked 2026-11-05).
+///
+/// The method of the part-year and nonresident returns is read from the instructions of Form NJ-1040 and of Form NJ-1040NR
+/// for 2024 and 2025 (the income percentage of line 41, the exemptions of line 30 prorated by months, "15 days or more is
+/// considered a month"), https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf and
+/// https://www.nj.gov/treasury/taxation/pdf/current/1040nri.pdf, and of 2024 at
+/// https://www.nj.gov/treasury/taxation/pdf/other_forms/tgi-ee/2024/1040i.pdf and
+/// https://www.nj.gov/treasury/taxation/pdf/other_forms/tgi-ee/2024/1040nri.pdf; the credit from the instructions of
+/// Schedule NJ-COJ in the first of them (lines 1 to 9). The 2026 instructions are not published (checked 2026-11-06): 2026
+/// follows the method of 2025; verify it against the 2026 forms when they are.
+system us/nj
+
+use us
+use us/hsa
+use us/states
+use std
+
+
+/// The New Jersey Division of Taxation.
+entity nj-dot : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to New Jersey for the year the payment is `for`. It is also a state tax
+/// paid (the Division's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Division (`nj-dot`), and say what year it is
+/// for with `for 2025`.
+law nj-withheld
+  on in
+  when to is nj-dot
+  count amount as nj-withheld
+
+/// The additional exemption for each filer who is 65 or older on the last day of the year and for each who is blind
+/// or disabled (N.J.S.A. 54A:3-1; NJ-1040 lines 7 and 8: "you can claim a $1,000 exemption if you were blind or disabled on
+/// the last day of the tax year"), 1,000 USD each. The filers are the person the return is for and, on a joint return, the
+/// spouse; a household's members are its filers. The tests are this state's own (born before January 1 sixty-four years
+/// before the year, a day earlier than the federal January 2; blind or disabled), so the filers are counted here.
+///
+/// To fix: set `born` on each person who files, and `blind true` or `disabled true` on the one who is blind or disabled.
+law nj-age-blind
+  each year closing 04-15
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let blind = filers(self.blind or self.disabled)
+  count additional-exemption[year] * (aged + blind) as nj-age-blind-exemption
+
+/// What New Jersey takes out of, and puts back in, the income of the federal return: interest on direct federal obligations
+/// ("direct federal obligations exempt under law, such as U.S. Savings Bonds and Treasury Bills, Notes, and Bonds"), and a
+/// refund of state income tax ("Income Tax refunds (New Jersey, federal, and other jurisdictions)"), and the contributions to a
+/// health savings account that were kept out of the pay (`hsa-excluded`). The Social Security benefits ("Federal Social
+/// Security" is exempt income) are not in the `total-income` this return starts from, so nothing comes off for them.
+///
+/// New Jersey has not followed the federal treatment of health savings accounts. The NJ-1040 instructions of 2025 and 2024
+/// list only "Contributions to and distributions from Archer MSAs if they are excluded for federal income tax purposes" among
+/// the exempt income, and say that "if you had a Section 125 cafeteria plan that is taxable for New Jersey purposes ... you must
+/// add that amount back into your State wages"; the Division's page on deductions allows only "qualified Archer MSA
+/// contributions" (https://www.nj.gov/treasury/taxation/njit13.shtml: "New Jersey follows the federal rules for deducting
+/// qualified Archer MSA contributions"); and the bill that would extend the federal advantages to HSAs, Assembly No. 1311
+/// (2024 session, sponsorship updated 5/15/2025, still introduced), says in its statement: "The tax advantages provided
+/// under federal law are not available under the current New Jersey gross income tax."
+/// https://pub.njleg.state.nj.us/Bills/2024/A1500/1311_I1.PDF. So what the federal return kept out of wages for an account
+/// (an employer's or a cafeteria plan's contribution) is New Jersey income, and the owner's own deposits that federal law
+/// deducts as an adjustment are not deducted, which this return, taking no adjustments, already does not.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity, and book a refund under the authority that paid it with the
+/// purpose `state-tax`.
+law nj-adjustments
+  each year closing 04-15
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-state-refunds), USD) as nj-subtractions
+  count value(tally(hsa-excluded), USD) as nj-additions
+
+/// The pension, annuity and IRA income excluded (Form NJ-1040, line 28a): for a return all of whose filers are 62 or older
+/// on the last day of the year (born before January 1 sixty-one years before it) or blind or disabled, and whose income
+/// (line 27) is 150,000 USD or less, the lesser of the pension income (`distributions`) and the amount for the status
+/// when the income is 100,000 USD or less, or a share of the pension income when it is over 100,000 and 125,000 USD.
+/// The form excludes only the pension income of the eligible spouse when only one is: the book does not say whose it is,
+/// so a joint return with one filer who is not eligible has none excluded.
+///
+/// To fix: set `born` on each person who files, and `blind true` or `disabled true` on a filer who is.
+law nj-pension-exclusion
+  each year closing 04-15
+  let gains = max(value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD), empty)
+  let rents = max(value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD), empty)
+  let income = value(tally(total-income), USD) + gains + rents - value(tally(nj-subtractions), USD) + value(tally(nj-additions), USD)
+  let pension = value(tally(distributions), USD)
+  let eligible = filers(self.born < date(year - 61, 1, 1) or self.blind or self.disabled) == filers(true)
+  let allowed = if income <= 100_000 USD then pension-maximum[owner.filing] else if income <= 125_000 USD then pension-share[owner.filing, first] * pension else if income <= 150_000 USD then pension-share[owner.filing, second] * pension else empty
+  let excluded = if eligible then min(pension, allowed) else empty
+  count excluded as nj-pension-exclusion
+
+/// The gross income of Form NJ-1040 (line 29) for the months of the residence, and of Form NJ-1040NR (line 29) for the others:
+/// column A, the income of every source in the months of the nonresident period, and column B, the New Jersey source part of it.
+/// Wages (line 15), interest (16, less the interest on federal obligations), dividends (17), the profit of a business (18),
+/// rents (20) and pensions (22) are each placed in the days they were earned: the residence period is the days at home
+/// (`home(lines)`), the nonresident period the rest, and the New Jersey source income the counts sourced here (`here(lines)`
+/// less the days at home), the lines written once as a `let` and read in each portion. Net gains (19) are netted within their category in each column, and a loss is not set against
+/// other income. Income no line places is taken as earned evenly through the year, and the pension exclusion of the whole year
+/// (`nj-pension-exclusion`) is shared by the months. The total is the same as it was for a resident of the whole year, plus rents.
+///
+/// To fix: the pay of a nonresident is New Jersey's when the employer says where it works: `works-in us/nj` under it; a
+/// business's when it does under the business; the rent and the gain on a property when the asset says `located-in us/nj`.
+law nj-sourced-income
+  each year closing 04-15
+  let at-home = days-home / days-in-year
+  let away = 1 - at-home
+  let months = months-home / 12
+  let pay = value(tally(wages), USD) - value(tally(pretax), USD)
+  let listed = pay + value(tally(interest), USD) + value(tally(dividends), USD) + value(tally(distributions), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let other = value(tally(total-income), USD) - value(tally(taxable-state-refunds), USD) + value(tally(nj-additions), USD) - listed
+  let lines = pay + value(tally(interest), USD) - value(tally(us-obligation-interest), USD) + value(tally(dividends), USD) + value(tally(distributions), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) + value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let net = value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let exclusion = value(tally(nj-pension-exclusion), USD)
+  let pensions = value(tally(distributions), USD)
+  let excluded-home = min(home(pensions), exclusion * months)
+  let excluded-away = min(pensions - home(pensions), exclusion * (1 - months))
+  count home(lines) + other * at-home + max(home(net), empty) - excluded-home as nj-gross-income
+  let income-all = lines - home(lines) + other * away + max(net - home(net), empty) - excluded-away
+  count max(income-all, empty) as nj-a-income
+  count max(here(lines) - home(lines) + max(here(net) - home(net), empty), empty) as nj-b-income
+
+/// New Jersey gross income tax for the year (N.J.S.A. 54A:2-1), on New Jersey gross income less the personal exemptions
+/// (54A:3-1). On Form NJ-1040, the income of the months of the residence less their share of the exemptions; on Form
+/// NJ-1040NR, the tax on the income of every source in the months of the nonresident period less the exemptions of those
+/// months (line 40), times the income percentage (line 41): the share of that income that is New Jersey's, to four decimals
+/// (line 42). A resident of the whole year files the first alone, and a nonresident of the whole year the second.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here.
+law nj-income-tax
+  each year closing 04-15
+  let months = months-home / 12
+  let exemptions = exemption[year, owner.filing] + dependent-exemption[year] * dependents(true) + value(tally(nj-age-blind-exemption), USD)
+  let taxable = max(value(tally(nj-gross-income), USD) - exemptions * months, empty)
+  count taxable as nj-taxable-income
+  let liability = if taxable < 100_000 USD then round(progressive(brackets[year, owner.filing], round-down(taxable, 50 USD) + 25 USD), 1 USD) else progressive(brackets[year, owner.filing], taxable)
+  count liability as nj-income-tax
+  let away = max(value(tally(nj-a-income), USD) - exemptions * (1 - months), empty)
+  count away as nj-nr-taxable-income
+  let on-the-whole = if away < 100_000 USD then round(progressive(brackets[year, owner.filing], round-down(away, 50 USD) + 25 USD), 1 USD) else progressive(brackets[year, owner.filing], away)
+  count on-the-whole as nj-nr-tax-on-the-whole
+  let percentage = if value(tally(nj-a-income), USD) > empty then round(value(tally(nj-b-income), USD) / value(tally(nj-a-income), USD), 0.0001) else 0
+  count percentage as nj-income-percentage
+  let nonresident = on-the-whole * percentage
+  count nonresident as nj-nr-income-tax
+  let whole = days-home == days-in-year
+  count if whole then empty else liability + nonresident as nj-credit-tax
+  count if whole then empty else max(value(tally(nj-gross-income), USD), empty) + value(tally(nj-b-income), USD) as nj-credit-income
+
+/// The credit for income taxes paid to other jurisdictions (Schedule NJ-COJ, carried to Form NJ-1040, line 44), for each of New
+/// York, California, Pennsylvania and Massachusetts: the lesser of the tax the other state charged on income that was sourced
+/// there and taxed here, in the months of the residence (line 9, box 9a), and the New Jersey tax on the income New Jersey
+/// taxed, in the share that income is of it (line 8: line 7 times line 3, the share to seven decimals). A category is
+/// counted at its net, and a loss is set against nothing. The other state's tax is its tax on the income it taxed, in the
+/// share this income is of that (the part-year rule of line 1). Interest, dividends and the gain on a security have no
+/// source, so they are never counted, and the credit takes nothing off the nonresident return.
+///
+/// To fix: the income is the pay of an employer that `works-in` the other state, the profit of a business that does, and the
+/// rent and the gain on property `located-in` it, in the months you lived in New Jersey.
+law nj-credit-other-jurisdictions
+  each year closing 04-15
+  let gross = value(tally(nj-gross-income), USD)
+  let tax = value(tally(nj-income-tax), USD)
+  let pay = value(tally(wages), USD) - value(tally(pretax), USD)
+  let business = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let rents = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let gains = value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let ny = max(sourced(pay, us/ny), empty) + max(sourced(business, us/ny), empty) + max(sourced(rents, us/ny), empty) + max(sourced(gains, us/ny), empty)
+  let ny-tax = if value(tally(ny-credit-income), USD) > empty then value(tally(ny-credit-tax), USD) * min(ny / value(tally(ny-credit-income), USD), 1) else empty
+  count min(ny-tax, if gross > empty then tax * min(round(ny / gross, 0.0000001), 1) else empty) as nj-credit-for-new-york
+  let ca = max(sourced(pay, us/ca), empty) + max(sourced(business, us/ca), empty) + max(sourced(rents, us/ca), empty) + max(sourced(gains, us/ca), empty)
+  let ca-tax = if value(tally(ca-credit-income), USD) > empty then value(tally(ca-credit-tax), USD) * min(ca / value(tally(ca-credit-income), USD), 1) else empty
+  count min(ca-tax, if gross > empty then tax * min(round(ca / gross, 0.0000001), 1) else empty) as nj-credit-for-california
+  let pa = max(sourced(pay, us/pa), empty) + max(sourced(business, us/pa), empty) + max(sourced(rents, us/pa), empty) + max(sourced(gains, us/pa), empty)
+  let pa-tax = if value(tally(pa-credit-income), USD) > empty then value(tally(pa-credit-tax), USD) * min(pa / value(tally(pa-credit-income), USD), 1) else empty
+  count min(pa-tax, if gross > empty then tax * min(round(pa / gross, 0.0000001), 1) else empty) as nj-credit-for-pennsylvania
+  let ma = max(sourced(pay, us/ma), empty) + max(sourced(business, us/ma), empty) + max(sourced(rents, us/ma), empty) + max(sourced(gains, us/ma), empty)
+  let ma-tax = if value(tally(ma-credit-income), USD) > empty then value(tally(ma-credit-tax), USD) * min(ma / value(tally(ma-credit-income), USD), 1) else empty
+  count min(ma-tax, if gross > empty then tax * min(round(ma / gross, 0.0000001), 1) else empty) as nj-credit-for-massachusetts
+
+/// New Jersey income tax owed for the year: the tax of the residence period less the credit for other jurisdictions (never
+/// below nothing), plus the tax of the nonresident period. What was paid by the end of the year is set against it, and the
+/// rest is owed by April 15 (Forms NJ-1040 and NJ-1040NR). When more was paid than is due, the amount is negative: a refund.
+law nj-tax-owed
+  each year closing 04-15
+  let credit = value(tally(nj-credit-for-new-york), USD) + value(tally(nj-credit-for-california), USD) + value(tally(nj-credit-for-pennsylvania), USD) + value(tally(nj-credit-for-massachusetts), USD)
+  let tax = value(tally(nj-income-tax), USD)
+  let taken = min(credit, tax)
+  count taken as nj-credit-taken
+  owe tax - taken + value(tally(nj-nr-income-tax), USD) - value(tally(nj-withheld), USD) to nj-dot by date(year + 1, 4, 15) as nj-income-tax
+
+/// The marginal rate above each threshold (N.J.S.A. 54A:2-1, as amended by
+/// P.L.2020 c.94, https://pub.njleg.gov/Bills/2020/PL20/94_.HTM, for taxable
+/// years beginning on or after January 1, 2020, with no end date). The 2025 and
+/// 2024 NJ-1040 instructions print the same two tables ("New Jersey Tax Rate
+/// Schedules", page 63 of
+/// https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf and of
+/// https://www.nj.gov/treasury/taxation/pdf/other_forms/tgi-ee/2024/1040i.pdf):
+/// Table A for single and married filing separately; Table B for married
+/// filing jointly, head of household and qualifying widow(er).
+param brackets
+  2024 single            0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2024 joint             0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2024 separate          0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2024 head-of-household 0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2024 surviving-spouse  0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+
+  2025 single            0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2025 joint             0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2025 separate          0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2025 head-of-household 0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2025 surviving-spouse  0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+
+  2026 single            0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2026 joint             0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2026 separate          0 USD 1.4% | 20_000 USD 1.75% | 35_000 USD 3.5% | 40_000 USD 5.525% | 75_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2026 head-of-household 0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+  2026 surviving-spouse  0 USD 1.4% | 20_000 USD 1.75% | 50_000 USD 2.45% | 70_000 USD 3.5% | 80_000 USD 5.525% | 150_000 USD 6.37% | 500_000 USD 8.97% | 1_000_000 USD 10.75%
+
+/// The share of the year's income that is New Jersey's, to four decimals (Form NJ-1040NR, line 41).
+tally nj-income-percentage number
+
+/// The additional exemption for each filer who is 65 or older and for each who is blind: "You can claim a $1,000
+/// exemption if you were 65 or older on the last day of the tax year" (line 7, "Senior 65+"), and the same for line 8,
+/// "Blind or Disabled"; the 2024 and 2025 NJ-1040 instructions,
+/// https://www.nj.gov/treasury/taxation/pdf/other_forms/tgi-ee/2024/1040i.pdf and
+/// https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf; 2026: "who is 65 or older - an additional $1,000 each;
+/// ... who is blind or disabled - an additional $1,000 each", the 2026 NJ-1040-ES instructions,
+/// https://www.nj.gov/treasury/taxation/pdf/current/1040esi.pdf.
+param additional-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+/// The personal exemption of the taxpayer, and of the spouse on a joint return
+/// (N.J.S.A. 54A:3-1(a) and (b)1: 1,000 USD each; a spouse who files
+/// separately takes none here). "Exemptions - Lines 6-12" of the same
+/// instructions.
+param exemption
+  2024 single            1_000 USD
+  2024 joint             2_000 USD
+  2024 separate          1_000 USD
+  2024 head-of-household 1_000 USD
+  2024 surviving-spouse  1_000 USD
+
+  2025 single            1_000 USD
+  2025 joint             2_000 USD
+  2025 separate          1_000 USD
+  2025 head-of-household 1_000 USD
+  2025 surviving-spouse  1_000 USD
+
+  2026 single            1_000 USD
+  2026 joint             2_000 USD
+  2026 separate          1_000 USD
+  2026 head-of-household 1_000 USD
+  2026 surviving-spouse  1_000 USD
+
+/// The exemption for each dependent (N.J.S.A. 54A:3-1(b)2, 1,500 USD for each dependent who qualifies for federal
+/// income tax purposes; line 10 and 11 of the NJ-1040 instructions above). Every dependent counts.
+param dependent-exemption
+  2024 1_500 USD
+  2025 1_500 USD
+  2026 1_500 USD
+
+/// The most of pension income a filer excludes when the income is 100,000 USD or less: 100,000 USD on a joint return,
+/// 75,000 USD single, head of household and surviving spouse, 50,000 USD married filing separately (Form NJ-1040
+/// instructions, line 28a, the chart "Determining Your Exclusion Amount", N.J.S.A. 54A:6-10), the 2025 and the 2024
+/// instructions (URLs at `exemption`). The statute states the amounts without a year.
+param pension-maximum
+  single             75_000 USD
+  joint             100_000 USD
+  separate           50_000 USD
+  head-of-household  75_000 USD
+  surviving-spouse   75_000 USD
+
+/// The share of pension income excluded when the income is over 100,000 USD and up to 125,000 USD (`first`) and over
+/// 125,000 USD and up to 150,000 USD (`second`): a half and a quarter on a joint return, 37.5% and 18.75% single, head of
+/// household and surviving spouse, 25% and 12.5% separate (the same chart). Sources of `pension-maximum`.
+param pension-share
+  single             first   37.5%
+  single             second  18.75%
+  joint              first   50%
+  joint              second  25%
+  separate           first   25%
+  separate           second  12.5%
+  head-of-household  first   37.5%
+  head-of-household  second  18.75%
+  surviving-spouse   first   37.5%
+  surviving-spouse   second  18.75%

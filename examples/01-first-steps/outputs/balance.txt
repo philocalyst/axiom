@@ -1,0 +1,9 @@
+$ axiom ../01-first-steps.ax balance
+Balances at the end of 2026-01-31
+
+place            balance         worth
+──────────────────────────────────────
+chase
+  checking  3_115.80 USD
+──────────────────────────────────────
+net worth                 3_115.80 USD

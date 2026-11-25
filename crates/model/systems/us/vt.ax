@@ -1,0 +1,432 @@
+/// Vermont personal income tax.
+///
+/// Everyone who `lives us/vt` files Vermont's resident return (Form IN-111) on top of federal tax. The return starts
+/// from federal adjusted gross income (32 V.S.A. §5811(21)), makes the modifications of Schedule IN-112 (the interest of
+/// United States obligations, the capital gains exclusion of Schedule IN-153, a refund of state tax, the medical expense
+/// deduction, the retirement income exemptions), subtracts the Vermont standard deduction and the personal exemptions (5,100
+/// USD in 2024, 5,300 USD in 2025: one for the taxpayer, one for a spouse on a joint return and one for each of its
+/// dependents) and taxes the rest on four brackets (3.35%, 6.6%, 7.6%, 8.75%), indexed every year, by filing status. A filer
+/// with federal adjusted gross income over 150,000 USD pays at least 3% of it less the interest of United States obligations
+/// (§5822(a)(6)). The credits of Part II of Schedule IN-112 are refundable: the child and dependent
+/// care credit (72% of the federal credit), the child tax credit (1,000 USD for each child born in the last six or seven
+/// years, less 20 USD for each 1,000 USD of income over 125,000 USD) and the earned income credit (38% of the federal credit,
+/// and the whole of it, from 2025, for a filer with no qualifying child); the credit for charitable contributions is not
+/// refundable. Vermont has no itemized deductions: its return takes the standard deduction ("Line 4 2025 Vermont Standard
+/// Deduction"), and only the medical expense deduction, which "you are allowed to claim ... if you claim the medical deduction
+/// on Schedule A", follows the federal choice to itemize. Tax withheld or paid to Vermont is credited to the year it is `for`,
+/// and what is left is owed by April 15 of the next year.
+///
+/// All five filing statuses have figures for tax years 2024 and 2025
+/// (`separate` is the instructions' Schedule Y-2, `joint` and `surviving-spouse`
+/// Y-1, `head-of-household` Z and `single` X). Vermont has not published 2026
+/// (the 2026 IN-111 instructions, rate schedule, standard deduction and
+/// exemption; checked 2026-11-06): 2026 has no rows, so the 2025 figures apply
+/// and the laws say so in a note. The 2025 figures are LOWER than 2026's will
+/// be: the thresholds, the deduction and the exemption are indexed up each
+/// year.
+///
+/// The retirement income exemptions are told by what the tallies can: the Social Security exemption from the taxable benefits
+/// (Schedule IN-112, Part I, line 12), and the exemptions of the pensions of governments, which the book cannot tell from
+/// any other `distributions` (who paid a pension), by the tallies a project counts into, `vt-government-retirement` and
+/// `vt-military-retirement`. The taxpayer elects one of the two exemptions of line 12; the law takes the larger.
+///
+/// What is NOT in the return:
+///
+///   - the additions to federal adjusted gross income (Schedule IN-112, Part I, lines 1 to 5: the interest of other states'
+///     obligations, which the book cannot tell from the rest of the exempt interest, and the bonus depreciation) and the other
+///     subtractions (the railroad retirement income of line 14, which a book counts with the Social Security, the interest of
+///     Vermont's bonds, the bonus depreciation of earlier years and the student loan interest of line 16);
+///   - the Vermont percentage exclusion of capital gains (Schedule IN-153, Part II: 40% of the gain, up to 350,000 USD, of
+///     assets held for more than three years that are not a home, depreciable or traded: the book does not tell what an asset
+///     is to this test), and the part of the flat exclusion that Form 4952 takes (lines 5 to 7);
+///   - the veteran tax credit (2025: 250 USD for a veteran with income of 25,000 USD or less: the book does not say who
+///     served), the credit for the elderly or the disabled, the credit for tax paid to another state and the other credits;
+///   - the Tax Table of the instructions, for taxable income under 75,000 USD, and the rate schedule's rounding: the tax here is
+///     the schedule's to the cent, and the instructions' tables and schedules add the rate's share of the income over a
+///     bracket's start to the base tax of the bracket rounded to a whole dollar (and the table takes the middle of each 100 USD
+///     row), so the tax can differ from the return's by a dollar or two (the Department's tables are not written: the base
+///     taxes of the schedule are not in the params);
+///   - the reduction of tax and of the credits of a part-year resident (§5822(e)): the laws govern
+///     on the days of the residence (`lives us/vt from ... until ...`) but the year's income is not apportioned.
+system us/vt
+
+use us
+use std
+
+
+/// The Vermont Department of Taxes.
+entity vt-dtax : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Vermont for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Department (`vt-dtax`), and say what year it
+/// is for with `for 2025`.
+law vt-withheld
+  on in
+  when to is vt-dtax
+  count amount as vt-withheld
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (32 V.S.A.
+/// §5811(21)(C)(iii)). The filers are the person the return is for and, on a joint return, the spouse; a household's
+/// members are its filers. Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and
+/// `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law vt-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year] * (aged + blind) as vt-age-blind-deduction
+
+/// Taxable income's allowances, the Vermont standard deduction and the exemptions together (Form IN-111, line 6): the standard
+/// deduction of the filing status with the additions for age and blindness, and 5,100 USD or 5,300 USD for each person
+/// (the filers and the dependents). The medical expense deduction subtracts it from the federal one, and the tax takes it from
+/// the income.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or household that lives here, and declare each
+/// dependent as a person `claimed-by` that household or person.
+law vt-allowances
+  each year closing 04-15
+  count standard-deduction[year, owner.filing] + value(tally(vt-age-blind-deduction), USD) + exemption[year] * (filers[year, owner.filing] + dependents(true)) as vt-allowances
+
+/// Taxable income's modifications of Schedule IN-112, Part I, which the tallies know, subtracted from federal adjusted gross
+/// income:
+///
+///   - the interest of United States obligations (line 7);
+///   - the capital gains exclusion (line 8, `vt-capital-gains-exclusion`);
+///   - a refund of state and local income taxes that federal income holds (line 10);
+///   - the medical expense deduction (line 11): the medical and dental expenses of Schedule A, line 4, less the standard
+///     deduction and the exemptions (line 6 of the return), for a return that deducts the medical expenses on Schedule A,
+///     which is one that itemizes federally (`itemizes`: "if you claim the medical deduction on Schedule A, you are allowed to
+///     claim the Vermont medical deduction", the Department's page on the deduction); the payments to a continuing care
+///     retirement community are not told apart;
+///   - the retirement income exemption (line 12): the taxable Social Security, or the pension income of the governments up
+///     to `government-limit`, whichever is more, in the part that the worksheet leaves: all of it under the income of
+///     `retirement-full`, none from `retirement-end` and the part the income is under it, in hundredths, between (the
+///     Retirement Income Exemption Worksheet, lines 4 to 8);
+///   - the military retirement income exemption (line 13, from 2025): all of it up to 125,000 USD of federal adjusted gross
+///     income and none from 175,000 USD, the part the income is under it in hundredths between (the Military Retirement Income
+///     Exemption Worksheet). Before the year it is one of the pensions of the governments, in `vt-government-retirement`.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`; the
+/// pension of a government and military retirement pay are counted by a project into `vt-government-retirement` and
+/// `vt-military-retirement` (each only once, and not in `distributions` alone).
+law vt-subtractions
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let medical = if tally(itemizes) > 0 then max(value(tally(medical-expenses), USD) - value(tally(vt-allowances), USD), empty) else empty
+  let part = min(round(max(retirement-end[year, owner.filing] - federal, empty) / retirement-width[year, owner.filing], 0.01), 1)
+  let military = value(tally(vt-military-retirement), USD)
+  let governments = value(tally(vt-government-retirement), USD) + (if military-end[year] > empty then empty else military)
+  let retired = part * max(value(tally(taxable-social-security), USD), min(governments, government-limit[year]))
+  let exempt = if military-end[year] > empty then min(round(max(military-end[year] - federal, empty) / military-width[year], 0.01), 1) * military else empty
+  count value(tally(us-obligation-interest), USD) + value(tally(vt-capital-gains-exclusion), USD) + value(tally(taxable-state-refunds), USD) + medical + retired + exempt as vt-subtractions
+
+/// The capital gains exclusion (Schedule IN-153, flat exclusion, Part I and Part III; 32 V.S.A. §5811(21)(B)(ii)): the net
+/// long-term capital gain, less the gains taxed at 28% (lines 1 to 4; qualified dividends are not capital gains for
+/// Vermont), up to 5,000 USD, and never more than 40% of federal taxable income. A net capital loss has none. The gain
+/// of Form 4952's investment interest (lines 5 to 7) and the unrecaptured section 1250 gain are not taken off, and the
+/// percentage exclusion of Part II is not modeled.
+///
+/// To fix: the exclusion is of the net long-term gain; a gain on a lot held a year or less is short-term and has none.
+law vt-capital-gains-exclusion
+  each year closing 04-15
+  let gain = max(value(tally(net-long-term-gains), USD) - value(tally(collectibles-gain), USD), empty)
+  count min(min(gain, flat-exclusion[year]), 40% * max(value(tally(taxable-income), USD), empty)) as vt-capital-gains-exclusion
+
+/// Vermont's earned income credit (32 V.S.A. §5828b; Schedule IN-112, Part II, lines 5 to 7): 38% of the federal credit for a
+/// filer with a qualifying child of the federal credit (under 19, or a student under 24, or disabled), and for 2025 and after
+/// the whole federal credit for one with none ("If Line 5 is zero, enter the amount from Line 6"). It is refundable.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: pay, `filing`, and each
+/// child as a person `claimed-by` the return with `born`.
+law vt-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  count round((if kids > 0 then earned-income-rate[year] else childless-rate[year]) * value(tally(earned-income-credit), USD), 1 USD) as vt-earned-income-credit
+
+/// Vermont's child tax credit (32 V.S.A. §5830f; Schedule IN-112, Part II, lines 3 and 4): 1,000 USD for each qualifying child
+/// of the federal definition who is young, 20 USD less for each 1,000 USD, or part of it, that federal adjusted gross income is
+/// over 125,000 USD, to nothing (the Child Tax Credit Table: 980 USD from 125,001 USD to 126,000 USD, and nothing from
+/// 174,001 USD). A child is young when born in 2019 or after for 2024 (under six at the end of the year) and for 2025
+/// ("six years of age or younger as of the close of the calendar year", as the act of 2025 amended the statute, which the
+/// instructions apply as "born between 2019 and 2025"). It is refundable.
+///
+/// To fix: each child is a person with `born` and `claimed-by` the return.
+law vt-child-tax-credit
+  each year closing 04-15
+  let young = dependents(self.born > date(year - child-age[year] - 1, 12, 31))
+  let over = round-up(max(value(tally(agi), USD) - child-tax-start[year], empty), 1_000 USD) / 1_000 USD
+  count young * max(child-tax-credit[year] - over * child-tax-step[year], empty) as vt-child-tax-credit
+
+/// Vermont's credit for child and dependent care (32 V.S.A. §5828c; Schedule IN-112, Part II, lines 1 and 2): 72% of the
+/// federal credit (Form 2441, line 11). It is refundable.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: the care paid to
+/// `daycare` or the like, `#childcare`, and the persons cared for.
+law vt-child-care-credit
+  each year closing 04-15
+  count round(child-care-rate[year] * value(tally(child-care-credit), USD), 1 USD) as vt-child-care-credit
+
+/// Vermont income tax for the year (32 V.S.A. §5822), on federal adjusted gross income as the modifications of Schedule IN-112
+/// change it less the standard deduction and the exemptions (§5811(21)), or 3% of federal adjusted gross income less the
+/// interest of United States obligations when that is more and the income is over 150,000 USD (§5822(a)(6)). The credit for charitable contributions (5% of the first
+/// 20,000 USD of the gifts, up to 1,000 USD; Form IN-111, lines 11 to 13) is taken off it, to nothing. What was paid by the end of the year is set
+/// against it, with the refundable credits of Schedule IN-112 (line 26c), and the rest is owed by April 15 (Form IN-111). When
+/// more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or
+/// household that lives here.
+law vt-income-tax
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let taxable = max(federal - value(tally(vt-subtractions), USD) - value(tally(vt-allowances), USD), empty)
+  count taxable as vt-taxable-income
+  let schedule-tax = progressive(brackets[year, owner.filing], taxable)
+  let minimum = if federal > minimum-threshold[year] then minimum-rate[year] * (federal - value(tally(us-obligation-interest), USD)) else empty
+  let charity = min(charity-rate[year] * min(value(tally(charity-gifts), USD), charity-limit[year]), charity-cap[year])
+  let before-credits = max(schedule-tax, minimum)
+  let liability = before-credits - min(charity, before-credits)
+  count liability as vt-income-tax
+  owe liability - value(tally(vt-withheld), USD) - value(tally(vt-earned-income-credit), USD) - value(tally(vt-child-tax-credit), USD) - value(tally(vt-child-care-credit), USD) to vt-dtax by date(year + 1, 4, 15) as vt-income-tax
+
+/// The marginal rate above each threshold (32 V.S.A. §5822(a)(1) to (5): the
+/// rates 3.35%, 6.6%, 7.6% and 8.75% on thresholds the Commissioner indexes under
+/// §5822(b)(2)). The "Vermont Tax Rate Schedules" of the IN-111 instructions,
+/// https://tax.vermont.gov/sites/tax/files/documents/IN-111-Instr-2024.pdf (2024)
+/// and https://tax.vermont.gov/sites/tax/files/documents/IN-111-Instr-2025.pdf
+/// with https://tax.vermont.gov/sites/tax/files/documents/TaxRateSched-2025.pdf (2025).
+param brackets
+  2024 single            0 USD 3.35% | 47_900 USD 6.6% | 116_000 USD 7.6% | 242_000 USD 8.75%
+  2024 joint             0 USD 3.35% | 79_950 USD 6.6% | 193_300 USD 7.6% | 294_600 USD 8.75%
+  2024 separate          0 USD 3.35% | 39_975 USD 6.6% | 96_650 USD 7.6% | 147_300 USD 8.75%
+  2024 head-of-household 0 USD 3.35% | 64_200 USD 6.6% | 165_700 USD 7.6% | 268_300 USD 8.75%
+  2024 surviving-spouse  0 USD 3.35% | 79_950 USD 6.6% | 193_300 USD 7.6% | 294_600 USD 8.75%
+
+  2025 single            0 USD 3.35% | 49_400 USD 6.6% | 119_700 USD 7.6% | 249_700 USD 8.75%
+  2025 joint             0 USD 3.35% | 82_500 USD 6.6% | 199_450 USD 7.6% | 304_000 USD 8.75%
+  2025 separate          0 USD 3.35% | 41_250 USD 6.6% | 99_725 USD 7.6% | 152_000 USD 8.75%
+  2025 head-of-household 0 USD 3.35% | 66_200 USD 6.6% | 171_000 USD 7.6% | 276_850 USD 8.75%
+  2025 surviving-spouse  0 USD 3.35% | 82_500 USD 6.6% | 199_450 USD 7.6% | 304_000 USD 8.75%
+
+/// The Vermont standard deduction (32 V.S.A. §5811(21)(B), indexed): the
+/// instructions' amounts for a single filer, head of household and joint filer
+/// (the Schedule Y-2 filer takes the single amount), in the IN-111 instructions
+/// above.
+param standard-deduction
+  2024 single            7_400 USD
+  2024 joint             14_850 USD
+  2024 separate          7_400 USD
+  2024 head-of-household 11_100 USD
+  2024 surviving-spouse  14_850 USD
+
+  2025 single            7_650 USD
+  2025 joint             15_300 USD
+  2025 separate          7_650 USD
+  2025 head-of-household 11_450 USD
+  2025 surviving-spouse  15_300 USD
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind
+/// (§5811(21)(C)(iii): "an additional deduction of $1,000.00 for each federal deduction under 26 U.S.C. § 63(f)",
+/// indexed), https://legislature.vermont.gov/statutes/section/32/151/05811: 1,200 USD in 2024 and 1,250 USD in
+/// 2025, "an additional deduction of $X for each standard deduction box checked on the federal Form 1040", the
+/// IN-111 instructions above. The 2026 instructions are not published, so 2026 has the 2025 amount, as its other
+/// figures do.
+param age-blind-deduction
+  2024 1_200 USD
+  2025 1_250 USD
+
+/// The value of each personal exemption (§5811(21)(C)): "Multiply Line 5d by
+/// $5,100" for 2024 and "by $5,300" for 2025, in the IN-111 instructions above.
+param exemption
+  2024 5_100 USD
+  2025 5_300 USD
+
+/// How many exemptions the filer takes for themselves: the taxpayer, and a spouse on a joint return; a spouse is not
+/// counted for a surviving spouse (qualifying surviving spouse) or a married filing separately filer (the instructions'
+/// "Not for QSS or MFS"). Each dependent is one more.
+param filers
+  2024 single            1
+  2024 joint             2
+  2024 separate          1
+  2024 head-of-household 1
+  2024 surviving-spouse  1
+
+  2025 single            1
+  2025 joint             2
+  2025 separate          1
+  2025 head-of-household 1
+  2025 surviving-spouse  1
+
+/// The federal adjusted gross income over which the minimum tax applies
+/// (§5822(a)(6): federal adjusted gross income over 150,000 USD), the same for
+/// every filing status.
+param minimum-threshold
+  2024 150_000 USD
+  2025 150_000 USD
+
+/// The share of federal adjusted gross income that is the least tax over the
+/// threshold (§5822(a)(6): 3%), in the IN-111 instructions above.
+param minimum-rate
+  2024 3%
+  2025 3%
+
+/// Slot: taxable income from a contributory pension, annuity or retirement system of the United States or a state
+/// government, on earnings not covered by the Social Security Act, including the Civil Service Retirement System (and, in
+/// 2024, military retirement pay), which Schedule IN-112's retirement income exemption takes up to 10,000 USD of ("income
+/// received from a contributory annuity, pension, endowment, or retirement system of the U.S. government or a state
+/// government", Retirement Income Exemption Worksheet, question 1). `distributions` counts every plan's money, and a book
+/// does not say who paid it: a project counts what qualifies here.
+tally vt-government-retirement
+
+/// Slot: taxable military retirement pay and military survivor benefit income (Form 1040, line 5b; the DFAS 1099-R), which
+/// Vermont exempts from 2025 (Schedule IN-112, line 13; 2025 Act 71). In 2024 it is one of the pensions of
+/// `vt-government-retirement`.
+tally vt-military-retirement
+
+/// The federal adjusted gross income under which the retirement income exemption is whole ("Married filing jointly, is your
+/// AGI less than $65,000? ... Single, head of household, surviving spouse, or married filing separately, is your AGI less
+/// than $50,000?" in 2024; 70,000 USD and 55,000 USD in 2025: Retirement Income Exemption Worksheet, question 3). The IN-112
+/// instructions, https://tax.vermont.gov/sites/tax/files/documents/IN-112-Instr-2024.pdf and
+/// https://tax.vermont.gov/sites/tax/files/documents/IN-112-Instr-2025.pdf. No 2026 row (not published): the 2025 figures
+/// apply.
+param retirement-full
+  2024 single            50_000 USD
+  2024 joint             65_000 USD
+  2024 separate          50_000 USD
+  2024 head-of-household 50_000 USD
+  2024 surviving-spouse  50_000 USD
+
+  2025 single            55_000 USD
+  2025 joint             70_000 USD
+  2025 separate          55_000 USD
+  2025 head-of-household 55_000 USD
+  2025 surviving-spouse  55_000 USD
+
+/// The federal adjusted gross income from which the retirement income exemption is none ("AGI between $65,000-$75,000 ...
+/// $50,000-$60,000" in 2024; 70,000 and 80,000 USD, 55,000 and 65,000 USD in 2025: Section II of the worksheet, line 4,
+/// "Subtract Line 5 from Line 4"). The sources of `retirement-full`.
+param retirement-end
+  2024 single            60_000 USD
+  2024 joint             75_000 USD
+  2024 separate          60_000 USD
+  2024 head-of-household 60_000 USD
+  2024 surviving-spouse  60_000 USD
+
+  2025 single            65_000 USD
+  2025 joint             80_000 USD
+  2025 separate          65_000 USD
+  2025 head-of-household 65_000 USD
+  2025 surviving-spouse  65_000 USD
+
+/// The width of the retirement income exemption's phase-out: "Divide Line 6 by $10,000 ... round to the second decimal place"
+/// (worksheet, line 7). The sources of `retirement-full`.
+param retirement-width
+  2024 single            10_000 USD
+  2024 joint             10_000 USD
+  2024 separate          10_000 USD
+  2024 head-of-household 10_000 USD
+  2024 surviving-spouse  10_000 USD
+
+  2025 single            10_000 USD
+  2025 joint             10_000 USD
+  2025 separate          10_000 USD
+  2025 head-of-household 10_000 USD
+  2025 surviving-spouse  10_000 USD
+
+/// The most of the pension income of governments that the exemption takes: "Enter the lesser of the retirement income you
+/// earned from that source or $10,000" (worksheet, line 11, 2024 and 2025). The sources of `retirement-full`.
+param government-limit
+  2024 10_000 USD
+  2025 10_000 USD
+
+/// The federal adjusted gross income from which the military retirement income exemption is none ("No exemption is available
+/// for taxpayers of any filing status with adjusted gross income equal to or greater than $175,000", Schedule IN-112
+/// instructions 2025, line 13; Military Retirement Income Exemption Worksheet, line 5). 2024 has no such exemption (nothing
+/// is its end): the military retirement pay is one of the pensions of governments. The sources of `retirement-full`.
+param military-end
+  2024 0 USD
+  2025 175_000 USD
+
+/// The width of the military retirement exemption's phase-out, from the 125,000 USD under which it is whole to `military-end`:
+/// "Divide Line 6 by $50,000. ... round to the second decimal place" (worksheet, line 7). The sources of `retirement-full`.
+param military-width
+  2024 50_000 USD
+  2025 50_000 USD
+
+/// The most of the net capital gain that the flat exclusion takes: "The general exclusion amount for tax year 2025 is $5,000
+/// or the actual amount of net adjusted capital gains, whichever is less" (Schedule IN-153 instructions, Part I; line 9),
+/// the same in 2024. https://tax.vermont.gov/sites/tax/files/documents/IN-153-Instr-2025.pdf and
+/// https://tax.vermont.gov/sites/tax/files/documents/IN-153-Instr-2024.pdf. The cap of 40% of federal taxable income is
+/// Part III, line 20.
+param flat-exclusion
+  2024 5_000 USD
+  2025 5_000 USD
+
+/// The refundable credit for a qualifying child (32 V.S.A. §5830f(a): "$1,000.00 per qualifying child"; Schedule IN-112, Part
+/// II, line 4, "Multiply Line 3 by $1,000"), its reduction for each 1,000 USD of adjusted gross income over 125,000 USD
+/// (§5830f(b): "$20.00 for each $1,000.00, or fraction thereof"; the Child Tax Credit Table), and the amount of income where
+/// the reduction starts. The IN-112 instructions (URLs at `retirement-full`), https://legislature.vermont.gov/statutes/section/32/151/05830f.
+param child-tax-credit
+  2024 1_000 USD
+  2025 1_000 USD
+
+/// See `child-tax-credit`: 20 USD for each 1,000 USD.
+param child-tax-step
+  2024 20 USD
+  2025 20 USD
+
+/// See `child-tax-credit`: 125,000 USD.
+param child-tax-start
+  2024 125_000 USD
+  2025 125_000 USD
+
+/// The greatest age, at the end of the year, of a child of the child tax credit: "Qualifying children are those born between
+/// 2019 and 2024" for 2024 (under six: 5) and "born between 2019 and 2025" for 2025 (six or younger: 6), Schedule IN-112
+/// instructions, Part II, line 3; §5830f(a) as amended by 2025 Act 71 §1. The sources of `child-tax-credit`.
+param child-age
+  2024 5
+  2025 6
+
+/// The percentage of the federal earned income credit that is Vermont's for a filer with a qualifying child ("MULTIPLY Line
+/// 6 by 38% (0.38)", Schedule IN-112, Part II, line 7; the IN-112 instructions of 2024, which multiply it for every filer,
+/// and of 2025). The sources of `retirement-full`.
+param earned-income-rate
+  2024 38%
+  2025 38%
+
+/// The percentage of the federal earned income credit that is Vermont's for a filer with no qualifying child: the 2024
+/// instructions multiply the federal credit by 38% for every filer, and the 2025 form's line 7 reads "If Line 5 is zero, enter
+/// the amount from Line 6" (the whole credit). The sources of `retirement-full`.
+param childless-rate
+  2024 38%
+  2025 100%
+
+/// The percentage of the federal credit for child and dependent care that is Vermont's: "Vermont Child and Dependent Care
+/// Credit. Multiply Line 1 by 72% (0.72)" (Schedule IN-112, Part II, line 2, 2024 and 2025). The sources of `retirement-full`.
+param child-care-rate
+  2024 72%
+  2025 72%
+
+/// The share of the gifts to charity that the credit is: "The tax credit is equal to 5% of the first $20,000 of charitable
+/// contributions made during the taxable year that are allowed under 26 U.S.C. § 170" (Form IN-111 instructions, lines 11 to
+/// 13, 2024 and 2025), regardless of whether the filer itemizes. The IN-111 instructions (the URLs at `brackets`).
+param charity-rate
+  2024 5%
+  2025 5%
+
+/// The gifts that the credit counts: the first 20,000 USD. The sources of `charity-rate`.
+param charity-limit
+  2024 20_000 USD
+  2025 20_000 USD
+
+/// The most of the credit for charity: "Enter the amount on Line 12 or $1,000 ($20,000 times 5%), whichever is less" (line
+/// 13). The sources of `charity-rate`.
+param charity-cap
+  2024 1_000 USD
+  2025 1_000 USD
+

@@ -1,0 +1,30 @@
+$ axiom why short-term-gains --year 2025 --on 2026-04-16
+short-term-gains, a tally of the `us` system
+  holds       amounts
+  declared    <us>:82
+
+Gains on things held a year or less, before the losses are set against them (Schedule D, Part I).
+
+me in 2025: 6_429.04 USD
+
+day               amount  law                     system  counted from                                          written
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-02-15    290.78 USD  count-short-term-gains  us      13.2001 NWND sold from etrade, bought 2024-11-15      journal/2025/02.ax:10
+2025-02-15     89.39 USD  count-short-term-gains  us      4.0578 NWND sold from etrade, bought 2024-11-15       journal/2025/02.ax:11
+2025-04-08  2_503.40 USD  count-short-term-gains  us      0.15000000 BTC sold from coinbase, bought 2024-10-14  journal/2025/04.ax:6
+2025-04-10     -0.05 USD  count-short-term-gains  us      0.00210000 ETH sold from wallet, bought 2025-04-08    journal/2025/04.ax:11
+2025-05-15    168.30 USD  count-short-term-gains  us      13.2000 NWND sold from etrade, bought 2024-11-15      journal/2025/05.ax:9
+2025-05-15     11.08 USD  count-short-term-gains  us      0.8701 NWND sold from etrade, bought 2024-11-15       journal/2025/05.ax:10
+2025-05-27   -970.94 USD  count-short-term-gains  us      14.9072 UNH sold from fidelity, bought 2025-01-14     journal/2025/05.ax:20
+2025-08-15    435.07 USD  count-short-term-gains  us      13.2000 NWND sold from etrade, bought 2024-11-15      journal/2025/08.ax:7
+2025-08-15     28.66 USD  count-short-term-gains  us      0.8701 NWND sold from etrade, bought 2024-11-15       journal/2025/08.ax:8
+2025-09-02    342.00 USD  count-short-term-gains  us      60.0000 FAST sold from fidelity, bought 2024-12-10    journal/2025/09.ax:3
+2025-09-15  2_588.96 USD  count-short-term-gains  us      99.0799 NWND sold from etrade, bought 2024-12-31      journal/2025/09.ax:10
+2025-11-15     12.53 USD  count-short-term-gains  us      0.2574 NWND sold from etrade, bought 2024-11-15       journal/2025/11.ax:10
+2025-11-15    344.78 USD  count-short-term-gains  us      12.9427 NWND sold from etrade, bought 2025-02-15      journal/2025/11.ax:10
+2025-11-15     23.16 USD  count-short-term-gains  us      0.8701 NWND sold from etrade, bought 2025-02-15       journal/2025/11.ax:11
+2025-12-04     10.49 USD  count-short-term-gains  us      4.5614 VTI sold from fidelity, bought 2025-11-05      journal/2025/12.ax:8
+2025-12-04     25.38 USD  count-short-term-gains  us      3.4386 VTI sold from fidelity, bought 2025-10-05      journal/2025/12.ax:8
+2025-12-09  1_264.35 USD  count-short-term-gains  us      1.00000000 ETH sold from wallet, bought 2025-04-08    journal/2025/12.ax:13
+2025-12-16   -738.30 USD  count-short-term-gains  us      120.0480 VNQ sold from fidelity, bought 2025-02-20    journal/2025/12.ax:19
+

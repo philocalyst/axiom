@@ -1,0 +1,301 @@
+/// Massachusetts personal income tax.
+///
+/// Everyone who `lives us/ma` files Massachusetts' resident return (Form 1) on
+/// top of federal tax. A person who lived in Massachusetts for part of the year, or who lives elsewhere and earned in the
+/// state, files Form 1-NR/PY instead: the income of the days of the residence from every source, and what was earned in
+/// Massachusetts in the others (the pay for work done in the state, the employer `works-in us/ma`; the profit of a business
+/// carried on in it; the rents of property in it and the gain on selling it, `located-in us/ma`). The exemptions are
+/// prorated, the part for the days of the residence by days over 365 (line 3), and the rest by the share of the income of
+/// the others that is Massachusetts' (line 14g; Schedule R/NR, line 22). A resident takes the credit for income taxes due to
+/// other jurisdictions (Schedule OJC, and the worksheet of line 30 of Form 1) for the tax that New York, New Jersey,
+/// California and Pennsylvania charged on income that was sourced there.
+///
+/// Massachusetts taxes income by part (M.G.L. c.62 §2 and
+/// §4), not from federal adjusted gross income, and this system reads the parts
+/// from the federal tallies:
+///
+///   - Part B, 5%: pay (the whole of it: Massachusetts taxes the employee's own
+///     contributions to a retirement plan) and what comes out of tax-deferred
+///     accounts, less the personal exemptions;
+///   - Part A, interest and dividends, at the same 5% (c.62 §4(a)(2) taxes them
+///     "at the same rate as provided for in subsection (b)"), and short-term
+///     capital gains at 8.5% (§4(a)(1)), a net loss counting as nothing;
+///   - Part C, net long-term capital gains, at 5% (§4(c)), a net loss counting
+///     as nothing;
+///   - the 4% surtax of §4(d) on the part of the sum of the three parts' taxable
+///     income over the indexed threshold (1,053,750 USD for 2024, 1,083,150 USD
+///     for 2025, 1,107,750 USD for 2026).
+///
+/// Tax withheld or paid to Massachusetts is credited to the year it is `for`, and what is left is owed by April 15 of
+/// the next year. The exemptions are 4,400 USD (single and married filing separately), 6,800 USD (head of household)
+/// and 8,800 USD (joint), and 1,000 USD for each of its dependents. Massachusetts has no status for a surviving spouse
+/// (who files single or as head of household): `surviving-spouse` has no row, and the return says so.
+///
+/// What is NOT in the return:
+///
+///   - the deductions of c.62 §3(B)(a): the rent deduction (half of rent, up to
+///     4,000 USD), medical and dental expenses over 10% of income, the
+///     employee business expense deduction, the deductions for retirement
+///     contributions of a self-employed person, for the fees of dependent
+///     care, for tuition and student loan interest, and the others;
+///   - the other exemptions of §3(B)(b);
+///   - the additions to and subtractions from federal gross income of §2 and §6F
+///     (the deviations from the federal return), which the federal tallies do
+///     not carry: the system uses the federal tallies' income, not Massachusetts
+///     gross income as modified;
+///   - the rate of 12% on collectibles and on the gain of a few kinds of asset,
+///     and the 3% rate of a small-business investment held three years;
+///   - credits: the child and family tax credit, the dependent care credit, the
+///     limited income credit (so the limited income credit is taken as nothing in the credit for other jurisdictions), the
+///     senior circuit breaker credit, the credit for tax paid to a jurisdiction other than the four this system lists, and
+///     every other credit, and the no-tax status of a low income;
+///   - the pay set aside under §125 for health premiums, which Massachusetts does
+///     not tax and the pay counted here still includes;
+///   - on Form 1-NR/PY, the deductions that are matched to income (Schedule Y lines 2, 4, 5, 7, 9, 13, 14 and 17, line 15) and
+///     the proration of the others by days, none of which this system takes, the apportionment of pay earned partly outside
+///     Massachusetts (line 13: write the pay of the days worked in the state as pay of an employer that works there), and
+///     the income of a partnership, an S corporation or a trust;
+///   - the credit for other jurisdictions of interest and dividends, which have no source, and the worksheet's separate
+///     treatment of capital gains: the gains taxed by the other state are credited with the 5.0% income's worksheet, at
+///     the Massachusetts rates of the gains;
+///
+/// The Department of Revenue's pages (mass.gov) did not answer a direct request,
+/// so the figures below were read from the Department's rate page, exemption
+/// page, surtax pages and the Form 1 instructions as search results quote them;
+/// the source of each figure is above its param.
+///
+/// The method of the part-year and nonresident return is read from the 2024 and 2025 instructions of Form 1-NR/PY (the
+/// proration of lines 2 and 3, line 14g, line 22, Schedule R/NR and the worksheet of line 34),
+/// https://www.mass.gov/doc/2024-form-1-nrpy-instructions/download and
+/// https://www.mass.gov/doc/2025-form-1-nrpy-instructions/download, and the credit from those of Form 1 (the worksheet of
+/// line 30 and Schedule OJC), https://www.mass.gov/doc/2025-form-1-instructions/download. (The credit for tax paid to
+/// another jurisdiction is Schedule OJC and the worksheets of Forms 1 and 1-NR/PY: the instructions name no Schedule Z for
+/// it.) The 2026 instructions are not published (checked 2026-11-06); the method is the same.
+system us/ma
+
+use us
+use us/states
+use std
+
+
+/// The Massachusetts Department of Revenue.
+entity ma-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Massachusetts for the year the payment is `for`. It is also a state
+/// tax paid (the Department's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Department (`ma-dor`), and say what year it
+/// is for with `for 2025`.
+law ma-withheld
+  on in
+  when to is ma-dor
+  count amount as ma-withheld
+
+/// The additional exemption of 700 USD for each filer who is 65 or older and of 2,200 USD for each who is blind (M.G.L.
+/// c.62 §3(B)(b)(1), (2); Form 1 lines 2c and 2d). A filer is 65 if born before January 1 sixty-four years before the
+/// year: "age 65 or over before January 1, 2026" for 2025. The filers are the person the return is for and, on a joint
+/// return, the spouse; a household's members are its filers. The test of age is this state's own (born before January 1
+/// sixty-four years before the year, a day earlier than the federal January 2), so the filers 65 or older are counted
+/// here, while which are blind is the federal count, `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ma-age-blind
+  each year closing 04-15
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let blind = tally(blind-filers)
+  count aged-exemption[year] * aged + blind-exemption[year] * blind as ma-age-blind-exemption
+
+/// The exemptions of Form 1-NR/PY (line 22): the total of Form 1, prorated for the days of the residence. The part for the days
+/// of the residence is the total times the days over 365 (line 3, to four decimals), and the rest of it is prorated by the
+/// share of the income of the other days that is Massachusetts' (line 14g, to four decimals; Schedule R/NR, line 22): the income
+/// that was sourced here over every source, of the days outside the residence. A resident of the whole year has all of them.
+///
+/// To fix: set `filing` and the dependents of the household, as for Form 1; the share is the pay of an employer that `works-in
+/// us/ma`, the profit of a business that does, and the rent of a property `located-in` it, over what was earned elsewhere.
+law ma-exemptions
+  each year closing 04-15
+  let total = exemption[year, owner.filing] + dependent-exemption[year] * dependents(true) + value(tally(ma-age-blind-exemption), USD)
+  let at-home = min(round(days-home / 365, 0.0001), 1)
+  let lines = value(tally(wages), USD) + value(tally(distributions), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) + value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD) + value(tally(interest), USD) - value(tally(us-obligation-interest), USD) + value(tally(dividends), USD)
+  let gains-short = value(tally(short-term-gains), USD)
+  let gains-long = value(tally(long-term-gains), USD)
+  let away = lines - home(lines) + max(gains-short - home(gains-short), empty) + max(gains-long - home(gains-long), empty)
+  let source = here(lines) - home(lines) + max(here(gains-short) - home(gains-short), empty) + max(here(gains-long) - home(gains-long), empty)
+  let ratio = if away > empty then min(round(source / away, 0.0001), 1) else 0
+  count total * at-home + (total - total * at-home) * ratio as ma-prorated-exemptions
+
+/// Massachusetts income tax for the year (M.G.L. c.62 §4), by part: Part B pay,
+/// the profit of a business and rents, less the prorated exemptions (§3(B)(b)), at 5%; interest and dividends at the same
+/// rate; short-term gains at 8.5%; long-term gains at 5%; and the 4% surtax on
+/// the sum of the parts over the threshold. The income is that of the days of the residence and the Massachusetts source of
+/// the others (Form 1-NR/PY, line 12). What was paid by the end of the
+/// year is set against it after the credit for other jurisdictions, and the rest is owed by April 15. When more
+/// was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the exemption depends on `filing`: set `filing` on the person or
+/// household that lives here (`surviving-spouse` is not a Massachusetts
+/// status: file `single` or `head-of-household`).
+law ma-income-tax
+  each year closing 04-15
+  when exemption[year, owner.filing] > empty
+  let five-percent = value(tally(wages), USD) + value(tally(distributions), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) + value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let income = here(five-percent)
+  let part-b = max(income - value(tally(ma-prorated-exemptions), USD), empty)
+  let interest-dividends = here(value(tally(interest), USD) + value(tally(dividends), USD))
+  let short-term = max(here(value(tally(short-term-gains), USD)), empty)
+  let long-term = max(here(value(tally(long-term-gains), USD)), empty)
+  let total = part-b + interest-dividends + short-term + long-term
+  count total as ma-taxable-income
+  let base-tax = rate[year] * (part-b + interest-dividends + long-term) + short-term-rate[year] * short-term
+  let surtax = surtax-rate[year] * max(total - surtax-threshold[year], empty)
+  let liability = base-tax + surtax
+  count liability as ma-income-tax
+  count income as ma-five-percent-income
+  count part-b * rate[year] as ma-five-percent-tax
+  let whole = days-home == days-in-year
+  count if whole then empty else liability as ma-credit-tax
+  count if whole then empty else income + interest-dividends + short-term + long-term as ma-credit-income
+
+/// The credit for income taxes due to other jurisdictions (Schedule OJC; Form 1, line 30 worksheet, and Form 1-NR/PY, line 34),
+/// for each of New York, New Jersey, California and Pennsylvania: the smaller of the tax the other state charged on the
+/// income that was sourced there and taxed here, in the days of the residence (line 8: its tax, in the share that income is
+/// of what it taxed), and the Massachusetts tax on that income (line 7): the 5.0% tax after the exemptions (line 4, less the
+/// limited income credit of line 5, which is not modeled) times the share the 5.0% income taxed by the other state is of it
+/// (line 3, not over 1), and the tax on the gains taxed by the other state, at the rates of the gains. Interest and
+/// dividends have no source, so they are never counted.
+///
+/// To fix: the income is the pay of an employer that `works-in` the other state, the profit of a business that does, and the
+/// rent and the gain on property `located-in` it, in the days you lived in Massachusetts.
+law ma-credit-other-jurisdictions
+  each year closing 04-15
+  let five = value(tally(ma-five-percent-income), USD)
+  let five-tax = value(tally(ma-five-percent-tax), USD)
+  let pay = value(tally(wages), USD)
+  let business = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let rents = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let gains-short = value(tally(short-term-gains), USD)
+  let gains-long = value(tally(long-term-gains), USD)
+  let st = max(here(gains-short), empty)
+  let lt = max(here(gains-long), empty)
+  let ny = max(sourced(pay, us/ny), empty) + max(sourced(business, us/ny), empty) + max(sourced(rents, us/ny), empty)
+  let ny-gains = max(sourced(gains-short, us/ny), empty) + max(sourced(gains-long, us/ny), empty)
+  let ny-tax = if value(tally(ny-credit-income), USD) > empty then value(tally(ny-credit-tax), USD) * min((ny + ny-gains) / value(tally(ny-credit-income), USD), 1) else empty
+  let ny-limit = (if five > empty then five-tax * min(ny / five, 1) else empty) + short-term-rate[year] * min(max(sourced(gains-short, us/ny), empty), st) + rate[year] * min(max(sourced(gains-long, us/ny), empty), lt)
+  count min(ny-tax, ny-limit) as ma-credit-for-new-york
+  let nj = max(sourced(pay, us/nj), empty) + max(sourced(business, us/nj), empty) + max(sourced(rents, us/nj), empty)
+  let nj-gains = max(sourced(gains-short, us/nj), empty) + max(sourced(gains-long, us/nj), empty)
+  let nj-tax = if value(tally(nj-credit-income), USD) > empty then value(tally(nj-credit-tax), USD) * min((nj + nj-gains) / value(tally(nj-credit-income), USD), 1) else empty
+  let nj-limit = (if five > empty then five-tax * min(nj / five, 1) else empty) + short-term-rate[year] * min(max(sourced(gains-short, us/nj), empty), st) + rate[year] * min(max(sourced(gains-long, us/nj), empty), lt)
+  count min(nj-tax, nj-limit) as ma-credit-for-new-jersey
+  let ca = max(sourced(pay, us/ca), empty) + max(sourced(business, us/ca), empty) + max(sourced(rents, us/ca), empty)
+  let ca-gains = max(sourced(gains-short, us/ca), empty) + max(sourced(gains-long, us/ca), empty)
+  let ca-tax = if value(tally(ca-credit-income), USD) > empty then value(tally(ca-credit-tax), USD) * min((ca + ca-gains) / value(tally(ca-credit-income), USD), 1) else empty
+  let ca-limit = (if five > empty then five-tax * min(ca / five, 1) else empty) + short-term-rate[year] * min(max(sourced(gains-short, us/ca), empty), st) + rate[year] * min(max(sourced(gains-long, us/ca), empty), lt)
+  count min(ca-tax, ca-limit) as ma-credit-for-california
+  let pa = max(sourced(pay, us/pa), empty) + max(sourced(business, us/pa), empty) + max(sourced(rents, us/pa), empty)
+  let pa-gains = max(sourced(gains-short, us/pa), empty) + max(sourced(gains-long, us/pa), empty)
+  let pa-tax = if value(tally(pa-credit-income), USD) > empty then value(tally(pa-credit-tax), USD) * min((pa + pa-gains) / value(tally(pa-credit-income), USD), 1) else empty
+  let pa-limit = (if five > empty then five-tax * min(pa / five, 1) else empty) + short-term-rate[year] * min(max(sourced(gains-short, us/pa), empty), st) + rate[year] * min(max(sourced(gains-long, us/pa), empty), lt)
+  count min(pa-tax, pa-limit) as ma-credit-for-pennsylvania
+
+/// Massachusetts income tax owed for the year: the tax less the credit for other jurisdictions, never below nothing. What was
+/// paid by the end of the year is set against it, and the rest is owed by April 15 (Form 1 or Form 1-NR/PY). When more was paid than is
+/// due, the amount is negative: a refund.
+law ma-tax-owed
+  each year closing 04-15
+  let credit = value(tally(ma-credit-for-new-york), USD) + value(tally(ma-credit-for-new-jersey), USD) + value(tally(ma-credit-for-california), USD) + value(tally(ma-credit-for-pennsylvania), USD)
+  let liability = value(tally(ma-income-tax), USD)
+  let taken = min(credit, liability)
+  count taken as ma-credit-taken
+  owe liability - taken - value(tally(ma-withheld), USD) to ma-dor by date(year + 1, 4, 15) as ma-income-tax
+
+/// The rate of Part B income, of interest and dividends, and of long-term gains
+/// as the Department applies it: 5% (the 5.3% of c.62 §4(b) stepped down to its
+/// 5% floor), https://www.mass.gov/info-details/massachusetts-tax-rates and the
+/// Department's guide
+/// https://www.mass.gov/guides/personal-income-tax-for-residents
+param rate
+  2024 5%
+  2025 5%
+  2026 5%
+
+/// The rate of short-term capital gains (c.62 §4(a)(1): "any gain from the sale
+/// or exchange of capital assets held for 1 year or less shall be taxed at the
+/// rate of 8.5 per cent", for taxable years beginning on or after January 1,
+/// 2023), https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter62/Section4
+/// and the Department's rate table for 2024, 2025 and 2026,
+/// https://www.mass.gov/info-details/massachusetts-tax-rates
+param short-term-rate
+  2024 8.5%
+  2025 8.5%
+  2026 8.5%
+
+/// The additional tax on taxable income over the threshold (c.62 §4(d): "an
+/// additional 4 per cent").
+param surtax-rate
+  2024 4%
+  2025 4%
+  2026 4%
+
+/// The threshold of the surtax (c.62 §4(d): 1,000,000 USD, "subject to the
+/// cost-of-living adjustment"): 1,053,750 USD for 2024, 1,083,150 USD for 2025,
+/// 1,107,750 USD for 2026, as the Department publishes them,
+/// https://www.mass.gov/info-details/massachusetts-tax-rates (its 2026 Form 1-ES
+/// instructions carry the same 2026 figure; the 2026 Schedule 4% Surtax is a
+/// draft).
+param surtax-threshold
+  2024 1_053_750 USD
+  2025 1_083_150 USD
+  2026 1_107_750 USD
+
+/// The additional exemption for each filer who is 65 or older (c.62 §3(B)(b)(1): "an additional exemption of seven
+/// hundred dollars if the taxpayer had attained the age of sixty-five") and for each who is blind (§3(B)(b)(2): "an
+/// additional exemption of two thousand two hundred dollars if the taxpayer was totally blind"), for each spouse of a
+/// joint return, not indexed (https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter62/Section3). Form 1
+/// lines 2c and 2d: "additional $700 exemption if you were age 65 or over before January 1, 2026" and "additional
+/// $2,200 exemption if you are legally blind", the 2025 instructions (URL below); the same in 2024 and, by the
+/// statute, in 2026.
+param aged-exemption
+  2024 700 USD
+  2025 700 USD
+  2026 700 USD
+
+/// The additional exemption for a blind filer (see `aged-exemption`).
+param blind-exemption
+  2024 2_200 USD
+  2025 2_200 USD
+  2026 2_200 USD
+
+/// The personal exemption (c.62 §3(B)(b)(1)), as Form 1 states it: "If you are
+/// single or married filing a separate return, enter $4,400 ... head of household
+/// ... $6,800 ... married filing a joint return ... $8,800"; the instruction
+/// booklets https://www.mass.gov/doc/2024-form-1-instructions/download and
+/// https://www.mass.gov/doc/2025-form-1-instructions/download, the exemptions
+/// page https://www.mass.gov/info-details/massachusetts-personal-income-tax-exemptions
+/// and the draft 2026 Form 1 (same amounts).
+param exemption
+  2024 single            4_400 USD
+  2024 joint             8_800 USD
+  2024 separate          4_400 USD
+  2024 head-of-household 6_800 USD
+
+  2025 single            4_400 USD
+  2025 joint             8_800 USD
+  2025 separate          4_400 USD
+  2025 head-of-household 6_800 USD
+
+  2026 single            4_400 USD
+  2026 joint             8_800 USD
+  2026 separate          4_400 USD
+  2026 head-of-household 6_800 USD
+
+/// The exemption for each dependent (c.62 §3(B)(b)(3): "an exemption of one
+/// thousand dollars for each individual who qualifies for exemption as a
+/// dependent"), from the same booklets and page.
+param dependent-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD

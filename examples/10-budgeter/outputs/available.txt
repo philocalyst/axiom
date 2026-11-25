@@ -1,0 +1,18 @@
+$ axiom available --on 2026-02-14
+Available on 2026-02-14
+
+                             amount
+───────────────────────────────────
+money in hand         11_492.32 USD
+  checking             6_597.01 USD
+  wallet                  81.56 USD
+  savings              4_813.75 USD
+held back             -4_813.75 USD
+  for car-fund          -113.75 USD
+  for emergency-fund  -3_000.00 USD
+  for insurance-fund    -200.00 USD
+  for trip-fund       -1_500.00 USD
+owed on cards           -839.28 USD
+  visa                  -839.28 USD
+───────────────────────────────────
+available to spend     5_839.29 USD

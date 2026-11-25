@@ -1,0 +1,12 @@
+[package]
+name = "axiom-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A book can always leave: its transactions as the balanced postings of beancount, ledger and hledger"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true

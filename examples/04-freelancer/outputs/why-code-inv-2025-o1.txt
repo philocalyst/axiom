@@ -1,0 +1,15 @@
+$ axiom why ^inv-2025-o1 --on 2026-04-16
+^inv-2025-o1, a code
+  claim       orbit-labs owes you 5_500.00 USD, due 2025-04-02; 0.00 USD open at the end of 2026-04-16  (journal/2025/03.ax:12)
+
+Flows
+
+day         flow                           amount  state   written
+────────────────────────────────────────────────────────────────────────────────
+2025-04-20  orbit-labs -> me         2_750.00 USD  actual  journal/2025/04.ax:25
+2025-04-20  me -> business-checking  2_735.00 USD  actual  journal/2025/04.ax:26
+2025-04-20  me -> stripe                15.00 USD  actual  journal/2025/04.ax:27
+2025-06-12  orbit-labs -> me         2_750.00 USD  actual  journal/2025/06.ax:20
+2025-06-12  me -> business-checking  2_735.00 USD  actual  journal/2025/06.ax:21
+2025-06-12  me -> stripe                15.00 USD  actual  journal/2025/06.ax:22
+

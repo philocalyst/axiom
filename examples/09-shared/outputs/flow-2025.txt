@@ -1,0 +1,48 @@
+$ axiom flow --year 2025 --on 2026-04-16
+Income and spending, 2025-01-01 to 2025-12-31
+
+                            amount
+──────────────────────────────────
+income
+  (no purpose said)   1_892.75 USD
+  #donations          1_187.50 USD
+  #wages             40_192.89 USD
+    #wages itself    31_082.42 USD
+    #tips             9_110.47 USD
+  #grant              6_000.00 USD
+total income         49_273.14 USD
+spending
+  #transfer           1_861.50 USD
+    #reimbursement     -138.50 USD
+    #loan             2_000.00 USD
+  #car                4_585.00 USD
+  #clothing             535.80 USD
+  #gifts                200.00 USD
+  #payroll-tax        2_377.80 USD
+  #job-supplies         138.50 USD
+  #garden             6_220.94 USD
+    #soil             1_530.00 USD
+    #seeds              412.60 USD
+    #lumber           1_148.75 USD
+    #irrigation         986.40 USD
+    #tools            1_354.99 USD
+    #fencing            640.00 USD
+    #water              148.20 USD
+  #volunteer-food        84.50 USD
+  #food               2_412.48 USD
+    #groceries        1_506.70 USD
+    #dining             905.78 USD
+  #utilities            583.36 USD
+  #transport             55.25 USD
+  #travel               295.70 USD
+  #home              11_000.00 USD
+    #rent            10_550.00 USD
+    #phone              450.00 USD
+  #fun                  536.47 USD
+  #tax-paid           3_854.21 USD
+    #federal-tax      3_854.21 USD
+  #medical            1_894.00 USD
+  to `?`                 23.00 USD
+total spending       36_658.51 USD
+──────────────────────────────────
+net                  12_614.63 USD

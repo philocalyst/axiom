@@ -1,0 +1,10 @@
+$ axiom contracts
+Contracts on 2025-12-31
+
+contract     with                   amount  kept  owed  next due
+──────────────────────────────────────────────────────────────────
+home-loan    lender           1_809.59 USD    11        —
+paycheck     acme             8_000.00 USD    12        2026-01-28
+rent-a       tenant-a         2_400.00 USD     7        —
+rent-b       tenant-b         2_500.00 USD     3        —
+manager-fee  hartwell-pm  about 192.00 USD    11        —

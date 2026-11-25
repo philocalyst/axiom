@@ -1,0 +1,455 @@
+/// Arizona individual income tax.
+///
+/// Everyone who `lives us/az` files Arizona Form 140. Arizona starts from federal adjusted gross income (A.R.S.
+/// §43-1001), subtracts what its own law does not tax (interest on US obligations, Social Security, the 25% of net
+/// long-term gains, contributions to a 529 plan: Form 140 lines 24 to 34) and the exemptions for age 65 and blindness
+/// (A.R.S. §43-1023), then the larger of the Arizona standard deduction (A.R.S. §43-1041, the federal amount for the
+/// filing status, increased by a share of charitable gifts) and the itemized deductions of the federal Schedule A (A.R.S.
+/// §43-1042), and taxes the rest at the flat rate of 2.5% (A.R.S. §43-1011(A)(9), from tax year 2023). A dependent earns
+/// a credit, not an exemption (A.R.S. §43-1073.01): 100 USD for each dependent under 17 and 25 USD for each older one of the
+/// person or household, reduced for a high income; a
+/// family income tax credit (§43-1073) follows for low incomes, and two credits that are paid beyond the tax (the
+/// increased excise tax credit, §43-1072.01, and the property tax credit for people 65 or older, §43-1072). Tax withheld
+/// or paid to Arizona is credited to the year it is `for`, and what is left is owed by April 15 (the 2024 and 2025 Form
+/// 140 booklets).
+///
+/// Reads these tallies of other systems of `us`: `us-obligation-interest`,
+/// `taxable-social-security`, `net-long-term-gains`, `itemized`, `charity-gifts`,
+/// `property-taxes`, `tax-exempt-interest` and `529-contributions`.
+///
+/// Not modeled:
+///   - the additions of Form 140 lines 15 to 18 (interest on bonds of other
+///     states' governments is among the book's `tax-exempt-interest` and cannot
+///     be told from Arizona's own), and the subtractions of lines 26 to 36 the
+///     book cannot know: depreciation, partnerships, wages of American Indians,
+///     military pay, net operating losses, the $2,500 of federal, state and
+///     local government pensions (`distributions` does not say who paid them),
+///     529A (ABLE) contributions, and the subtractions for tips, overtime and
+///     passenger vehicle loan interest;
+///   - the subtraction of the federal deduction for seniors (A.R.S.
+///     §43-1022(35)): the federal law counts it into `deductions` and has no tally
+///     of its own to read;
+///   - the 25% subtraction applies to gains on assets acquired after 2011; every
+///     gain is taken to be one, and the 529 subtraction, which is limited for each
+///     beneficiary, is limited for all of them together;
+///   - the exemptions for a parent or grandparent (10,000 USD) and the other
+///     exemptions of A.R.S. §43-1023;
+///   - the Arizona adjustments of the itemized deductions (Schedule A lines 1 to 8:
+///     medical costs by Arizona's own floor, mortgage credit certificates, gifts
+///     that earned an Arizona credit, income not taxed by Arizona);
+///   - the credit for taxes paid to another state (Form 309): the book knows no
+///     income by the state it came from;
+///   - the property tax credit of a renter: it needs the landlord's property tax
+///     factor (Form 201), which the book does not hold; and its household income
+///     is that of the return, not of everyone in the home;
+///   - the proration of the dependent credit of a nonresident or part-year resident (A.R.S. §43-1073.01(D)), every other
+///     credit (Forms 301, 321 to 352: none is for a family; Arizona has no earned income credit and no credit for child
+///     and dependent care, as the 2025 booklet shows), and the taxing of a part-year resident on only the part of the
+///     year: the whole year's income is taxed, nothing is apportioned;
+///   - rounding of the lines of the 140PTC, whose credit is a table read at the income it prints.
+/// A dependent is under 17 if born after December 31 seventeen years before the year, as at the end of the taxable year.
+///
+/// Years: 2024 and 2025 are read from the Arizona Department of Revenue's
+/// Form 140 booklets. Its 2026 return is not published: the 2026 rate is that
+/// of the statute and of the 2026 estimated tax booklet, and the dependent credit
+/// that of House Bill 4168 (Laws 2026, chapter 140); the 2026 standard deduction
+/// has no row, so the laws use the 2025 one and say so. The increase of the
+/// standard deduction by charitable gifts is, from 2026, the gifts up to 1,000 USD
+/// (2,000 USD on a joint return) by A.R.S. §43-1041(I)(2), which names no
+/// amount for a head of household, so that return has no row for 2026.
+system us/az
+
+use us
+use us/529
+use std
+
+
+/// The Arizona Department of Revenue.
+entity az-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Arizona for the year the payment is `for`. It is also a state tax
+/// paid, which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `az-dor`, and say what year it is for with
+/// `for 2025`.
+law credit-az-payments
+  on in
+  when to is az-dor
+  count amount as az-withheld
+
+/// The credit for dependents (A.R.S. §43-1073.01; Form 140 line 49, Tables I to V of the instructions): 100 USD for each
+/// dependent under 17 at the end of the year (125 USD from 2026, by House Bill 4168) and 25 USD for each who is 17 or
+/// older. For a federal adjusted gross income over 200,000 USD (400,000 USD on a joint return) the credit falls by 5% for
+/// each 1,000 USD, or part of it, over the limit (Table V: .95 for the first 1,000 USD over, .90 for the next, and so on
+/// to .05; over 19,000 USD there is none), and each figure is rounded to the dollar. Dependents are the people the
+/// return claims, `claimed-by` the person or household, as for the federal return. The proration of a nonresident or
+/// part-year resident (subsection D) is not modeled: the whole credit is given.
+///
+/// To fix: declare each dependent as a person `claimed-by` that household or person, and give each a `born`, which tells
+/// the 100 USD child from the 25 USD one.
+law dependent-credit
+  each year closing 04-15
+  let young = dependents(self.born > date(year - 17, 12, 31))
+  let older = dependents(true) - young
+  let over = max(value(tally(agi), USD) - credit-limit[owner.filing], empty)
+  let steps = round-up(over, 1_000 USD) / 1_000 USD
+  let share = max(100% - 5% * steps, 0%)
+  count round((dependent-credit[year] * young + older-credit[year] * older) * share, 1 USD) as az-dependent-credit
+
+/// The exemptions for each filer 65 or older (2,100 USD) and for each who is blind (1,500 USD) come off Arizona gross
+/// income before the standard deduction (A.R.S. §43-1023, Form 140 lines 38 and 39), whether or not the filer itemizes.
+/// The filers are the person the return is for and, on a joint return, the spouse; a household's members are its
+/// filers. Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`,
+/// which `us` counts once. That a spouse of a separate return cannot be claimed for age, and for blindness only if the
+/// spouse has no Arizona income, is not modeled.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law az-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count aged-exemption[year] * aged + blind-exemption[year] * blind as az-age-blind-exemption
+
+/// What Arizona does not tax of the income federal adjusted gross income holds (Form 140 lines 24, 28, 30 and 34):
+/// interest on obligations of the United States (A.R.S. §43-1022(4); the federal law counts it into
+/// `us-obligation-interest`), the Social Security and railroad retirement benefits federal income taxed (§43-1022(10):
+/// the taxable part, `taxable-social-security`), 25% of the net long-term capital gain (§43-1022(22): line 24 of the
+/// form), and what was paid into a 529 plan, up to 2,000 USD for a beneficiary and 4,000 USD on a joint return
+/// (§43-1022(19); any state's plan will do). The 25% is for gains on assets acquired after 2011 and every gain is taken to
+/// be one; the limit of the plans is for each beneficiary, and the contributions are counted together, as for one.
+/// A separate return has 2,000 USD, half of the 4,000 USD its spouse and it share.
+///
+/// To fix: book interest on Treasury bills and savings bonds with the purpose the income system counts as US
+/// obligations; a plan of a beneficiary of its own is the limit of that one: lower the contributions by hand.
+law az-subtractions
+  each year closing 04-15
+  let obligations = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let benefits = round(value(tally(taxable-social-security), USD), 1 USD)
+  let gains = round(gain-share[year] * value(tally(net-long-term-gains), USD), 1 USD)
+  let plans = if value(tally(529-contributions), USD) > empty then min(round(value(tally(529-contributions), USD), 1 USD), plan-limit[year, owner.filing]) else empty
+  count obligations as az-obligation-subtraction
+  count benefits as az-social-security-subtraction
+  count gains as az-gain-subtraction
+  count plans as az-plan-subtraction
+  count obligations + benefits + gains + plans as az-subtractions
+
+/// The standard deduction increased by a share of the charitable gifts, or the itemized deductions (A.R.S. §43-1041(I),
+/// §43-1042; Form 140 lines 43 and 44), whichever is larger. The choice is Arizona's own, not the federal return's: "You may
+/// itemize deductions on your Arizona return even if you take a standard deduction on your federal return" (Form 140
+/// instructions, line 43), and "Your Arizona income tax will be less if you take the larger", so `itemizes` is not read. A return itemizes the federal Schedule A, and this system reads
+/// the federal `itemized` less `itemized-reduction` (the cap on state and local taxes included, which Arizona does not lift; the
+/// limit of IRC §68 from 2026, which it follows). The increase
+/// is a share of the gifts the taxpayer would have deducted when itemizing, for 2024 and 2025 (33% and 34%, the share the
+/// Department sets each year by the Phoenix price index), and the gifts up to a limit from 2026. The charitable limits of
+/// the federal return (a share of income) are not applied to the gifts counted here.
+///
+/// To fix: count what the federal return itemizes into `itemized` (gifts to charities go to a place of kind `charity`), and
+/// into `charity-gifts` the gifts that would be allowed.
+law az-deduction
+  each year closing 04-15
+  let gifts = round(value(tally(charity-gifts), USD), 1 USD)
+  let increase = if gifts <= empty then empty else if year >= 2026 then min(gifts, charity-limit[year, owner.filing]) else round(charity-share[year] * gifts, 1 USD)
+  let standard = deduction[year, owner.filing] + increase
+  count standard as az-standard-deduction
+  count max(standard, value(tally(itemized), USD) - value(tally(itemized-reduction), USD)) as az-deduction
+
+/// The family income tax credit (A.R.S. §43-1073; Form 140 line 50): 40 USD for the taxpayer, a spouse and each dependent,
+/// up to 240 USD on a joint return or a head of household and 120 USD otherwise, for a return whose Arizona income before
+/// the exemptions is no more than a limit that rises with the dependents (10,000 USD for a single or a separate return,
+/// more for a joint return and a head of household). Dependents are the people claimed by the person or household, of any
+/// age. It comes off the tax and is not paid beyond it.
+///
+/// To fix: the credit counts every dependent: declare each as a person `claimed-by` the person or household.
+law family-income-tax-credit
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD) - value(tally(az-subtractions), USD)
+  let claimed = dependents(true)
+  let people = return-people[owner.filing] + claimed
+  let limit = if claimed <= 1 then family-limit[owner.filing] else if claimed == 2 then family-limit-two[owner.filing] else if claimed == 3 then family-limit-three[owner.filing] else if claimed == 4 then family-limit-four[owner.filing] else family-limit-five[owner.filing]
+  count (if income <= limit then min(family-credit[year] * people, family-credit-limit[owner.filing]) else empty) as az-family-credit
+
+/// The credit for increased excise taxes (A.R.S. §43-1072.01; Form 140 line 56): 25 USD for the taxpayer, a spouse and each
+/// dependent, up to 100 USD, for a federal adjusted gross income of 25,000 USD or less on a joint return or a head of
+/// household and 12,500 USD or less otherwise. It is paid beyond the tax. The 100 USD is the household's: that other
+/// people in it claimed some is not modeled, and neither is the requirement of a Social Security number.
+///
+/// To fix: the credit counts every dependent: declare each as a person `claimed-by` the person or household.
+law excise-tax-credit
+  each year closing 04-15
+  let people = return-people[owner.filing] + dependents(true)
+  count (if value(tally(agi), USD) <= excise-limit[owner.filing] then min(excise-credit[year] * people, excise-credit-limit[year]) else empty) as az-excise-credit
+
+/// The property tax credit of a resident 65 or older (A.R.S. §43-1072; Form 140PTC, carried to Form 140 line 57): the
+/// property taxes paid, or a credit that falls from 502 USD to nothing as household income rises to 3,751 USD for someone
+/// who lives alone and to 5,501 USD for someone who lives with others, whichever is less. It is paid beyond the tax.
+/// Household income is federal adjusted gross income less the taxable Social Security benefits (which the credit never
+/// counts), plus the tax-exempt interest the credit does count; a household of one filer who files `joint` or has a dependent
+/// is taken to live with others. The age is the form's: 65 by the end of the year, for one of the filers. Only the property
+/// taxes of a home are counted; the rent of a renter is not (see the system's list).
+///
+/// To fix: set `born` on each person who files; book property tax to a place of kind `property-tax`.
+law property-tax-credit
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let income = value(tally(agi), USD) - value(tally(taxable-social-security), USD) + value(tally(tax-exempt-interest), USD)
+  let alone-credit = if income <= 1_750 USD then 502 USD else if income <= 1_850 USD then 479 USD else if income <= 1_950 USD then 457 USD else if income <= 2_050 USD then 435 USD else if income <= 2_150 USD then 412 USD else if income <= 2_250 USD then 390 USD else if income <= 2_350 USD then 368 USD else if income <= 2_450 USD then 345 USD else if income <= 2_550 USD then 323 USD else if income <= 2_650 USD then 301 USD else if income <= 2_750 USD then 279 USD else if income <= 2_850 USD then 256 USD else if income <= 2_950 USD then 234 USD else if income <= 3_050 USD then 212 USD else if income <= 3_150 USD then 189 USD else if income <= 3_250 USD then 167 USD else if income <= 3_350 USD then 145 USD else if income <= 3_450 USD then 123 USD else if income <= 3_550 USD then 100 USD else if income <= 3_650 USD then 78 USD else if income <= 3_750 USD then 56 USD else empty
+  let shared-credit = if income <= 2_500 USD then 502 USD else if income <= 2_650 USD then 479 USD else if income <= 2_800 USD then 457 USD else if income <= 2_950 USD then 435 USD else if income <= 3_100 USD then 412 USD else if income <= 3_250 USD then 390 USD else if income <= 3_400 USD then 368 USD else if income <= 3_550 USD then 345 USD else if income <= 3_700 USD then 323 USD else if income <= 3_850 USD then 301 USD else if income <= 4_000 USD then 279 USD else if income <= 4_150 USD then 256 USD else if income <= 4_300 USD then 234 USD else if income <= 4_450 USD then 212 USD else if income <= 4_600 USD then 189 USD else if income <= 4_750 USD then 167 USD else if income <= 4_900 USD then 145 USD else if income <= 5_050 USD then 123 USD else if income <= 5_200 USD then 100 USD else if income <= 5_350 USD then 78 USD else if income <= 5_500 USD then 56 USD else empty
+  let table = if owner.filing is joint or dependents(true) > 0 then shared-credit else alone-credit
+  count (if aged > 0 then min(table, value(tally(property-taxes), USD)) else empty) as az-property-credit
+
+/// Arizona income tax for the year (A.R.S. §43-1011), on federal adjusted gross
+/// income less the Arizona subtractions, the exemptions for age and blindness and
+/// the larger of the standard and itemized deductions (Form 140 lines 12 to 45).
+/// Long-term gains are taxed as ordinary income after their own 25% subtraction.
+/// The dependent credit and the family income tax credit come off the tax, not
+/// below nothing. What was paid by the end of the year, and the credits paid
+/// beyond the tax, are set against it, and the rest is owed by April 15 (Form
+/// 140). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law state-income-tax
+  each year closing 04-15
+  let gross = round(value(tally(agi), USD), 1 USD) - value(tally(az-subtractions), USD)
+  count gross as az-gross-income
+  let adjusted = max(gross - value(tally(az-age-blind-exemption), USD), empty)
+  count adjusted as az-adjusted-gross-income
+  let taxable = max(adjusted - value(tally(az-deduction), USD), empty)
+  count taxable as az-taxable-income
+  let tax = round(progressive(brackets[year], taxable), 1 USD)
+  let liability = max(tax - value(tally(az-dependent-credit), USD) - value(tally(az-family-credit), USD), empty)
+  count liability as az-income-tax
+  let refundable = value(tally(az-excise-credit), USD) + value(tally(az-property-credit), USD)
+  count refundable as az-refundable-credits
+  owe liability - value(tally(az-withheld), USD) - refundable to az-dor by date(year + 1, 4, 15) as az-income-tax
+
+// The rate (A.R.S. §43-1011(A)(9)): one rate for every income and filing status.
+// 2024 and 2025: "Line 46 - Tax Amount: Multiply line 45 by 2.5% (.025)", the 2024
+// and 2025 Form 140 booklets,
+// https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2024_140Booklet.pdf and
+// https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2025_140Booklet.pdf
+// 2026: "Multiply line 18 by 2.5% (.025) to calculate your Arizona estimated tax
+// liability", the 2026 Form 140ES booklet,
+// https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2026_140ESBooklet.pdf
+param brackets
+  2024 0 USD 2.5%
+  2025 0 USD 2.5%
+  2026 0 USD 2.5%
+
+// The exemption for a filer who has attained 65 before the close of the year (A.R.S. §43-1023(E):
+// "an exemption of $2,100"), and for a blind filer (§43-1023(A): "an exemption of $1,500"),
+// https://www.azleg.gov/ars/43/01023.htm. Form 140 line 38: "Age 65 or over: Multiply the number in box
+// 8 by $2,100"; line 39: "Blind: Multiply the number in box 9 by $1,500", the 2024 and 2025
+// booklets (URLs above), which count a 65th birthday of January 1 as 65 at the end of the year. The
+// statute's amounts are not indexed and House Bill 4168 (URL above) leaves §43-1023 as it is, so 2026 has
+// the same: the Department has published no 2026 return.
+param aged-exemption
+  2024 2_100 USD
+  2025 2_100 USD
+  2026 2_100 USD
+
+// The exemption for a blind filer (see `aged-exemption`).
+param blind-exemption
+  2024 1_500 USD
+  2025 1_500 USD
+  2026 1_500 USD
+
+// The Arizona standard deduction (A.R.S. §43-1041): the federal amount of the year.
+// 2024: "$14,600 for a single taxpayer or a married taxpayer filing a separate
+// return; $29,200 for a married couple filing a joint return; and $21,900 for
+// individuals filing a head of household", the 2024 Form 140 booklet (URL above).
+// 2025: "$15,750 ... $31,500 ... $23,625", and "If you and your deceased spouse
+// would have filed a joint tax return for tax year 2025, enter $31,500", the 2025
+// Form 140 booklet (URL above), and A.R.S. §43-1041(A) as House Bill 4168
+// (Laws 2026, chapter 140, https://www.azleg.gov/legtext/57leg/2r/laws/0140.htm)
+// restates it, retroactive to tax years from 2025.
+// 2026: the Department has not published it (the statute indexes the 2025 amount
+// by the federal rule): no row, so the 2025 row is used and the laws say so.
+// 2024 surviving spouse: the 2024 booklet does not say: no row.
+param deduction
+  2024 single               14_600 USD
+  2024 separate             14_600 USD
+  2024 joint                29_200 USD
+  2024 head-of-household    21_900 USD
+  2025 single               15_750 USD
+  2025 separate             15_750 USD
+  2025 joint                31_500 USD
+  2025 head-of-household    23_625 USD
+  2025 surviving-spouse     31_500 USD
+
+// The dependent credit for a dependent under 17 (A.R.S. §43-1073.01).
+// 2024 and 2025: "$100 for each qualifying dependent who is under 17 years of age
+// at the end of the taxable year", the Form 140 booklets (Table I, line 1: $100).
+// 2026: House Bill 4168 Section 18, "$100 $125", applying "to taxable years
+// beginning from and after December 31, 2025", https://www.azleg.gov/legtext/57leg/2r/laws/0140.htm
+param dependent-credit
+  2024 100 USD
+  2025 100 USD
+  2026 125 USD
+
+// The dependent credit for a dependent 17 or older (A.R.S. §43-1073.01(B)): "$25 for each qualifying dependent who is at
+// least 17 years of age at the end of the taxable year", the 2024 and 2025 Form 140 booklets (Table I, line 2: $25; URLs
+// above); House Bill 4168 (URL above) keeps "$25" for 2026.
+param older-credit
+  2024 25 USD
+  2025 25 USD
+  2026 25 USD
+
+// The federal adjusted gross income over which the dependent credit is reduced (Form 140 Tables III and IV, line 2):
+// 200,000 USD (single, head of household, separate), 400,000 USD (joint), the 2024 and 2025 booklets and House Bill 4168
+// (URLs above). The reduction is Table V of the booklets, 5% for each 1,000 USD or part of it over, which is the statute's
+// subsection C.
+param credit-limit
+  single              200_000 USD
+  separate            200_000 USD
+  head-of-household   200_000 USD
+  joint               400_000 USD
+  surviving-spouse    400_000 USD
+
+
+// A surviving spouse has the rows of a joint return, as `deduction` does for 2025 (the booklet: "If you and your deceased
+// spouse would have filed a joint tax return"), in every param below that has a joint row, but for `return-people`.
+
+// The share of the net long-term capital gain Arizona does not tax (A.R.S. §43-1022(22)(c)): "twenty-five percent ... For
+// taxable years beginning from and after December 31, 2014", https://www.azleg.gov/ars/43/01022.htm; Form 140 line 24, "Multiply
+// the amount on line 23 by 25%", the 2024 and 2025 booklets (URLs above).
+param gain-share
+  2024 25%
+  2025 25%
+  2026 25%
+
+// The most the contributions to 529 plans take off income (A.R.S. §43-1022(19)): "$2,000 per beneficiary for a single
+// individual or a head of household" and "$4,000 per beneficiary for a married couple filing a joint return", and a
+// separate return shares the 4,000 USD of the couple (https://www.azleg.gov/ars/43/01022.htm); Form 140 line 34 of the 2024
+// and 2025 booklets (URLs above) says the same. Not indexed.
+param plan-limit
+  2024 single               2_000 USD
+  2024 head-of-household    2_000 USD
+  2024 separate             2_000 USD
+  2024 joint                4_000 USD
+  2024 surviving-spouse 4_000 USD
+  2025 single               2_000 USD
+  2025 head-of-household    2_000 USD
+  2025 separate             2_000 USD
+  2025 joint                4_000 USD
+  2025 surviving-spouse 4_000 USD
+  2026 single               2_000 USD
+  2026 head-of-household    2_000 USD
+  2026 separate             2_000 USD
+  2026 joint                4_000 USD
+  2026 surviving-spouse 4_000 USD
+
+// The increase of the standard deduction by charitable gifts through 2025 (A.R.S. §43-1041(I)(1)): 25% of the gifts, the
+// percentage the Department raises by the Phoenix price index each year. 2024: "Increased Standard Deduction for Charitable
+// Contributions ... 33% (.33)", the 2024 Form 140 booklet; 2025: "34% (.34)", the 2025 booklet (URLs above). From 2026 the
+// statute has `charity-limit` instead.
+param charity-share
+  2024 33%
+  2025 34%
+
+// The increase of the standard deduction by charitable gifts from 2026 (A.R.S. §43-1041(I)(2),
+// https://www.azleg.gov/ars/43/01041.htm): the gifts of IRC §170(c), no more than "$1,000" for "a single person or a married
+// person filing separately" and "$2,000" for "a married couple filing a joint return". The statute names no limit for a head
+// of household: no row.
+param charity-limit
+  2026 single               1_000 USD
+  2026 separate             1_000 USD
+  2026 joint                2_000 USD
+  2026 surviving-spouse 2_000 USD
+
+// The family income tax credit for each person of the return (A.R.S. §43-1073(B)): "$40 for each person who is a resident
+// of this state and who is either the taxpayer, the taxpayer's spouse who does not file a return or a dependent",
+// https://www.azleg.gov/ars/43/01073.htm; Worksheet II, step 4 of the Form 140 instructions (2025 booklet, URL above). Fixed
+// by the statute.
+param family-credit
+  2024 40 USD
+  2025 40 USD
+  2026 40 USD
+
+// The most the family income tax credit is (A.R.S. §43-1073(B)(1), (2)): 240 USD for a joint return or a head of household,
+// 120 USD for a single person or a separate return (Worksheet II, step 5 of the booklet).
+param family-credit-limit
+  joint 240 USD
+  surviving-spouse 240 USD
+  head-of-household 240 USD
+  single 120 USD
+  separate 120 USD
+
+// The Arizona income over which there is no family income tax credit (A.R.S. §43-1073(A)): Arizona adjusted gross income plus
+// the exemptions of §43-1023, which is the form's line 37. With no more than one dependent: 20,000 USD for a joint return and
+// a head of household, 10,000 USD for a single person and a separate return (A.R.S. §43-1073(A)(1), (9); Tables I to III of
+// Worksheet I in the 2025 booklet, which agree). The limits for more dependents are the following params.
+param family-limit
+  joint 20_000 USD
+  surviving-spouse 20_000 USD
+  head-of-household 20_000 USD
+  single 10_000 USD
+  separate 10_000 USD
+
+// With two dependents (A.R.S. §43-1073(A)(2), (5)): 23,600 USD joint, 20,135 USD head of household.
+param family-limit-two
+  joint 23_600 USD
+  surviving-spouse 23_600 USD
+  head-of-household 20_135 USD
+  single 10_000 USD
+  separate 10_000 USD
+
+// With three dependents (A.R.S. §43-1073(A)(3), (6)): 27,300 USD joint, 23,800 USD head of household.
+param family-limit-three
+  joint 27_300 USD
+  surviving-spouse 27_300 USD
+  head-of-household 23_800 USD
+  single 10_000 USD
+  separate 10_000 USD
+
+// With four dependents (A.R.S. §43-1073(A)(4), (7)): 31,000 USD joint ("four or more"), 25,200 USD head of household.
+param family-limit-four
+  joint 31_000 USD
+  surviving-spouse 31_000 USD
+  head-of-household 25_200 USD
+  single 10_000 USD
+  separate 10_000 USD
+
+// With five or more dependents (A.R.S. §43-1073(A)(4), (8)): 31,000 USD joint, 26,575 USD head of household.
+param family-limit-five
+  joint 31_000 USD
+  surviving-spouse 31_000 USD
+  head-of-household 26_575 USD
+  single 10_000 USD
+  separate 10_000 USD
+
+// The people of the return who earn the credits above: the taxpayer, and the spouse of a joint return (A.R.S. §43-1073(B);
+// §43-1072.01(C); Form 140 Worksheet II line 2: "If you checked filing status 4, enter the number 2 here. If you checked
+// filing status 5, 6, or 7, enter the number 1"). A surviving spouse is one person.
+param return-people
+  joint 2
+  surviving-spouse 1
+  head-of-household 1
+  single 1
+  separate 1
+
+// The federal adjusted gross income of the credit for increased excise taxes (A.R.S. §43-1072.01(A)): "Twenty-five thousand
+// dollars or less for a married couple or a single person who is a head of a household" and "Twelve thousand five hundred
+// dollars or less for a single person or a married person filing separately", https://www.azleg.gov/ars/43/01072-01.htm; Form
+// 140 line 56, the 2024 and 2025 booklets (URLs above). Not indexed.
+param excise-limit
+  joint 25_000 USD
+  surviving-spouse 25_000 USD
+  head-of-household 25_000 USD
+  single 12_500 USD
+  separate 12_500 USD
+
+// The credit for increased excise taxes for each person, and the most of a household (A.R.S. §43-1072.01(C)): "twenty-five
+// dollars for each person ... but not more than one hundred dollars for all persons in the taxpayer's household", lines 4
+// and 5 of the Worksheet in the booklets.
+param excise-credit
+  2024 25 USD
+  2025 25 USD
+  2026 25 USD
+
+param excise-credit-limit
+  2024 100 USD
+  2025 100 USD
+  2026 100 USD

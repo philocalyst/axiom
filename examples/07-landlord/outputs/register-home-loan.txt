@@ -1,0 +1,8 @@
+$ axiom register home-loan --from 2025-11-01 --on 2026-04-16
+home-loan from 2025-11-01 through 2026-04-16
+
+day         other end    for           amount         balance
+─────────────────────────────────────────────────────────────
+2025-11-01  rental-bank           -252.65 USD  276_536.12 USD
+2025-12-01  rental-bank           -254.07 USD  276_282.05 USD
+2025-12-29  rental-bank       -276_282.05 USD        0.00 USD

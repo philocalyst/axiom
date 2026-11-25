@@ -1,0 +1,6 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  us
+    rental-depreciation  10_254.55 USD

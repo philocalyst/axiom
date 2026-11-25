@@ -1,0 +1,6 @@
+$ axiom budget --month 2025-12 --on 2026-04-16
+Budgets on 2025-12-01
+
+budget              period       allows       took       left            used
+─────────────────────────────────────────────────────────────────────────────
+#business-software  2025-12  130.00 USD  63.39 USD  66.61 USD  ████░░░░░░ 48%

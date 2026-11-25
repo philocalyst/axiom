@@ -1,0 +1,11 @@
+$ axiom check --on 2026-04-16
+note[loan-opening]: `mortgage` opens owing 312_441.12 USD, what its terms say on 2026-01-01
+   ┌─ contracts.ax:61
+   │
+61 │   loan 320_000 USD on 2024-02-20 at 5.875% over 30y for condo
+   │   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ made on 2024-02-20, before the books begin
+   │
+   = the payments due since are not in the books, so the debt opens after them
+help: if the lender says another number, write it in an opening: `opening 2026-01-01` with `mortgage 312_441.12 USD` under it
+
+129 flows through 2026-03-31 read cleanly, 448 planned after.

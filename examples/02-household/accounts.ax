@@ -1,0 +1,37 @@
+// Money sits in accounts. Parties name the other end of a flow; purposes say
+// what it is for. There are no income, expense or equity accounts.
+
+commodity VTI : fund
+  name "Total stock market ETF"
+  precision 0
+
+budget food 650 USD monthly
+
+entity chase : bank
+  checking : deposit
+  savings : deposit
+  visa : card
+
+entity fidelity : broker
+  brokerage : brokerage
+  retirement : 401k
+    employer acme
+  college : 529-plan
+    beneficiary me
+entity acme : employer
+entity ssa : tax-authority
+entity landlord : landlord
+entity trader-joes : grocer
+entity utility #utilities
+entity insurer #insurance
+entity plumber #repair
+entity state-u #tuition
+entity travel-agent #travel
+entity cafe #dining
+entity noodle-house #dining
+entity metro #transport
+entity scholarship : grant
+  grant-purpose education
+
+code check-*
+  on deposit

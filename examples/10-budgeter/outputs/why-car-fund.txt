@@ -1,0 +1,7 @@
+$ axiom why car-fund --on 2026-02-14
+car-fund, a place
+  class       outside: another party's
+  kind        envelope
+  via         savings: its money sits there
+  declared    accounts.ax:26
+

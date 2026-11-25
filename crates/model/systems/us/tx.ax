@@ -1,0 +1,35 @@
+/// Texas: no individual income tax.
+///
+/// Everyone who `lives us/tx` is under the federal laws of `us` and under no
+/// state income tax. The Texas Constitution bars one: Article VIII, Section
+/// 24-a, adopted by the voters on November 5, 2019 (H.J.R. 38, 86th
+/// Legislature; election returns 1,477,373 for, 509,547 against, at the
+/// Legislative Reference Library,
+/// https://lrl.texas.gov/legis/billsearch/amendmentDetails.cfm?amendmentID=693&legSession=86-0&billTypedetail=HJR&billNumberDetail=38)
+/// reads "The legislature may not impose a tax on the net incomes of
+/// individuals, including an individual's share of partnership and
+/// unincorporated association income" (enrolled text,
+/// https://capitol.texas.gov/tlodocs/86R/billtext/html/HJ00038F.htm). The
+/// Comptroller lists the state income tax rate as 0%
+/// (https://comptroller.texas.gov/economy/fiscal-notes/industry/2025/small-biz-info/).
+/// So for 2024, 2025 and 2026 a resident owes the state nothing on wages,
+/// interest, dividends, gains or any other income. This system has no laws, no
+/// authority to pay and no figures, and the return the book figures for the
+/// state is empty. For the same reason Texas has no earned income credit, no
+/// child tax credit and no credit for child and dependent care: they are credits
+/// against an income tax, and a family's federal credits are all it has.
+///
+/// What Texas does tax, and this system does not model: the franchise (margin)
+/// tax, "a privilege tax imposed on each taxable entity formed or organized in
+/// Texas" or doing business there, which falls on the entity and not on an
+/// individual's wages (Comptroller, https://comptroller.texas.gov/taxes/franchise/);
+/// the sales and use tax; and local property taxes (counted by `us` when
+/// booked under `property-tax`).
+///
+/// A resident who moves in or out of Texas during the year lives under this
+/// system only on the days of the residence; since this system taxes nothing,
+/// they decide nothing here.
+system us/tx
+
+use us
+use std

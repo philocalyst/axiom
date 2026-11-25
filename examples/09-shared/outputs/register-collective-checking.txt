@@ -1,0 +1,29 @@
+$ axiom register collective-checking --on 2026-04-16
+collective-checking through 2026-04-16
+
+day         other end         for                     amount       balance
+──────────────────────────────────────────────────────────────────────────
+2025-03-01  opening                             1_842.30 USD  1_842.30 USD
+2025-03-09  ?                 #donations           60.00 USD  1_902.30 USD
+2025-03-15  riverfront        #grant            6_000.00 USD  7_902.30 USD
+2025-03-22  bayview-soil      #soil            -1_280.00 USD  6_622.30 USD
+2025-04-03  ?                 #donations          100.00 USD  6_722.30 USD
+2025-04-05  seed-savers       #seeds             -412.60 USD  6_309.70 USD
+2025-04-12  northside-lumber  #lumber          -1_148.75 USD  5_160.95 USD
+2025-05-03  drip-depot        #irrigation        -986.40 USD  4_174.55 USD
+2025-05-17  pizza-place       #volunteer-food     -84.50 USD  4_090.05 USD
+2025-05-19  collective-cash                       600.00 USD  4_690.05 USD
+2025-05-22  ?                 #donations          100.00 USD  4_790.05 USD
+2025-06-09  ?                 #donations           45.00 USD  4_835.05 USD
+2025-06-14  shed-co           #tools           -1_225.00 USD  3_610.05 USD
+2025-07-03  ?                 #donations           40.00 USD  3_650.05 USD
+2025-07-03  checking          #reimbursement     -129.99 USD  3_520.06 USD
+2025-07-19  northside-lumber  #fencing           -640.00 USD  2_880.06 USD
+2025-08-22  ?                 #donations           45.00 USD  2_925.06 USD
+2025-08-30  water-dept        #water             -148.20 USD  2_776.86 USD
+2025-09-16  ?                 #donations           75.00 USD  2_851.86 USD
+2025-10-16  ?                 #donations           40.00 USD  2_891.86 USD
+2025-10-20  bayview-soil      #soil              -250.00 USD  2_641.86 USD
+2025-10-28  riverfront                            -57.25 USD  2_584.61 USD
+2025-11-09  ?                 #donations           25.00 USD  2_609.61 USD
+2025-12-16  ?                 #donations           45.00 USD  2_654.61 USD

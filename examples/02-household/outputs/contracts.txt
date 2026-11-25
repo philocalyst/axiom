@@ -1,0 +1,14 @@
+$ axiom contracts
+Contracts on 2026-03-31
+
+contract            with                    amount  kept  owed  next due
+──────────────────────────────────────────────────────────────────────────
+apartment-rent      landlord          2_850.00 USD     3        2026-04-01
+renter-policy       insurer             600.00 USD     1        —
+utility-bill        utility       about 120.00 USD     3        2026-04-16
+paycheck            acme              8_000.00 USD     2        2026-04-13
+fall-tuition        state-u           3_600.00 USD     0        2026-08-15
+529-tuition         state-u           1_200.00 USD     0        2026-08-20
+summer-trip         travel-agent      2_200.00 USD     0        2026-07-10
+next-renter-policy  insurer             630.00 USD     0        2027-01-01
+bonus               acme              4_000.00 USD     0        2026-12-15

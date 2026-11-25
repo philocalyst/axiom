@@ -1,0 +1,26 @@
+01 checking -> landlord       1_150    USD
+01 checking -> metro             48    USD
+01 checking -> gym               29    USD
+03 checking -> power-co          61.84 USD
+04 visa     -> ?                 18.42 USD #dining
+05 visa     -> trader-joes       67.86 USD
+06 checking <- studio         2_307.69 USD #wages
+06 checking -> irs              226.00 USD
+06 checking -> ssa              176.54 USD
+06 checking -> health-plan       60.00 USD #pretax-premium
+06 checking -> savings          100    USD for car-fund
+06 checking -> savings          100    USD for insurance-fund
+06 checking -> savings          250    USD for trip-fund
+06 checking -> savings          100    USD for emergency-fund
+07 wallet   -> barber            35    USD
+08 visa     -> mint-mobile       40    USD
+09 visa     -> rideshare         15.54 USD
+10 checking -> carmax-finance   285.40 USD
+10 visa     -> ?                 25.63 USD #dining
+11 visa     -> netflix           15.49 USD
+12 visa     -> trader-joes       82.49 USD
+13 wallet   -> ?                  6.21 USD #dining
+14 visa     -> spotify           11.99 USD
+14 visa     =    839.28 USD
+14 checking =  6_597.01 USD
+14 savings  =  4_813.75 USD

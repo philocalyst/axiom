@@ -1,0 +1,16 @@
+$ axiom balance --on 2026-04-16
+Balances at the end of 2026-04-16
+
+place                        balance          worth
+───────────────────────────────────────────────────
+chase
+  business-checking    15_324.46 USD
+  personal-checking     4_788.54 USD
+  tax-vault             8_856.11 USD
+  business-card      132.70 USD owed
+fidelity
+  sep                  29_586.06 USD
+───────────────────────────────────────────────────
+held in places                        58_422.47 USD
+claims, net                           11_800.00 USD
+net worth                             70_222.47 USD

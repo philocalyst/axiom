@@ -1,0 +1,27 @@
+$ axiom register visa --from 2025-12-01 --on 2025-12-31
+visa from 2025-12-01 through 2025-12-31
+
+day         other end    for                  amount       balance
+──────────────────────────────────────────────────────────────────
+2025-12-04  ?            #dining           27.71 USD    825.92 USD
+2025-12-05  kroger       #groceries        55.93 USD    881.85 USD
+2025-12-08  mint-mobile  #phone            40.00 USD    921.85 USD
+2025-12-09  rideshare    #transport        16.63 USD    938.48 USD
+2025-12-10  ?            #dining           26.42 USD    964.90 USD
+2025-12-11  netflix      #subscriptions    15.49 USD    980.39 USD
+2025-12-12  kroger       #groceries        58.77 USD  1_039.16 USD
+2025-12-14  spotify      #subscriptions    11.99 USD  1_051.15 USD
+2025-12-14  ?            #gifts           185.60 USD  1_236.75 USD
+2025-12-15  ?            #fun              25.18 USD  1_261.93 USD
+2025-12-16  ?            #dining           32.76 USD  1_294.69 USD
+2025-12-18  ?            #clothing         43.23 USD  1_337.92 USD
+2025-12-19  trader-joes  #groceries        61.73 USD  1_399.65 USD
+2025-12-20  ?            #gifts           200.00 USD  1_599.65 USD
+2025-12-20  apple        #subscriptions     2.99 USD  1_602.64 USD
+2025-12-21  rideshare    #transport        19.43 USD  1_622.07 USD
+2025-12-22  checking                     -798.21 USD    823.86 USD
+2025-12-23  ?            #dining           45.56 USD    869.42 USD
+2025-12-24  ?            #fun              52.88 USD    922.30 USD
+2025-12-26  adobe        #subscriptions    22.99 USD    945.29 USD
+2025-12-27  kroger       #groceries        64.07 USD  1_009.36 USD
+2025-12-28  ?            #dining           14.47 USD  1_023.83 USD

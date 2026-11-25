@@ -1,0 +1,21 @@
+$ axiom agenda --on 2026-04-16
+Due before 2026-04-16 and still open
+
+day         what   with      amount  state
+──────────────────────────────────────────────────────────
+2026-04-01  claim  jo    400.00 USD  owed since 2026-04-01
+
+Due from 2026-04-16 to 2026-05-16
+
+day         what                with             amount  state
+────────────────────────────────────────────────────────────────
+2026-04-20  vti-monthly         fidelity    -500.00 USD  planned
+2026-04-29  claim ^inv-2026-02  halcyon    2_400.00 USD  open
+2026-04-30  job                 lumen      4_600.00 USD  planned
+2026-05-01  flat                greystar  -2_900.00 USD  planned
+2026-05-01  gym-promotion       equinox     -120.00 USD  planned
+2026-05-01  lease               dana       2_350.00 USD  planned
+2026-05-01  mortgage            rocket    -1_892.92 USD  planned
+2026-05-03  figma               figma        -15.00 USD  planned
+2026-05-08  phone-bill          mint         -45.00 USD  planned
+2026-05-15  job                 lumen      4_600.00 USD  planned

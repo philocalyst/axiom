@@ -1,0 +1,24 @@
+$ axiom available --on 2026-03-31
+Available on 2026-03-31
+
+                                    amount
+──────────────────────────────────────────
+money in hand                27_042.75 USD
+  checking                   10_332.70 USD
+  savings                    16_647.05 USD
+  cash                           63.00 USD
+owed on cards                  -452.00 USD
+  visa                         -452.00 USD
+due by 2026-04-30            -2_970.00 USD
+  2026-04-01 apartment-rent  -2_850.00 USD
+  2026-04-16 utility-bill      -120.00 USD
+──────────────────────────────────────────
+available to spend           23_620.75 USD
+
+Reach the rest
+
+holding                    value  takes
+───────────────────────────────────────
+brokerage (2 VTI)     605.10 USD  2d
+retirement         43_700.00 USD  5d
+college             6_700.00 USD  5d

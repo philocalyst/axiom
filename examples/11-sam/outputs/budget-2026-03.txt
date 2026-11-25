@@ -1,0 +1,9 @@
+$ axiom budget --month 2026-03 --on 2026-04-16
+Budgets on 2026-03-01
+
+budget      period       allows       took        left           used
+─────────────────────────────────────────────────────────────────────
+#food       2026-03  900.00 USD  23.00 USD  877.00 USD  ░░░░░░░░░░ 2%
+#dining     2026-03  250.00 USD   0.00 USD  250.00 USD  ░░░░░░░░░░ 0%
+#household  2026-03  150.00 USD   0.00 USD  150.00 USD  ░░░░░░░░░░ 0%
+#fun        2026-03  200.00 USD   0.00 USD  200.00 USD  ░░░░░░░░░░ 0%

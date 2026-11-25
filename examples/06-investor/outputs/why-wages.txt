@@ -1,0 +1,60 @@
+$ axiom why wages --year 2025 --on 2026-04-16
+#wages, a purpose
+  path        wages
+  under it    tips, overtime
+  declared    <std>:139
+
+In 2025, by month
+
+month           came in  went out
+─────────────────────────────────
+2025-01   14_000.00 USD
+2025-02   14_000.00 USD
+2025-03   14_000.00 USD
+2025-04   14_000.00 USD
+2025-05   14_000.00 USD
+2025-06   14_000.00 USD
+2025-07   14_000.00 USD
+2025-08   14_000.00 USD
+2025-09   14_000.00 USD
+2025-10   14_000.00 USD
+2025-11   14_000.00 USD
+2025-12   14_000.00 USD
+─────────────────────────────────
+total    168_000.00 USD  0.00 USD
+
+Laws
+
+law             system  written
+─────────────────────────────────
+count-wages     us      <us>:1099
+exclude-pretax  us      <us>:1112
+
+wages, a tally of the `us` system
+  holds       amounts
+  declared    <us>:64
+
+Gross pay, before anything is deferred (Form 1040, line 1a, with the deferrals still in it).
+
+me in 2025: 210_832.45 USD
+
+day                amount  law                 system   counted from         written
+──────────────────────────────────────────────────────────────────────────────────────────────────
+2025-01-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/01.ax:13
+2025-02-15   9_452.40 USD  count-wages         us       northwind -> etrade  journal/2025/02.ax:9
+2025-02-28  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/02.ax:18
+2025-03-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/03.ax:23
+2025-04-30  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/04.ax:17
+2025-05-15   8_895.60 USD  count-wages         us       northwind -> etrade  journal/2025/05.ax:8
+2025-05-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/05.ax:22
+2025-06-30  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/06.ax:20
+2025-06-30   3_325.45 USD  espp-discount-2025  project  closing: read        tax.ax:20
+2025-07-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/07.ax:10
+2025-08-15  10_108.20 USD  count-wages         us       northwind -> etrade  journal/2025/08.ax:6
+2025-08-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/08.ax:17
+2025-09-30  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/09.ax:19
+2025-10-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/10.ax:13
+2025-11-15  11_050.80 USD  count-wages         us       northwind -> etrade  journal/2025/11.ax:9
+2025-11-30  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/11.ax:16
+2025-12-31  14_000.00 USD  count-wages         us       northwind -> me      journal/2025/12.ax:27
+

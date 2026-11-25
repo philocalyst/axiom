@@ -1,0 +1,62 @@
+01 checking -> landlord 1_150 USD
+01 checking -> metro       48 USD
+01 checking -> gym         29 USD
+
+/// A check for Jo, my half of the concert tickets. Written, in the mail, not yet cashed: it counts against what I can spend but not against the bank's balance.
+02 checking -> jo              (240    USD) ^check-1027
+03 checking <- studio         2_307.69 USD #wages
+03 checking -> irs              226.00 USD
+03 checking -> ssa              176.54 USD
+03 checking -> health-plan       60.00 USD #pretax-premium
+03 checking -> power-co          61.84 USD
+04 visa     -> ?                 16.20 USD #dining
+05 visa     -> kroger            55.08 USD
+06 checking -> savings          100    USD for car-fund
+06 checking -> savings          100    USD for insurance-fund
+06 checking -> savings          250    USD for trip-fund
+06 checking -> savings          100    USD for emergency-fund
+08 visa     -> mint-mobile       40    USD
+09 visa     -> rideshare         19.60 USD
+10 checking -> carmax-finance   285.40 USD
+10 visa     -> ?                 17.99 USD #dining
+11 visa     -> netflix           15.49 USD
+11 wallet   -> barber            35    USD
+12 visa     -> aldi              85.93 USD
+13 wallet   -> ?                  8.85 USD #dining
+14 visa     -> spotify           11.99 USD
+15 checking -> mohela           190    USD
+15 visa     -> ?                 28.01 USD #fun
+
+/// Jo cashed it.
+16 ^check-1027 settled
+16 visa     -> ?              13.06 USD #dining
+17 checking <- studio      2_307.69 USD #wages
+17 checking -> irs           226.00 USD
+17 checking -> ssa           176.54 USD
+17 checking -> health-plan    60.00 USD #pretax-premium
+17 visa     -> hulu           17.99 USD
+18 visa     -> ?              24.29 USD #clothing
+19 visa     -> kroger         52.97 USD
+20 visa     -> apple           2.99 USD
+21 visa     -> rideshare      17.97 USD
+
+/// A 20.00 USD birthday gift from my aunt, source unclear in the app.
+22 checking <- ? 20 USD
+
+/// September's statement, in full.
+22 checking -> visa          647.53 USD
+23 visa     -> ?              43.79 USD #dining
+24 visa     -> ?              26.01 USD #fun
+24 wallet   -> ?               9.67 USD #dining
+26 visa     -> adobe          22.99 USD
+27 visa     -> kroger         69.43 USD
+28 visa     -> ?              11.30 USD #dining
+31 checking <- studio      2_307.69 USD #wages
+31 checking -> irs           226.00 USD
+31 checking -> ssa           176.54 USD
+31 checking -> health-plan    60.00 USD #pretax-premium
+31 visa     =  593.08 USD
+
+/// The bank shows 27.60 USD less than I do. A Venmo I sent and never wrote down. I accept the gap, visibly, with `!`.
+31 checking =  5_464.24 USD !
+31 savings  =  4_200.00 USD

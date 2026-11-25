@@ -1,0 +1,46 @@
+$ axiom why rental-expenses --year 2025 --on 2026-04-16
+rental-expenses, a tally of the `us` system
+  holds       amounts
+  declared    <us>:417
+
+What the rental cost: repairs, insurance, property tax, loan costs and interest (Schedule E, Part I).
+
+me in 2025: 31_886.76 USD
+
+day               amount  law                       system     counted from                    written
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2024-12-18  3_004.14 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2024/12.ax:15
+2025-01-06  1_560.00 USD  rental-expenses           us/rental  rental-bank -> landlord-policy  journal/2025/01.ax:4
+2025-02-01  1_569.38 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/02.ax:8
+2025-03-01  1_568.02 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/03.ax:3
+2025-03-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/03.ax:9
+2025-03-12    385.00 USD  rental-expenses           us/rental  rental-bank -> quick-plumbing   journal/2025/03.ax:13
+2025-04-01  1_566.66 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/04.ax:2
+2025-04-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/04.ax:6
+2025-04-18    240.00 USD  rental-expenses           us/rental  rental-bank -> appliance-doc    journal/2025/04.ax:11
+2025-04-30  2_190.00 USD  rental-expenses           us/rental  rental-bank -> county           journal/2025/04.ax:17
+2025-05-01  1_565.30 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/05.ax:3
+2025-05-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/05.ax:6
+2025-06-01  1_563.92 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/06.ax:2
+2025-06-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/06.ax:5
+2025-06-21    180.00 USD  rental-expenses           us/rental  rental-bank -> green-yards      journal/2025/06.ax:15
+2025-07-01  1_562.54 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/07.ax:3
+2025-07-05    198.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/07.ax:6
+2025-08-01  1_561.15 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/08.ax:3
+2025-08-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/08.ax:6
+2025-09-01  1_559.76 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/09.ax:2
+2025-09-03    149.00 USD  count-rental-advertising  project    rental-bank -> rentlist         journal/2025/09.ax:7
+2025-09-05    192.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/09.ax:8
+2025-09-06  1_150.00 USD  rental-expenses           us/rental  rental-bank -> fresh-paint      journal/2025/09.ax:11
+2025-09-10     96.40 USD  count-rental-utilities    project    rental-bank -> city-power       journal/2025/09.ax:15
+2025-09-10     58.20 USD  count-rental-utilities    project    rental-bank -> city-water       journal/2025/09.ax:16
+2025-09-20     96.00 USD  rental-expenses           us/rental  rental-bank -> hardware-hank    journal/2025/09.ax:33
+2025-10-01  1_558.35 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/10.ax:5
+2025-10-31  2_190.00 USD  rental-expenses           us/rental  rental-bank -> county           journal/2025/10.ax:20
+2025-11-01  1_556.94 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/11.ax:2
+2025-11-05    200.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/11.ax:6
+2025-12-01  1_555.52 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/12.ax:3
+2025-12-05    200.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/12.ax:6
+2025-12-29  1_450.48 USD  rental-expenses           us/rental  rental-bank -> lender           journal/2025/12.ax:29
+2025-12-29    200.00 USD  count-rental-management   project    rental-bank -> hartwell-pm      journal/2025/12.ax:12
+

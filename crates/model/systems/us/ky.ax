@@ -1,0 +1,299 @@
+/// Kentucky individual income tax.
+///
+/// Everyone who `lives us/ky` files a Kentucky return (Form 740) on top of the
+/// federal one. Kentucky starts from federal adjusted gross income, the `agi`
+/// tally of `us`, takes off the Kentucky standard deduction (one for the
+/// taxpayer or the couple; Kentucky has no personal exemption and none for
+/// dependents) and taxes the rest at one flat rate: 4% for 2024 and 2025 and
+/// 3.5% from 2026 (KRS 141.020, as House Bill 1 of the 2025 Regular Session
+/// amended it). Tax withheld from pay, or paid to the Department of Revenue,
+/// is credited to the year it is `for`, and what is left is owed by April 15 of
+/// the next year.
+///
+/// The return takes four subtractions from federal adjusted gross income (Schedule M, lines 7 to 10): a state income tax
+/// refund included in it, interest on United States bonds and securities, the pension income exclusion and Social Security
+/// benefits; they come from the tallies the laws of the income count (`taxable-state-refunds`, `us-obligation-interest`,
+/// `taxable-social-security`) and from `distributions`. It takes the larger of the standard deduction and the itemized
+/// deductions of Schedule A (home mortgage interest, investment interest and contributions; Kentucky's Schedule A has no
+/// medical expenses and no taxes): "You may itemize your deductions for Kentucky even if you do not itemize for federal
+/// purposes", so the choice is the taxpayer's own and does not follow the federal return.
+///
+/// The tax is cut by three credits of the family, in the order of the form (Form 740 lines 17 to 24): the personal tax
+/// credits for age 65 and for blindness (Schedule ITC, Section B); the family size tax credit (Section C; KRS 141.066), a
+/// share of what is left of the tax that falls from the whole of it to nothing as the modified gross income rises from the
+/// federal poverty level of the family's size to 133% of it, the family being the taxpayer, the spouse of a joint return and
+/// the qualifying children, to four; and the credit for child and dependent care, 20% of the federal credit (line 24; KRS
+/// 141.067). All three are credits against the tax and are not paid beyond it. Kentucky has no earned income credit and no
+/// child tax credit and a dependent is worth no exemption or deduction: Schedule ITC and the credit lines of Form 740 name
+/// none, and the Department's handbook for electronic filers of July 2026 lists nothing of the kind among the changes of 2026.
+///
+/// The figures are the ones the Department of Revenue announces each year, the
+/// standard deduction by an inflation adjustment under KRS 141.081: 3,160 USD
+/// for 2024, 3,270 USD for 2025 and 3,360 USD for 2026. Nothing is written past
+/// 2026: House Bill 13 of the 2026 session proposes changes from 2027 that had
+/// not become law when these figures were read.
+///
+/// Kentucky's forms round every line to the dollar; these laws compute to the
+/// cent, so a return here can differ from the printed one by under a dollar.
+///
+/// What is NOT modeled, and so is not in the return:
+/// - additions to federal adjusted gross income and the subtractions this return
+///   does not know (Schedule M: depreciation and section 179 differences, the
+///   military pay and Kentucky and federal government pension subtractions of
+///   Schedule P, and every other difference from the federal return); the four
+///   it knows are above;
+/// - the lines of Schedule A beyond the three above: gambling losses and the other
+///   miscellaneous deductions, the division of a couple's deductions between
+///   separate returns, and that if one spouse itemizes the other must;
+/// - every credit but the personal credits of age and blindness, the family size credit and the credit for child and
+///   dependent care: the personal tax credit of 20 USD for a member of the Kentucky National Guard, the education tuition
+///   credit, the credit for taxes paid to another state and the business credits;
+/// - the other rules of the family size credit: a married person who files a separate return has none here, as the statute
+///   counts the spouse's income and the family of both together when they live together (KRS 141.066) and the book cannot
+///   see the spouse; the lump-sum distributions of Form 4972-K that the modified gross income adds; the tax-exempt interest
+///   it adds, which is all that `tax-exempt-interest` holds, Kentucky's own bonds' with the others'; and a child who lives
+///   with the taxpayer and cannot be claimed (IRC §152(e)), who is not among the dependents of the book and so not in the
+///   family;
+/// - the second standard deduction of a married couple who report their
+///   incomes separately on one combined return (filing status 2 of Form 740,
+///   usually the lower tax when both spouses have income): a `joint` return
+///   here has the one deduction Kentucky allows on a joint return (filing
+///   status 3), and `separate`, `head-of-household` and `surviving-spouse`
+///   returns have the single figure, as Kentucky has the last two file as
+///   single;
+/// - local taxes filed separately from this return: the occupational license
+///   taxes of Kentucky cities, counties and school districts (a tax on wages
+///   and net profits that employers withhold and that the Department of
+///   Revenue does not collect), and the use tax.
+///
+/// A part-year resident is governed by these laws on the days of the residence
+/// (`lives us/ky from … until …`), but the year's income is not apportioned:
+/// the whole year's income and the full standard deduction are used, where
+/// Kentucky prorates a part-year resident's tax.
+system us/ky
+
+use us
+use std
+
+
+/// The Kentucky Department of Revenue.
+entity ky-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Kentucky for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `ky-dor`, and say what year it is
+/// for with `for 2025`.
+law credit-ky-payments
+  on in
+  when to is ky-dor
+  count amount as ky-withheld
+
+/// The subtractions from federal adjusted gross income of Schedule M, lines 7 to 10: a state income tax refund that federal
+/// income includes (`taxable-state-refunds`), interest on bonds and securities of the United States (not on those of Fannie
+/// Mae, Ginnie Mae or Freddie Mac, which are only guaranteed by it), Social Security and equivalent railroad retirement
+/// benefits that federal income includes, and the pension income exclusion: all of the retirement income a taxpayer was
+/// paid under a written plan, up to 31,110 USD, with no age condition ("This exclusion is for each taxpayer and must be
+/// computed independently of your spouse"). The retirement income is what `distributions` counts (pensions, annuities,
+/// IRAs, 401(k)s and similar plans, as Schedule M line 9 lists them); the book does not say whose each distribution is, so a
+/// couple's cap is 31,110 USD for each filer on the whole.
+///
+/// To fix: the exclusion counts the filers of the return; a pension of the government (federal, Kentucky, local) or
+/// railroad that is more than 31,110 USD has its own schedule, which is not modeled.
+law ky-subtractions
+  each year closing 04-15
+  let pension = min(value(tally(distributions), USD), pension-exclusion[year] * filers(true))
+  count value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) + pension + value(tally(taxable-social-security), USD) as ky-subtractions
+
+/// The itemized deductions of Schedule A (instructions, lines 1 to 15): interest on a home mortgage (lines 1 to 3) and on
+/// money borrowed to invest (line 5), and contributions (lines 7 to 11) "also deductible for Kentucky" where they are for
+/// federal income tax. Kentucky's Schedule A has no line for medical expenses or for taxes.
+///
+/// To fix: write the interest of the home `of` it, and a gift `#charity`; the larger of this and the standard deduction is
+/// taken.
+law ky-itemized-deductions
+  each year closing 04-15
+  count value(tally(home-interest), USD) + value(tally(investment-interest), USD) + value(tally(charity-gifts), USD) as ky-itemized
+
+/// The personal tax credit for each filer who is 65 or older and for each who is blind (KRS 141.020; Schedule ITC,
+/// section B), 40 USD each. The filers are the person the return is for and, on a joint return, the spouse; a
+/// household's members are its filers. Which of them are 65 or older, and which are blind, is the federal count,
+/// `aged-filers` and `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ky-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-credit[year] * (aged + blind) as ky-age-blind-credit
+
+/// Kentucky taxable income and the tax on it (KRS 141.020, KRS 141.081): federal adjusted gross income less the
+/// subtractions above and the larger of the Kentucky standard deduction and the itemized deductions (Form 740 lines 9 to 14),
+/// taxed at the flat rate of the year, before any credit.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law ky-taxable-income
+  each year closing 04-15
+  let deduction = max(standard-deduction[year, owner.filing], value(tally(ky-itemized), USD))
+  let taxable = max(value(tally(agi), USD) - value(tally(ky-subtractions), USD) - deduction, empty)
+  count taxable as ky-taxable-income
+  count progressive(rate[year], taxable) as ky-tax
+
+/// The family size tax credit (KRS 141.066; Form 740 lines 20 and 21, Schedule ITC, Section C): the share of the tax that is
+/// left after the personal credits that the family's modified gross income allows. The family is the taxpayer, the spouse
+/// of a joint return and each qualifying child (a dependent under 19 at the end of the year, under 24 and a student, or
+/// disabled), to four. The threshold is the federal poverty level of that family size (`poverty`); a modified gross income
+/// at or under it takes the whole tax, one over it takes 90% up to 104% of it, and the share falls by ten points for each
+/// further 4% of the threshold up to 124% and for each further 3% after that, to nothing over 133% of it; each limit is
+/// figured to the whole dollar (a half up) as the Schedule's table prints it. The modified gross income is the greater of the federal adjusted gross income (not below
+/// nothing) with the tax-exempt interest, and the Kentucky adjusted gross income.
+///
+/// To fix: declare each dependent with `born`, `student true` or `disabled true` where they hold, and `claimed-by` the
+/// household or the person whose return claims them; a married person who files a separate return has none, as the family's
+/// income is the couple's.
+law ky-family-size
+  each year closing 04-15
+  unless owner.filing is separate
+  let children = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let size = min((if owner.filing is joint then 2 else 1) + children, 4)
+  let threshold = if size == 1 then poverty[year, one] else if size == 2 then poverty[year, two] else if size == 3 then poverty[year, three] else poverty[year, four]
+  let federal = max(value(tally(agi), USD), empty) + value(tally(tax-exempt-interest), USD)
+  let kentucky = max(value(tally(agi), USD) - value(tally(ky-subtractions), USD), empty)
+  let income = max(federal, kentucky)
+  let share = if income <= threshold then 100% else if income <= round(threshold * 104%, 1 USD) then 90% else if income <= round(threshold * 108%, 1 USD) then 80% else if income <= round(threshold * 112%, 1 USD) then 70% else if income <= round(threshold * 116%, 1 USD) then 60% else if income <= round(threshold * 120%, 1 USD) then 50% else if income <= round(threshold * 124%, 1 USD) then 40% else if income <= round(threshold * 127%, 1 USD) then 30% else if income <= round(threshold * 130%, 1 USD) then 20% else if income <= round(threshold * 133%, 1 USD) then 10% else 0%
+  let left = max(value(tally(ky-tax), USD) - value(tally(ky-age-blind-credit), USD), empty)
+  count left * share as ky-family-size-credit
+
+/// The credit for child and dependent care (KRS 141.067; Form 740 line 24): 20% of the federal credit, the one that
+/// Form 2441 line 11 gives (`child-care-credit`, which the federal tax limits), and the federal credit as the federal
+/// return allows it, so that the law of the year is the one that sets it. It comes off the tax that the family size credit
+/// leaves, and is not paid beyond it.
+///
+/// To fix: the federal credit is `axiom why child-care-credit`: write the care `#childcare` and set `born` on the people
+/// cared for.
+law ky-child-care
+  each year closing 04-15
+  count care-share[year] * value(tally(child-care-credit), USD) as ky-child-care-credit
+
+/// Kentucky income tax for the year (KRS 141.020, Form 740 lines 17 to 26): the tax less the personal tax credits for age 65
+/// and for blindness, then less the family size credit of what is left, then less the credit for child and dependent care,
+/// each time to no less than nothing. What was paid by the end of the year is set against it, and the rest is owed by April
+/// 15 (Form 740). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: a result that is lower than the tax is the credits: `axiom why ky-family-size-credit` and
+/// `ky-child-care-credit` say what each is.
+law ky-income-tax
+  each year closing 04-15
+  let left = max(value(tally(ky-tax), USD) - value(tally(ky-age-blind-credit), USD), empty)
+  let liability = max(left - value(tally(ky-family-size-credit), USD) - value(tally(ky-child-care-credit), USD), empty)
+  count liability as ky-income-tax
+  owe liability - value(tally(ky-withheld), USD) to ky-dor by date(year + 1, 4, 15) as ky-income-tax
+
+// The personal tax credit for each filer who is 65 or older and for each who is blind (KRS 141.020): "An additional
+// forty dollars ($40) credit if the taxpayer has attained the age of sixty-five (65) before the close of the taxable
+// year" and "An additional forty dollars ($40) credit if the taxpayer is blind at the close of the taxable year",
+// https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=56339. The Department: "Persons who are both age 65 or
+// older and legally blind are eligible for both tax credits for a total of $80 per person",
+// https://revenue.ky.gov/Individual/Individual-Income-Tax/Pages/default.aspx. The statute states the dollars of every
+// year; the forms' own lines were not read.
+param age-blind-credit
+  2024 40 USD
+  2025 40 USD
+  2026 40 USD
+
+// The flat rate (KRS 141.020): one bracket from zero.
+// 2024: 4%, "For 2024, the tax rate for individual income tax is 4%", 2024
+//   Kentucky Individual Income Tax Forms and instructions (Form 740), "What's
+//   New", https://revenue.ky.gov/Forms/740%20instructions%20packet%20(2024).pdf
+//   and the Department's announcement of 2023-09-01,
+//   https://revenue.ky.gov/News/Pages/DOR-Announces-Updates-to-Individual-Income-Tax-for-2024-Tax-Year.aspx
+// 2025: 4%, "For 2025, the tax rate for individual income tax is 4%", 2025
+//   Kentucky Individual Income Tax Forms and instructions, "What's New",
+//   https://revenue.ky.gov/Forms/740%20Packet%20Instructions.pdf
+// 2026: 3.5%, House Bill 1 of the 2025 Regular Session (Acts ch. 1, signed
+//   2025-02-06, "For taxable years beginning on or after January 1, 2026, the
+//   tax shall be three and one-half percent"),
+//   https://apps.legislature.ky.gov/law/acts/25RS/documents/0001.pdf
+//   and the Department's 2026 withholding formula, "2026 Kentucky Tax Rate: 3.5%
+//   of taxable income", https://revenue.ky.gov/Forms/2026%20Withholding%20Formula.pdf
+param rate
+  2024  0 USD 4%
+  2025  0 USD 4%
+  2026  0 USD 3.5%
+
+// The standard deduction (KRS 141.081): one for a single filer, and for a
+// married couple filing a joint return "only one" is allowed. A married
+// taxpayer filing separately has the same figure (Form 740 line 10: "enter
+// $3,270 in both Columns A and B"), and head of household and qualifying
+// surviving spouse file as single (Form 740 instructions, "Filing Status 1,
+// Single").
+// 2024: 3,160, 2024 Form 740 instructions, "What's New" and line 10 (url above)
+//   and https://revenue.ky.gov/News/Pages/DOR-Announces-Updates-to-Individual-Income-Tax-for-2024-Tax-Year.aspx
+// 2025: 3,270, 2025 Form 740 instructions, "What's New" and line 10 (url above)
+// 2026: 3,360, "the standard deduction for 2026 is $3,360, an increase of $90",
+//   https://revenue.ky.gov/News/Pages/Kentucky-DOR-Announces-2026-Standard-Deduction.aspx
+//   and the 2026 withholding formula (url above)
+param standard-deduction
+  2024 single               3_160 USD
+  2024 joint                3_160 USD
+  2024 separate             3_160 USD
+  2024 head-of-household    3_160 USD
+  2024 surviving-spouse     3_160 USD
+  2025 single               3_270 USD
+  2025 joint                3_270 USD
+  2025 separate             3_270 USD
+  2025 head-of-household    3_270 USD
+  2025 surviving-spouse     3_270 USD
+  2026 single               3_360 USD
+  2026 joint                3_360 USD
+  2026 separate             3_360 USD
+  2026 head-of-household    3_360 USD
+  2026 surviving-spouse     3_360 USD
+
+// The pension income exclusion of each taxpayer (Schedule M, line 9): "The 2025
+// exclusion amount is 100 percent of taxable retirement benefits or $31,110,
+// whichever is less" (the 2024 instructions say the same of 2024), Form 740
+// instructions,
+// https://revenue.ky.gov/Forms/740%20instructions%20packet%20(2024).pdf and
+// https://revenue.ky.gov/Forms/740%20Packet%20Instructions.pdf
+// The 2026 instructions are not published (checked 2026-11-05): 2026 has no
+// row, so the 2025 amount applies (the lookup takes the latest earlier row).
+param pension-exclusion
+  2024 31_110 USD
+  2025 31_110 USD
+
+// The federal poverty level of each family size, which is the threshold of the family size tax credit (KRS 141.066: "the
+// Health and Human Services poverty guidelines ... available on June 30 of the taxable year", for a family unit of one, two,
+// three or four, the four being the family of four or more). Read in the Schedule ITC of each year, whose table starts at
+// them: 2024 (15,060, 20,440, 25,820, 31,200), https://revenue.ky.gov/Forms/Schedule%20ITC%20(2024).pdf; 2025 (15,650,
+// 21,150, 26,650, 32,150, "The 2025 threshold amount is $15,650 for a family size of one ..."), the Form 740 instructions
+// and https://revenue.ky.gov/Forms/Schedule%20ITC%20(2025).pdf; 2026 (15,960, 21,640, 27,320, 33,000), Handbook for
+// Electronic Filers of Income Tax Returns, Publication 1345, tax year 2026, version 1.0 of July 20, 2026,
+// https://revenue.ky.gov/Software-Developer/Documents/TY2026%20E-File%20HandBook%20Publication%201345%20v1.0.pdf (the 2026
+// Schedule ITC is not published: checked 2026-11-06; its table is printed there, and is the statute's percentages of these).
+param poverty
+  2024 one   15_060 USD
+  2024 two   20_440 USD
+  2024 three 25_820 USD
+  2024 four  31_200 USD
+  2025 one   15_650 USD
+  2025 two   21_150 USD
+  2025 three 26_650 USD
+  2025 four  32_150 USD
+  2026 one   15_960 USD
+  2026 two   21_640 USD
+  2026 three 27_320 USD
+  2026 four  33_000 USD
+
+// The share of the federal credit for child and dependent care that Kentucky allows: "Multiply this amount by 20 percent
+// (.20), and enter result on line 24" of the federal Form 2441, line 11 (Form 740 instructions of 2024 and 2025, urls above,
+// and line 24 of Form 740 (2025), https://revenue.ky.gov/Forms/740%20(2025).pdf; KRS 141.067: "twenty percent (20%) of the
+// federal credit"). The instructions of 2026 are not published (checked 2026-11-06): 2026 has no row and the 2025 share
+// applies (the lookup takes the latest earlier row).
+param care-share
+  2024 20%
+  2025 20%

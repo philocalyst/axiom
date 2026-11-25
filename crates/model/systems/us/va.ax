@@ -1,0 +1,419 @@
+/// Virginia individual income tax.
+///
+/// Everyone who `lives us/va` pays Virginia tax on top of federal tax. Virginia starts from federal adjusted gross
+/// income (Form 760 line 1, the same `agi` tally), takes off the standard deduction and a personal exemption of 930 USD
+/// for each exemption (the filer, the spouse on a joint return, each dependent) and 800 USD more for each filer 65 or
+/// older and for each who is blind, and taxes the rest on one rate schedule that is the same for every filing status
+/// (Va. Code 58.1-320: 2% to 3,000 USD, 3% to 5,000 USD, 5% to 17,000 USD, 5.75% above). Tax withheld or paid to the
+/// Department of Taxation is credited to the year it is `for`.
+///
+/// The due day is May 1, not April 15: "payment of the tax are due on May 1 of
+/// each year" (Form 760 instructions: the 2024 return was due May 1, 2025, the
+/// 2025 return May 1, 2026). The laws close on May 1 of the next year and the
+/// difference is owed by that day.
+///
+/// Filing status: Virginia has three, 1 single, 2 joint and 3 married filing
+/// separately. A federal head of household or qualifying surviving spouse files
+/// as status 1 ("If your filing status on your federal return was Single, Head
+/// of Household, or Qualifying Widow(er), you must use Filing Status 1",
+/// https://www.tax.virginia.gov/filing-status), so those rows are the single
+/// ones. A married person filing separately has half the married standard
+/// deduction and one exemption.
+///
+/// Besides the exemptions the return takes four subtractions from federal adjusted gross income (Form 760, lines 4 to 6,
+/// and line 4 of Schedule ADJ): the age deduction, taxable Social Security and Tier 1 railroad benefits, a state income tax
+/// refund that federal income includes, and income from obligations of the United States. It takes the standard deduction or the
+/// itemized deductions of Schedule A, the same kind the federal return took ("You must claim the same type of deductions
+/// (standard or itemized) on your Virginia return as you claimed on your federal return"): the federal ones without the income
+/// tax of any state ("federal itemized deductions must be reduced by the amount of Virginia or any other taxing jurisdiction
+/// income tax payments"), with the medical expenses over 10% of federal adjusted gross income ("Virginia continues to deconform
+/// from the federal reduction in the medical expense deduction floor"), the general sales taxes, all the property taxes, the interest
+/// and gifts to charity, and the overall limitation (Pease) that Virginia keeps over 332,700 USD (single) in 2025. The cost of care
+/// that the federal credit counts is a further deduction. The credits are the credit for low-income individuals and the earned
+/// income credit, of which the taxpayer takes the one that is better.
+///
+/// Standard deduction: 8,500 USD single and 17,000 USD joint for 2024; 8,750 and
+/// 17,500 for 2025 and 2026 (Va. Code 58.1-322.03(1)(b)). The statute has these
+/// scheduled to change after 2026 (9,200 and 18,400 for 2027; 9,300 and 18,600
+/// from 2028 to 2029; 3,000 and 6,000 from 2030); none of that is written here.
+///
+/// Simplified on purpose, and not in this return: the 2026 limits of the overall limitation on itemized deductions and the
+/// poverty guidelines of the credit for low-income individuals, which the Department has not published (the 2025 ones apply, and a
+/// note says so); the foreign income taxes and the casualty and gambling losses of the limitation's lines; the conformity worksheet
+/// and the part-year resident's computation; the disability income subtraction (an alternative to the age deduction), the additions to
+/// and subtractions from federal adjusted gross income of Schedule ADJ beyond obligations of the United States (military pay, the
+/// conformity items); the age deduction of a married filer on a separate return, which is figured on both spouses' income; the spouse
+/// tax adjustment of joint returns; the choice to give up the age deduction and the exemptions for age and blindness for the credit
+/// for low-income individuals or the earned income credit, which the credits are none with; the credits beyond those two (the credit for
+/// tax paid to another state, the many others); the extra 1,000 USD deduction for each foster child; and the taxing of a part-year
+/// resident on only the part of the year: the whole year's income is taxed, with no apportionment, whatever days the residence
+/// covers. Virginia has no credit for child and dependent care (the cost of care is a deduction) and no child tax credit. Local
+/// taxes are not income taxes filed on this return (the business license tax, the personal property and real estate taxes; a
+/// property tax is counted by `us` if booked under `property-tax`). The laws compute to the cent; the form rounds to the whole dollar.
+system us/va
+
+use us
+use std
+
+
+/// The Virginia Department of Taxation.
+entity va-tax : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Virginia for the year the payment is `for`. It is also a state tax
+/// paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `va-tax`, and say what year it is for with `for
+/// 2025`.
+law credit-va-payments
+  on in
+  when to is va-tax
+  count amount as va-withheld
+
+/// The subtractions from federal adjusted gross income (Form 760 lines 5 and 6; Schedule ADJ, line 4; Va. Code
+/// §58.1-322.02): taxable Social Security and Tier 1 railroad benefits, a state income tax refund that federal income
+/// includes (`taxable-state-refunds`), and interest, dividends and gains from obligations of the United States (Treasury
+/// bills, notes, bonds and savings bonds; not Fannie Mae or Freddie Mac).
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law va-subtractions
+  each year closing 05-01
+  count value(tally(taxable-social-security), USD) + value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) as va-subtractions
+
+/// The age deduction (Form 760 line 4; Va. Code §58.1-322.03(5)): 12,000 USD for each filer born before January 2, 1939;
+/// for each born later who is 65 by the end of the year (the federal count, `aged-filers`), 12,000 USD less 1 USD for each
+/// 1 USD that the adjusted federal adjusted gross income (federal adjusted gross income less taxable Social Security) is over
+/// 50,000 USD, or over 75,000 USD for a married filer, of all such filers together.
+///
+/// To fix: set `born` on each person who files. A married filer on a separate return has the combined income of both
+/// spouses in the test, which one book does not have.
+law va-age-deduction
+  each year closing 05-01
+  let aged = tally(aged-filers)
+  let old = filers(self.born < date(1939, 1, 2))
+  let excess = max(value(tally(agi), USD) - value(tally(taxable-social-security), USD) - age-income-limit[owner.filing], empty)
+  count age-deduction[year] * old + max(age-deduction[year] * (aged - old) - excess, empty) as va-age-deduction
+
+/// The additional exemption for each filer who is 65 or older and for each who is blind (Va. Code 58.1-322.03(2)(b)),
+/// 800 USD each, allowed whether or not the filer itemizes. The filers are the person the return is for and, on a joint
+/// return, the spouse; a household's members are its filers. Which of them are 65 or older, and which are blind, is the
+/// federal count, `aged-filers` and `blind-filers`, which `us` counts once. A filer who claims the credit for
+/// low-income individuals or the earned income credit cannot claim these exemptions, and has neither credit here.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law va-age-blind
+  each year closing 05-01
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count additional-exemption[year] * (aged + blind) as va-age-blind-exemption
+
+/// The itemized deductions of Schedule A (instructions, 2025), before the overall limitation: medical and dental expenses over
+/// 10% of federal adjusted gross income, the general sales taxes or the income taxes (line 5a), the real estate and personal
+/// property taxes ("The SALT cap does not apply to this Virginia deduction"), home mortgage interest, investment interest and
+/// gifts to charity, less the income tax of Virginia or any other jurisdiction (line 18: "For most taxpayers, the reduction
+/// amount entered on Line 18 should equal Line 5a"; "If general sales tax is claimed on Line 5a instead of state and local
+/// income tax, ... enter zero on Line 18"). The sales taxes are what the cap allows (the Virginia cap amount is the federal
+/// one), and are the better of the two, since the income tax is taken away again. The tallies of the lines the limitation
+/// reads are counted here: `va-itemized-total` (line 17 before the limit), `va-itemized-protected` (the medical expenses and
+/// the investment interest, which the limitation does not touch) and `va-itemized-income-tax` (line 18).
+///
+/// To fix: write what the return itemizes as for the federal return; they count only when the federal return itemized.
+law va-itemized-deductions
+  each year closing 05-01
+  let cap = value(tally(salt-capped), USD)
+  let medical = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD) - 10% * max(value(tally(agi), USD), empty), empty)
+  let sales = min(value(tally(sales-taxes), USD), cap)
+  let income-taxes = if sales > empty then empty else min(value(tally(state-income-taxes), USD), cap)
+  let invested = value(tally(investment-interest), USD)
+  count medical + sales + income-taxes + value(tally(property-taxes), USD) + value(tally(home-interest), USD) + invested + value(tally(charity-gifts), USD) as va-itemized-total
+  count medical + invested as va-itemized-protected
+  count income-taxes as va-itemized-income-tax
+
+/// The overall limitation on itemized deductions that Virginia keeps (Schedule A, line 17 and the Limited Itemized Deduction
+/// Worksheet, Parts A and B; the instructions: "your total itemized deductions may be subject to an overall limitation (Pease
+/// limitation) that has been suspended for federal purposes"). When the federal adjusted gross income is over a threshold of the
+/// federal filing status, the itemized deductions less the medical expenses and the investment interest fall by the smaller of
+/// 80% of that remainder and 3% of the income over the threshold (lines 3 to 9), and the income tax taken away on line 18 falls
+/// in the same proportion, to three places (lines 11 and 13 to 15). The reduction counted here is what the two together take from
+/// the deductions before the tax of line 18.
+///
+/// To fix: the limitation is a fact of the income and the filing status: take the standard deduction, or lower income.
+law va-itemized-limit
+  each year closing 05-01
+  let others = value(tally(va-itemized-total), USD) - value(tally(va-itemized-protected), USD)
+  when others > empty
+  let over = max(value(tally(agi), USD) - itemized-limit-start[year, owner.filing], empty)
+  when over > empty
+  let part = min(80% * others, 3% * over)
+  let share = round(part / others, 0.001)
+  count part - value(tally(va-itemized-income-tax), USD) * share as va-itemized-reduction
+
+/// The itemized deductions of Virginia (Schedule A, line 19): line 17, with the limitation, less line 18, the income taxes.
+///
+/// To fix: write what the return itemizes as for the federal return.
+law va-schedule-a
+  each year closing 05-01
+  count max(value(tally(va-itemized-total), USD) - value(tally(va-itemized-income-tax), USD) - value(tally(va-itemized-reduction), USD), empty) as va-itemized
+
+/// The deduction for the cost of care (Schedule ADJ, line 8 with code 101; Va. Code §58.1-322.03(3)): "the amount on federal Form
+/// 2441 that is multiplied by the decimal amount - up to $3,000 for one dependent and $6,000 for two or more", the expenses of care
+/// the federal credit is based on, less what dependent care benefits left out of income, and no more than the earned income of
+/// the filer who earned less. It is a deduction after Virginia adjusted gross income (Form 760, line 13), which the credit for
+/// low-income individuals does not read. None for a married person filing separately who did not live apart (no federal credit).
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` and `disabled` on the people cared for, and write each
+/// filer's pay `for` them.
+law va-care-deduction
+  each year closing 05-01
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let counted = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  count max(min(counted, value(tally(care-earned-income), USD)), empty) as va-care-deduction
+
+/// Virginia's tax before the credits (Form 760, lines 9 to 18; Va. Code 58.1-320), on federal adjusted gross income less the
+/// subtractions, the age deduction, the deduction, the cost of care and the exemptions (58.1-322.03). The deduction is the
+/// kind the federal return took: the standard deduction when it did, the itemized deductions of Schedule A when it itemized
+/// ("If you claimed the standard deduction on your federal return, you must also claim the standard deduction on your
+/// Virginia return" and "You must claim itemized deductions on your Virginia return if you claimed itemized deductions on your
+/// federal return", Form 760 instructions, lines 10 and 11; Va. Code §58.1-322.03(1)). Long-term gains are taxed as ordinary
+/// income here.
+///
+/// To fix: the deduction depends on `filing`: set `filing single`, `joint`, `separate`, `head-of-household` or
+/// `surviving-spouse` on the person or household that lives here, and declare each dependent as a person `claimed-by`
+/// that household or person.
+law va-tax-schedule
+  each year closing 05-01
+  let exemptions = filer-exemptions[year, owner.filing] + dependent-exemption[year] * dependents(true) + value(tally(va-age-blind-exemption), USD)
+  let deduction = if tally(itemizes) > 0 then value(tally(va-itemized), USD) else standard-deduction[year, owner.filing]
+  let taxable = max(value(tally(agi), USD) - value(tally(va-subtractions), USD) - value(tally(va-age-deduction), USD) - deduction - value(tally(va-care-deduction), USD) - exemptions, empty)
+  count taxable as va-taxable-income
+  count progressive(rates[year], taxable) as va-tax-before-credits
+
+/// The credit for low-income individuals (Schedule ADJ, lines 10 to 13), nonrefundable: 300 USD for each personal and dependent
+/// exemption (not those for age and blindness) when the family's Virginia adjusted gross income is no more than the federal
+/// poverty guideline of the number of people, which the table of the instructions prints (15,060 USD for one in 2024 and
+/// 15,650 USD in 2025, 5,380 USD and 5,500 USD for each more). It cannot be claimed with the age deduction or the exemptions for
+/// age 65 or older and blind, so a filer who has them has none here (the taxpayer may choose the credit and give them up: not
+/// modeled). The family's income is the return's: the income of dependents who file is not told.
+///
+/// To fix: set `born` on each filer and dependent; the credit is none when a filer is 65 or older or blind.
+law va-low-income-credit
+  each year closing 05-01
+  when value(tally(va-age-blind-exemption), USD) == empty
+  when value(tally(va-age-deduction), USD) == empty
+  let people = filers(true) + dependents(true)
+  let level = poverty-first[year] + poverty-more[year] * (people - 1)
+  when value(tally(agi), USD) - value(tally(va-subtractions), USD) <= level
+  count low-income-credit[year] * people as va-low-income-credit
+
+/// The Virginia earned income credit (Schedule ADJ, lines 14 to 16b; Va. Code §58.1-339.8), a share of the federal credit: the
+/// refundable one, 15% for 2024 and 20% for 2025 and 2026 ("new legislation increased the refundable portion of the Virginia Earned
+/// Income Tax Credit from 15% to 20%"), and for 2024 also a nonrefundable one of 20% (line 15, which the form of 2025 has no more).
+/// A filer who has the age deduction or the exemptions for age and blindness cannot claim it, as with the credit for low-income
+/// individuals.
+///
+/// To fix: set `born` on each filer and dependent, `student true` or `disabled true` where they hold, and write the
+/// children's claims with `claimed-by`; `axiom why earned-income-credit` is the federal credit.
+law va-earned-income-credit
+  each year closing 05-01
+  when value(tally(va-age-blind-exemption), USD) == empty
+  when value(tally(va-age-deduction), USD) == empty
+  let federal = value(tally(earned-income-credit), USD)
+  count eic-refundable-share[year] * federal as va-refundable-earned-income-credit
+  count eic-share[year] * federal as va-nonrefundable-earned-income-credit
+
+/// The credit the filer takes (Schedule ADJ, line 17: "Choose the credit option that benefits you the most"): the refundable
+/// earned income credit, or the nonrefundable credit, which is the larger of the credit for low-income individuals and the
+/// nonrefundable earned income credit, up to the tax (Form 760, line 18). The one is taken and not the other.
+///
+/// To fix: the credits are `axiom why va-low-income-credit` and `axiom why va-refundable-earned-income-credit`.
+law va-credits
+  each year closing 05-01
+  let tax = value(tally(va-tax-before-credits), USD)
+  let refundable = value(tally(va-refundable-earned-income-credit), USD)
+  let nonrefundable = min(max(value(tally(va-low-income-credit), USD), value(tally(va-nonrefundable-earned-income-credit), USD)), tax)
+  count if refundable > nonrefundable then refundable else empty as va-refundable-credit
+  count if refundable > nonrefundable then empty else nonrefundable as va-nonrefundable-credit
+
+/// Virginia individual income tax for the year (Va. Code 58.1-320): the tax of the rate schedule less the nonrefundable credit,
+/// which cannot take it below nothing. What was paid by the end of the year and the refundable credit are set against it, and
+/// the rest is owed by May 1 (Form 760). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the deduction depends on `filing`: set `filing single`, `joint`, `separate`, `head-of-household` or
+/// `surviving-spouse` on the person or household that lives here, and declare each dependent as a person `claimed-by`
+/// that household or person.
+law va-income-tax
+  each year closing 05-01
+  let liability = max(value(tally(va-tax-before-credits), USD) - value(tally(va-nonrefundable-credit), USD), empty)
+  count liability as va-income-tax
+  owe liability - value(tally(va-refundable-credit), USD) - value(tally(va-withheld), USD) to va-tax by date(year + 1, 5, 1) as va-income-tax
+
+// The marginal rate above each threshold (Va. Code 58.1-320, which has not
+// changed since 1990, https://law.lis.virginia.gov/vacode/title58.1/chapter3/section58.1-320/;
+// the "Tax Rate Schedule" of the Form 760 instructions, page 35 of the 2025
+// booklet, https://www.tax.virginia.gov/sites/default/files/vatax-pdf/2025-760-instructions.pdf,
+// and the same in https://www.tax.virginia.gov/sites/default/files/vatax-pdf/2024-760-instructions.pdf).
+// 2026: the same statute; the 2026 instructions are not published yet.
+param rates
+  2024 0 USD 2% | 3_000 USD 3% | 5_000 USD 5% | 17_000 USD 5.75%
+  2025 0 USD 2% | 3_000 USD 3% | 5_000 USD 5% | 17_000 USD 5.75%
+  2026 0 USD 2% | 3_000 USD 3% | 5_000 USD 5% | 17_000 USD 5.75%
+
+// The standard deduction (Va. Code 58.1-322.03(1)(b),
+// https://law.lis.virginia.gov/vacode/title58.1/chapter3/section58.1-322.03/:
+// 8,500 USD single and 17,000 USD married for taxable years from 2024 up to
+// 2025, 8,750 and 17,500 from 2025 up to 2027; one half of the married amount
+// for a married individual filing a separate return). The Form 760
+// instructions, line 11, give the same by filing status for 2024 (status 1
+// 8,500, status 2 17,000, status 3 8,500) and for 2025 (8,750, 17,500, 8,750).
+// A federal head of household or qualifying surviving spouse files as status 1.
+param standard-deduction
+  2024 single              8_500 USD
+  2024 joint              17_000 USD
+  2024 separate            8_500 USD
+  2024 head-of-household   8_500 USD
+  2024 surviving-spouse    8_500 USD
+  2025 single              8_750 USD
+  2025 joint              17_500 USD
+  2025 separate            8_750 USD
+  2025 head-of-household   8_750 USD
+  2025 surviving-spouse    8_750 USD
+  2026 single              8_750 USD
+  2026 joint              17_500 USD
+  2026 separate            8_750 USD
+  2026 head-of-household   8_750 USD
+  2026 surviving-spouse    8_750 USD
+
+// The personal exemption of the filer (and the spouse on a joint return):
+// 930 USD each (58.1-322.03(2)(a); Form 760 instructions, "Exemptions":
+// "Multiply the sum of exemptions claimed in the 'You,' 'Spouse' and
+// 'Dependents' boxes by $930", 2024 and 2025). A married person filing
+// separately claims themself only; a head of household or qualifying surviving
+// spouse files as single.
+param filer-exemptions
+  2024 single              930 USD
+  2024 joint             1_860 USD
+  2024 separate            930 USD
+  2024 head-of-household   930 USD
+  2024 surviving-spouse    930 USD
+  2025 single              930 USD
+  2025 joint             1_860 USD
+  2025 separate            930 USD
+  2025 head-of-household   930 USD
+  2025 surviving-spouse    930 USD
+  2026 single              930 USD
+  2026 joint             1_860 USD
+  2026 separate            930 USD
+  2026 head-of-household   930 USD
+  2026 surviving-spouse    930 USD
+
+// The additional exemption for each filer who is 65 or older and for each who is blind (Va. Code
+// 58.1-322.03(2)(b): "Each blind or aged taxpayer as defined under § 63(f) of the Internal Revenue Code shall be
+// entitled to an additional personal exemption in the amount of $800",
+// https://law.lis.virginia.gov/vacode/title58.1/chapter3/section58.1-322.03/). The 2024 and 2025 Form 760
+// instructions: "Multiply the sum of exemptions claimed for '65 or older' and 'Blind' by $800" (URLs above). The
+// Department has published no 2026 instructions, and the Code has not changed the amount.
+param additional-exemption
+  2024 800 USD
+  2025 800 USD
+  2026 800 USD
+
+// The exemption for each dependent: 930 USD (same sources).
+param dependent-exemption
+  2024 930 USD
+  2025 930 USD
+  2026 930 USD
+
+// The age deduction for a filer 65 or older (Va. Code §58.1-322.03(5): "A
+// deduction in the amount of $12,000 for individuals born on or before January
+// 1, 1939" and for those born after it who are 65 or older, "reduced by $1 for
+// every $1 that adjusted federal AGI exceeds $50,000" (single) or $75,000
+// (married), https://law.lis.virginia.gov/vacode/title58.1/chapter3/section58.1-322.03/
+// and the Form 760 instructions, "Age 65 and Older Deduction Worksheet",
+// https://www.tax.virginia.gov/sites/default/files/vatax-pdf/2024-760-instructions.pdf and
+// https://www.tax.virginia.gov/sites/default/files/vatax-pdf/2025-760-instructions.pdf
+// The statute states the amount without a year; 2026 is the statute's.
+param age-deduction
+  2024 12_000 USD
+  2025 12_000 USD
+  2026 12_000 USD
+
+// The adjusted federal adjusted gross income over which the age deduction falls
+// by a dollar for each dollar: 50,000 USD for a single filer, a head of household
+// and a surviving spouse (filing status 1 of the form), and 75,000 USD for a
+// married filer, joint or separate (statuses 2 and 3; the combined income of both
+// spouses). Sources of `age-deduction`.
+param age-income-limit
+  single             50_000 USD
+  joint              75_000 USD
+  separate           75_000 USD
+  head-of-household  50_000 USD
+  surviving-spouse   50_000 USD
+
+// The federal adjusted gross income over which the overall limitation on itemized deductions applies (Schedule A, line 17 and
+// line 6 of the Limited Itemized Deduction Worksheet; "Using your federal filing status"): 2024, 388,400 USD joint or
+// qualifying surviving spouse, 356,000 USD head of household, 323,650 USD single and 194,200 USD married filing separately
+// (2024 Schedule A instructions, https://tax.virginia.gov/sites/default/files/vatax-pdf/2024-schedule-a-instructions.pdf);
+// 2025, 399,200 USD, 365,950 USD, 332,700 USD and 199,600 USD (the 2025 Schedule A and its instructions,
+// https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2025/schedule-2025.pdf and
+// https://www.tax.virginia.gov/sites/default/files/vatax-pdf/2025-sch-a-instructions.pdf). The figures of 2026 are not
+// published (checked 2026-11-06): the 2025 ones apply.
+param itemized-limit-start
+  2024 single            323_650 USD
+  2024 joint             388_400 USD
+  2024 separate          194_200 USD
+  2024 head-of-household 356_000 USD
+  2024 surviving-spouse  388_400 USD
+  2025 single            332_700 USD
+  2025 joint             399_200 USD
+  2025 separate          199_600 USD
+  2025 head-of-household 365_950 USD
+  2025 surviving-spouse  399_200 USD
+
+// The most of the expenses of care that the deduction is: "up to $3,000 for one dependent and $6,000 for two or more" (code
+// 101 of the Schedule ADJ instructions in the 2025 and 2024 Form 760 instructions, URLs at `rates`; Va. Code
+// §58.1-322.03(3), https://law.lis.virginia.gov/vacode/title58.1/chapter3/section58.1-322.03/).
+param care-limit
+  one 3_000 USD
+  two 6_000 USD
+
+// The federal poverty guideline of the credit for low-income individuals: the level for one person, and what each person after the
+// first adds, which the "Poverty Guideline Table" of the Form 760 instructions prints (1 person 15,060 USD, 2 persons 20,440 USD
+// ... 8 persons 52,720 USD in the 2024 instructions, "add $5,380" for each more; 15,650 USD, 21,150 USD ... 54,150 USD in the
+// 2025 instructions, "add $5,500"; URLs at `rates`). The table is these two numbers. The instructions of 2026 are not published:
+// the guidelines of 2025 apply.
+param poverty-first
+  2024 15_060 USD
+  2025 15_650 USD
+
+// See `poverty-first`: the addition for each person after the first.
+param poverty-more
+  2024 5_380 USD
+  2025 5_500 USD
+
+// The credit for each exemption of the credit for low-income individuals: "Multiply Line 12 by $300" (Schedule ADJ, line 13, in
+// the 2024 and 2025 instructions, URLs at `rates`; Va. Code §58.1-339.8).
+param low-income-credit
+  2024 300 USD
+  2025 300 USD
+
+// The refundable Virginia earned income credit, as a share of the federal credit: 15% in 2024 ("Multiply Line 14 by 15% (.15)",
+// line 16b of the 2024 instructions) and 20% in 2025 ("Multiply Line 14 by 20% (.20)", line 16b of the 2025 instructions: "For
+// taxable years 2025 and 2026, new legislation increased the refundable portion of the Virginia Earned Income Tax Credit from 15% to
+// 20%"; URLs at `rates`). 2026: the same sentence of the 2025 instructions; no 2026 instructions are published (verify).
+param eic-refundable-share
+  2024 15%
+  2025 20%
+  2026 20%
+
+// The nonrefundable earned income credit, as a share of the federal credit: 20% in 2024 (line 15, "Multiply the amount on Line 14
+// by 20% (.20)", of the 2024 instructions, the greater of it and the credit for low-income individuals being taken). The 2025
+// form has no such line (line 15 is "Reserved for Future Use"), so none for 2025 and 2026.
+param eic-share
+  2024 20%
+  2025 0%
+  2026 0%

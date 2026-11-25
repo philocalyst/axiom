@@ -1,0 +1,31 @@
+$ axiom check --on 2026-04-16
+note[priced]: 529 withdrawal that did not pay an education expense: 39.29 USD owed to irs as nonqualified-529-penalty, due 2026-04-15
+   ┌─ journal/2025/10.ax:42
+   │
+42 │ 2025-10-15 riley-529      -> joint-checking 1_500 USD
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ this priced it, in 2025
+   ├─ <us/529>:93
+   │
+93 │   law nonqualified-529-penalty
+   │       ──────────────────────── law `nonqualified-529-penalty` of us/529
+   │
+   = A withdrawal that did not pay a qualified education expense owes an additional 10% of its earnings (IRC §529(c)(6), §530(d)(4)(A)), and the earnings are income (`us` counts them). This withdrawal paid for nothing the plan pays (`taking is paid`: a place of kind `education`, or a purpose under it), so it is priced at that 10%. A move to another plan or to a Roth IRA is a rollover, not a withdrawal.
+help: To fix: to reimburse yourself for something the plan should have paid, or when an exception applies (a scholarship, a death or disability of the beneficiary), keep the withdrawal and mark it `!` with the reason.
+
+note[stale-figure]: no row of `capital-loss-limit` for 2025 joint: the latest is 2024, and it is used
+     ┌─ <us>:3396
+     │
+3396 │ param capital-loss-limit
+     │       ━━━━━━━━━━━━━━━━━━ `capital-loss-limit` of us
+     │
+help: add a row for 2025 once the figure is published
+
+note[stale-figure]: no row of `investment-threshold` for 2025 joint: the latest is 2024, and it is used
+     ┌─ <us>:3406
+     │
+3406 │ param investment-threshold
+     │       ━━━━━━━━━━━━━━━━━━━━ `investment-threshold` of us
+     │
+help: add a row for 2025 once the figure is published
+
+878 flows through 2025-12-31 read cleanly, 1096 planned after.

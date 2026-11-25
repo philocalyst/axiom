@@ -1,0 +1,34 @@
+$ axiom tax 2025 --on 2026-01-06
+Taxes 2025 for me
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  de
+    foreign-tax-paid  6_357.40 USD
+  us/abroad
+    foreign-earned  37_564.56 USD
+  us
+    pretax                3_750.00 USD
+    total-income         97_809.02 USD
+    wages               100_064.58 USD
+    interest              1_494.44 USD
+    investment-income     1_494.44 USD
+    payments              8_280.00 USD
+    state-income-taxes    2_820.00 USD
+  us/401k
+    elective-deferrals  3_750.00 USD
+    retirement-savings  3_750.00 USD
+    plan-contributions  3_750.00 USD
+  us/ca
+    ca-withheld  2_820.00 USD
+  project
+    fbar-aggregate    38_927.16 USD
+    fbar-girokonto     9_444.90 USD
+    fbar-tagesgeld    24_093.88 USD
+    fbar-kaution       4_223.52 USD
+    fbar-wise          1_164.86 USD
+    student-interest   1_333.42 USD
+
+Owed
+  not figured yet

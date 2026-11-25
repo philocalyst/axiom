@@ -1,0 +1,272 @@
+/// Idaho individual income tax.
+///
+/// Everyone who `lives us/id` files Idaho Form 40. Idaho starts from federal
+/// adjusted gross income (line 7), adds and subtracts its own adjustments (lines 8 to
+/// 11, Form 39R), and takes the larger of the Idaho itemized deductions and the standard
+/// deduction of the Internal Revenue Code (Idaho Code §63-3022(J): the federal amount of the
+/// year with the additional amounts for a filer 65 or older and for a blind one), and then
+/// the qualified business income and Schedule 1-A deductions of the federal return (line 18).
+/// Idaho has no exemption of its
+/// own. The tax is a flat rate on the taxable income over an amount taxed at
+/// nothing, which is indexed each year (Idaho Code §63-3024): 5.695% for 2024
+/// (House Bill 521) and 5.3% after (House Bill 40 of 2025). A joint return, a
+/// surviving spouse and a head of household use the larger amount. Tax
+/// withheld or paid to Idaho is credited to the year it is `for`, and what is
+/// left is owed by April 15.
+///
+/// The Idaho differences from federal income that the book knows are modeled: the
+/// subtractions of state income tax refunds, of interest on US government obligations, of
+/// the taxable part of Social Security benefits and of deposits to an IDeal 529 account
+/// (Form 39R, Part B, lines 2, 3, 7 and 14); the itemizing adjustment of line 14 of Form 40,
+/// which takes the state income or sales taxes off the federal itemized deductions; the
+/// child tax credit (line 24 or 25); and the refundable Food Tax Credit (line 43). Idaho has no earned income credit, no
+/// credit (only the deduction of Form 39R line 6) for child and dependent care and no dependent exemption. The age and blindness additions to the standard
+/// deduction are the federal ones, which Idaho allows (the Standard Deduction Worksheet).
+///
+/// Reads the tallies of other systems of `us`: `salt-capped`, `property-taxes`, `itemized`,
+/// `taxable-state-refunds`, `us-obligation-interest` and `taxable-social-security`.
+///
+/// Not modeled: the other Idaho differences (additions of interest on the bonds of other states
+/// and countries, of capital losses and passive losses from before residence, of nonqualified
+/// withdrawals from an Idaho savings account, of bonus depreciation; subtractions of the
+/// Idaho net operating loss, energy efficiency upgrades, the retirement benefits deduction,
+/// which is for civil service annuities of those retired before 1984, Idaho firefighters and
+/// police officers and cannot be told from other pensions by the book, the Idaho capital gains
+/// deduction of 60% of the gain on qualified Idaho property, military pay, adoption, medical
+/// savings, lottery and tribal income, the home for the aged or the developmentally disabled
+/// and the technological equipment donation), the federal foreign tax credit that Idaho allows
+/// as a deduction of an itemizer, the standard deduction of someone another can claim as a dependent,
+/// the credit for tax paid to another state (it needs the income by the state it came from),
+/// the credit for maintaining a home for a family member 65 or older, the property tax reduction
+/// (a separate application) and every other credit, the months of the year a
+/// person qualified for the food tax credit, and the taxing of a part-year resident on only the
+/// part of the year: the whole year's income is taxed, nothing is apportioned.
+///
+/// Years: 2024 and 2025 are read from the Idaho State Tax Commission's rate
+/// schedule and Form 40 instructions. The Commission has not published the
+/// amount taxed at nothing for 2026, so there is no 2026 row and the laws use
+/// the 2025 one and say so; the 2026 rate is 5.3% too (the Commission's 2026
+/// percentage-method withholding table, "5.3% of the amount over $16,100").
+system us/id
+
+use us
+use us/529
+use std
+
+
+/// The Idaho State Tax Commission.
+entity id-tax-commission : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Idaho for the year the payment is `for`. It is also a state tax paid,
+/// which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `id-tax-commission`, and say what year it is for
+/// with `for 2025`.
+law credit-id-payments
+  on in
+  when to is id-tax-commission
+  count amount as id-withheld
+
+/// An account of the Idaho College Savings Program (IDeal): the only 529 plan whose
+/// deposits Idaho deducts ("Contributions to an out-of-state college savings program
+/// don't qualify", Form 39R instructions, Part B, line 14). A book declares such an
+/// account of this kind in place of `529-plan`.
+kind id-529-plan : 529-plan
+
+  /// Money paid into an IDeal account, yours or another's, and not the market's growth or a
+  /// transfer from another plan: what Part B, line 14 of Form 39R deducts, up to a limit.
+  ///
+  /// To fix: declare the account of kind `id-529-plan` if it is an IDeal account.
+  law id-529-contributions
+    on in
+    when not from is market | tax-deferred
+    count amount as id-529-contributions
+
+/// The deduction for child and dependent care (Form 39R, Part B, line 6, and its worksheet): a filer
+/// who claimed the federal credit for child and dependent care expenses takes off the care expenses paid, not the credit:
+/// the least of the expenses (less what the employer paid or was left out of income), 12,000 USD less the benefits left
+/// out of income, and the earned income of the filer who earned less (Form 2441, lines 4 and 5, which `care-earned-income`
+/// is). A return that may not claim the federal credit, a separate return of spouses who did not live apart, has none.
+/// "Claimed" is taken to be that the book has the care and a dependent cared for.
+///
+/// To fix: the care is paid `#childcare` (`axiom why care-expenses`); set `born` and `disabled` on those cared for, and
+/// write each filer's pay `for` them.
+law id-care-deduction
+  each year closing 04-15
+  when tally(care-persons) > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let excluded = value(tally(dependent-care-exclusion), USD)
+  let expenses = max(value(tally(care-expenses), USD) - excluded, empty)
+  count max(min(expenses, care-limit[year] - excluded, value(tally(care-earned-income), USD)), empty) as id-care-deduction
+
+/// What Idaho subtracts from federal income of the items the book knows (Form 39R,
+/// Part B): a state income tax refund that the federal return included (line 2), interest
+/// on US government obligations (line 3, not that of Fannie Mae or Ginnie Mae, which the
+/// book cannot tell apart), the taxable part of Social Security benefits (line 7) and
+/// deposits to an IDeal account, up to 6,000 USD, or 12,000 USD on a joint return (line 14), and the deduction for child
+/// and dependent care (line 6).
+///
+/// To fix: count refunds, treasury interest, Social Security and deposits into their
+/// tallies by their purposes; the deposit must be to an account of kind `id-529-plan`.
+law id-subtractions
+  each year closing 04-15
+  let deposits = min(value(tally(id-529-contributions), USD), deposit-limit[year, owner.filing])
+  count round(value(tally(taxable-state-refunds), USD) + value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD), 1 USD) + deposits + value(tally(id-care-deduction), USD) as id-subtractions
+
+/// The itemized deductions of Idaho (Form 40, lines 13 to 15): those of federal Schedule A
+/// less the state and local income or general sales taxes they include. When the taxes are
+/// under the federal cap, all of the income or sales taxes come off (the instructions for
+/// line 14: "enter the amount from federal Schedule A, line 5a"); when over it, what the
+/// cap allowed less the real estate and personal property taxes does ("subtract lines 5b
+/// and 5c from line 5e"), and not below nothing. The federal foreign tax credit, which Idaho
+/// allows as a deduction, is not modeled.
+///
+/// To fix: the amount follows what the federal return itemized: count the Schedule A parts
+/// into their tallies.
+law id-itemized-deductions
+  each year closing 04-15
+  let taxes = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  count max(value(tally(itemized), USD) - taxes, empty) as id-itemized-deductions
+
+/// The Food Tax Credit (Form 40, line 43;), a refundable credit for
+/// each person on the return: the filer, the spouse of a joint return and each dependent,
+/// for the whole year. 2024 called it the Grocery Credit and gave 120 USD, and 20 USD
+/// more for each of the filer and the spouse who was 65 or older on December 31; 2025 gives 155 USD
+/// each and nothing for age. The months a person qualified for and the actual sales tax on
+/// food (up to 250 USD each) are not modeled, nor is the exclusion of someone another claims as
+/// a dependent.
+///
+/// To fix: declare each dependent as a person `claimed-by` the person or household, and set `born` on each person who
+/// files.
+law id-food-credit
+  each year closing 04-15
+  let people = filing-persons[owner.filing] + dependents(true)
+  let aged = tally(aged-filers)
+  count food-credit[year] * people + aged-food-credit[year] * aged as id-food-credit
+
+/// Idaho income tax for the year (Idaho Code §63-3024), on federal adjusted gross income
+/// with the Idaho adjustments (Form 40, lines 7 to 11), less the larger of the Idaho
+/// itemized deductions and the standard deduction (lines 13 to 17), the standard one being
+/// the federal amount of the year with the additional amounts for age and blindness
+/// (Idaho Code §63-3022(J); the instructions for line 12 and the Standard Deduction
+/// Worksheet), and then less the deductions of the federal return other than those two: the
+/// qualified business income deduction and the deductions of Schedule 1-A (line 18),
+/// neither below nothing. Long-term gains are taxed as ordinary income. The Idaho child tax credit (Idaho Code
+/// §63-3029L; Form 40 line 24 of 2025, 25 of 2024 and its worksheet) comes off the tax: 205 USD for each qualifying child
+/// (a dependent under 17 at the end of the year, IRC §24(c)), not more than the tax, which there are no other credits
+/// to lessen; the statute allows it for taxable years before January 1, 2026, so there is none for 2026. It is for
+/// residents, and a part-year resident's is prorated, which is not modeled with the rest of the year's apportionment.
+/// What was paid by
+/// the end of the year is set against it, with the refundable food tax credit, and the
+/// rest is owed by April 15 (Form 40). When more was paid than is due, the amount is
+/// negative: a refund.
+///
+/// To fix: the amount taxed at nothing depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law state-income-tax
+  each year closing 04-15
+  let adjusted = round(value(tally(agi), USD), 1 USD) - value(tally(id-subtractions), USD)
+  let standard = standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let federal = max(standard, value(tally(itemized), USD) - value(tally(itemized-reduction), USD))
+  let others = value(tally(deductions), USD) - federal + value(tally(qbi-deduction), USD)
+  let after = max(adjusted - max(standard, value(tally(id-itemized-deductions), USD)), empty)
+  let taxable = max(after - others, empty)
+  count taxable as id-taxable-income
+  let before = round(progressive(brackets[year, owner.filing], taxable), 1 USD)
+  count before as id-tax-before-credits
+  let child = min(child-credit[year] * dependents(self.born > date(year - 17, 12, 31)), before)
+  count child as id-child-credit
+  let liability = before - child
+  count liability as id-income-tax
+  owe liability - value(tally(id-food-credit), USD) - value(tally(id-withheld), USD) to id-tax-commission by date(year + 1, 4, 15) as id-income-tax
+
+// The rate and the amount taxed at nothing before it (Idaho Code §63-3024(2),
+// indexed by §63-3024(3); a joint return, a surviving spouse and a head of
+// household are "treated as a joint return"). A separate return uses the
+// single amount.
+// 2024: 5.695%, taxed from above 4,673 USD (single) and 9,346 USD (married);
+// 2025: 5.3%, from above 4,811 USD and 9,622 USD. "Multiply subtotal by 5.695%"
+// and the 2025 worksheet's 5.3% are the Form 40 instructions of the years,
+// https://tax.idaho.gov/wp-content/uploads/forms/EIN00046/EIN00046_10-23-2024.pdf and
+// https://tax.idaho.gov/wp-content/uploads/forms/EIN00046/EIN00046_03-02-2026.pdf
+// The Commission's rate schedule, "$1 to $4,673 at 0.0%, then 5.695%" for 2024,
+// "$1 to $4,811 ... then 5.3%" for 2025,
+// https://tax.idaho.gov/taxes/income-tax/individual-income/individual-income-tax-rate-schedule/
+// House Bill 40 (2025), retroactive to January 1, 2025, "decreased from 5.69% to
+// 5.3%", https://tax.idaho.gov/pressrelease/whats-new-for-2025-income-tax-returns/
+// The thresholds of the head of household and surviving spouse rows are the
+// married amounts by the statute's rule above; the schedule page shows only
+// single and married.
+// 2026: the Commission has not published the amount (no row).
+param brackets
+  2024 single              0 USD 0% | 4_673 USD 5.695%
+  2024 separate            0 USD 0% | 4_673 USD 5.695%
+  2024 joint               0 USD 0% | 9_346 USD 5.695%
+  2024 head-of-household   0 USD 0% | 9_346 USD 5.695%
+  2024 surviving-spouse    0 USD 0% | 9_346 USD 5.695%
+  2025 single              0 USD 0% | 4_811 USD 5.3%
+  2025 separate            0 USD 0% | 4_811 USD 5.3%
+  2025 joint               0 USD 0% | 9_622 USD 5.3%
+  2025 head-of-household   0 USD 0% | 9_622 USD 5.3%
+  2025 surviving-spouse    0 USD 0% | 9_622 USD 5.3%
+
+// The Idaho child tax credit for each qualifying child (Idaho Code §63-3029L(1): "For taxable years beginning on or after
+// January 1, 2018, and before January 1, 2026 ... two hundred five dollars ($205) with respect to each qualifying
+// child"), https://legislature.idaho.gov/statutesrules/idstat/Title63/T63CH30/SECT63-3029L/ ; "Multiply line 1 by $205",
+// the Child Tax Credit Worksheet of the Form 40 instructions of 2024 (line 25) and 2025 (line 24) (URLs at `brackets`).
+// 2026: the statute ends it: none.
+param child-credit
+  2024 205 USD
+  2025 205 USD
+  2026 0 USD
+
+// The limit of the deduction for deposits to an IDeal account (Form 39R, Part B, line 14): "You can
+// deduct up to $6,000 ($12,000 if married filing a joint return) per year in contributions", the same
+// in the 2024 and 2025 instructions, "Line 14 Idaho College Savings Program":
+// https://tax.idaho.gov/wp-content/uploads/forms/EIN00046/EIN00046_10-23-2024.pdf and
+// https://tax.idaho.gov/wp-content/uploads/forms/EIN00046/EIN00046_03-02-2026.pdf
+// 2026: not published (no row).
+param deposit-limit
+  2024 single              6_000 USD
+  2024 separate            6_000 USD
+  2024 head-of-household   6_000 USD
+  2024 surviving-spouse    6_000 USD
+  2024 joint              12_000 USD
+  2025 single              6_000 USD
+  2025 separate            6_000 USD
+  2025 head-of-household   6_000 USD
+  2025 surviving-spouse    6_000 USD
+  2025 joint              12_000 USD
+
+// The most of the care expenses the deduction for child and dependent care is for (Form 39R, Part B, line 6, worksheet line
+// 2): "Enter $12,000 for one or more children or dependents cared for during the year", the instructions of 2024 and 2025,
+// "Form 39R Instructions", Line 6 (URLs at `brackets`). 2026: not published (no row).
+param care-limit
+  2024 12_000 USD
+  2025 12_000 USD
+
+// How many people the return itself is for (Form 40, line 6): the filer, and the spouse of a joint
+// return. The dependents are counted apart (`dependents`).
+param filing-persons
+  single 1
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+  joint 2
+
+// The Grocery Credit of 2024 (Form 40, line 43): "The credit is $120 each for you, your spouse, and
+// your qualifying dependents", and the Food Tax Credit of 2025: "$155 each for you, your spouse, and
+// your qualifying dependents" (the instructions, URLs at `deposit-limit`; "Line 43 Grocery Credit" in the
+// 2024 edition, "Line 43 Food Tax Credit" in the 2025 one). 2026: not published (no row).
+param food-credit
+  2024 120 USD
+  2025 155 USD
+
+// The addition to the credit of each of the filer and the spouse who is 65 or older (2024: "You can claim
+// an additional $20 if you're age 65 or older on December 31, 2024. You can claim an additional $20 if your
+// spouse is age 65 or older", the 2024 instructions; the 2025 edition has no such addition).
+param aged-food-credit
+  2024 20 USD
+  2025 0 USD

@@ -1,0 +1,18 @@
+$ axiom why foreign-earned --year 2025 --on 2026-04-16
+foreign-earned, a tally of the `us/abroad` system
+  holds       amounts
+  declared    systems/us/abroad.ax:24
+
+Pay with the purpose `foreign-wages`, in dollars: the foreign earned income the exclusion is limited by (Form 2555).
+
+me in 2025: 37_564.56 USD
+
+day               amount  law                   system     counted from                  written
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-07-31  6_170.04 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/07.ax:28
+2025-08-29  6_287.76 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/08.ax:27
+2025-09-30  6_323.94 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/09.ax:25
+2025-10-31  6_208.38 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/10.ax:58
+2025-11-28  6_270.48 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/11.ax:25
+2025-12-19  6_303.96 USD  count-foreign-earned  us/abroad  employer-gmbh -> de-clearing  journal/2025/12.ax:19
+

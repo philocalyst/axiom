@@ -1,0 +1,16 @@
+$ axiom budget --month 2026-02 --on 2026-02-14
+Budgets on 2026-02-01
+
+budget          period         allows          took        left            used
+───────────────────────────────────────────────────────────────────────────────
+#groceries      2026-02    350.00 USD    150.35 USD  199.65 USD  ████░░░░░░ 42%
+#dining         2026-02    150.00 USD     50.26 USD   99.74 USD  ███░░░░░░░ 33%
+#transport      2026-02    120.00 USD     63.54 USD   56.46 USD  █████░░░░░ 52%
+#fun            2026-02    120.00 USD     29.00 USD   91.00 USD  ██░░░░░░░░ 24%
+#subscriptions  2026-02     90.00 USD     38.15 USD   51.85 USD  ████░░░░░░ 42%
+#clothing       2026-02     80.00 USD      0.00 USD   80.00 USD   ░░░░░░░░░░ 0%
+#personal-care  2026-02     40.00 USD     35.00 USD    5.00 USD  ████████░░ 87%
+#utilities      2026-02    100.00 USD     61.84 USD   38.16 USD  ██████░░░░ 61%
+#gifts          2026       500.00 USD      0.00 USD  500.00 USD   ░░░░░░░░░░ 0%
+#insurance      2026     1_200.00 USD  1_152.00 USD   48.00 USD  █████████░ 96%
+#medical        2026       400.00 USD      0.00 USD  400.00 USD   ░░░░░░░░░░ 0%

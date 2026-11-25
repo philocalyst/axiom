@@ -1,0 +1,71 @@
+$ axiom register joint-checking --from 2025-11-15 --on 2026-04-16
+joint-checking from 2025-11-15 through 2026-04-16
+
+day         other end        for                         amount        balance
+──────────────────────────────────────────────────────────────────────────────
+2025-11-15  acme             #wages                5_750.00 USD  35_442.73 USD
+2025-11-15  alex-401k        #household-deferral    -575.00 USD  34_867.73 USD
+2025-11-15  hsa              #household-pre-tax     -250.00 USD  34_617.73 USD
+2025-11-15  blue-shield      #household-pre-tax     -212.50 USD  34_405.23 USD
+2025-11-15  dcfsa            #household-pre-tax     -208.33 USD  34_196.90 USD
+2025-11-15  irs              #federal-tax           -692.00 USD  33_504.90 USD
+2025-11-15  ftb              #state-tax             -285.00 USD  33_219.90 USD
+2025-11-15  ssa              #payroll-tax           -388.56 USD  32_831.34 USD
+2025-11-15  edd              #state-disability       -60.95 USD  32_770.39 USD
+2025-11-21  bluefin          #wages                3_803.08 USD  36_573.47 USD
+2025-11-21  jordan-401k      #household-deferral    -228.18 USD  36_345.29 USD
+2025-11-21  irs              #federal-tax           -330.00 USD  36_015.29 USD
+2025-11-21  ftb              #state-tax             -126.00 USD  35_889.29 USD
+2025-11-21  ssa              #payroll-tax           -290.93 USD  35_598.36 USD
+2025-11-21  edd              #state-disability       -45.64 USD  35_552.72 USD
+2025-11-25  card                                  -1_952.72 USD  33_600.00 USD
+2025-11-30  acme             #wages                5_750.00 USD  39_350.00 USD
+2025-11-30  alex-401k        #household-deferral    -575.00 USD  38_775.00 USD
+2025-11-30  hsa              #household-pre-tax     -250.00 USD  38_525.00 USD
+2025-11-30  blue-shield      #household-pre-tax     -212.50 USD  38_312.50 USD
+2025-11-30  dcfsa            #household-pre-tax     -208.33 USD  38_104.17 USD
+2025-11-30  irs              #federal-tax           -692.00 USD  37_412.17 USD
+2025-11-30  ftb              #state-tax             -285.00 USD  37_127.17 USD
+2025-11-30  ssa              #payroll-tax           -388.56 USD  36_738.61 USD
+2025-11-30  edd              #state-disability       -60.95 USD  36_677.66 USD
+2025-12-01  mortgage                                -490.96 USD  36_186.70 USD
+2025-12-01  lender           #interest            -1_993.50 USD  34_193.20 USD
+2025-12-01  escrow                                  -705.00 USD  33_488.20 USD
+2025-12-03  st-annes-parish  #charity               -200.00 USD  33_288.20 USD
+2025-12-05  bluefin          #wages                3_803.08 USD  37_091.28 USD
+2025-12-05  jordan-401k      #household-deferral    -228.18 USD  36_863.10 USD
+2025-12-05  irs              #federal-tax           -330.00 USD  36_533.10 USD
+2025-12-05  ftb              #state-tax             -126.00 USD  36_407.10 USD
+2025-12-05  ssa              #payroll-tax           -290.93 USD  36_116.17 USD
+2025-12-05  edd              #state-disability       -45.64 USD  36_070.53 USD
+2025-12-05  car-loan                                -530.92 USD  35_539.61 USD
+2025-12-05  honda-finance    #interest               -71.49 USD  35_468.12 USD
+2025-12-05  kids-club        #childcare             -473.34 USD  34_994.78 USD
+2025-12-08  riley-529        #contribution          -250.00 USD  34_744.78 USD
+2025-12-10  joint-savings                         -2_800.00 USD  31_944.78 USD
+2025-12-15  acme             #wages                5_750.00 USD  37_694.78 USD
+2025-12-15  alex-401k        #household-deferral    -575.00 USD  37_119.78 USD
+2025-12-15  hsa              #household-pre-tax     -250.00 USD  36_869.78 USD
+2025-12-15  blue-shield      #household-pre-tax     -212.50 USD  36_657.28 USD
+2025-12-15  dcfsa            #household-pre-tax     -208.33 USD  36_448.95 USD
+2025-12-15  irs              #federal-tax           -692.00 USD  35_756.95 USD
+2025-12-15  ftb              #state-tax             -285.00 USD  35_471.95 USD
+2025-12-15  ssa              #payroll-tax           -388.56 USD  35_083.39 USD
+2025-12-15  edd              #state-disability       -60.95 USD  35_022.44 USD
+2025-12-19  bluefin          #wages                3_803.08 USD  38_825.52 USD
+2025-12-19  jordan-401k      #household-deferral    -228.18 USD  38_597.34 USD
+2025-12-19  irs              #federal-tax           -330.00 USD  38_267.34 USD
+2025-12-19  ftb              #state-tax             -126.00 USD  38_141.34 USD
+2025-12-19  ssa              #payroll-tax           -290.93 USD  37_850.41 USD
+2025-12-19  edd              #state-disability       -45.64 USD  37_804.77 USD
+2025-12-20  food-bank        #charity             -1_500.00 USD  36_304.77 USD
+2025-12-25  card                                  -2_543.37 USD  33_761.40 USD
+2025-12-31  acme             #wages                5_750.00 USD  39_511.40 USD
+2025-12-31  alex-401k        #household-deferral    -575.00 USD  38_936.40 USD
+2025-12-31  hsa              #household-pre-tax     -250.00 USD  38_686.40 USD
+2025-12-31  blue-shield      #household-pre-tax     -212.50 USD  38_473.90 USD
+2025-12-31  dcfsa            #household-pre-tax     -208.41 USD  38_265.49 USD
+2025-12-31  irs              #federal-tax           -692.00 USD  37_573.49 USD
+2025-12-31  ftb              #state-tax             -285.00 USD  37_288.49 USD
+2025-12-31  ssa              #payroll-tax           -388.55 USD  36_899.94 USD
+2025-12-31  edd              #state-disability       -60.95 USD  36_838.99 USD

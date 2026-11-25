@@ -1,0 +1,8 @@
+$ axiom register mortgage --from 2025-04-01 --on 2025-06-30
+mortgage from 2025-04-01 through 2025-06-30
+
+day         other end       for       amount         balance
+────────────────────────────────────────────────────────────
+2025-04-01  joint-checking       -472.15 USD  410_553.38 USD
+2025-05-01  joint-checking       -474.46 USD  410_078.92 USD
+2025-06-01  joint-checking       -476.78 USD  409_602.14 USD

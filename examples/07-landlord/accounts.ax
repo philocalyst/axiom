@@ -1,0 +1,64 @@
+// Cash and claims. The v4 journal names the other party and purpose on each flow;
+// it does not create income, expense or equity chart accounts.
+// Project-specific purposes not supplied by std or us/rental.
+purpose advertising
+  law count-rental-advertising
+    on flow
+    count amount as rental-expenses
+
+purpose management
+  law count-rental-management
+    on flow
+    count amount as rental-expenses
+
+purpose deposit-return : transfer
+purpose deposit : transfer
+purpose rental-utilities
+  law count-rental-utilities
+    on flow
+    count amount as rental-expenses
+
+purpose late-fees
+  law count-rental-late-fees
+    on flow
+    count amount as rental-income
+
+purpose forfeited-deposit
+  law count-rental-forfeiture
+    on flow
+    count amount as rental-income
+
+entity bank : bank
+  checking : deposit
+  rental-bank : deposit
+  deposit-bank : deposit
+entity lender : lender
+  home-loan : mortgage
+    owner me
+    loan 279_000 USD on 2024-12-18 at 6.75% over 30y for house
+    monthly on 1 from rental-bank
+    from 2025-02-01
+entity buyer : org
+entity title-co : org
+entity summit-roofing : contractor
+entity landlord-policy : insurer
+entity quick-plumbing : contractor
+entity appliance-doc : contractor
+entity green-yards : contractor
+entity fresh-paint : contractor
+entity hardware-hank : contractor
+entity rentlist : org
+entity city-power : utility
+entity city-water : utility
+entity county : government
+entity hartwell-pm : org
+entity oak-street : landlord
+entity tenant-a : tenant
+entity tenant-b : tenant
+entity acme : employer
+entity payroll-office : government
+entity trader-joes : grocer
+entity cafe : merchant
+entity home-supplies : store
+
+code inv-* on debt-claim

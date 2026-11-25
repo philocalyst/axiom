@@ -1,0 +1,40 @@
+2025-12-01 girokonto   -> hausverwaltung 1_450 EUR
+2025-12-03 visa        -> netflix        15.49 USD
+2025-12-03 girokonto   -> ?              40.90 EUR #groceries
+2025-12-05 us-checking ->                420 USD
+  -> student-loan 315.32 USD              // principal
+  -> mohela       104.68 USD              // interest
+2025-12-05 girokonto -> bvg   58 EUR
+2025-12-06 girokonto -> ?     18.75 EUR  #dining
+2025-12-07 visa      -> apple 2.99 USD
+2025-12-08 girokonto ->       900.00 EUR
+  -> wise-fees       4.77 EUR
+  -> us-checking 1_040.17 USD
+2025-12-09 girokonto   -> ?                  36.46 EUR    #groceries
+2025-12-10 girokonto   -> ?                  19.99 EUR    #phone
+2025-12-13 girokonto   -> ?                  40.54 EUR    #dining
+2025-12-15 visa        -> us-phone           35 USD
+2025-12-15 girokonto   -> ?                  69.54 EUR    #groceries
+2025-12-17 girokonto   -> ?                  70.01 EUR    #shopping
+2025-12-19 de-clearing <- employer-gmbh      5_400.00 EUR
+2025-12-19 de-clearing -> finanzamt          905.00 EUR    // income tax, tax class 1
+2025-12-19 de-clearing -> sozialversicherung 1_163.70 EUR  // pension, health, unemployment, care
+2025-12-19 de-clearing -> girokonto          3_331.30 EUR  // net pay
+2025-12-20 girokonto   -> ?                  29.06 EUR    #dining
+
+/// November's statement, paid in full.
+2025-12-20 us-checking  -> visa          53.48 USD
+2025-12-22 girokonto    -> ?             68.60 EUR #groceries
+2025-12-27 girokonto    -> ?             40.12 EUR #groceries
+2025-12-31 us-savings   <- ?             64.73 USD #interest
+2025-12-31 de-clearing  <- ?             33.76 EUR #interest
+2025-12-31 de-clearing  -> finanzamt     8.90 EUR
+2025-12-31 de-clearing  -> tagesgeld     24.86 EUR
+2025-12-31 de-clearing  =  empty
+2025-12-31 visa         =  53.48 USD
+2025-12-31 us-checking  =  20_005.75 USD
+2025-12-31 us-savings   =  18_559.94 USD
+2025-12-31 student-loan =  27_413.82 USD
+2025-12-31 girokonto    =  7_481.00 EUR
+2025-12-31 tagesgeld    =  20_482.77 EUR
+2025-12-31 kaution      =  3_600.00 EUR

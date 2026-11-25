@@ -1,0 +1,525 @@
+/// New Mexico personal income tax.
+///
+/// Everyone who `lives us/nm` files New Mexico Form PIT-1. New Mexico starts
+/// from federal adjusted gross income (line 9), adds what it taxes beyond it (the
+/// state and local taxes itemized, line 10, and interest of tax-exempt bonds, PIT-ADJ
+/// line 1), and subtracts the federal standard or itemized deduction as the federal
+/// return took it (line 12: the standard deduction with its additions or, when the federal return itemized (`itemizes`),
+/// the itemized deductions, not the deduction for qualified business income or those of Schedule 1-A), the
+/// deduction for certain dependents (line 13), the low- and middle-income exemption
+/// (line 14, NMSA §7-2-5.8) and the deductions and exemptions of Schedule PIT-ADJ
+/// (line 15: interest on US obligations, the exemption for a filer 65 or older or
+/// blind, contributions to the New Mexico 529 plan, a net capital gains deduction, the
+/// medical care exemption of a filer 65 or older, a refund of state income tax and
+/// Social Security benefits), then taxes the rest on the brackets of NMSA §7-2-7. House
+/// Bill 252 (Laws 2024, chapter 67) replaced the five brackets with six from 2025.
+///
+/// The exemption is up to 2,500 USD for each exemption claimed: the taxpayer, a
+/// spouse on a joint return, and each dependent, the people claimed by
+/// the person or household. It is reduced by a share of the income over a base
+/// that depends on the filing status, and is nothing above the limit of 36,667 USD
+/// (single), 55,000 USD (joint, head of household, surviving spouse) or 27,500
+/// USD (separate). The deduction for dependents is 4,000 USD for each dependent
+/// after the first on a joint return or a head of household return. Tax withheld
+/// or paid to New Mexico is credited to the year it is `for`, and the rebates and
+/// credits of Schedule PIT-RC that are paid beyond the tax, and the working families tax credit (line 25), are
+/// set against it; what is left is owed by April 15 (April 30 for 2024, for returns filed and paid online).
+///
+/// Reads these tallies of other systems of `us`: `tax-exempt-interest`,
+/// `us-obligation-interest`, `taxable-social-security`, `social-security-benefits`,
+/// `taxable-state-refunds`, `net-long-term-gains`, `medical-paid` (with `long-term-care-premiums` and `medical-reimbursed`), `salt`, `salt-capped`, `itemized-reduction`,
+/// `state-income-taxes`, `property-taxes`, `itemized` and `additional-standard-deduction`.
+///
+/// The credits paid beyond the tax that the book can figure are modeled: the working families tax credit (25% of the
+/// federal earned income credit), the child income tax credit (by the adjusted gross income, for each qualifying child),
+/// the low income comprehensive tax rebate (the 23 bands of modified gross income by the exemptions, with the extra
+/// exemptions for age and blindness), the property tax rebate of a filer 65 or older and the refundable medical care credit.
+///
+/// Not modeled:
+///   - the deductions of PIT-ADJ the book cannot know: bonds of New Mexico (line 7:
+///     all the interest of tax-exempt bonds is added back as the interest of another
+///     state's bonds), railroad benefits, income of an Indian nation's member earned
+///     on its land, a centenarian's income, the Medical Care Savings Account, the
+///     deduction for gains from the sale of a New Mexico business (40% of up to
+///     1,000,000 USD), military pay and retirement pay, organ donation expenses,
+///     National Guard reimbursements, public school teachers' supplies and
+///     cannabis business expenses, and the New Mexico net operating loss;
+///   - the 529 deduction is for contributions to the New Mexico plan (an account of
+///     kind `nm-529-plan`); the amount a separate return gives each spouse is not
+///     divided, the deduction having no limit;
+///   - the additional low income property tax rebate for the residents of Los Alamos, Santa Fe, Dona Ana and Bernalillo
+///     counties (PIT-RC section 4, a share of the property tax by band of income, of the home the filer owns): the book
+///     does not say in which county a home is; the child day care credit (section 5), which is worked on the days of
+///     care and a caregiver's statement for each child (the Child Day Care Credit Worksheet: the days, the daily rate
+///     up to 8 USD, 40% of it up to 480 USD for each child, 1,200 USD in all), which the book does not hold; and the
+///     special needs adopted child credit (1,500 USD for each child the state certifies);
+///   - the New Mexico expansion of the working families tax credit, for a filer who would have had the federal earned
+///     income credit but for an identification number or the age of 18 to 24 (PIT-1 line 25b): it needs the federal credit
+///     as if the number or the age were no bar, which the book does not figure;
+///   - the household of the low income comprehensive tax rebate, line 2: a dependent who is not a resident or not present
+///     for six months, and the exemptions the spouse of a separate return claimed (line 2h);
+///   - the credit for tax paid to another state (PIT-CR): the book knows no income
+///     by the state it came from;
+///   - the modified gross income of PIT-RC is approximated by federal adjusted gross
+///     income, the Social Security benefits federal income did not tax, and the
+///     tax-exempt interest: it also counts the gross capital gains, gifts and the
+///     income of dependents, none of which the book has;
+///   - the taxing of a part-year resident on only the part of the year: the whole
+///     year's income is taxed, nothing is apportioned. Every dependent is counted for
+///     both the exemption and the deduction.
+///
+/// Years: 2024 and 2025 are read from the Taxation and Revenue Department's
+/// PIT-1 instructions and rate table. Its 2026 return is not published: the
+/// statute has no end date, so there are no 2026 rows and the laws use the 2025
+/// ones and say so.
+system us/nm
+
+use us
+use us/529
+use std
+
+
+/// The New Mexico Taxation and Revenue Department.
+entity nm-trd : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to New Mexico for the year the payment is `for`. It is also a state tax
+/// paid, which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `nm-trd`, and say what year it is for with
+/// `for 2025`.
+law credit-nm-payments
+  on in
+  when to is nm-trd
+  count amount as nm-withheld
+
+
+/// The New Mexico 529 plan, the Education Trust Fund (NMSA §7-2-5.5): contributions to it are deducted (PIT-ADJ line 15).
+/// The account is of this kind, and an account of another state's plan is of kind `529-plan`.
+kind nm-529-plan : 529-plan
+
+  /// Money paid into the account, yours or a relative's, and not the market's growth or a transfer from another plan.
+  ///
+  /// To fix: an account of another state's plan is of kind `529-plan`, not of this one.
+  law education-trust-contribution
+    on in
+    when not from is market | tax-deferred
+    count amount as nm-529-contributions
+
+/// Rent paid for the home, from an account of the resident to a landlord who is not one: the rent of a tenant (PIT-RC line
+/// 16), of which 6% counts as property tax in the rebate for a filer 65 or older.
+///
+/// To fix: book the rent with the purpose `rent`, paid to a place that is no account of the resident's.
+law count-rent
+  on in
+  when purpose is #rent
+  when from is asset
+  when not to is asset | claim
+  count amount as nm-rent-paid
+
+/// What New Mexico adds to federal adjusted gross income (PIT-1 lines 10 and 11): the interest of tax-exempt bonds (PIT-ADJ
+/// line 1: every bond is taken for another state's), and the state income tax of Schedule A (line 10): the part of the
+/// state and local taxes deducted (line 5e) that is state income tax, no more than the itemized deductions over the standard
+/// deduction the taxpayer could have taken. The worksheet (Line 10 Worksheet of the PIT-1 instructions) takes the share the
+/// taxes of Schedule A line 5a are of all the taxes (line 5d), rounded to four places, of the deduction the cap leaves
+/// (line 5e, `salt-capped`), which is the whole of it while the taxes are under the cap.
+///
+/// To fix: count tax-exempt interest into `tax-exempt-interest` and the state taxes into `state-income-taxes` and
+/// `property-taxes`, as `us` does.
+law nm-additions
+  each year closing 04-15
+  let taxes = value(tally(salt), USD)
+  let paid = max(value(tally(state-income-taxes), USD), value(tally(sales-taxes), USD))
+  let share = if taxes > empty then round(paid / taxes, 0.0001) else 0
+  let allowed = value(tally(salt-capped), USD)
+  let excess = max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - standard-deduction[year, owner.filing] - value(tally(additional-standard-deduction), USD), empty)
+  let taxes-added = round(min(min(allowed, allowed * share), excess), 1 USD)
+  let bonds = round(value(tally(tax-exempt-interest), USD), 1 USD)
+  count taxes-added as nm-tax-addition
+  count bonds as nm-bond-addition
+  count taxes-added + bonds as nm-additions
+
+/// What New Mexico does not tax of the income federal adjusted gross income holds (PIT-ADJ lines 9, 13, 15, 16, 18, 21 and
+/// 25):
+///   - interest on US obligations;
+///   - an exemption for each filer 65 or older or blind (one for a filer who is both) of up to 8,000 USD, 1,000 USD less for
+///     each band of income over a base by filing status (Table 1 of the instructions);
+///   - contributions to the New Mexico 529 plan;
+///   - the net long-term capital gain, up to 2,500 USD (1,250 USD on a separate return);
+///   - 3,000 USD for a return of a filer 65 or older who paid unreimbursed medical care of 28,000 USD or more;
+///   - a refund of state income tax that federal income taxed;
+///   - Social Security benefits federal income taxed, when federal adjusted gross income is no more than a limit by filing
+///     status (the whole of it, not a part, is lost above).
+/// A person is 65 for the exemption as the federal return counts it, born before January 2 sixty-four years before; for the
+/// medical care, the day of the year's end.
+///
+/// To fix: set `born` on each person who files and `blind true` on the one who is blind; hold a New Mexico 529 account as a
+/// `nm-529-plan`.
+law nm-subtractions
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD)
+  let persons = filers(self.born < date(year - 64, 1, 2) or self.blind)
+  let first = aged-blind-first[owner.filing]
+  let width = aged-blind-width[owner.filing]
+  let steps = min(max(round-up((income - first) / width, 1), 0), 8)
+  let aged-blind = persons * max(aged-blind-exemption[year] - aged-blind-step[year] * steps, empty)
+  let older = filers(self.born < date(year - 64, 1, 1))
+  let paid = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let medical = if older > 0 and paid >= medical-floor[year] then medical-exemption[year] else empty
+  let benefits = if income <= social-security-limit[year, owner.filing] then value(tally(taxable-social-security), USD) else empty
+  let gains = min(value(tally(net-long-term-gains), USD), gains-limit[year, owner.filing])
+  count value(tally(us-obligation-interest), USD) as nm-obligation-deduction
+  count aged-blind as nm-aged-blind-exemption
+  count value(tally(nm-529-contributions), USD) as nm-plan-deduction
+  count gains as nm-gains-deduction
+  count medical as nm-medical-exemption
+  count value(tally(taxable-state-refunds), USD) as nm-refund-deduction
+  count benefits as nm-social-security-exemption
+  count value(tally(us-obligation-interest), USD) + aged-blind + value(tally(nm-529-contributions), USD) + gains + medical + value(tally(taxable-state-refunds), USD) + benefits as nm-subtractions
+
+/// The rebates and credits of Schedule PIT-RC that are paid beyond the tax (line 26 to PIT-1 line 24):
+///   - the property tax rebate for a filer 65 or older (section 3) whose modified gross income is 16,000 USD or less: the
+///     property tax, and 6% of the rent, over a maximum property tax liability that rises with income (Table 2), no more than
+///     250 USD (125 USD on a separate return, half of the difference);
+///   - the refundable medical care credit (line 23), 2,800 USD (half of it on a separate return) for a return of a filer 65
+///     or older who paid unreimbursed medical care of 28,000 USD or more.
+/// Modified gross income is approximated (see the system's list). Only property tax and rent of the home are counted.
+///
+/// To fix: set `born` on each person who files; book property tax to a place of kind `property-tax` and rent with the
+/// purpose `rent`.
+law nm-rebates
+  each year closing 04-15
+  let older = filers(self.born < date(year - 64, 1, 1))
+  let income = value(tally(agi), USD) - value(tally(taxable-social-security), USD) + value(tally(social-security-benefits), USD) + value(tally(tax-exempt-interest), USD)
+  count income as nm-modified-gross-income
+  let paid = value(tally(property-taxes), USD) + rent-share[year] * value(tally(nm-rent-paid), USD)
+  let liability = if income <= 1_000 USD then 20 USD else if income <= 2_000 USD then 25 USD else if income <= 3_000 USD then 30 USD else if income <= 4_000 USD then 35 USD else if income <= 5_000 USD then 40 USD else if income <= 6_000 USD then 45 USD else if income <= 7_000 USD then 50 USD else if income <= 8_000 USD then 55 USD else if income <= 9_000 USD then 60 USD else if income <= 10_000 USD then 75 USD else if income <= 11_000 USD then 90 USD else if income <= 12_000 USD then 105 USD else if income <= 13_000 USD then 120 USD else if income <= 14_000 USD then 135 USD else if income <= 15_000 USD then 150 USD else 180 USD
+  let property = if older > 0 and income <= property-income-limit[year] then min(max(paid - liability, empty) / rebate-divisor[owner.filing], property-rebate[year] / rebate-divisor[owner.filing]) else empty
+  let paid-care = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let medical = if older > 0 and paid-care >= medical-floor[year] then medical-credit[year] / rebate-divisor[owner.filing] else empty
+  count property as nm-property-rebate
+  count medical as nm-medical-credit
+  count property + medical as nm-refundable-credits
+
+/// The working families tax credit (NMSA §7-2-18.15; PIT-1 lines 25, 25a and 25b): 25% of the federal earned income credit
+/// the filer is eligible for the same year, rounded to the dollar ("Multiply the amount on line 25a by 0.25 (25%) and round
+/// the result to the nearest dollar"). It is refundable: "if the credit exceeds your income tax liability ..., you may
+/// receive a refund", so it is set against the amount owed with the other refundable credits, not against the tax.
+///
+/// To fix: the credit follows the federal one (`axiom why earned-income-credit`): set `born` on each filer and dependent,
+/// `student true` or `disabled true` where they hold, and write the children's claims with `claimed-by`.
+law nm-working-families-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  let credit = round(working-families-share[year] * federal, 1 USD)
+  count credit as nm-working-families-credit
+  count credit as nm-refundable-credits
+
+/// The child income tax credit (PIT-RC line 25, Line 25 Worksheet and Table 4; paid beyond the tax): a credit for each
+/// qualifying child (IRC §152(c): the dependents under 19, or under 24 and students, or disabled at any age), of an amount
+/// that falls as the adjusted gross income of PIT-1 line 9 rises, in seven bands, to the last row for an income over
+/// 350,000 USD ("If the adjusted gross income is less than zero, use the amount shown in the first row"). A separate return
+/// of spouses who could have filed jointly has half of it. That the child is a resident, and that the filer is no
+/// dependent of another, are not checked.
+///
+/// To fix: set `born` on each dependent, `student true` or `disabled true` where they hold, and write the claim with
+/// `claimed-by`; the income is `axiom why agi`.
+law nm-child-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  when kids > 0
+  let income = round(value(tally(agi), USD), 1 USD)
+  let each = if income <= 25_000 USD then child-income-credit[year, first] else if income <= 50_000 USD then child-income-credit[year, second] else if income <= 75_000 USD then child-income-credit[year, third] else if income <= 100_000 USD then child-income-credit[year, fourth] else if income <= 200_000 USD then child-income-credit[year, fifth] else if income <= 350_000 USD then child-income-credit[year, sixth] else child-income-credit[year, seventh]
+  let credit = kids * each / rebate-divisor[owner.filing]
+  count credit as nm-child-income-credit
+  count credit as nm-refundable-credits
+
+/// The low income comprehensive tax rebate (PIT-RC section 2, lines 13 and 14, Table 1; paid beyond the tax): for a
+/// modified gross income of 36,000 USD or less, the amount of the row of Table 1 the income falls in and the column of the
+/// exemptions (line 13a, six or more in the last column), half of it on a separate return. The exemptions are those of
+/// PIT-1 line 5 (the filers and the dependents claimed), one more for a blind filer and two more for each filer who is 65 or
+/// older on the last day of the year (lines 2c, 2e and 2f). The modified gross income is the approximation of `nm-rebates`.
+/// The residence and presence in the state, the qualifications of Section 1, are taken as true. The amounts are those of
+/// "Table 1. 2025 Low-Income Comprehensive Tax Rebate Table" (https://realfile.tax.newmexico.gov/2025pit-rc-ins.pdf) and of
+/// "TABLE 1. 2024 Low Income Comprehensive Tax Rebate Table" (the 2024 instructions,
+/// https://taxsim.nber.org/historical_state_tax_forms/NM/2024/2024pit-rc-ins.pdf), which the lines below give by the number
+/// of exemptions, one to six, for the 23 bands of income (to 1,000, 1,500, 2,500, 7,500, 8,000, 9,000, 10,000, 11,500, 13,000,
+/// 14,500, 16,500, 18,000, 19,500, 21,000, 23,000, 24,500, 26,000, 27,500, 29,500, 31,000, 32,500, 34,000 and 36,000 USD);
+/// the 2026 table is not published and the 2025 one serves for it.
+///
+/// To fix: set `born` on each filer and dependent and `blind true` on a blind filer; the income is
+/// `axiom why nm-modified-gross-income`.
+law nm-comprehensive-rebate
+  each year closing 04-15
+  let income = value(tally(nm-modified-gross-income), USD)
+  when income <= comprehensive-limit[year]
+  let people = exemption-filers[owner.filing] + dependents(true) + filers(self.blind) + 2 * filers(self.born < date(year - 64, 1, 1))
+  let size = min(people, 6)
+  let one-2024 = if income <= 1_000 USD then 218 USD else if income <= 1_500 USD then 246 USD else if income <= 2_500 USD then 246 USD else if income <= 7_500 USD then 246 USD else if income <= 8_000 USD then 230 USD else if income <= 9_000 USD then 207 USD else if income <= 10_000 USD then 190 USD else if income <= 11_500 USD then 162 USD else if income <= 13_000 USD then 145 USD else if income <= 14_500 USD then 129 USD else if income <= 16_500 USD then 117 USD else if income <= 18_000 USD then 112 USD else if income <= 19_500 USD then 100 USD else if income <= 21_000 USD then 89 USD else if income <= 23_000 USD then 89 USD else if income <= 24_500 USD then 84 USD else if income <= 26_000 USD then 72 USD else if income <= 27_500 USD then 61 USD else if income <= 29_500 USD then 56 USD else if income <= 31_000 USD then 44 USD else if income <= 32_500 USD then 39 USD else if income <= 34_000 USD then 28 USD else if income <= 36_000 USD then 16 USD else empty
+  let two-2024 = if income <= 1_000 USD then 291 USD else if income <= 1_500 USD then 353 USD else if income <= 2_500 USD then 353 USD else if income <= 7_500 USD then 353 USD else if income <= 8_000 USD then 347 USD else if income <= 9_000 USD then 319 USD else if income <= 10_000 USD then 280 USD else if income <= 11_500 USD then 235 USD else if income <= 13_000 USD then 207 USD else if income <= 14_500 USD then 190 USD else if income <= 16_500 USD then 173 USD else if income <= 18_000 USD then 145 USD else if income <= 19_500 USD then 129 USD else if income <= 21_000 USD then 117 USD else if income <= 23_000 USD then 117 USD else if income <= 24_500 USD then 112 USD else if income <= 26_000 USD then 100 USD else if income <= 27_500 USD then 89 USD else if income <= 29_500 USD then 84 USD else if income <= 31_000 USD then 61 USD else if income <= 32_500 USD then 56 USD else if income <= 34_000 USD then 44 USD else if income <= 36_000 USD then 39 USD else empty
+  let three-2024 = if income <= 1_000 USD then 364 USD else if income <= 1_500 USD then 454 USD else if income <= 2_500 USD then 454 USD else if income <= 7_500 USD then 454 USD else if income <= 8_000 USD then 437 USD else if income <= 9_000 USD then 420 USD else if income <= 10_000 USD then 381 USD else if income <= 11_500 USD then 308 USD else if income <= 13_000 USD then 263 USD else if income <= 14_500 USD then 246 USD else if income <= 16_500 USD then 207 USD else if income <= 18_000 USD then 185 USD else if income <= 19_500 USD then 162 USD else if income <= 21_000 USD then 157 USD else if income <= 23_000 USD then 157 USD else if income <= 24_500 USD then 134 USD else if income <= 26_000 USD then 129 USD else if income <= 27_500 USD then 117 USD else if income <= 29_500 USD then 112 USD else if income <= 31_000 USD then 89 USD else if income <= 32_500 USD then 72 USD else if income <= 34_000 USD then 56 USD else if income <= 36_000 USD then 44 USD else empty
+  let four-2024 = if income <= 1_000 USD then 437 USD else if income <= 1_500 USD then 566 USD else if income <= 2_500 USD then 566 USD else if income <= 7_500 USD then 566 USD else if income <= 8_000 USD then 555 USD else if income <= 9_000 USD then 538 USD else if income <= 10_000 USD then 476 USD else if income <= 11_500 USD then 403 USD else if income <= 13_000 USD then 331 USD else if income <= 14_500 USD then 308 USD else if income <= 16_500 USD then 263 USD else if income <= 18_000 USD then 235 USD else if income <= 19_500 USD then 201 USD else if income <= 21_000 USD then 185 USD else if income <= 23_000 USD then 185 USD else if income <= 24_500 USD then 162 USD else if income <= 26_000 USD then 157 USD else if income <= 27_500 USD then 145 USD else if income <= 29_500 USD then 129 USD else if income <= 31_000 USD then 112 USD else if income <= 32_500 USD then 89 USD else if income <= 34_000 USD then 72 USD else if income <= 36_000 USD then 61 USD else empty
+  let five-2024 = if income <= 1_000 USD then 510 USD else if income <= 1_500 USD then 639 USD else if income <= 2_500 USD then 639 USD else if income <= 7_500 USD then 639 USD else if income <= 8_000 USD then 645 USD else if income <= 9_000 USD then 645 USD else if income <= 10_000 USD then 572 USD else if income <= 11_500 USD then 499 USD else if income <= 13_000 USD then 409 USD else if income <= 14_500 USD then 353 USD else if income <= 16_500 USD then 319 USD else if income <= 18_000 USD then 280 USD else if income <= 19_500 USD then 246 USD else if income <= 21_000 USD then 207 USD else if income <= 23_000 USD then 207 USD else if income <= 24_500 USD then 190 USD else if income <= 26_000 USD then 173 USD else if income <= 27_500 USD then 157 USD else if income <= 29_500 USD then 145 USD else if income <= 31_000 USD then 129 USD else if income <= 32_500 USD then 112 USD else if income <= 34_000 USD then 89 USD else if income <= 36_000 USD then 72 USD else empty
+  let six-2024 = if income <= 1_000 USD then 583 USD else if income <= 1_500 USD then 757 USD else if income <= 2_500 USD then 791 USD else if income <= 7_500 USD then 819 USD else if income <= 8_000 USD then 819 USD else if income <= 9_000 USD then 785 USD else if income <= 10_000 USD then 746 USD else if income <= 11_500 USD then 673 USD else if income <= 13_000 USD then 538 USD else if income <= 14_500 USD then 437 USD else if income <= 16_500 USD then 375 USD else if income <= 18_000 USD then 336 USD else if income <= 19_500 USD then 291 USD else if income <= 21_000 USD then 258 USD else if income <= 23_000 USD then 258 USD else if income <= 24_500 USD then 218 USD else if income <= 26_000 USD then 201 USD else if income <= 27_500 USD then 190 USD else if income <= 29_500 USD then 173 USD else if income <= 31_000 USD then 145 USD else if income <= 32_500 USD then 117 USD else if income <= 34_000 USD then 100 USD else if income <= 36_000 USD then 84 USD else empty
+  let one-2025 = if income <= 1_000 USD then 224 USD else if income <= 1_500 USD then 252 USD else if income <= 2_500 USD then 252 USD else if income <= 7_500 USD then 252 USD else if income <= 8_000 USD then 235 USD else if income <= 9_000 USD then 212 USD else if income <= 10_000 USD then 195 USD else if income <= 11_500 USD then 166 USD else if income <= 13_000 USD then 149 USD else if income <= 14_500 USD then 132 USD else if income <= 16_500 USD then 120 USD else if income <= 18_000 USD then 114 USD else if income <= 19_500 USD then 103 USD else if income <= 21_000 USD then 91 USD else if income <= 23_000 USD then 91 USD else if income <= 24_500 USD then 86 USD else if income <= 26_000 USD then 74 USD else if income <= 27_500 USD then 63 USD else if income <= 29_500 USD then 57 USD else if income <= 31_000 USD then 45 USD else if income <= 32_500 USD then 40 USD else if income <= 34_000 USD then 28 USD else if income <= 36_000 USD then 17 USD else empty
+  let two-2025 = if income <= 1_000 USD then 298 USD else if income <= 1_500 USD then 362 USD else if income <= 2_500 USD then 362 USD else if income <= 7_500 USD then 362 USD else if income <= 8_000 USD then 356 USD else if income <= 9_000 USD then 327 USD else if income <= 10_000 USD then 287 USD else if income <= 11_500 USD then 241 USD else if income <= 13_000 USD then 212 USD else if income <= 14_500 USD then 195 USD else if income <= 16_500 USD then 178 USD else if income <= 18_000 USD then 149 USD else if income <= 19_500 USD then 132 USD else if income <= 21_000 USD then 120 USD else if income <= 23_000 USD then 120 USD else if income <= 24_500 USD then 114 USD else if income <= 26_000 USD then 103 USD else if income <= 27_500 USD then 91 USD else if income <= 29_500 USD then 86 USD else if income <= 31_000 USD then 63 USD else if income <= 32_500 USD then 57 USD else if income <= 34_000 USD then 45 USD else if income <= 36_000 USD then 40 USD else empty
+  let three-2025 = if income <= 1_000 USD then 373 USD else if income <= 1_500 USD then 465 USD else if income <= 2_500 USD then 465 USD else if income <= 7_500 USD then 465 USD else if income <= 8_000 USD then 448 USD else if income <= 9_000 USD then 431 USD else if income <= 10_000 USD then 390 USD else if income <= 11_500 USD then 316 USD else if income <= 13_000 USD then 270 USD else if income <= 14_500 USD then 252 USD else if income <= 16_500 USD then 212 USD else if income <= 18_000 USD then 189 USD else if income <= 19_500 USD then 166 USD else if income <= 21_000 USD then 160 USD else if income <= 23_000 USD then 160 USD else if income <= 24_500 USD then 137 USD else if income <= 26_000 USD then 132 USD else if income <= 27_500 USD then 120 USD else if income <= 29_500 USD then 114 USD else if income <= 31_000 USD then 91 USD else if income <= 32_500 USD then 74 USD else if income <= 34_000 USD then 57 USD else if income <= 36_000 USD then 45 USD else empty
+  let four-2025 = if income <= 1_000 USD then 448 USD else if income <= 1_500 USD then 580 USD else if income <= 2_500 USD then 580 USD else if income <= 7_500 USD then 580 USD else if income <= 8_000 USD then 568 USD else if income <= 9_000 USD then 551 USD else if income <= 10_000 USD then 488 USD else if income <= 11_500 USD then 413 USD else if income <= 13_000 USD then 339 USD else if income <= 14_500 USD then 316 USD else if income <= 16_500 USD then 270 USD else if income <= 18_000 USD then 241 USD else if income <= 19_500 USD then 206 USD else if income <= 21_000 USD then 189 USD else if income <= 23_000 USD then 189 USD else if income <= 24_500 USD then 166 USD else if income <= 26_000 USD then 160 USD else if income <= 27_500 USD then 149 USD else if income <= 29_500 USD then 132 USD else if income <= 31_000 USD then 114 USD else if income <= 32_500 USD then 91 USD else if income <= 34_000 USD then 74 USD else if income <= 36_000 USD then 63 USD else empty
+  let five-2025 = if income <= 1_000 USD then 522 USD else if income <= 1_500 USD then 655 USD else if income <= 2_500 USD then 655 USD else if income <= 7_500 USD then 655 USD else if income <= 8_000 USD then 660 USD else if income <= 9_000 USD then 660 USD else if income <= 10_000 USD then 586 USD else if income <= 11_500 USD then 511 USD else if income <= 13_000 USD then 419 USD else if income <= 14_500 USD then 362 USD else if income <= 16_500 USD then 327 USD else if income <= 18_000 USD then 287 USD else if income <= 19_500 USD then 252 USD else if income <= 21_000 USD then 212 USD else if income <= 23_000 USD then 212 USD else if income <= 24_500 USD then 195 USD else if income <= 26_000 USD then 178 USD else if income <= 27_500 USD then 160 USD else if income <= 29_500 USD then 149 USD else if income <= 31_000 USD then 132 USD else if income <= 32_500 USD then 114 USD else if income <= 34_000 USD then 91 USD else if income <= 36_000 USD then 74 USD else empty
+  let six-2025 = if income <= 1_000 USD then 597 USD else if income <= 1_500 USD then 775 USD else if income <= 2_500 USD then 810 USD else if income <= 7_500 USD then 839 USD else if income <= 8_000 USD then 839 USD else if income <= 9_000 USD then 804 USD else if income <= 10_000 USD then 764 USD else if income <= 11_500 USD then 689 USD else if income <= 13_000 USD then 551 USD else if income <= 14_500 USD then 448 USD else if income <= 16_500 USD then 385 USD else if income <= 18_000 USD then 344 USD else if income <= 19_500 USD then 298 USD else if income <= 21_000 USD then 264 USD else if income <= 23_000 USD then 264 USD else if income <= 24_500 USD then 224 USD else if income <= 26_000 USD then 206 USD else if income <= 27_500 USD then 195 USD else if income <= 29_500 USD then 178 USD else if income <= 31_000 USD then 149 USD else if income <= 32_500 USD then 120 USD else if income <= 34_000 USD then 103 USD else if income <= 36_000 USD then 86 USD else empty
+  let amount = if year == 2024 then (if size == 1 then one-2024 else if size == 2 then two-2024 else if size == 3 then three-2024 else if size == 4 then four-2024 else if size == 5 then five-2024 else six-2024) else (if size == 1 then one-2025 else if size == 2 then two-2025 else if size == 3 then three-2025 else if size == 4 then four-2025 else if size == 5 then five-2025 else six-2025)
+  let rebate = if people > 0 then amount / rebate-divisor[owner.filing] else empty
+  count rebate as nm-comprehensive-rebate
+  count rebate as nm-refundable-credits
+
+/// New Mexico income tax for the year (NMSA §7-2-7), on federal adjusted gross income with the additions, less the federal
+/// deduction as the federal return took it (PIT-1 line 12: "If you did not itemize deductions on your 2025 federal return,
+/// enter the allowable federal standard deduction ... If you itemized ..., enter the allowable federal itemized deductions",
+/// so the return follows `itemizes`, the choice the federal return made, and has none of its own), the deduction for certain dependents, the low- and middle-income exemption and the deductions and exemptions
+/// of PIT-ADJ. Long-term gains are taxed as ordinary income after their own deduction. What was paid by the end of the year,
+/// and the rebates and credits paid beyond the tax, are set against it, and the rest is owed by April 15 (Form PIT-1). When
+/// more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or household that lives here, and declare each
+/// dependent as a person `claimed-by` that household or person.
+law state-income-tax
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD)
+  let claimed = dependents(true)
+  let people = exemption-filers[owner.filing] + claimed
+  let excess = max(income - exemption-base[owner.filing], empty)
+  let each = max(2_500 USD - excess * exemption-phase-out[owner.filing], empty)
+  let for-dependents = dependent-deduction[owner.filing] * max(claimed - 1, 0)
+  let federal = if tally(itemizes) == 1 then value(tally(itemized), USD) - value(tally(itemized-reduction), USD) else standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let taxable = max(income + value(tally(nm-additions), USD) - federal - for-dependents - round(each * people, 1 USD) - value(tally(nm-subtractions), USD), empty)
+  count taxable as nm-taxable-income
+  let liability = round(progressive(brackets[year, owner.filing], taxable), 1 USD)
+  count liability as nm-income-tax
+  owe liability - value(tally(nm-withheld), USD) - value(tally(nm-refundable-credits), USD) to nm-trd by date(year + 1, 4, due-day[year]) as nm-income-tax
+
+// The marginal rate above each threshold (NMSA §7-2-7): one table for a joint
+// return, a surviving spouse and a head of household, one for single, one for
+// a separate return.
+// 2024: 1.7, 3.2, 4.7, 4.9 and 5.9%, "PERSONAL INCOME TAX RATES FOR TAX YEARS 2021
+// TO 2024"; 2025: 1.5, 3.2, 4.3, 4.7, 4.9 and 5.9%, "PERSONAL INCOME TAX RATES FOR
+// TAX YEARS STARTING 2025" ("Laws 2024, Chapter 67, Section 5 - Applicable to
+// taxable years beginning on or after January 1, 2025"), both in the Taxation and
+// Revenue Department's rate table (a copy of which was read at
+// https://taxsim.nber.org/historical_state_tax_forms/NM/2025/PIT%20rates_2005_2025.pdf)
+// and House Bill 252 of 2024, https://www.nmlegis.gov/Sessions/24%20Regular/bills/house/HB0252.html
+// 2026: no row, for the reason in the system's text.
+param brackets
+  2024 joint                0 USD 1.7% |  8_000 USD 3.2% |  16_000 USD 4.7% |  24_000 USD 4.9% | 315_000 USD 5.9%
+  2024 surviving-spouse     0 USD 1.7% |  8_000 USD 3.2% |  16_000 USD 4.7% |  24_000 USD 4.9% | 315_000 USD 5.9%
+  2024 head-of-household    0 USD 1.7% |  8_000 USD 3.2% |  16_000 USD 4.7% |  24_000 USD 4.9% | 315_000 USD 5.9%
+  2024 single               0 USD 1.7% |  5_500 USD 3.2% |  11_000 USD 4.7% |  16_000 USD 4.9% | 210_000 USD 5.9%
+  2024 separate             0 USD 1.7% |  4_000 USD 3.2% |   8_000 USD 4.7% |  12_000 USD 4.9% | 157_500 USD 5.9%
+  2025 joint                0 USD 1.5% |  8_000 USD 3.2% |  25_000 USD 4.3% |  50_000 USD 4.7% | 100_000 USD 4.9% | 315_000 USD 5.9%
+  2025 surviving-spouse     0 USD 1.5% |  8_000 USD 3.2% |  25_000 USD 4.3% |  50_000 USD 4.7% | 100_000 USD 4.9% | 315_000 USD 5.9%
+  2025 head-of-household    0 USD 1.5% |  8_000 USD 3.2% |  25_000 USD 4.3% |  50_000 USD 4.7% | 100_000 USD 4.9% | 315_000 USD 5.9%
+  2025 single               0 USD 1.5% |  5_500 USD 3.2% |  16_500 USD 4.3% |  33_500 USD 4.7% |  66_500 USD 4.9% | 210_000 USD 5.9%
+  2025 separate             0 USD 1.5% |  4_000 USD 3.2% |  12_500 USD 4.3% |  25_000 USD 4.7% |  50_000 USD 4.9% | 157_500 USD 5.9%
+
+// The low- and middle-income exemption (NMSA §7-2-5.8), PIT-1 line 14: "The
+// maximum is $2,500 for each qualified exemption". The worksheet takes the
+// income over a base, multiplies it by a rate, and takes that off 2,500 USD
+// for each exemption. The bases and rates (single: 20,000 USD and 15%; joint,
+// surviving spouse and head of household: 30,000 USD and 10%; separate: 15,000
+// USD and 20%) are those of the 2024 and 2025 PIT-1 instructions, "Low- and
+// Middle-Income Exemption" worksheet; they bring the exemption to nothing at the
+// limits above,
+// https://taxsim.nber.org/historical_state_tax_forms/NM/2024/2024pit-1-ins.pdf
+// and https://realfile.tax.newmexico.gov/2025pit-1-ins.pdf
+param exemption-base
+  single 20_000 USD
+  separate 15_000 USD
+  joint 30_000 USD
+  surviving-spouse 30_000 USD
+  head-of-household 30_000 USD
+
+param exemption-phase-out
+  single 0.15
+  separate 0.2
+  joint 0.1
+  surviving-spouse 0.1
+  head-of-household 0.1
+
+// How many exemptions the filing status claims for the filers themselves: one,
+// and two on a joint return (the spouse), before the dependents ("Line 5.
+// Exemptions", the 2025 PIT-1 instructions).
+param exemption-filers
+  single 1
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+  joint 2
+
+// The deduction for certain dependents (PIT-1 line 13): "A taxpayer who is not a
+// dependent of another individual and files a return as a head of household or
+// married filing jointly may claim a deduction from net income in an amount of
+// $4000 for certain dependents", for each dependent after the first (the 2024 and
+// 2025 PIT-1 instructions, URLs above). A surviving spouse is not named: none.
+param dependent-deduction
+  single 0 USD
+  separate 0 USD
+  joint 4_000 USD
+  surviving-spouse 0 USD
+  head-of-household 4_000 USD
+
+// The day of April the return is due: "Paper filers: ... on or before April 15,
+// 2025. Electronic filers: ... your due date is April 30, 2025" for 2024, the
+// 2024 PIT-1 instructions; "Both paper and electronic PIT returns are due on or
+// before April 15, 2026" for 2025, the 2025 PIT-1 instructions (URLs above). The
+// 2024 row is the date of electronic filers.
+param due-day
+  2024 30
+  2025 15
+
+// The exemption for a filer 65 or older or blind (NMSA §7-2-5.2; PIT-ADJ line 13 and Table 1): up to 8,000 USD for each
+// such person, 1,000 USD less for each band of federal adjusted gross income over a base, and nothing over the base and
+// seven bands. One exemption for a person, however many conditions. The bases and the bands of the table are by filing
+// status: married filing jointly, head of household and surviving spouse start at 30,000 USD and step 3,000 USD to
+// 51,000 USD; single starts at 18,000 USD and steps 1,500 USD to 28,500 USD; married filing separately starts at 15,000
+// USD and steps 1,500 USD to 25,500 USD. 2025: "Instructions for 2025 PIT-ADJ", line 13, Table 1,
+// https://realfile.tax.newmexico.gov/2025pit-adj-ins.pdf; 2024: "Instructions for 2024 PIT-ADJ", the same table (read in the
+// 2024 Personal Income Tax Form Packet,
+// https://klvg4oyd4j.execute-api.us-west-2.amazonaws.com/prod/PublicFiles/34821a9573ca43e7b06dfad20f5183fd/efeb0b3f-5393-49b4-b2a8-a5c72ef37e90/PITbook2024.pdf).
+param aged-blind-first
+  joint 30_000 USD
+  head-of-household 30_000 USD
+  surviving-spouse 30_000 USD
+  single 18_000 USD
+  separate 15_000 USD
+
+// The width of a band of Table 1 (see `aged-blind-first`).
+param aged-blind-width
+  joint 3_000 USD
+  head-of-household 3_000 USD
+  surviving-spouse 3_000 USD
+  single 1_500 USD
+  separate 1_500 USD
+
+// The exemption of the first band of Table 1 and the amount it falls by in each band (see `aged-blind-first`).
+param aged-blind-exemption
+  2024 8_000 USD
+  2025 8_000 USD
+
+param aged-blind-step
+  2024 1_000 USD
+  2025 1_000 USD
+
+// The medical care expenses (unreimbursed and uncompensated) of a filer 65 or older, over which there is an exemption
+// of 3,000 USD (PIT-ADJ line 18) and a credit of 2,800 USD (PIT-RC line 23): "paid unreimbursed and uncompensated
+// medical care expenses of $28,000 or more during tax year 2025 ... an exemption of $3,000", "a tax credit of $2,800", the
+// 2025 PIT-ADJ and PIT-RC instructions (https://realfile.tax.newmexico.gov/2025pit-adj-ins.pdf and
+// https://realfile.tax.newmexico.gov/2025pit-rc-ins.pdf); the 2024 packet (URL above) has the same for 2024.
+param medical-floor
+  2024 28_000 USD
+  2025 28_000 USD
+
+param medical-exemption
+  2024 3_000 USD
+  2025 3_000 USD
+
+param medical-credit
+  2024 2_800 USD
+  2025 2_800 USD
+
+// The federal adjusted gross income up to which Social Security benefits are exempt (PIT-ADJ line 25, Table 2: "Single
+// $100,000; Married Filing Separate $75,000; Married Filing Joint, Head of Household, and Surviving Spouse $150,000"), the
+// 2025 instructions (URL above); the 2024 packet has the table for 2024.
+param social-security-limit
+  2024 single 100_000 USD
+  2024 separate 75_000 USD
+  2024 joint 150_000 USD
+  2024 head-of-household 150_000 USD
+  2024 surviving-spouse 150_000 USD
+  2025 single 100_000 USD
+  2025 separate 75_000 USD
+  2025 joint 150_000 USD
+  2025 head-of-household 150_000 USD
+  2025 surviving-spouse 150_000 USD
+
+// The net capital gains deduction (NMSA §7-2-34; PIT-ADJ line 16): "100% of your net capital gains, not to exceed $2,500",
+// and "A taxpayer and spouse who file separate returns ... may each claim only one-half of the net capital gains deduction
+// allowed on a joint return" (the 2025 instructions, URL above; the 2024 packet has the same).
+param gains-limit
+  2024 single 2_500 USD
+  2024 separate 1_250 USD
+  2024 joint 2_500 USD
+  2024 head-of-household 2_500 USD
+  2024 surviving-spouse 2_500 USD
+  2025 single 2_500 USD
+  2025 separate 1_250 USD
+  2025 joint 2_500 USD
+  2025 head-of-household 2_500 USD
+  2025 surviving-spouse 2_500 USD
+
+// The share of the rent paid that counts as property tax in the property tax rebate for a filer 65 or older (PIT-RC line 16c:
+// "Multiply line 16a by 0.06"), the 2025 instructions (URL above) and the 2024 packet.
+param rent-share
+  2024 6%
+  2025 6%
+
+// The modified gross income up to which a filer 65 or older has the property tax rebate, and the most it is (PIT-RC section
+// 3: "a modified gross income of $16,000 or less", "cannot exceed $250 or, for a married taxpayer filing a separate return,
+// the rebate cannot exceed $125"), the 2025 instructions (URL above) and the 2024 packet. The maximum property tax liability
+// of Table 2 is the same in both years and is written in `nm-rebates`.
+param property-income-limit
+  2024 16_000 USD
+  2025 16_000 USD
+
+param property-rebate
+  2024 250 USD
+  2025 250 USD
+
+// What a separate return divides by: the rebate and the credit are half of a joint return's (PIT-RC lines 17, 23).
+param rebate-divisor
+  single 1
+  joint 1
+  head-of-household 1
+  surviving-spouse 1
+  separate 2
+
+// The share of the federal earned income credit that is the working families tax credit (NMSA §7-2-18.15; PIT-1 line 25):
+// "The credit is 25% of the Earned Income Credit", "Multiply the amount on line 25a by 0.25 (25%)", the 2025 PIT-1
+// instructions (URL above) and the 2024 PIT-1 instructions
+// (https://taxsim.nber.org/historical_state_tax_forms/NM/2024/2024pit-1-ins.pdf).
+param working-families-share
+  2024 25%
+  2025 25%
+
+// The credit for each qualifying child, by the adjusted gross income (Table 4 of the PIT-RC instructions; the bands are
+// 25,000, 50,000, 75,000, 100,000, 200,000 and 350,000 USD, and over): the rows `first` to `seventh`. 2025: "Table 4,
+// 2025 Child Income Tax Credit Income Table", 637, 424, 212, 106, 79, 53 and 26 USD,
+// https://realfile.tax.newmexico.gov/2025pit-rc-ins.pdf ; 2024: "Table 4. 2024 Child Income Tax Credit Income Table", 622,
+// 414, 207, 103, 77, 51 and 25 USD, https://taxsim.nber.org/historical_state_tax_forms/NM/2024/2024pit-rc-ins.pdf
+// The credit is for tax years from 2023 to before 2032 and its amounts are adjusted for inflation: no 2026 row is
+// published, so the 2025 one serves and is noted.
+param child-income-credit
+  2024 first   622 USD
+  2024 second  414 USD
+  2024 third   207 USD
+  2024 fourth  103 USD
+  2024 fifth    77 USD
+  2024 sixth    51 USD
+  2024 seventh  25 USD
+  2025 first   637 USD
+  2025 second  424 USD
+  2025 third   212 USD
+  2025 fourth  106 USD
+  2025 fifth    79 USD
+  2025 sixth    53 USD
+  2025 seventh  26 USD
+
+// The modified gross income up to which there is a low income comprehensive tax rebate (PIT-RC section 2, line 14: "You
+// have a modified gross income of $36,000 or less"), the 2025 and 2024 PIT-RC instructions (URLs above). The rebate's
+// Table 1 (the amounts by the band of income and the number of exemptions) is written in `nm-comprehensive-rebate`, as
+// "Table 1. 2024 Low-Income Comprehensive Tax Rebate Table" and "Table 1. 2025 ..." give it; the bands are the same in
+// both years. No 2026 row: the 2026 table is not published, so the 2025 row of the limit serves for 2026 (and is noted),
+// and the law reads the 2025 table for it.
+param comprehensive-limit
+  2024 36_000 USD
+  2025 36_000 USD

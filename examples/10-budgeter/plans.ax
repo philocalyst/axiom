@@ -1,0 +1,26 @@
+// The question: can I afford a 3,000 USD trip in June?
+//
+// The trip is written as contracts: the flights in March and the hotel and the rest in
+// June. The trip fund pays what it holds (`trip-fund -> hotel`, the parcels tied to it),
+// and checking pays the rest. A contract's occurrences are only forecast until the journal
+// says they happened; take them out and run `axiom forecast` again to see the difference.
+
+/// Flights, from the trip fund: about 1,150.00 USD.
+contract flights with airline
+  1_150 USD yearly on 03-10 from trip-fund
+  from 2026-03-10
+
+/// The trip fund has 1,500.00 USD now. After the 1,150.00 USD flight, 350.00 USD
+/// remains for the hotel. The forecast does not project the monthly transfers
+/// into the fund, so checking has an explicit contract for the other 1,000.00 USD.
+contract hotel-stay with hotel
+  350 USD yearly on 06-14 from trip-fund
+  from 2026-06-14
+
+contract hotel-balance with hotel
+  1_000 USD yearly on 06-14 from checking
+  from 2026-06-14
+
+contract spending-money with hotel
+  500 USD yearly on 06-14 from checking
+  from 2026-06-14

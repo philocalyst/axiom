@@ -1,0 +1,27 @@
+// A freelance designer's books: tax year 2025, then on to April 2026, when the
+// return for 2025 closes.
+//
+// The folders are constraints: journal/2025/02.ax holds February 2025 only.
+
+base USD
+
+use std
+use us
+use us/business
+
+/// Me: a brand designer working alone, single, born in 1989. The `lives us` line
+/// puts federal income tax in force, and `us/business` adds what a sole proprietor
+/// owes: self-employment tax, the qualified business income deduction.
+entity me : person
+  born   1989-09-03
+  filing single
+  lives  us
+
+/// The design business. Its receipts and costs are mine, on Schedule C, by the
+/// purposes in accounts.ax. The phone is used for work 60% of the time, and the
+/// office is 15% of the home. Design is not a specified service, so the
+/// qualified business income deduction is not phased out above its threshold.
+entity studio : sole-proprietorship
+  owner me
+  phone-use 60%
+  office-share 15%

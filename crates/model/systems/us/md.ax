@@ -1,0 +1,1066 @@
+/// Maryland individual income tax, with the county income tax of the Maryland
+/// return.
+///
+/// Everyone who `lives us/md` files Maryland's resident return (Form 502) on top of federal tax, and with it the income
+/// tax of the county (or Baltimore City) they lived in on the last day of the year. The return starts from federal
+/// adjusted gross income, subtracts the Maryland standard deduction and the personal exemptions (3,200 USD each for the
+/// taxpayer, a spouse and each dependent, less as federal income rises, and 1,000 USD more for each filer 65 or older
+/// and for each who is blind, whatever the income), and taxes the rest on the state's brackets, adding the county's tax
+/// on the same taxable income and, from 2025, the 2% additional tax on net capital gain for a federal adjusted gross
+/// income over 350,000 USD. Tax withheld or paid to the Comptroller is credited to the year it is `for`, and what is
+/// left is owed by April 15 of the next year.
+///
+/// The return takes subtractions from federal adjusted gross income (Form 502, lines 8, 10a and 11, and Form 502SU code
+/// ab): taxable refunds of state and local income taxes, the pension exclusion of a filer 65 or older (or totally
+/// disabled), taxable Social Security and railroad retirement benefits, and the income from obligations of the United
+/// States. Maryland adjusted gross income sets the standard deduction (15% of it); the exemptions and the tax on capital
+/// gains read federal adjusted gross income (the exemptions after the interest of the obligations of the United States, as
+/// the exemption adjustment of code hh makes them). A return that took the federal standard deduction must take the
+/// standard deduction ("You may claim itemized deductions on your Maryland return only if you claimed itemized deductions
+/// on your federal return"), and one that itemized takes the larger of the standard deduction and the itemized deductions
+/// of line 17: the federal itemized deductions less the state and local income taxes in them and, from 2025, 7.5% of the
+/// federal adjusted gross income over 200,000 USD (100,000 USD for a married person filing separately).
+///
+/// The state tax is the Comptroller's tax table where it is printed, for taxable net income under 100,000 USD: the tax at the
+/// middle of its row (25 USD wide for the first two rows after the one under 50 USD, which has none, and 50 USD wide after),
+/// to the dollar; from 100,000 USD the rate schedule of the computation worksheets, to the cent.
+///
+/// The credits are the earned income credit (a share of the federal credit, with the refundable credit above the tax and the
+/// local credit against the county tax), the poverty level credit, the credit for child and dependent care (a share of the
+/// federal one by income, refundable for lower incomes) and the child tax credit (refundable). The cost of care that the
+/// federal credit counts, up to 3,000 USD or 6,000 USD, is also subtracted from income (line 9).
+///
+/// THE COUNTY. The county rate depends on where the filer lived, and nothing
+/// can guess it, so the system declares two kinds of resident that carry the
+/// slot: write `entity me : md-person` (or `md-household` for a joint return)
+/// and say `md-county baltimore-city` (or `montgomery`, and so on, one of the
+/// 24 jurisdictions the slot lists). A book that does not set `md-county` gets
+/// a fault from the return saying so, and no tax is figured for it.
+///
+/// All five filing statuses have figures, for tax years 2024, 2025 and 2026,
+/// except where a year's row says otherwise below. `separate` is taxed on
+/// Schedule I with `single`; `head-of-household` and `surviving-spouse` on
+/// Schedule II with `joint`.
+///
+/// What is NOT in the return:
+///
+///   - the additions to and subtractions from federal adjusted gross income beyond
+///     those above (the subtraction for 529 contributions, the two-income
+///     subtraction, the military and public safety pensions, and others), and
+///     the part of the pension exclusion's rules the tallies cannot tell: a
+///     pension qualifies only if it comes from a plan of section 401(a), 403 or
+///     457(b), and `distributions` is all the money out of tax-deferred accounts, less the part that
+///     came out of a traditional IRA, which the exclusion does not take (a SEP, a SIMPLE plan and a Keogh plan are not told
+///     from a 401(a) plan either), and the book does not say whose a pension or a benefit is, so the exclusion
+///     is figured for the filers 65 or older with the benefits shared equally;
+///   - the itemized deductions not eligible for the State (line 17a's "certain items"), which are not told;
+///   - the 3,200 USD exemption for a dependent aged 65 or over; the zero
+///     exemption of a filer who can be claimed as a dependent;
+///   - the exceptions to the 2% tax on capital gains (a sale of a main home for
+///     less than 1,500,000 USD, retirement accounts, farm assets and others):
+///     every net long-term gain of the federal tallies counts when income is
+///     over the threshold;
+///   - credits beyond the earned income credit, the poverty level credit, the credit for child and dependent care and the child
+///     tax credit: the credit for tax paid to another state, the senior tax credit, the local tax credit of line 31 and the
+///     other credits of Form 502CR. The earned income credit of a filer who is not eligible for the federal one only because
+///     of age or an ITIN (Instruction 18) is not figured, since the federal credit is none. The child and dependent care credit is
+///     a share of the credit federal Form 2441 gives after the federal tax limits it (`child-care-credit`), where the form
+///     takes the credit before the limit, so a filer whose federal tax is less than the credit has too little of it here. The
+///     poverty level credit reads `earned-income` for the salary, wages, tips and net profit of its line 2, and the
+///     federal adjusted gross income for line 1, which is that income with the Maryland additions. A child with a disability
+///     of the child tax credit is a dependent whose `disabled` is written, the assessment not being told. The local credits
+///     use the rate of the county's first bracket, which is the rate of its worksheet except in Frederick, where the
+///     worksheet's rate is the one of the filer's range, and in Anne Arundel, where it is the 2.7% of the first range;
+///   - the Anne Arundel County tax table, which the booklet prints for taxable net income under 50,000 USD: the county's tax
+///     is figured exactly from its bracket;
+///   - the 2026 standard deduction of a filer on Schedule II (see the param);
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/md from ... until ...`)
+///     but the year's income is not apportioned.
+///
+/// The county tax is exact to the cent (Local Tax Worksheet 19A: "rounded to the nearest cent or whole dollar").
+system us/md
+
+use us
+use us/ira
+use std
+
+
+/// A person who lives in Maryland: the county they lived in on the last day of
+/// the year is `md-county`, and the county tax depends on it.
+///
+/// To fix: say which county, for example `md-county montgomery`.
+kind md-person : person
+  has md-county one of allegany | anne-arundel | baltimore-city | baltimore-county | calvert | caroline | carroll | cecil | charles | dorchester | frederick | garrett | harford | howard | kent | montgomery | prince-georges | queen-annes | somerset | st-marys | talbot | washington | wicomico | worcester
+
+/// A household that lives in Maryland, filing jointly: its county is
+/// `md-county`.
+///
+/// To fix: say which county, for example `md-county montgomery`.
+kind md-household : household
+  has md-county one of allegany | anne-arundel | baltimore-city | baltimore-county | calvert | caroline | carroll | cecil | charles | dorchester | frederick | garrett | harford | howard | kent | montgomery | prince-georges | queen-annes | somerset | st-marys | talbot | washington | wicomico | worcester
+
+
+/// The Comptroller of Maryland.
+entity md-comptroller : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Maryland and to the county for the year the payment is `for`. It is
+/// also a state and local tax paid (the Comptroller's purpose is `state-tax`),
+/// which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Comptroller (`md-comptroller`), and say what
+/// year it is for with `for 2025`.
+law md-withheld
+  on in
+  when to is md-comptroller
+  count amount as md-withheld
+
+/// The additional exemption for each filer who is 65 or older and for each who is blind on the last day of the year
+/// (Tax-General §10-211(b)), 1,000 USD each, not cut for income. The filers are the person the return is for and, on a
+/// joint return, the spouse; a household's members are its filers. The test of age is this state's own (born before
+/// January 1 sixty-four years before the year, a day earlier than the federal January 2), so the filers 65 or older are
+/// counted here, while which are blind is the federal count, `blind-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law md-age-blind
+  each year closing 04-15
+  let aged = filers(self.born < date(year - 64, 1, 1))
+  let blind = tally(blind-filers)
+  count additional-exemption[year] * (aged + blind) as md-age-blind-exemption
+
+/// The subtractions of Form 502 that the tallies know: taxable refunds, credits or offsets of state and local income
+/// taxes included in federal adjusted gross income (line 8: the part federal income holds, `taxable-state-refunds`), the
+/// taxable Social Security and railroad retirement benefits (Tier I, Tier II and supplemental) included in it (line
+/// 11), and the income from United States obligations (Form 502SU, code ab: "interest on U.S. Savings Bonds and other
+/// U.S. obligations"; dividends of mutual funds on them are not told apart).
+///
+/// To fix: pay Treasury interest from a `treasury` commodity and a benefit from `social-security-administration`.
+law md-subtractions
+  each year closing 04-15
+  count value(tally(taxable-state-refunds), USD) + value(tally(taxable-social-security), USD) + value(tally(us-obligation-interest), USD) as md-subtractions
+
+/// What came out of a traditional IRA in the year and is income: the part of `distributions` that is the IRA's (IRC §408(d)), a
+/// conversion to a Roth account included. The pension exclusion is for a pension from an "employee retirement system"
+/// qualified under sections 401(a), 403 or 457(b), and "a traditional IRA, a Roth IRA, a rollover IRA, a simplified employee plan
+/// (SEP), a Keogh plan ... does not qualify" (Form 502 instructions, line 10a), so the exclusion takes it out of the pension.
+tally md-ira-distributions
+
+/// Counts what `us/ira` counts as a distribution of a traditional IRA into `md-ira-distributions`: the gain that leaves for a
+/// place that is not a market or another tax-deferred account, unless it pays what the account is for, and the gain that is
+/// converted to a Roth account.
+///
+/// To fix: pay what an IRA holds from the account itself; money that goes to another tax-deferred account is no distribution.
+law md-ira-income
+  on gain
+  when from is traditional-ira
+  when gain > empty
+  when not from.taxed-by-kind
+  when to is roth-ira | roth-401k or (not to is market | tax-deferred and not taking is paid)
+  count gain as md-ira-distributions
+
+/// The pension exclusion (Form 502, line 10a; Pension Exclusion Computation Worksheet 13A): for each filer who was 65 or
+/// older (or totally disabled) on the last day of the year, the smaller of the taxable pension and the maximum less the
+/// Social Security and railroad retirement benefits received ("If your total Social Security and/or Railroad Retirement
+/// income is greater than the Maximum Pension Exclusion, the pension exclusion will be zero"). The pension is what
+/// `distributions` counts less what came out of a traditional IRA (`md-ira-distributions`: "an IRA does not [qualify]", the
+/// booklet's answer to its second frequently asked question) and the benefits are all of `social-security-benefits`, whether or
+/// not taxed; the book does not say whose each is, so the benefits are shared equally among the filers.
+///
+/// To fix: set `born` on each person who files, and `disabled true` on a filer who is totally disabled.
+law md-pension-exclusion
+  each year closing 04-15
+  let qualifying = filers(self.born < date(year - 64, 1, 1) or self.disabled)
+  let benefits = max(value(tally(social-security-benefits), USD), empty) / filers(true)
+  let allowed = max(pension-maximum[year] - benefits, empty)
+  let pension = max(value(tally(distributions), USD) - value(tally(md-ira-distributions), USD), empty)
+  count min(pension, allowed * qualifying) as md-pension-exclusion
+
+/// The cost of caring for the filer's dependents while the filer works, subtracted from income (Form 502, line 9): the smaller
+/// of the expenses on line 6 of federal Form 2441 (the expenses of care up to 3,000 USD for one person and 6,000 USD for two or
+/// more, less what dependent care benefits left out of income, and no more than the earned income of the filer who earned
+/// less) and the limit of 3,000 USD or 6,000 USD. None for a married person filing separately who did not live apart (no
+/// federal credit).
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` and `disabled` on the people cared for, and write each
+/// filer's pay `for` them.
+law md-care-subtraction
+  each year closing 04-15
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let counted = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  count max(min(counted, value(tally(care-earned-income), USD)), empty) as md-care-subtraction
+
+/// The itemized deductions of Form 502, lines 17a to 17c: the federal itemized deductions (Schedule A, line 17) less the state
+/// and local income taxes in them (line 17b, "State and local income taxes used as a deduction for federal purposes": what
+/// the federal cap on state and local taxes leaves above the property taxes) and the phaseout (Worksheet 14A, from 2025: 7.5%
+/// of the federal adjusted gross income over 200,000 USD, 100,000 USD for a married person filing separately).
+///
+/// To fix: write what the return itemizes as for the federal return; they count only when the federal return itemized, and
+/// the larger of them and the standard deduction is taken.
+law md-itemized-deductions
+  each year closing 04-15
+  let income-taxes = max(value(tally(salt-capped), USD) - value(tally(property-taxes), USD), empty)
+  let phaseout = if year >= 2025 then 7.5% * max(value(tally(agi), USD) - phaseout-start[owner.filing], empty) else empty
+  count max(value(tally(itemized), USD) - value(tally(itemized-reduction), USD) - income-taxes - phaseout, empty) as md-itemized
+
+/// Maryland's tax and the county's, before the credits: the state tax of Tax-General §10-105(a) on Maryland taxable net
+/// income (federal adjusted gross income less the subtractions, the standard deduction of §10-217 or the itemized deductions,
+/// and the exemptions of §10-211), the 2% additional tax on net capital gain of §10-105(a)(3) and (a)(4) (Form 502, lines 21
+/// and 21b), and the county tax of §10-106 on the same taxable income (line 28). A return that took the standard deduction
+/// federally takes it here; one that itemized takes the larger. For taxable net income under 100,000 USD the state tax is
+/// the Comptroller's table, which prints the tax for each row: the tax at the middle of the row to the whole dollar, half up
+/// (the first row, under 50 USD, has none, the next two are 25 USD wide and the rest 50 USD wide; every row of the tables of 2024
+/// and 2025 was read against it); from 100,000 USD the schedule.
+///
+/// To fix: the brackets depend on `filing`, and the county tax on `md-county`:
+/// set both on the person or household that lives here (a person
+/// is `md-person`, a household `md-household`).
+law md-tax
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let agi = federal - value(tally(us-obligation-interest), USD)
+  let income = federal - value(tally(md-subtractions), USD) - value(tally(md-care-subtraction), USD) - value(tally(md-pension-exclusion), USD)
+  let standard = min(max(standard-rate[year] * income, standard-minimum[year, owner.filing]), standard-maximum[year, owner.filing])
+  let deduction = if tally(itemizes) > 0 then max(standard, value(tally(md-itemized), USD)) else standard
+  let start = exemption-start[year, owner.filing]
+  let each = if agi <= start then exemption[year] else if agi <= start + 25_000 USD then exemption[year] / 2 else if agi <= start + 50_000 USD then exemption[year] / 4 else empty
+  let exemptions = each * (filers[year, owner.filing] + dependents(true)) + value(tally(md-age-blind-exemption), USD)
+  let taxable = max(income - deduction - exemptions, empty)
+  count taxable as md-taxable-income
+  let line = if taxable < 50 USD then empty else if taxable < 75 USD then 62.5 USD else if taxable < 100 USD then 87.5 USD else round-down(taxable, 50 USD) + 25 USD
+  let bracket-tax = if taxable < table-limit[year] then round(progressive(brackets[year, owner.filing], line), 1 USD) else progressive(brackets[year, owner.filing], taxable)
+  let gains-tax = if federal > gains-threshold[year] then gains-rate[year] * value(tally(net-long-term-gains), USD) else empty
+  let county-tax = progressive(county-brackets[year, owner.md-county, owner.filing], taxable)
+  count bracket-tax + gains-tax as md-state-tax
+  count county-tax as md-county-tax
+
+/// The earned income credit (Form 502, line 22; Instruction 18, worksheets 18A and 18A.1): a share of the federal credit, which
+/// the form reads from the federal return: one half for a married person filing jointly or separately and for a filer with a
+/// qualifying child (the federal one: a dependent under 19, or under 24 and a student, or disabled), all of it for a single
+/// filer, head of household or surviving spouse without one. It is taken against the state tax, and what it is over the tax is
+/// paid as the refundable credit (line 44, worksheet 21A): 45% of the federal credit less the tax for the first, and the federal
+/// credit less the tax for the second.
+///
+/// To fix: set `born` on each filer and dependent, `student true` or `disabled true` where they hold, and write the
+/// children's claims with `claimed-by`; `axiom why earned-income-credit` is the federal credit.
+law md-earned-income-credit
+  each year closing 04-15
+  let kids = dependents(self.born > date(year - 19, 12, 31) or (self.student and self.born > date(year - 24, 12, 31)) or self.disabled)
+  let alone = kids == 0 and (owner.filing is single | head-of-household | surviving-spouse)
+  let federal = value(tally(earned-income-credit), USD)
+  let tax = value(tally(md-state-tax), USD)
+  count (if alone then eic-share[year, individual] else eic-share[year, family]) * federal as md-earned-income-credit
+  count max((if alone then federal else eic-refundable-share[year] * federal) - tax, empty) as md-refundable-earned-income-credit
+
+/// The state poverty level credit (Form 502, line 23; Instruction 18, worksheet 18B): 5% of the earned income, for a filer whose
+/// earned income and federal adjusted gross income are both under the poverty level of the number of persons on the federal
+/// return (the filers and their dependents), when the Maryland tax is more than the earned income credit. Nonrefundable.
+///
+/// To fix: set `born` on each filer and dependent; `axiom why earned-income` is the earned income.
+law md-poverty-level-credit
+  each year closing 04-15
+  let persons = filers(true) + dependents(true)
+  let level = poverty-first[year] + poverty-more[year] * (persons - 1)
+  let earned = value(tally(earned-income), USD)
+  when level > max(value(tally(agi), USD), earned)
+  when value(tally(md-state-tax), USD) > value(tally(md-earned-income-credit), USD)
+  count poverty-rate[year] * earned as md-poverty-level-credit
+
+/// The local credits (Form 502, lines 29 and 30; Instruction 19, worksheets 19B and 19C), against the county tax and not paid
+/// beyond it: the local earned income credit is the federal credit times ten times the county's rate (a county at 3.2% gives 32%
+/// of it), and the local poverty level credit is the county's rate times the earned income of the state poverty level credit's
+/// line 2.
+///
+/// To fix: set `md-county`; the county's rate is the first of its `county-brackets`.
+law md-local-credits
+  each year closing 04-15
+  let rate = progressive(county-brackets[year, owner.md-county, owner.filing], 1_000 USD) / 1_000 USD
+  count value(tally(earned-income-credit), USD) * 10 * rate as md-local-earned-income-credit
+  count (if value(tally(md-poverty-level-credit), USD) > empty then value(tally(earned-income), USD) * rate else empty) as md-local-poverty-level-credit
+
+/// The credit for child and dependent care expenses (Form 502CR, Part B; Part CC, line 7; worksheet 21B), for a resident: the
+/// federal credit times a decimal that starts at 0.32 and falls by 0.0032 for each band of the federal adjusted gross income
+/// above 30,000 USD (50,000 USD joint), the bands being 2,000 USD wide (3,000 USD joint) and then 1,000 USD wide near the end,
+/// to nothing over the end of the chart; the chart of the instructions was read for 2024 and 2025. It is taken against the
+/// tax as line 24, and for a federal adjusted gross income of up to 59,400 USD (89,100 USD joint) in 2024 and 60,900 USD (91,400
+/// USD joint) in 2025, what it is over the Maryland tax is paid as a refundable credit.
+///
+/// To fix: the federal credit is `axiom why child-care-credit`; set `born` and `disabled` on the people cared for, and
+/// write each filer's pay `for` them.
+law md-care-credit
+  each year closing 04-15
+  let federal = value(tally(child-care-credit), USD)
+  let income = value(tally(agi), USD)
+  let joint = owner.filing is joint
+  let start = if joint then care-start[year, married] else care-start[year, individual]
+  let turn = if joint then care-turn[year, married] else care-turn[year, individual]
+  let end = if joint then care-end[year, married] else care-end[year, individual]
+  let step = if joint then care-step[year, married] else care-step[year, individual]
+  let fine = if joint then care-fine-step[year, married] else care-fine-step[year, individual]
+  let bands = round-up(min(max(income - start, empty), turn - start), step) / step + round-up(max(min(income, end) - turn, empty), fine) / fine
+  let decimal = if income > end then 0% else care-rate[year] - care-decrement[year] * bands
+  let credit = decimal * federal
+  let limit = if joint then care-refundable-limit[year, married] else care-refundable-limit[year, individual]
+  count credit as md-care-credit
+  count if income > limit then empty else max(credit - value(tally(md-state-tax), USD), empty) as md-refundable-care-credit
+
+/// The Maryland child tax credit (Form 502CR, Part CC, line 8; worksheet 21C), refundable: for each dependent who was under 6 on
+/// the last day of the year, or over 5 and under 17 and has a disability, 500 USD for a federal adjusted gross income of up to
+/// 15,000 USD, and from 2025 less 50 USD for each 1,000 USD or part of it over 15,000 USD, to nothing over 24,000 USD.
+///
+/// To fix: set `born` on each dependent, and `disabled true` on a child with a disability over 5.
+law md-child-tax-credit
+  each year closing 04-15
+  let income = value(tally(agi), USD)
+  let qualified = dependents(self.born > date(year - 6, 12, 31) or (self.disabled and self.born > date(year - 17, 12, 31)))
+  let steps = round-up(max(income - child-credit-start[year], empty), 1_000 USD) / 1_000 USD
+  let each = if income <= child-credit-start[year] then child-credit[year] else if income <= child-credit-end[year] then max(child-credit[year] - child-credit-step[year] * steps, empty) else empty
+  count each * qualified as md-child-tax-credit
+
+/// Maryland income tax for the year, and the county's (Form 502, lines 21 to 34): the state tax less the credits against it
+/// (the earned income credit, the poverty level credit and the child and dependent care credit, line 26), which cannot take it
+/// below nothing, and the county tax less the local credits. What was paid by the end of the year and the refundable credits
+/// (the refundable earned income credit, the refundable care credit and the child tax credit) are set against the sum, and the
+/// rest is owed by April 15 (Form 502). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`, and the county tax on `md-county`:
+/// set both on the person or household that lives here (a person
+/// is `md-person`, a household `md-household`). With no county the return is not figured (`md-tax` says so).
+law md-income-tax
+  each year closing 04-15
+  when known(owner.md-county)
+  let state = max(value(tally(md-state-tax), USD) - value(tally(md-earned-income-credit), USD) - value(tally(md-poverty-level-credit), USD) - value(tally(md-care-credit), USD), empty)
+  let county = max(value(tally(md-county-tax), USD) - value(tally(md-local-earned-income-credit), USD) - value(tally(md-local-poverty-level-credit), USD), empty)
+  let liability = state + county
+  let refundable = value(tally(md-refundable-earned-income-credit), USD) + value(tally(md-refundable-care-credit), USD) + value(tally(md-child-tax-credit), USD)
+  count liability as md-income-tax
+  owe liability - refundable - value(tally(md-withheld), USD) to md-comptroller by date(year + 1, 4, 15) as md-income-tax
+
+/// The marginal rate above each threshold (Tax-General §10-105(a)(1) and (2)):
+/// Schedule I for single and married filing separately, Schedule II for joint,
+/// head of household and surviving spouse. 2024: "Tax Rate Schedule I/II" of the
+/// 2024 resident booklet,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf
+/// (top bracket 5.75%). 2025 and 2026: the 2025 resident booklet,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2025/resident-booklet.pdf
+/// (Instruction 17), and the Comptroller's tax alert on the 2025 legislative
+/// session (Budget Reconciliation and Financing Act of 2025, chapter 604),
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/legal-publications/alerts/tax-alert-changes-to-standard-and-itemized-deductions-and-to-state-and-local-income-tax-rates-from-the-2025-legislative-session.pdf
+/// which caps the 5.75% bracket and adds 6.25% and 6.5% (500,000 and
+/// 1,000,000 USD on Schedule I, 600,000 and 1,200,000 USD on Schedule II). The
+/// statute as posted (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-105&enactments=false)
+/// and the Comptroller's 2026 payroll memo ("unchanged for 2026",
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/md/state-payroll/memos/2026/payroll-changes-effective-january-1-2026.pdf)
+/// give the same for 2026.
+param brackets
+  2024 single            0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75%
+  2024 joint             0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75%
+  2024 separate          0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75%
+  2024 head-of-household 0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75%
+  2024 surviving-spouse  0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75%
+
+  2025 single            0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75% | 500_000 USD 6.25% | 1_000_000 USD 6.5%
+  2025 joint             0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+  2025 separate          0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75% | 500_000 USD 6.25% | 1_000_000 USD 6.5%
+  2025 head-of-household 0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+  2025 surviving-spouse  0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+
+  2026 single            0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75% | 500_000 USD 6.25% | 1_000_000 USD 6.5%
+  2026 joint             0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+  2026 separate          0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 100_000 USD 5% | 125_000 USD 5.25% | 150_000 USD 5.5% | 250_000 USD 5.75% | 500_000 USD 6.25% | 1_000_000 USD 6.5%
+  2026 head-of-household 0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+  2026 surviving-spouse  0 USD 2% | 1_000 USD 3% | 2_000 USD 4% | 3_000 USD 4.75% | 150_000 USD 5% | 175_000 USD 5.25% | 225_000 USD 5.5% | 300_000 USD 5.75% | 600_000 USD 6.25% | 1_200_000 USD 6.5%
+
+/// The share of Maryland adjusted gross income that is the standard deduction,
+/// before the minimum and the maximum below (Tax-General §10-217). 2024: 15%,
+/// "15% of Maryland adjusted gross income (Line 16) with minimums ... and
+/// maximums" (2024 resident booklet, Instruction 16). From 2025 the deduction is
+/// a flat amount (Budget Reconciliation and Financing Act of 2025: "eliminates
+/// the income-based phase-in", the tax alert above): the share is 0% and the
+/// minimum and the maximum are the same amount.
+param standard-rate
+  2024 15%
+  2025 0%
+  2026 0%
+
+/// The least the standard deduction is. 2024: 1,800 USD (Schedule I filers) and
+/// 3,650 USD (Schedule II) (2024 resident booklet, Instruction 16 and
+/// Worksheet 16A). 2025: 3,350 USD and 6,700 USD (2025 resident booklet,
+/// Instruction 16; Tax-General §10-217(b)). 2026: §10-217(c) raises these by the
+/// cost-of-living adjustment, rounded down to a multiple of 50 USD; the
+/// Comptroller publishes only the figure for single filers, 3,400 USD ("the
+/// Standard Deduction is $3,400", the 2026 withholding guide,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/withholding/2026/withholding-guide.pdf).
+/// The 2026 amount for joint, head of household and surviving spouse is NOT
+/// published or reachable (checked 2026-11-05) and has no row: the 2025 row
+/// applies to them in 2026, and a note says so.
+param standard-minimum
+  2024 single            1_800 USD
+  2024 joint             3_650 USD
+  2024 separate          1_800 USD
+  2024 head-of-household 3_650 USD
+  2024 surviving-spouse  3_650 USD
+  2025 single            3_350 USD
+  2025 joint             6_700 USD
+  2025 separate          3_350 USD
+  2025 head-of-household 6_700 USD
+  2025 surviving-spouse  6_700 USD
+  2026 single            3_400 USD
+  2026 separate          3_400 USD
+
+/// The most the standard deduction is: 2,700 USD and 5,450 USD in 2024 (same
+/// source as the minimum), the same amounts as the minimum from 2025.
+param standard-maximum
+  2024 single            2_700 USD
+  2024 joint             5_450 USD
+  2024 separate          2_700 USD
+  2024 head-of-household 5_450 USD
+  2024 surviving-spouse  5_450 USD
+  2025 single            3_350 USD
+  2025 joint             6_700 USD
+  2025 separate          3_350 USD
+  2025 head-of-household 6_700 USD
+  2025 surviving-spouse  6_700 USD
+  2026 single            3_400 USD
+  2026 separate          3_400 USD
+
+/// The additional exemption for each filer who is 65 or older and for each who is blind (Form 502, the exemptions
+/// area): "if, on the last day of the taxable year, you or your spouse is age 65 or older or blind. These additional
+/// exemptions are in the amount of $1,000 each", the 2024 and 2025 resident booklets,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf and
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2025/resident-booklet.pdf; 2026: "The
+/// additional $1,000 exemption amount for a taxpayer or spouse being at least 65 years of age or blind remains", the
+/// payroll memo of 2026 (https://www.marylandcomptroller.gov/content/dam/mdcomp/md/state-payroll/memos/2026/payroll-changes-effective-january-1-2026.pdf).
+param additional-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+/// The exemption for each person (Tax-General §10-211(b): 3,200 USD for the
+/// taxpayer, a spouse, and each dependent), before it is cut for income. The
+/// 2025 resident booklet (Chart 10A) and the Comptroller's 2026 payroll memo
+/// ("Exemption Amount - Remains unchanged at $3,200 for 2026").
+param exemption
+  2024 3_200 USD
+  2025 3_200 USD
+  2026 3_200 USD
+
+/// How many exemptions the filer takes for themselves: one, and a second for the spouse on a joint return
+/// (§10-211(b)(1)). Each dependent is one more.
+param filers
+  2024 single            1
+  2024 joint             2
+  2024 separate          1
+  2024 head-of-household 1
+  2024 surviving-spouse  1
+
+  2025 single            1
+  2025 joint             2
+  2025 separate          1
+  2025 head-of-household 1
+  2025 surviving-spouse  1
+
+  2026 single            1
+  2026 joint             2
+  2026 separate          1
+  2026 head-of-household 1
+  2026 surviving-spouse  1
+
+/// The federal adjusted gross income up to which the whole exemption is allowed
+/// (§10-211(c)); it is halved over the next 25,000 USD, halved again over the
+/// 25,000 USD after, and nothing is allowed above: 100,000 USD for single and
+/// married filing separately, 150,000 USD for joint, head of household and
+/// surviving spouse. The exemption chart of the 2024 and 2025 resident
+/// booklets (3,200 / 1,600 / 800 / 0 USD) and of the 2026 payroll memo.
+param exemption-start
+  2024 single            100_000 USD
+  2024 joint             150_000 USD
+  2024 separate          100_000 USD
+  2024 head-of-household 150_000 USD
+  2024 surviving-spouse  150_000 USD
+
+  2025 single            100_000 USD
+  2025 joint             150_000 USD
+  2025 separate          100_000 USD
+  2025 head-of-household 150_000 USD
+  2025 surviving-spouse  150_000 USD
+
+  2026 single            100_000 USD
+  2026 joint             150_000 USD
+  2026 separate          100_000 USD
+  2026 head-of-household 150_000 USD
+  2026 surviving-spouse  150_000 USD
+
+/// The 2% additional tax on net capital gain (§10-105(a)(3)), for tax years
+/// beginning after December 31, 2024 ("Tax Alert", Act of 2025; Form 502 of 2025,
+/// line 21b "Multiply Line 20a by .02"). None in 2024.
+param gains-rate
+  2024 0%
+  2025 2%
+  2026 2%
+
+/// The federal adjusted gross income over which the additional tax applies
+/// (§10-105(a)(4): "in excess of $350,000"), the same for every filing status.
+param gains-threshold
+  2024 350_000 USD
+  2025 350_000 USD
+  2026 350_000 USD
+
+/// The county income tax: the marginal rate above each threshold, on Maryland
+/// taxable net income (Tax-General §10-106; "Maryland counties and Baltimore
+/// City levy an income tax which is a percentage of Maryland taxable net
+/// income", Instruction 19 of the resident booklets, Form 502 line 28), by the
+/// county the filer lived in on the last day of the year (the `md-county` slot).
+/// Every county is a flat rate except Anne Arundel and Frederick, which tax by
+/// bracket (§10-106(c)); their brackets differ for Schedule I and Schedule II
+/// filers.
+///
+/// 2024: "2024 LOCAL TAX RATE CHART" of the 2024 resident booklet. 2025: "2025
+/// LOCAL TAX RATE CHART" of the 2025 resident booklet, and the Comptroller's tax
+/// alert (Dorchester 3.30%, Calvert and St. Mary's 3.20%, Cecil 2.74%, Anne
+/// Arundel 2.94% on its middle bracket). 2026: the Comptroller's "2026 Maryland
+/// State and Local Withholding Information", Attachment 1,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/md/state-payroll/memos/2026/2026-maryland-state-and-local-withholding-information.pdf
+/// with the tax alert (Allegany 3.20%, Kent 3.30%) and the Department of
+/// Legislative Services' table of 2026 county rates,
+/// https://dls.maryland.gov/pubs/prod/NoPblTabPDF/2026CountyLocalTaxRates.pdf
+/// (the 2026 return documents are not published). Frederick's booklet wording
+/// gives a rate for each range of taxable income; it is read here, as the bracket
+/// authority of §10-106(c) and Anne Arundel's published constants show, as a
+/// rate on the slice of income in each range. Not used: the nonresident rate of
+/// 2.25%.
+param county-brackets
+  2024 allegany         single            0 USD 3.03%
+  2024 allegany         joint             0 USD 3.03%
+  2024 allegany         separate          0 USD 3.03%
+  2024 allegany         head-of-household 0 USD 3.03%
+  2024 allegany         surviving-spouse  0 USD 3.03%
+  2024 anne-arundel     single            0 USD 2.7% | 50_000 USD 2.81% | 400_000 USD 3.2%
+  2024 anne-arundel     joint             0 USD 2.7% | 75_000 USD 2.81% | 480_000 USD 3.2%
+  2024 anne-arundel     separate          0 USD 2.7% | 50_000 USD 2.81% | 400_000 USD 3.2%
+  2024 anne-arundel     head-of-household 0 USD 2.7% | 75_000 USD 2.81% | 480_000 USD 3.2%
+  2024 anne-arundel     surviving-spouse  0 USD 2.7% | 75_000 USD 2.81% | 480_000 USD 3.2%
+  2024 baltimore-city   single            0 USD 3.2%
+  2024 baltimore-city   joint             0 USD 3.2%
+  2024 baltimore-city   separate          0 USD 3.2%
+  2024 baltimore-city   head-of-household 0 USD 3.2%
+  2024 baltimore-city   surviving-spouse  0 USD 3.2%
+  2024 baltimore-county single            0 USD 3.2%
+  2024 baltimore-county joint             0 USD 3.2%
+  2024 baltimore-county separate          0 USD 3.2%
+  2024 baltimore-county head-of-household 0 USD 3.2%
+  2024 baltimore-county surviving-spouse  0 USD 3.2%
+  2024 calvert          single            0 USD 3%
+  2024 calvert          joint             0 USD 3%
+  2024 calvert          separate          0 USD 3%
+  2024 calvert          head-of-household 0 USD 3%
+  2024 calvert          surviving-spouse  0 USD 3%
+  2024 caroline         single            0 USD 3.2%
+  2024 caroline         joint             0 USD 3.2%
+  2024 caroline         separate          0 USD 3.2%
+  2024 caroline         head-of-household 0 USD 3.2%
+  2024 caroline         surviving-spouse  0 USD 3.2%
+  2024 carroll          single            0 USD 3.03%
+  2024 carroll          joint             0 USD 3.03%
+  2024 carroll          separate          0 USD 3.03%
+  2024 carroll          head-of-household 0 USD 3.03%
+  2024 carroll          surviving-spouse  0 USD 3.03%
+  2024 cecil            single            0 USD 2.75%
+  2024 cecil            joint             0 USD 2.75%
+  2024 cecil            separate          0 USD 2.75%
+  2024 cecil            head-of-household 0 USD 2.75%
+  2024 cecil            surviving-spouse  0 USD 2.75%
+  2024 charles          single            0 USD 3.03%
+  2024 charles          joint             0 USD 3.03%
+  2024 charles          separate          0 USD 3.03%
+  2024 charles          head-of-household 0 USD 3.03%
+  2024 charles          surviving-spouse  0 USD 3.03%
+  2024 dorchester       single            0 USD 3.2%
+  2024 dorchester       joint             0 USD 3.2%
+  2024 dorchester       separate          0 USD 3.2%
+  2024 dorchester       head-of-household 0 USD 3.2%
+  2024 dorchester       surviving-spouse  0 USD 3.2%
+  2024 frederick        single            0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2024 frederick        joint             0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2024 frederick        separate          0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2024 frederick        head-of-household 0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2024 frederick        surviving-spouse  0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2024 garrett          single            0 USD 2.65%
+  2024 garrett          joint             0 USD 2.65%
+  2024 garrett          separate          0 USD 2.65%
+  2024 garrett          head-of-household 0 USD 2.65%
+  2024 garrett          surviving-spouse  0 USD 2.65%
+  2024 harford          single            0 USD 3.06%
+  2024 harford          joint             0 USD 3.06%
+  2024 harford          separate          0 USD 3.06%
+  2024 harford          head-of-household 0 USD 3.06%
+  2024 harford          surviving-spouse  0 USD 3.06%
+  2024 howard           single            0 USD 3.2%
+  2024 howard           joint             0 USD 3.2%
+  2024 howard           separate          0 USD 3.2%
+  2024 howard           head-of-household 0 USD 3.2%
+  2024 howard           surviving-spouse  0 USD 3.2%
+  2024 kent             single            0 USD 3.2%
+  2024 kent             joint             0 USD 3.2%
+  2024 kent             separate          0 USD 3.2%
+  2024 kent             head-of-household 0 USD 3.2%
+  2024 kent             surviving-spouse  0 USD 3.2%
+  2024 montgomery       single            0 USD 3.2%
+  2024 montgomery       joint             0 USD 3.2%
+  2024 montgomery       separate          0 USD 3.2%
+  2024 montgomery       head-of-household 0 USD 3.2%
+  2024 montgomery       surviving-spouse  0 USD 3.2%
+  2024 prince-georges   single            0 USD 3.2%
+  2024 prince-georges   joint             0 USD 3.2%
+  2024 prince-georges   separate          0 USD 3.2%
+  2024 prince-georges   head-of-household 0 USD 3.2%
+  2024 prince-georges   surviving-spouse  0 USD 3.2%
+  2024 queen-annes      single            0 USD 3.2%
+  2024 queen-annes      joint             0 USD 3.2%
+  2024 queen-annes      separate          0 USD 3.2%
+  2024 queen-annes      head-of-household 0 USD 3.2%
+  2024 queen-annes      surviving-spouse  0 USD 3.2%
+  2024 somerset         single            0 USD 3.2%
+  2024 somerset         joint             0 USD 3.2%
+  2024 somerset         separate          0 USD 3.2%
+  2024 somerset         head-of-household 0 USD 3.2%
+  2024 somerset         surviving-spouse  0 USD 3.2%
+  2024 st-marys         single            0 USD 3%
+  2024 st-marys         joint             0 USD 3%
+  2024 st-marys         separate          0 USD 3%
+  2024 st-marys         head-of-household 0 USD 3%
+  2024 st-marys         surviving-spouse  0 USD 3%
+  2024 talbot           single            0 USD 2.4%
+  2024 talbot           joint             0 USD 2.4%
+  2024 talbot           separate          0 USD 2.4%
+  2024 talbot           head-of-household 0 USD 2.4%
+  2024 talbot           surviving-spouse  0 USD 2.4%
+  2024 washington       single            0 USD 2.95%
+  2024 washington       joint             0 USD 2.95%
+  2024 washington       separate          0 USD 2.95%
+  2024 washington       head-of-household 0 USD 2.95%
+  2024 washington       surviving-spouse  0 USD 2.95%
+  2024 wicomico         single            0 USD 3.2%
+  2024 wicomico         joint             0 USD 3.2%
+  2024 wicomico         separate          0 USD 3.2%
+  2024 wicomico         head-of-household 0 USD 3.2%
+  2024 wicomico         surviving-spouse  0 USD 3.2%
+  2024 worcester        single            0 USD 2.25%
+  2024 worcester        joint             0 USD 2.25%
+  2024 worcester        separate          0 USD 2.25%
+  2024 worcester        head-of-household 0 USD 2.25%
+  2024 worcester        surviving-spouse  0 USD 2.25%
+
+  2025 allegany         single            0 USD 3.03%
+  2025 allegany         joint             0 USD 3.03%
+  2025 allegany         separate          0 USD 3.03%
+  2025 allegany         head-of-household 0 USD 3.03%
+  2025 allegany         surviving-spouse  0 USD 3.03%
+  2025 anne-arundel     single            0 USD 2.7% | 50_000 USD 2.94% | 400_000 USD 3.2%
+  2025 anne-arundel     joint             0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2025 anne-arundel     separate          0 USD 2.7% | 50_000 USD 2.94% | 400_000 USD 3.2%
+  2025 anne-arundel     head-of-household 0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2025 anne-arundel     surviving-spouse  0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2025 baltimore-city   single            0 USD 3.2%
+  2025 baltimore-city   joint             0 USD 3.2%
+  2025 baltimore-city   separate          0 USD 3.2%
+  2025 baltimore-city   head-of-household 0 USD 3.2%
+  2025 baltimore-city   surviving-spouse  0 USD 3.2%
+  2025 baltimore-county single            0 USD 3.2%
+  2025 baltimore-county joint             0 USD 3.2%
+  2025 baltimore-county separate          0 USD 3.2%
+  2025 baltimore-county head-of-household 0 USD 3.2%
+  2025 baltimore-county surviving-spouse  0 USD 3.2%
+  2025 calvert          single            0 USD 3.2%
+  2025 calvert          joint             0 USD 3.2%
+  2025 calvert          separate          0 USD 3.2%
+  2025 calvert          head-of-household 0 USD 3.2%
+  2025 calvert          surviving-spouse  0 USD 3.2%
+  2025 caroline         single            0 USD 3.2%
+  2025 caroline         joint             0 USD 3.2%
+  2025 caroline         separate          0 USD 3.2%
+  2025 caroline         head-of-household 0 USD 3.2%
+  2025 caroline         surviving-spouse  0 USD 3.2%
+  2025 carroll          single            0 USD 3.03%
+  2025 carroll          joint             0 USD 3.03%
+  2025 carroll          separate          0 USD 3.03%
+  2025 carroll          head-of-household 0 USD 3.03%
+  2025 carroll          surviving-spouse  0 USD 3.03%
+  2025 cecil            single            0 USD 2.74%
+  2025 cecil            joint             0 USD 2.74%
+  2025 cecil            separate          0 USD 2.74%
+  2025 cecil            head-of-household 0 USD 2.74%
+  2025 cecil            surviving-spouse  0 USD 2.74%
+  2025 charles          single            0 USD 3.03%
+  2025 charles          joint             0 USD 3.03%
+  2025 charles          separate          0 USD 3.03%
+  2025 charles          head-of-household 0 USD 3.03%
+  2025 charles          surviving-spouse  0 USD 3.03%
+  2025 dorchester       single            0 USD 3.3%
+  2025 dorchester       joint             0 USD 3.3%
+  2025 dorchester       separate          0 USD 3.3%
+  2025 dorchester       head-of-household 0 USD 3.3%
+  2025 dorchester       surviving-spouse  0 USD 3.3%
+  2025 frederick        single            0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2025 frederick        joint             0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2025 frederick        separate          0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2025 frederick        head-of-household 0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2025 frederick        surviving-spouse  0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2025 garrett          single            0 USD 2.65%
+  2025 garrett          joint             0 USD 2.65%
+  2025 garrett          separate          0 USD 2.65%
+  2025 garrett          head-of-household 0 USD 2.65%
+  2025 garrett          surviving-spouse  0 USD 2.65%
+  2025 harford          single            0 USD 3.06%
+  2025 harford          joint             0 USD 3.06%
+  2025 harford          separate          0 USD 3.06%
+  2025 harford          head-of-household 0 USD 3.06%
+  2025 harford          surviving-spouse  0 USD 3.06%
+  2025 howard           single            0 USD 3.2%
+  2025 howard           joint             0 USD 3.2%
+  2025 howard           separate          0 USD 3.2%
+  2025 howard           head-of-household 0 USD 3.2%
+  2025 howard           surviving-spouse  0 USD 3.2%
+  2025 kent             single            0 USD 3.2%
+  2025 kent             joint             0 USD 3.2%
+  2025 kent             separate          0 USD 3.2%
+  2025 kent             head-of-household 0 USD 3.2%
+  2025 kent             surviving-spouse  0 USD 3.2%
+  2025 montgomery       single            0 USD 3.2%
+  2025 montgomery       joint             0 USD 3.2%
+  2025 montgomery       separate          0 USD 3.2%
+  2025 montgomery       head-of-household 0 USD 3.2%
+  2025 montgomery       surviving-spouse  0 USD 3.2%
+  2025 prince-georges   single            0 USD 3.2%
+  2025 prince-georges   joint             0 USD 3.2%
+  2025 prince-georges   separate          0 USD 3.2%
+  2025 prince-georges   head-of-household 0 USD 3.2%
+  2025 prince-georges   surviving-spouse  0 USD 3.2%
+  2025 queen-annes      single            0 USD 3.2%
+  2025 queen-annes      joint             0 USD 3.2%
+  2025 queen-annes      separate          0 USD 3.2%
+  2025 queen-annes      head-of-household 0 USD 3.2%
+  2025 queen-annes      surviving-spouse  0 USD 3.2%
+  2025 somerset         single            0 USD 3.2%
+  2025 somerset         joint             0 USD 3.2%
+  2025 somerset         separate          0 USD 3.2%
+  2025 somerset         head-of-household 0 USD 3.2%
+  2025 somerset         surviving-spouse  0 USD 3.2%
+  2025 st-marys         single            0 USD 3.2%
+  2025 st-marys         joint             0 USD 3.2%
+  2025 st-marys         separate          0 USD 3.2%
+  2025 st-marys         head-of-household 0 USD 3.2%
+  2025 st-marys         surviving-spouse  0 USD 3.2%
+  2025 talbot           single            0 USD 2.4%
+  2025 talbot           joint             0 USD 2.4%
+  2025 talbot           separate          0 USD 2.4%
+  2025 talbot           head-of-household 0 USD 2.4%
+  2025 talbot           surviving-spouse  0 USD 2.4%
+  2025 washington       single            0 USD 2.95%
+  2025 washington       joint             0 USD 2.95%
+  2025 washington       separate          0 USD 2.95%
+  2025 washington       head-of-household 0 USD 2.95%
+  2025 washington       surviving-spouse  0 USD 2.95%
+  2025 wicomico         single            0 USD 3.2%
+  2025 wicomico         joint             0 USD 3.2%
+  2025 wicomico         separate          0 USD 3.2%
+  2025 wicomico         head-of-household 0 USD 3.2%
+  2025 wicomico         surviving-spouse  0 USD 3.2%
+  2025 worcester        single            0 USD 2.25%
+  2025 worcester        joint             0 USD 2.25%
+  2025 worcester        separate          0 USD 2.25%
+  2025 worcester        head-of-household 0 USD 2.25%
+  2025 worcester        surviving-spouse  0 USD 2.25%
+
+  2026 allegany         single            0 USD 3.2%
+  2026 allegany         joint             0 USD 3.2%
+  2026 allegany         separate          0 USD 3.2%
+  2026 allegany         head-of-household 0 USD 3.2%
+  2026 allegany         surviving-spouse  0 USD 3.2%
+  2026 anne-arundel     single            0 USD 2.7% | 50_000 USD 2.94% | 400_000 USD 3.2%
+  2026 anne-arundel     joint             0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2026 anne-arundel     separate          0 USD 2.7% | 50_000 USD 2.94% | 400_000 USD 3.2%
+  2026 anne-arundel     head-of-household 0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2026 anne-arundel     surviving-spouse  0 USD 2.7% | 75_000 USD 2.94% | 480_000 USD 3.2%
+  2026 baltimore-city   single            0 USD 3.2%
+  2026 baltimore-city   joint             0 USD 3.2%
+  2026 baltimore-city   separate          0 USD 3.2%
+  2026 baltimore-city   head-of-household 0 USD 3.2%
+  2026 baltimore-city   surviving-spouse  0 USD 3.2%
+  2026 baltimore-county single            0 USD 3.2%
+  2026 baltimore-county joint             0 USD 3.2%
+  2026 baltimore-county separate          0 USD 3.2%
+  2026 baltimore-county head-of-household 0 USD 3.2%
+  2026 baltimore-county surviving-spouse  0 USD 3.2%
+  2026 calvert          single            0 USD 3.2%
+  2026 calvert          joint             0 USD 3.2%
+  2026 calvert          separate          0 USD 3.2%
+  2026 calvert          head-of-household 0 USD 3.2%
+  2026 calvert          surviving-spouse  0 USD 3.2%
+  2026 caroline         single            0 USD 3.2%
+  2026 caroline         joint             0 USD 3.2%
+  2026 caroline         separate          0 USD 3.2%
+  2026 caroline         head-of-household 0 USD 3.2%
+  2026 caroline         surviving-spouse  0 USD 3.2%
+  2026 carroll          single            0 USD 3.03%
+  2026 carroll          joint             0 USD 3.03%
+  2026 carroll          separate          0 USD 3.03%
+  2026 carroll          head-of-household 0 USD 3.03%
+  2026 carroll          surviving-spouse  0 USD 3.03%
+  2026 cecil            single            0 USD 2.74%
+  2026 cecil            joint             0 USD 2.74%
+  2026 cecil            separate          0 USD 2.74%
+  2026 cecil            head-of-household 0 USD 2.74%
+  2026 cecil            surviving-spouse  0 USD 2.74%
+  2026 charles          single            0 USD 3.03%
+  2026 charles          joint             0 USD 3.03%
+  2026 charles          separate          0 USD 3.03%
+  2026 charles          head-of-household 0 USD 3.03%
+  2026 charles          surviving-spouse  0 USD 3.03%
+  2026 dorchester       single            0 USD 3.3%
+  2026 dorchester       joint             0 USD 3.3%
+  2026 dorchester       separate          0 USD 3.3%
+  2026 dorchester       head-of-household 0 USD 3.3%
+  2026 dorchester       surviving-spouse  0 USD 3.3%
+  2026 frederick        single            0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2026 frederick        joint             0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2026 frederick        separate          0 USD 2.25% | 25_000 USD 2.75% | 50_000 USD 2.96% | 150_000 USD 3.2%
+  2026 frederick        head-of-household 0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2026 frederick        surviving-spouse  0 USD 2.25% | 25_000 USD 2.75% | 100_000 USD 2.96% | 250_000 USD 3.2%
+  2026 garrett          single            0 USD 2.65%
+  2026 garrett          joint             0 USD 2.65%
+  2026 garrett          separate          0 USD 2.65%
+  2026 garrett          head-of-household 0 USD 2.65%
+  2026 garrett          surviving-spouse  0 USD 2.65%
+  2026 harford          single            0 USD 3.06%
+  2026 harford          joint             0 USD 3.06%
+  2026 harford          separate          0 USD 3.06%
+  2026 harford          head-of-household 0 USD 3.06%
+  2026 harford          surviving-spouse  0 USD 3.06%
+  2026 howard           single            0 USD 3.2%
+  2026 howard           joint             0 USD 3.2%
+  2026 howard           separate          0 USD 3.2%
+  2026 howard           head-of-household 0 USD 3.2%
+  2026 howard           surviving-spouse  0 USD 3.2%
+  2026 kent             single            0 USD 3.3%
+  2026 kent             joint             0 USD 3.3%
+  2026 kent             separate          0 USD 3.3%
+  2026 kent             head-of-household 0 USD 3.3%
+  2026 kent             surviving-spouse  0 USD 3.3%
+  2026 montgomery       single            0 USD 3.2%
+  2026 montgomery       joint             0 USD 3.2%
+  2026 montgomery       separate          0 USD 3.2%
+  2026 montgomery       head-of-household 0 USD 3.2%
+  2026 montgomery       surviving-spouse  0 USD 3.2%
+  2026 prince-georges   single            0 USD 3.2%
+  2026 prince-georges   joint             0 USD 3.2%
+  2026 prince-georges   separate          0 USD 3.2%
+  2026 prince-georges   head-of-household 0 USD 3.2%
+  2026 prince-georges   surviving-spouse  0 USD 3.2%
+  2026 queen-annes      single            0 USD 3.2%
+  2026 queen-annes      joint             0 USD 3.2%
+  2026 queen-annes      separate          0 USD 3.2%
+  2026 queen-annes      head-of-household 0 USD 3.2%
+  2026 queen-annes      surviving-spouse  0 USD 3.2%
+  2026 somerset         single            0 USD 3.2%
+  2026 somerset         joint             0 USD 3.2%
+  2026 somerset         separate          0 USD 3.2%
+  2026 somerset         head-of-household 0 USD 3.2%
+  2026 somerset         surviving-spouse  0 USD 3.2%
+  2026 st-marys         single            0 USD 3.2%
+  2026 st-marys         joint             0 USD 3.2%
+  2026 st-marys         separate          0 USD 3.2%
+  2026 st-marys         head-of-household 0 USD 3.2%
+  2026 st-marys         surviving-spouse  0 USD 3.2%
+  2026 talbot           single            0 USD 2.4%
+  2026 talbot           joint             0 USD 2.4%
+  2026 talbot           separate          0 USD 2.4%
+  2026 talbot           head-of-household 0 USD 2.4%
+  2026 talbot           surviving-spouse  0 USD 2.4%
+  2026 washington       single            0 USD 2.95%
+  2026 washington       joint             0 USD 2.95%
+  2026 washington       separate          0 USD 2.95%
+  2026 washington       head-of-household 0 USD 2.95%
+  2026 washington       surviving-spouse  0 USD 2.95%
+  2026 wicomico         single            0 USD 3.2%
+  2026 wicomico         joint             0 USD 3.2%
+  2026 wicomico         separate          0 USD 3.2%
+  2026 wicomico         head-of-household 0 USD 3.2%
+  2026 wicomico         surviving-spouse  0 USD 3.2%
+  2026 worcester        single            0 USD 2.25%
+  2026 worcester        joint             0 USD 2.25%
+  2026 worcester        separate          0 USD 2.25%
+  2026 worcester        head-of-household 0 USD 2.25%
+  2026 worcester        surviving-spouse  0 USD 2.25%
+
+// The most of a pension a filer excludes before the Social Security and railroad retirement benefits come off it: "The
+// maximum allowable exclusion is $41,200" (2025) and "$39,500" (2024), Pension Exclusion Computation Worksheet (13A), line 2,
+// of the resident booklets, https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2025/resident-booklet.pdf
+// and https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf. The amount is
+// indexed to the year's Social Security cost of living adjustment; the booklet of 2026 is not published (checked 2026-11-05):
+// 2026 has no row, so the 2025 amount applies (the lookup takes the latest earlier row).
+param pension-maximum
+  2024 39_500 USD
+  2025 41_200 USD
+
+// The federal adjusted gross income over which the itemized deductions fall by 7.5% of the excess: 200,000 USD, and
+// 100,000 USD for a married person filing separately (Itemized Deduction Worksheet 14A of the 2025 resident booklet, URL
+// above: "If your federal adjusted gross income exceeds $200,000 ($100,000 for married individuals filing separately), then
+// your itemized deduction is subject to phaseout"; first applying for 2025, as the Comptroller's "What's New for the 2026
+// Tax Filing Season" says, https://www.marylandtaxes.gov/new-tax-year-update.php).
+param phaseout-start
+  single             200_000 USD
+  joint              200_000 USD
+  separate           100_000 USD
+  head-of-household  200_000 USD
+  surviving-spouse   200_000 USD
+
+/// The taxable net income under which the Comptroller's tax table is used, 100,000 USD: "You must use the tax tables if your
+/// taxable income is less than $100,000" (Instruction 17 of the 2024 and 2025 resident booklets, URLs at `brackets`), and
+/// above it the computation worksheet schedules. The booklet of 2026 is not published: the schedule gives the 2026 tax, to the
+/// cent, and the table of 2026 will round it to its rows when it is.
+param table-limit
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 0 USD
+
+/// The share of the federal earned income credit that is the Maryland credit: "If you are a married couple filing either a joint
+/// or separate Maryland return, or you have at least one qualifying child, then you may claim one-half (50%) of the federal
+/// credit ... Individuals filing as single, head of household, or qualifying surviving spouse without a qualifying child may
+/// claim 100% of the federal earned income credit" (Instruction 18, Line 22, of the 2024 and 2025 resident booklets, URLs at
+/// `brackets`; worksheets 18A and 18A.1). The 2026 booklet is not published: the shares of 2025 apply.
+param eic-share
+  2024 family     50%
+  2024 individual 100%
+  2025 family     50%
+  2025 individual 100%
+
+/// The share of the federal credit of which the refundable credit is the part over the tax: "this credit is the amount by which
+/// 45% of your federal earned income credit exceeds your Maryland tax liability" (Instruction 21, Line 44 of the booklets
+/// of 2024 and 2025, worksheet 21A).
+param eic-refundable-share
+  2024 45%
+  2025 45%
+
+/// The poverty income guidelines of the state poverty level credit: the income level for one person and what each person more
+/// adds, which the table "POVERTY INCOME GUIDELINES" of the resident booklets prints (1 person 15,060 USD, 2 persons 20,440 USD
+/// ... 8 persons 52,720 USD for 2024; 15,650 USD, 21,150 USD ... 54,150 USD for 2025, and "for families/households with more than 8
+/// persons, add $5,380" and "$5,500 for each additional person", Instruction 18, worksheet 18B; URLs at `brackets`). The table is
+/// these two numbers. The guidelines of 2026 are not published in the Comptroller's forms: the 2025 ones apply.
+param poverty-first
+  2024 15_060 USD
+  2025 15_650 USD
+
+/// See `poverty-first`: the addition for each person after the first.
+param poverty-more
+  2024 5_380 USD
+  2025 5_500 USD
+
+/// The credit is 5% of the earned income (worksheet 18B, line 5: "Multiply Line 2 by 5% (.05)"; the booklets of 2024 and 2025).
+param poverty-rate
+  2024 5%
+  2025 5%
+
+/// The most of the expenses of care that the subtraction of line 9 is: "There is a limitation of $3,000 ($6,000 if you have two
+/// or more dependents)" (Instruction 13, Line 9, of the booklets of 2024 and 2025, URLs at `brackets`).
+param care-limit
+  one 3_000 USD
+  two 6_000 USD
+
+/// The credit for child and dependent care expenses starts at 32% of the federal credit: "The credit starts at 32% of the
+/// federal credit allowed" (Form 502CR instructions, Part B, 2024 and 2025,
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2024/502CR.pdf and
+/// https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2025/502cr.pdf), and falls by 0.0032 for each band of the
+/// chart "Credit for Child and Dependent Care Expenses Chart" (0.3200, 0.3168, 0.3136 ...). The chart of 2026 is not published:
+/// the figures of 2025 apply.
+param care-rate
+  2024 32%
+  2025 32%
+
+/// See `care-rate`: the fall for each band of income.
+param care-decrement
+  2024 0.32%
+  2025 0.32%
+
+/// The federal adjusted gross income up to which the decimal is 0.3200: 30,000 USD for an individual taxpayer ("$0 to $30,001
+/// 0.3200") and 50,000 USD for a married taxpayer, the chart of the Form 502CR instructions (URLs at `care-rate`).
+param care-start
+  2024 individual 30_000 USD
+  2024 married    50_000 USD
+  2025 individual 30_000 USD
+  2025 married    50_000 USD
+
+/// The width of the bands of the chart: 2,000 USD for an individual and 3,000 USD for a married taxpayer (0.3168 for 30,001 to
+/// 32,001 and for 50,001 to 53,001), until `care-turn`.
+param care-step
+  2024 individual 2_000 USD
+  2024 married    3_000 USD
+  2025 individual 2_000 USD
+  2025 married    3_000 USD
+
+/// Where the chart's last bands begin: the rows after it are 1,000 USD wide in 2024 for an individual (102,001 to 103,001 ...
+/// 109,001 to 109,301) and one row wide, up to `care-end`, in the other cases. The last rows of 2025 are 112,001 to 112,101
+/// (individual) and 173,001 to 174,301 (married), and of 2024 167,001 to 169,901 (married). Chart of the Form 502CR
+/// instructions (URLs at `care-rate`).
+param care-turn
+  2024 individual 102_000 USD
+  2024 married    167_000 USD
+  2025 individual 112_000 USD
+  2025 married    173_000 USD
+
+/// The width of the bands from `care-turn`: 1,000 USD for an individual and 3,000 USD for a married taxpayer, the last band being
+/// as wide as it needs to be to reach `care-end`.
+param care-fine-step
+  2024 individual 1_000 USD
+  2024 married    3_000 USD
+  2025 individual 1_000 USD
+  2025 married    3_000 USD
+
+/// The federal adjusted gross income above which the decimal is nothing: "phased out for taxpayers with federal adjusted gross
+/// incomes above $169,900 for married filing joint and $109,300 for all other filing statuses" (2024) and 174,300 USD and
+/// 112,100 USD (2025), Part B of the Form 502CR instructions (URLs at `care-rate`; the chart's last rows).
+param care-end
+  2024 individual 109_300 USD
+  2024 married    169_900 USD
+  2025 individual 112_100 USD
+  2025 married    174_300 USD
+
+/// The federal adjusted gross income over which there is no refundable credit for child and dependent care: "If you are filing
+/// an Individual return and your FAGI is greater than $59,400 ... a Joint return ... $89,100" (2024) and 60,900 USD and 91,400
+/// USD (2025), worksheet 21B of the Form 502CR instructions and of the resident booklets (URLs at `brackets`).
+param care-refundable-limit
+  2024 individual 59_400 USD
+  2024 married    89_100 USD
+  2025 individual 60_900 USD
+  2025 married    91_400 USD
+
+/// The child tax credit for each qualified child: 500 USD (worksheet 21C, "multiply $500 by the number of qualified children",
+/// Instruction 21 of the resident booklets of 2024 and 2025, URLs at `brackets`).
+param child-credit
+  2024 500 USD
+  2025 500 USD
+
+/// The federal adjusted gross income up to which the whole credit is allowed: 15,000 USD ("Such filers with a federal adjusted
+/// gross income of $15,000 or less may claim a credit", 2024; "lower than the threshold amount of $15,000", 2025; sources of
+/// `child-credit`).
+param child-credit-start
+  2024 15_000 USD
+  2025 15_000 USD
+
+/// The federal adjusted gross income over which there is no credit: 15,000 USD in 2024, when the credit was not reduced
+/// but ended at the threshold, and 24,000 USD in 2025 ("YOUR federal adjusted gross income is $24,000 or less", worksheet 21C
+/// of the 2025 booklet, which reduces the credit between 15,001 and 24,000 USD).
+param child-credit-end
+  2024 15_000 USD
+  2025 24_000 USD
+
+/// The fall of the credit for each 1,000 USD or part of it of income over the threshold: "The amount of the credit is reduced by
+/// $50 for each $1,000, or fraction thereof, by which the taxpayer's federal adjusted gross income exceeds the threshold amount"
+/// (Instruction 21, 2025 resident booklet).
+param child-credit-step
+  2024 50 USD
+  2025 50 USD

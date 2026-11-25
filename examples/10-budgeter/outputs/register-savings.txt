@@ -1,0 +1,33 @@
+$ axiom register savings --on 2026-02-14
+savings through 2026-02-14
+
+day         other end    for                 amount       balance
+─────────────────────────────────────────────────────────────────
+2025-09-01  checking                   2_400.00 USD  2_400.00 USD
+2025-09-01  checking                     700.00 USD  3_100.00 USD
+2025-09-06  checking                     100.00 USD  3_200.00 USD
+2025-09-06  checking                     100.00 USD  3_300.00 USD
+2025-09-06  checking                     250.00 USD  3_550.00 USD
+2025-09-06  checking                     100.00 USD  3_650.00 USD
+2025-10-06  checking                     100.00 USD  3_750.00 USD
+2025-10-06  checking                     100.00 USD  3_850.00 USD
+2025-10-06  checking                     250.00 USD  4_100.00 USD
+2025-10-06  checking                     100.00 USD  4_200.00 USD
+2025-11-06  checking                     100.00 USD  4_300.00 USD
+2025-11-06  checking                     100.00 USD  4_400.00 USD
+2025-11-06  checking                     250.00 USD  4_650.00 USD
+2025-11-06  checking                     100.00 USD  4_750.00 USD
+2025-12-06  checking                     100.00 USD  4_850.00 USD
+2025-12-06  checking                     100.00 USD  4_950.00 USD
+2025-12-06  checking                     250.00 USD  5_200.00 USD
+2025-12-06  checking                     100.00 USD  5_300.00 USD
+2025-12-12  me           #insurance   -1_100.00 USD  4_200.00 USD
+2026-01-06  checking                     100.00 USD  4_300.00 USD
+2026-01-06  checking                     100.00 USD  4_400.00 USD
+2026-01-06  checking                     250.00 USD  4_650.00 USD
+2026-01-06  checking                     100.00 USD  4_750.00 USD
+2026-01-15  kwik-brakes  #car-repair    -486.25 USD  4_263.75 USD
+2026-02-06  checking                     100.00 USD  4_363.75 USD
+2026-02-06  checking                     100.00 USD  4_463.75 USD
+2026-02-06  checking                     250.00 USD  4_713.75 USD
+2026-02-06  checking                     100.00 USD  4_813.75 USD

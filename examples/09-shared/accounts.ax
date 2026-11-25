@@ -1,0 +1,120 @@
+// Who is where, who owes whom, and what each kind of thing is for.
+//
+// Money sits in accounts. Whom it goes to is a party, and what it is for is a purpose: there are
+// no income, expense or equity accounts, so a merchant carries the purpose of what it sells
+// (`entity farmers-market #groceries`), and a payment to no one in particular says its purpose
+// itself (`wallet -> ? 8.74 USD #dining`).
+
+// ─── Kinds ──────────────────────────────────────────────────────────────────
+
+/// A friend or a roommate. What they owe Alex is a claim on them (`ben owes me`), and what Alex owes them is a
+/// claim of theirs (`me owes ben`): both are listed by `axiom claims`, and neither is money to spend.
+kind friend : entity
+
+
+// ─── Me: money ──────────────────────────────────────────────────────────────
+
+/// Cash in the wallet: tips in, small things out.
+/// One card for everything, paid in full on the 22nd.
+// ─── What money is for ──────────────────────────────────────────────────────
+//
+// std and `us` declare rent, utilities, groceries, dining, transport, phone, fun, travel,
+// medical, wages and the tax purposes. The rest are this book's.
+
+// Cash tips are `#tips`, which std declares as wages: taxable income when received (IRC §61), reported to the employer
+// monthly and to the IRS on the return, so the wage laws count them. They are also qualified tips, which `us` deducts for
+// 2025 to 2028 (IRC §224).
+
+purpose car
+purpose clothing
+purpose gifts
+purpose payroll-tax
+
+/// What leaves one owner for another and comes back: a loan to a friend is a transfer, not spending.
+
+/// What I buy for the job and am paid back for: spending that the claim on the Lantern takes back, so it is nobody's expense.
+purpose job-supplies
+
+/// What comes back from someone who owes it, or from the collective: it settles a claim and is not income. (The
+/// Lantern's party kind says its payments are wages, so a payment that is not says so.)
+purpose reimbursement : transfer
+
+/// What the collective is given.
+purpose donations
+
+/// What a garden grant may pay for: the purpose the grant names, and everything under it.
+purpose garden
+purpose soil : garden
+purpose seeds : garden
+purpose lumber : garden
+purpose irrigation : garden
+purpose tools : garden
+purpose fencing : garden
+purpose water : garden
+
+/// Not a garden supply: the grant may not pay for it.
+purpose volunteer-food
+
+
+// ─── The collective ─────────────────────────────────────────────────────────
+//
+// Everything below belongs to green-table, not to me, though I am the one who
+// enters it. The grant's money comes with strings (std's `grant` kind): it stays
+// tied to the foundation in the collective's account, and may only be spent on
+// the purpose `garden`, before the deadline.
+
+/// The collective's account, opened with what earlier plant sales left.
+/// The cash box at events.
+/// The Riverfront Foundation's grant: 6,000.00 USD for garden supplies and
+/// tools, to be spent by 2025-10-31. Money from it stays tied to it wherever it
+/// lands; what is left at the deadline is owed back.
+entity riverfront : grant
+  grant-purpose garden
+  until   2025-10-31
+
+
+// ─── People and merchants ───────────────────────────────────────────────────
+
+/// The Lantern, my employer: it pays wages, and it owes me what I buy for the job.
+entity lantern : employer
+
+entity ssa #payroll-tax
+
+/// Ben and Cleo, my roommates, and Riley, a friend.
+entity ben : friend
+entity cleo : friend
+entity riley : friend
+
+entity landlord #rent
+entity fiberco #utilities
+entity power-co #utilities
+entity costco #groceries
+entity farmers-market #groceries
+entity mint-mobile #phone
+entity progressive #car
+entity carmax-finance #car
+entity marketplace-plan #medical
+entity mountain-cabins #travel
+entity pizza-place #volunteer-food
+entity hardware-hank #tools
+entity shed-co #tools
+entity water-dept #water
+entity bayview-soil #soil
+entity seed-savers #seeds
+entity northside-lumber #lumber
+entity drip-depot #irrigation
+
+
+// ─── Codes ──────────────────────────────────────────────────────────────────
+
+/// A month's rent share, a month's small shared bills (groceries and internet), a loan and a trip: each
+/// code ties a payment to the claim it settles.
+code rent-* shared-* trip-* loan-*
+  on claim
+
+code power-* costco-*
+  on debt-claim
+
+/// Something bought for the job and waiting to be paid back.
+code expense-*
+  on claim

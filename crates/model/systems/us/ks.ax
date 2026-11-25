@@ -1,0 +1,573 @@
+/// Kansas individual income tax (Form K-40).
+///
+/// Everyone who `lives us/ks` files a Kansas return on top of the federal one. The return starts from federal adjusted
+/// gross income (the `agi` tally; K-40 line 1), subtracts the Kansas standard deduction by filing status (line 4,
+/// raised for each filer who is 65 or older and for each who is blind, the members of a household being the filers:
+/// Worksheet I) and the Kansas exemption allowance (line 5: a personal exemption by filing status, 2,320 USD more for a
+/// head of household, and 2,320 USD for each dependent, counted from the people claimed by the person or household),
+/// and taxes what is left (line 7, Kansas taxable income) on the two Kansas brackets, 5.2% and 5.58% (K.S.A.
+/// 79-32,110). What was withheld or paid to the Kansas Department of Revenue is set against the tax, and the rest is
+/// owed by April 15.
+///
+/// Tax years 2024 and 2025 have rows from the Department's own booklets and
+/// notice; 2026 has rows for the standard deduction and the rates from the
+/// Department's 2026 estimated tax form (K-40ES), and its exemption amounts
+/// are the 2024 statute's ("for tax year 2024, and all tax years thereafter",
+/// K.S.A. 79-32,121), written out again for 2026. The 2026 income tax booklet
+/// was not yet published when this was written.
+///
+/// Part-year residence: the laws govern on the days of the residence
+/// (`lives us/ks from ... until ...`). The year's income is NOT apportioned
+/// to the Kansas days (Schedule S, Part-Year Residents, and the nonresident
+/// ratio of K.S.A. 79-32,110(b) are not modeled).
+///
+/// What is modeled beyond the standard deduction and the exemptions:
+///   - Schedule S subtractions the book knows: Social Security benefits (all of
+///     them, from 2024: K.S.A. 79-32,117(c)(xviii)), interest on obligations of the
+///     United States (`us-obligation-interest`), a state income tax refund the
+///     federal return took in (`taxable-state-refunds`), and contributions to a
+///     529 plan of any state, up to 3,000 USD for each beneficiary (6,000 USD on a
+///     joint return). They make Kansas adjusted gross income (K-40 line 3).
+///   - Kansas Schedule A, itemized in place of the standard deduction when it is
+///     more: medical expenses over 7.5% of federal adjusted gross income, real and
+///     personal property taxes without the federal cap, home mortgage interest
+///     and gifts to charity; state income tax and sales tax are not deductible.
+///   - The food sales tax credit of 2024 (K.S.A. 79-32,271, ended with 2024), for
+///     the filer or spouse 55 or older, blind or disabled.
+///   - The credit for child and dependent care expenses (K-40 line 14: 50% of the federal credit) and the earned income
+///     credit (line 17: 17% of the federal credit, the part over the tax refunded on line 22 or 23), set against the tax in
+///     the order of the form.
+///   - The homestead refund (K-40H), the property tax refund of low income
+///     seniors (K-40PT) and the property tax relief claim of seniors and disabled veterans (K-40SVR), claims filed apart
+///     from the return that pay back part of the property tax. They are owed as `ks-homestead-refund`.
+///   - The choice between the standard and the itemized deduction is the taxpayer's: the K-40 instructions (line 4)
+///     let a return itemize or take the standard deduction "whichever is to your advantage", whatever the federal return
+///     did, so the larger is taken and the federal `itemizes` is not read.
+///
+/// NOT modeled:
+///   - The Kansas additions to federal AGI (Schedule S, lines A1 to A8): interest
+///     on the bonds of other states and their cities (the book's
+///     `tax-exempt-interest` does not say which state issued the bond), the
+///     KPERS contributions of an employee, and the others.
+///   - The Kansas subtractions for retirement benefits specifically exempt (Schedule S
+///     line A14: federal civil service, military, railroad, KPERS and other
+///     Kansas public plans): the book's `distributions` do not say whose plan paid
+///     them. The 100% disability, military and the other special subtractions.
+///   - The standard deduction of a person whom another taxpayer claims as a
+///     dependent. That married spouses who file separately must both itemize or both
+///     take the standard deduction (the laws let each choose).
+///   - The extra exemptions for a child born in the year, a stillbirth, and a
+///     qualified disabled veteran (2,320 USD for 2025, K.S.A. 79-32,121(b)).
+///   - The credits of part-year residents and nonresidents: the earned income credit and the credit for child and
+///     dependent care are for residents only (K-40 instructions, lines 14 and 17), and the laws figure them for every
+///     return, the year's income not being apportioned.
+///   - The homestead refund's income is the household's, all its members' taxable and
+///     nontaxable receipts; the book gives the filers' federal adjusted gross income
+///     and the tallies `social-security-benefits` and `tax-exempt-interest`, not the
+///     railroad, veterans, welfare and other nontaxable receipts of lines 7 to 9,
+///     the share of the home rented or used for business (K-40H line 11), the 350,000
+///     USD ceiling on the value of the property, the delinquent-tax disqualification,
+///     the refund advancement, and the reduction for the elderly's Form ELG.
+///   - The disabled veteran of the property tax relief claim for seniors and disabled veterans (K-40SVR: a service-connected
+///     rating of 50% or more, which the book has no slot for), the 350,000 USD ceiling on the appraised value of the
+///     homestead in the base year (the book has no appraisals), and the surviving spouse's continued claim. The base
+///     year is the first year the claimant was 65 for the whole year, and not before 2021; the claim needs that year's
+///     property tax in the book, and is none without it.
+///   - Every other Kansas credit (taxes paid to another state: the book knows no
+///     income by state of source; the schedule K credits for adoption, historic
+///     and other purposes), and the tax on lump-sum distributions.
+///   - Kansas alternative minimum tax (there is none for individuals) and any
+///     local income tax (there is none).
+///   - The automatic rate reductions of K.S.A. 79-32,110c (S.B. 269, 2025,
+///     L. 2025 ch. 116): the Department of Revenue publishes any reduction for
+///     the next tax year; the rates written here are the ones the Department
+///     shows for each year.
+///   - The first row of the Tax Table (1 to 25 USD of taxable income), which the text of the booklets does not
+///     carry: it is taken at the middle of its band, as the other rows are.
+///   - Estimated-tax underpayment penalty, interest and extensions.
+///   - The Kansas filing statuses are the federal ones; a qualifying
+///     surviving spouse files as head of household (K-40 instructions,
+///     Exemptions: "If your federal filing status is Qualifying Widow(er) with
+///     Dependent Child, check the Head of Household box"), and is given the
+///     head of household rows here.
+///   - Part-year residents and nonresidents: nothing is apportioned (see above).
+system us/ks
+
+use us
+use us/529
+use std
+
+/// The Kansas Department of Revenue.
+entity ksdor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid to the Kansas Department of Revenue (an
+/// estimated payment, Form K-40ES, or a payment with the return), counts as
+/// Kansas income tax already paid. It is credited against the tax owed for
+/// the year the payment is `for` (K-40 line 15 and following).
+///
+/// To fix: send the payment to `ksdor`, and say what year it is for with
+/// `for 2026`.
+law ks-withheld
+  on in
+  when to is ksdor
+  count amount as ks-withheld
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind (K.S.A.
+/// 79-32,119, Worksheet I): 850 USD each for a single filer and a head of household, 700 USD for a married one. The
+/// filers are the person the return is for and, on a joint return, the spouse; a household's members are its filers.
+/// Which of them are 65 or older, and which are blind, is the federal count, `aged-filers` and `blind-filers`, which
+/// `us` counts once.
+///
+/// To fix: set `born` on each person who files, and `blind true` on the one who is blind.
+law ks-age-blind
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  let blind = tally(blind-filers)
+  count age-blind-deduction[year, owner.filing] * (aged + blind) as ks-age-blind-deduction
+
+/// Kansas adjusted gross income (K-40 line 3) is federal adjusted gross income
+/// with the Schedule S additions and subtractions. The subtractions the book knows
+/// (Schedule S, lines A10 to A16 of 2025; K.S.A. 79-32,117(c)): the Social Security
+/// benefits included in federal AGI, which Kansas does not tax at all from 2024 (the
+/// federal law counts their taxable part in `taxable-social-security`); the interest on
+/// obligations of the United States, which federal law keeps from state tax (31 U.S.C.
+/// §3124, `us-obligation-interest`); a state or local income tax refund the federal
+/// return included (`taxable-state-refunds`); and the contributions to a 529 plan of any
+/// state, up to 3,000 USD for each beneficiary or 6,000 USD on a joint return (line A16,
+/// K.S.A. 79-32,117(c)(xv)). The book's `529-contributions` is the filer's total for all the
+/// plans, not for each beneficiary, so the limit is applied to the total, as if there were
+/// one beneficiary.
+///
+/// To fix: the subtractions come from what `us` counted (`axiom why taxable-social-security`
+/// lists the benefits); an account that is not of kind `529-plan` is not counted. The form gives
+/// each beneficiary a limit of its own: for contributions to the plans of two beneficiaries, count
+/// the amount the one limit leaves out into `ks-subtractions` with a project law.
+law ks-subtractions
+  each year closing 04-15
+  let social-security = round(value(tally(taxable-social-security), USD), 1 USD)
+  let government-interest = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let plans = min(round(value(tally(529-contributions), USD), 1 USD), plan-limit[year, owner.filing])
+  count social-security + government-interest + refunds + plans as ks-subtractions
+  count round(value(tally(agi), USD), 1 USD) - social-security - government-interest - refunds - plans as ks-agi
+
+/// Kansas itemized deductions (Kansas Schedule A, line 14, and its instructions in the Income Tax Booklet,
+/// https://ksrevenue.gov/incomebook25.html): the
+/// medical and dental expenses over 7.5% of federal adjusted gross income (lines 1 to 4,
+/// the floor of IRC §213), the real and personal property taxes in full (lines 5 to 7:
+/// the federal cap on state and local taxes does not apply, and state income tax and
+/// sales tax are not deducted), the home mortgage interest (lines 8 and 9) and the gifts
+/// to charity (lines 10 to 13). Kansas lets a return itemize whether or not the federal one
+/// did. The expenses are the tallies the federal return itemizes from: `medical-expenses`,
+/// `property-taxes`, `home-interest` and `charity-gifts`.
+///
+/// To fix: count the payments by their purposes (`us` names them), or count an amount
+/// the schedule allows that `us` does not into `ks-itemized`.
+law ks-itemized
+  each year closing 04-15
+  let medical = round(value(tally(medical-expenses), USD), 1 USD)
+  count medical + round(value(tally(property-taxes), USD), 1 USD) + round(value(tally(home-interest), USD), 1 USD) + round(value(tally(charity-gifts), USD), 1 USD) as ks-itemized
+
+/// The deduction of K-40 line 4: the larger of the Kansas standard deduction (with the
+/// addition for age 65 and blindness) and the itemized deductions of Schedule A.
+///
+/// To fix: set `filing` on the person or household, and count what Schedule A allows.
+law ks-deductions
+  each year closing 04-15
+  count max(deduction[year, owner.filing] + value(tally(ks-age-blind-deduction), USD), value(tally(ks-itemized), USD)) as ks-deductions
+
+/// The Kansas income tax of the year (K.S.A. 79-32,110(a); Form K-40 lines 1
+/// to 8): Kansas adjusted gross income less the Kansas standard or itemized deduction
+/// (line 4) and exemption allowance (line 5), taxed on the Kansas brackets
+/// by filing status: for a taxable income of 100,000 USD or less the tax is the Tax Table's (the tax at the middle of
+/// the band of 50 USD the income is in, "at least" the band's first dollar and "but not more than" its last, rounded to
+/// the dollar), and above it the Tax Computation Worksheet's (the top rate on the whole income less a whole-dollar
+/// amount). The credits come off it in `ks-credits` and `ks-balance`.
+///
+/// To fix: the deduction, the exemption and the brackets all depend on `filing`: set `filing single`, `joint`,
+/// `separate`, `head-of-household` or `surviving-spouse` on the person or household that lives in Kansas, and declare
+/// each dependent as a person `claimed-by` that household or person.
+law ks-income-tax
+  each year closing 04-15
+  let start = value(tally(ks-agi), USD)
+  let exemptions = personal[year, owner.filing] + additional[year, owner.filing] + dependent[year] * dependents(true)
+  count exemptions as ks-exemptions
+  let taxable = max(start - value(tally(ks-deductions), USD) - exemptions, empty)
+  count taxable as ks-taxable-income
+  let middle = if taxable <= 25 USD then 13 USD else if taxable <= 50 USD then 38 USD else round-up(taxable, 50 USD) - 25 USD
+  let worksheet = top-rate[year] * taxable - worksheet-subtraction[owner.filing]
+  let liability = round(if taxable <= 100_000 USD then progressive(brackets[year, owner.filing], middle) else worksheet, 1 USD)
+  count liability as ks-income-tax
+
+/// The credit for child and dependent care expenses and the earned income credit (K-40 lines 14 to 17, 22 and 23; the
+/// Earned Income Tax Credit Worksheet of the instructions). The first is 50% of the federal credit "allowed" (Form 2441, the
+/// `child-care-credit` of `us`), and cannot make the tax less than nothing (line 16). The second is 17% of the federal earned
+/// income credit (K.S.A. 79-32,205): it comes off what is left of the tax, and the rest is refunded (worksheet lines 3 and 4:
+/// the part over the subtotal goes to line 22 or 23). The credits are for the resident, and the K-40 is in whole dollars.
+///
+/// To fix: the federal credits are `axiom why child-care-credit` and `axiom why earned-income-credit`; the Kansas credits
+/// are none for a federal return that has none.
+law ks-credits
+  each year closing 04-15
+  let tax = value(tally(ks-income-tax), USD)
+  let care = min(round(care-share[year] * value(tally(child-care-credit), USD), 1 USD), tax)
+  count care as ks-care-credit
+  let earned = round(earned-share[year] * value(tally(earned-income-credit), USD), 1 USD)
+  let used = min(earned, tax - care)
+  count used as ks-earned-income-credit
+  count earned - used as ks-earned-income-refund
+
+/// What is owed to Kansas for the year (K-40 lines 16 to 28): the tax less the credits for care and the earned income, the
+/// food sales tax credit of 2024 (line 18, which comes after them and cannot make the balance less than nothing), what was
+/// withheld or paid to the Department of Revenue, and the refundable part of the earned income credit. It is owed by April
+/// 15 of the next year (a refund when it is negative).
+///
+/// To fix: the parts are `axiom why ks-income-tax`, `ks-care-credit`, `ks-earned-income-credit`, `ks-food-credit` and
+/// `ks-withheld`.
+law ks-balance
+  each year closing 04-15
+  let tax = value(tally(ks-income-tax), USD)
+  let left = tax - value(tally(ks-care-credit), USD) - value(tally(ks-earned-income-credit), USD)
+  let food = min(value(tally(ks-food-credit), USD), left)
+  owe left - food - value(tally(ks-earned-income-refund), USD) - value(tally(ks-withheld), USD) to ksdor by date(year + 1, 4, 15) as ks-income-tax
+
+/// The food sales tax credit (K-40 lines A to H and line 18; K.S.A. 79-32,271): 125 USD
+/// for each exemption of a filer who was 55 or older all year, or is blind or disabled,
+/// when federal adjusted gross income is 30,615 USD or less. It ended with tax year 2024, when Kansas
+/// ended its sales tax on food (Notice 25-08). It is a credit against the tax that cannot
+/// make it less than nothing. The filers' own exemptions count (one, and two on a joint return);
+/// a dependent child under 18 (born after December 31 eighteen years before the year) qualifies the return and
+/// is an exemption too; a dependent 18 or older is none (K-40 lines E to G). Residence the entire year is not tested.
+///
+/// To fix: set `born` on each filer and each dependent, and `blind true` or `disabled true` on one who is.
+law ks-food-credit
+  each year closing 04-15
+  let qualified = filers(self.born < date(year - 55, 1, 1) or self.blind or self.disabled)
+  let young = dependents(self.born > date(year - 18, 12, 31))
+  let income = round(value(tally(agi), USD), 1 USD)
+  count if (qualified > 0 or young > 0) and income <= food-credit-limit[year] then food-credit[year] * (personal-exemptions[owner.filing] + young) else empty as ks-food-credit
+
+/// The homestead refund (K-40H, homestead property tax refund act, K.S.A. 79-4501 and following), the
+/// property tax refund for low income seniors (K-40PT) and the property tax relief claim for seniors and disabled veterans
+/// (K-40SVR, K.S.A. 79-4508a). All three are claims
+/// filed after the year's end, apart from the K-40, that pay back part of the general property tax of the
+/// home (`property-taxes`), and a claimant who gets one cannot claim another ("If you filed a Form K-40H or K-40PT for 2025,
+/// you cannot claim this refund"), so the largest is paid.
+/// The homestead refund is a percentage, set by household income, of the tax up to 700 USD,
+/// for a household income no more than the limit of the year, to a claimant 55 or older all year,
+/// blind or disabled, or with a dependent child under 18; a refund
+/// under 5 USD is not paid. The seniors' refund is 75% of the tax for a claimant 65 or older all
+/// year with household income no more than its limit. Household income is the
+/// federal adjusted gross income without the taxable Social Security, plus the Social Security
+/// benefits (half of them for K-40H, all of them for K-40PT) and the `tax-exempt-interest`.
+/// The relief claim for seniors is the increase of the property tax over that of the base year (line 9, K.S.A. 79-4508a(a)),
+/// for a claimant who owned the home and was 65 or older in the base year, the first year of both (not before 2021), when the
+/// household's Kansas adjusted gross income is no more than a limit (line 6); the base year is taken as the year after the
+/// oldest filer's 66th birthday year, as the whole base year has to be spent at 65 (a birth on January 1 is the year before),
+/// and the claim is none when the base year's property tax is not in the book.
+/// It is owed as a negative amount to the Department of Revenue: a refund.
+///
+/// To fix: the property tax must be counted (`property-taxes`; `us` names the purpose), and `born`,
+/// `blind` or `disabled` set on each filer. A household's railroad, veterans and other nontaxable
+/// receipts are not known: if they change which band the income falls in, the refund here is not the
+/// form's.
+law ks-homestead-refund
+  each year closing 04-15
+  let tax = value(tally(property-taxes), USD)
+  let base = value(tally(agi), USD) - value(tally(taxable-social-security), USD) + value(tally(tax-exempt-interest), USD)
+  let household = base + 50% * value(tally(social-security-benefits), USD)
+  let senior-household = base + value(tally(social-security-benefits), USD)
+  let qualified = filers(self.born < date(year - 55, 1, 1) or self.blind or self.disabled) + dependents(self.born > date(year - 18, 12, 31))
+  let seniors = filers(self.born < date(year - 65, 1, 1))
+  let drops-low = (if household > 6_000 USD then 4% else 0%) + (if household > 7_000 USD then 4% else 0%) + (if household > 8_000 USD then 4% else 0%) + (if household > 9_000 USD then 4% else 0%) + (if household > 10_000 USD then 4% else 0%) + (if household > 11_000 USD then 4% else 0%) + (if household > 12_000 USD then 4% else 0%) + (if household > 13_000 USD then 4% else 0%)
+  let drops-middle = (if household > 14_000 USD then 4% else 0%) + (if household > 15_000 USD then 4% else 0%) + (if household > 16_000 USD then 5% else 0%) + (if household > 17_000 USD then 5% else 0%) + (if household > 18_000 USD then 5% else 0%) + (if household > 19_000 USD then 5% else 0%) + (if household > 20_000 USD then 5% else 0%)
+  let drops-high = (if household > 21_000 USD then 5% else 0%) + (if household > 22_000 USD then 5% else 0%) + (if household > 23_000 USD then 5% else 0%) + (if household > 24_000 USD then 5% else 0%) + (if household > 25_000 USD then 5% else 0%) + (if household > 26_000 USD then 5% else 0%)
+  let percent = 100% - drops-low - drops-middle - drops-high - (if household > homestead-limit[year] then 5% else 0%)
+  let homestead = if qualified > 0 and household <= homestead-limit[year] then percent * min(tax, homestead-cap[year]) else empty
+  let paid = if homestead < 5 USD then empty else homestead
+  let senior = if seniors > 0 and senior-household <= senior-limit[year] then 75% * tax else empty
+  let oldest = filers-least(self.born.year)
+  let base = max(2021, oldest + 66)
+  let base-tax = if base < year then value(tally(property-taxes, base), USD) else empty
+  let relief = if base-tax > empty and value(tally(ks-agi), USD) <= relief-limit[year] then max(tax - base-tax, empty) else empty
+  let refund = max(paid, senior, relief)
+  count refund as ks-homestead-refund
+  owe empty - refund to ksdor by date(year + 1, 4, 15) as ks-homestead-refund
+
+/// The Kansas standard deduction for most filers (K-40 line 4).
+///
+/// 2024 and 2025: Kansas Department of Revenue, Income Tax Booklet, K-40
+/// instructions line 4, https://www.ksrevenue.gov/incomebook24.html and
+/// https://ksrevenue.gov/incomebook25.html. They are the statute's amounts for
+/// tax year 2024 and all later years, K.S.A. 79-32,119(c)(2), as amended by
+/// 2024 Special Session S.B. 1 section 19; see Notice 24-08,
+/// https://www.ksrevenue.gov/taxnotices/notice24-08.pdf.
+/// 2026: Standard Deduction Chart of the Kansas 2026 Individual Estimated Tax
+/// (K-40ES), https://www.ksrevenue.gov/pdf/k-40es26.pdf.
+/// The statute names single, married and head of household; the separate
+/// figure is the booklet's (Married Filing Separate), and the surviving
+/// spouse row is the head of household one (see the system doc).
+param deduction
+  2024 single 3_605 USD
+  2024 joint 8_240 USD
+  2024 separate 4_120 USD
+  2024 head-of-household 6_180 USD
+  2024 surviving-spouse 6_180 USD
+  2025 single 3_605 USD
+  2025 joint 8_240 USD
+  2025 separate 4_120 USD
+  2025 head-of-household 6_180 USD
+  2025 surviving-spouse 6_180 USD
+  2026 single 3_605 USD
+  2026 joint 8_240 USD
+  2026 separate 4_120 USD
+  2026 head-of-household 6_180 USD
+  2026 surviving-spouse 6_180 USD
+
+/// The addition to the standard deduction for each filer who is 65 or older and for each who is blind
+/// (Worksheet I): 850 USD for a single filer and a head of household, 700 USD for a married filer, joint
+/// or separate. K.S.A. 79-32,119(a), (b): the standard deduction is the base plus "the additional standard
+/// deduction amount... for each such deduction allowable... under the federal internal revenue code", and
+/// "For tax year 1998, and all tax years thereafter, the additional standard deduction amount shall be as
+/// follows: Single individual and head of household filing status, $850; and married filing status, $700",
+/// https://ksrevisor.gov/statutes/chapters/ch79/079_032_0119.html. The 2024 and 2025 booklets' worksheet
+/// (https://www.ksrevenue.gov/pdf/ip24.pdf, https://www.ksrevenue.gov/pdf/ip25.pdf) prints the base plus
+/// these; the 2026 estimated tax form sends to the same worksheet (URL above), and the statute does not index
+/// them. A surviving spouse files as head of household, as for `deduction`.
+param age-blind-deduction
+  2024 single 850 USD
+  2024 joint 700 USD
+  2024 separate 700 USD
+  2024 head-of-household 850 USD
+  2024 surviving-spouse 850 USD
+  2025 single 850 USD
+  2025 joint 700 USD
+  2025 separate 700 USD
+  2025 head-of-household 850 USD
+  2025 surviving-spouse 850 USD
+  2026 single 850 USD
+  2026 joint 700 USD
+  2026 separate 700 USD
+  2026 head-of-household 850 USD
+  2026 surviving-spouse 850 USD
+
+/// The personal exemption by filing status (K-40 line 5, "Total Kansas
+/// Exemption Amount"): 18,320 USD for married filing joint, 9,160 USD for
+/// single, head of household and married filing separate.
+///
+/// Source: K.S.A. 79-32,121(a)(1) and (2), as amended by 2024 Special Session
+/// S.B. 1 section 20, "for tax year 2024, and all tax years thereafter"
+/// (Notice 24-08, https://www.ksrevenue.gov/taxnotices/notice24-08.pdf);
+/// the amounts for 2024 and 2025 are in the Income Tax Booklet K-40
+/// instructions, https://www.ksrevenue.gov/incomebook24.html and
+/// https://ksrevenue.gov/incomebook25.html. The 2026 rows repeat the statute;
+/// the 2026 booklet was not published when this was written.
+param personal
+  2024 single 9_160 USD
+  2024 joint 18_320 USD
+  2024 separate 9_160 USD
+  2024 head-of-household 9_160 USD
+  2024 surviving-spouse 9_160 USD
+  2025 single 9_160 USD
+  2025 joint 18_320 USD
+  2025 separate 9_160 USD
+  2025 head-of-household 9_160 USD
+  2025 surviving-spouse 9_160 USD
+  2026 single 9_160 USD
+  2026 joint 18_320 USD
+  2026 separate 9_160 USD
+  2026 head-of-household 9_160 USD
+  2026 surviving-spouse 9_160 USD
+
+/// The additional exemption of a head of household: "If your filing status is
+/// Head of Household, you are allowed an additional exemption of $2,320" (K-40
+/// instructions, Exemptions; the booklets give it as the amount to enter in
+/// the exemption box). No other filing status has one.
+///
+/// Source: Income Tax Booklet, https://www.ksrevenue.gov/incomebook24.html and
+/// https://ksrevenue.gov/incomebook25.html. The 2026 rows repeat the same
+/// amount: the 2026 booklet was not published when this was written.
+param additional
+  2024 single 0 USD
+  2024 joint 0 USD
+  2024 separate 0 USD
+  2024 head-of-household 2_320 USD
+  2024 surviving-spouse 2_320 USD
+  2025 single 0 USD
+  2025 joint 0 USD
+  2025 separate 0 USD
+  2025 head-of-household 2_320 USD
+  2025 surviving-spouse 2_320 USD
+  2026 single 0 USD
+  2026 joint 0 USD
+  2026 separate 0 USD
+  2026 head-of-household 2_320 USD
+  2026 surviving-spouse 2_320 USD
+
+/// The exemption for each dependent claimed on the federal return: 2,320 USD
+/// ("a personal exemption of $2,320 for each dependent for which such taxpayer
+/// is entitled to a deduction for the taxable year for federal income tax
+/// purposes", K.S.A. 79-32,121(a)(3), 2024 S.B. 1 section 20).
+///
+/// Source: Notice 24-08, https://www.ksrevenue.gov/taxnotices/notice24-08.pdf;
+/// the 2024 and 2025 Income Tax Booklets,
+/// https://www.ksrevenue.gov/incomebook24.html and
+/// https://ksrevenue.gov/incomebook25.html. The 2026 row repeats the statute;
+/// the 2026 booklet was not published when this was written.
+param dependent
+  2024 2_320 USD
+  2025 2_320 USD
+  2026 2_320 USD
+
+/// The Kansas income tax brackets (K.S.A. 79-32,110(a)): 5.2% of Kansas
+/// taxable income up to 23,000 USD (46,000 USD for married filing joint), and
+/// 5.58% above it. These are the schedules "for tax year 2024, and all tax
+/// years thereafter" (2024 Special Session S.B. 1 section 16; the statute's
+/// "$1,196 plus 5.58% of excess over $23,000" and "$2,392 plus 5.58% of excess
+/// over $46,000" are the same as the slices written here). Single, head of
+/// household and married filing separate use the first schedule.
+///
+/// Source: Notice 24-08, https://www.ksrevenue.gov/taxnotices/notice24-08.pdf
+/// (2024); the Income Tax Booklet 2025 Tax Computation Worksheet,
+/// https://ksrevenue.gov/incomebook25.html (2025); the Tax Computation
+/// Schedules I and II of the Kansas 2026 Individual Estimated Tax (K-40ES),
+/// https://www.ksrevenue.gov/pdf/k-40es26.pdf (2026). The reduction of
+/// K.S.A. 79-32,110c (S.B. 269, 2025) lowers these only when the Department
+/// publishes it; none is published for 2024, 2025 or 2026.
+param brackets
+  2024 single 0 USD 5.2% | 23_000 USD 5.58%
+  2024 joint 0 USD 5.2% | 46_000 USD 5.58%
+  2024 separate 0 USD 5.2% | 23_000 USD 5.58%
+  2024 head-of-household 0 USD 5.2% | 23_000 USD 5.58%
+  2024 surviving-spouse 0 USD 5.2% | 23_000 USD 5.58%
+  2025 single 0 USD 5.2% | 23_000 USD 5.58%
+  2025 joint 0 USD 5.2% | 46_000 USD 5.58%
+  2025 separate 0 USD 5.2% | 23_000 USD 5.58%
+  2025 head-of-household 0 USD 5.2% | 23_000 USD 5.58%
+  2025 surviving-spouse 0 USD 5.2% | 23_000 USD 5.58%
+  2026 single 0 USD 5.2% | 23_000 USD 5.58%
+  2026 joint 0 USD 5.2% | 46_000 USD 5.58%
+  2026 separate 0 USD 5.2% | 23_000 USD 5.58%
+  2026 head-of-household 0 USD 5.2% | 23_000 USD 5.58%
+  2026 surviving-spouse 0 USD 5.2% | 23_000 USD 5.58%
+
+/// The top rate, which the Tax Computation Worksheet applies to the whole taxable income over 100,000 USD (K.S.A.
+/// 79-32,110(a)): "$46,001 and over 5.58% (.0558)" and "$23,001 and over 5.58% (.0558)", the 2024 and 2025 booklets
+/// (URLs at `deduction`); the 2026 estimated tax form (K-40ES) repeats the rate.
+param top-rate
+  2024 5.58%
+  2025 5.58%
+  2026 5.58%
+
+/// The amount the Tax Computation Worksheet subtracts from the top rate on the whole income (column d): 175 USD for
+/// married filing joint and 87 USD for the others, the whole-dollar form of the statute's "$2,392 plus 5.58% of excess
+/// over $46,000" and "$1,196 plus 5.58% of excess over $23,000", the same in the 2024 and 2025 booklets (URLs at
+/// `deduction`), whose Tax Tables show the tax of a joint return at 99,951 to 100,000 USD as 5,404 USD and a single
+/// one's as 5,491 USD (2025). The statute is not indexed.
+param worksheet-subtraction
+  single 87 USD
+  joint 175 USD
+  separate 87 USD
+  head-of-household 87 USD
+  surviving-spouse 87 USD
+
+/// The number of exemptions of the taxpayers themselves (K-40 line 5, "Number of exemptions"; the food sales tax
+/// credit counts them: K-40 2024 instructions, "LINE E"): two on a joint return, one for the others, with no
+/// count for the head of household's additional exemption, which "is not allowed an additional exemption for food
+/// sales tax credit" (the 2024 instructions, Exemptions and Dependents).
+/// https://www.ksrevenue.gov/pdf/ip24.pdf
+param personal-exemptions
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+/// The most a Kansas 529 contribution subtraction can be (Schedule S, line A16 of 2025; K.S.A. 79-32,117(c)(xv)): "up to
+/// $3,000 per beneficiary; or $6,000 per beneficiary if your filing status is married filing joint". Not indexed.
+/// 2024: the 2024 Income Tax Booklet, Schedule S instructions, https://www.ksrevenue.gov/pdf/ip24.pdf
+/// 2025: the 2025 booklet, https://www.ksrevenue.gov/pdf/ip25.pdf; the statute, https://www.ksrevisor.gov/statutes/chapters/ch79/079_032_0117.html
+/// 2026: the statute's text has no change for tax year 2026 (read 2026-11-05); the 2026 booklet is not published.
+param plan-limit
+  2024 single 3_000 USD
+  2024 joint 6_000 USD
+  2024 separate 3_000 USD
+  2024 head-of-household 3_000 USD
+  2024 surviving-spouse 3_000 USD
+  2025 single 3_000 USD
+  2025 joint 6_000 USD
+  2025 separate 3_000 USD
+  2025 head-of-household 3_000 USD
+  2025 surviving-spouse 3_000 USD
+  2026 single 3_000 USD
+  2026 joint 6_000 USD
+  2026 separate 3_000 USD
+  2026 head-of-household 3_000 USD
+  2026 surviving-spouse 3_000 USD
+
+/// The food sales tax credit for each exemption (K.S.A. 79-32,271): 125 USD for tax year 2024, "The amount of credit is $125
+/// for each qualified exemption" (2024 Income Tax Booklet, https://www.ksrevenue.gov/pdf/ip24.pdf, Food Sales Tax Credit).
+/// The credit ended after 2024: Kansas Department of Revenue Notice 25-08 (November 19, 2025) says it cannot be claimed
+/// for tax year 2025 or later, https://ksrevenue.gov/taxnotices/notice25-08.pdf; the 2025 booklet has no such credit.
+param food-credit
+  2024 125 USD
+  2025 0 USD
+  2026 0 USD
+
+/// The federal adjusted gross income over which no food sales tax credit is allowed: "a federal adjusted gross income of
+/// $30,615 or less" (2024 Income Tax Booklet, Food Sales Tax Credit, https://www.ksrevenue.gov/pdf/ip24.pdf).
+param food-credit-limit
+  2024 30_615 USD
+  2025 0 USD
+  2026 0 USD
+
+/// The largest general property tax a homestead refund is figured on (K-40H line 13, "Amount of property tax allowed. Enter amount
+/// from line 12 or $700, whichever is less"; 2024 and 2025 Homestead or Property Tax Refund for Homeowners booklets,
+/// https://www.ksrevenue.gov/pdf/k-40hbook24.pdf and https://ksrevenue.gov/pdf/k-40hbook25.pdf).
+param homestead-cap
+  2024 700 USD
+  2025 700 USD
+
+/// The household income over which there is no homestead refund (the top of the Refund Percentage Table of the booklets
+/// above: "$26,001 to $42,600 ... 5%, $42,601 and over ... 0%" for 2024, 43,389 USD for 2025, and "If line 10 is more than
+/// $43,389 you do not qualify for a refund", K-40H 2025, https://www.ksrevenue.gov/pdf/k-40h25.pdf). The Department has not
+/// published the 2026 table, so there is no 2026 row and the laws use 2025's and say so.
+param homestead-limit
+  2024 42_600 USD
+  2025 43_389 USD
+
+/// The household income over which a low income senior has no property tax refund (K-40PT line 10: "If line 10 is more than
+/// $24,500 you do not qualify for a refund" for 2024, 25,380 USD for 2025), https://www.ksrevenue.gov/pdf/k-40pt24.pdf and
+/// https://www.ksrevenue.gov/pdf/k-40pt25.pdf. No 2026 row: the 2026 form is not published.
+param senior-limit
+  2024 24_500 USD
+  2025 25_380 USD
+
+/// The share of the federal credit for child and dependent care expenses that is the Kansas credit (K-40 line 14: "Multiply
+/// amount of credit allowed on (federal Form 2441) by 50%"). No 2026 row: the 2026 booklet is not published, and the laws use
+/// 2025's.
+/// 2024: https://www.ksrevenue.gov/pdf/ip24.pdf (line 14)
+/// 2025: https://ksrevenue.gov/pdf/ip25.pdf (line 14)
+param care-share
+  2024 50%
+  2025 50%
+
+/// The share of the federal earned income credit that is the Kansas credit (K.S.A. 79-32,205(a): "17% for tax year 2013, and
+/// all tax years thereafter"; the Earned Income Tax Credit Worksheet, line 2: "multiply line 1 by 17%").
+/// 2024: https://www.ksrevenue.gov/pdf/ip24.pdf (line 17)
+/// 2025: https://ksrevenue.gov/pdf/ip25.pdf (line 17)
+/// https://ksrevisor.gov/statutes/chapters/ch79/079_032_0205.html
+param earned-share
+  2024 17%
+  2025 17%
+
+/// The household income over which a senior or disabled veteran has no property tax relief (K-40SVR line 6: "If line 6 is more
+/// than $58,041, you do not qualify" for 2025; 56,450 USD for 2024). The statute (K.S.A. 79-4508a(c)(1)) says 50,000 USD,
+/// raised each year by the federal cost-of-living adjustment. The Department has not published the 2026 form, so the laws use
+/// 2025's.
+/// 2024: https://www.ksrevenue.gov/pdf/k-40svr24.pdf
+/// 2025: https://www.ksrevenue.gov/pdf/k-40svr25.pdf
+param relief-limit
+  2024 56_450 USD
+  2025 58_041 USD

@@ -1,0 +1,16 @@
+$ axiom lots brokerage --on 2026-04-16
+Lots of brokerage at the end of 2026-04-16
+
+bought              units  held since          basis    per unit          value     unrealized
+──────────────────────────────────────────────────────────────────────────────────────────────
+VTI
+  2021-06-01  210.000 VTI              48_300.00 USD  230.00 USD  64_024.80 USD  15_724.80 USD
+  2026-02-20    1.620 VTI  2026-02-04     506.81 USD  312.85 USD     493.91 USD     -12.90 USD
+  2026-02-20    0.040 VTI                  12.05 USD  301.25 USD      12.20 USD       0.15 USD
+  2026-03-20    1.640 VTI                 500.00 USD  304.88 USD     500.00 USD       0.00 USD
+  total       213.300 VTI              49_318.86 USD  231.22 USD  65_030.90 USD  15_712.04 USD
+VXUS
+  2023-11-10  60.000 VXUS               3_420.00 USD   57.00 USD       no price
+──────────────────────────────────────────────────────────────────────────────────────────────
+all                                    52_738.86 USD              65_030.90 USD  15_712.04 USD
+  no price for VXUS: left out of the value

@@ -1,0 +1,87 @@
+// A US citizen who moved from San Francisco to Berlin on 2025-07-01. Calendar year
+// 2025. Reports are in dollars; the German pay, rent and savings are in euros, and
+// a trip to London is in pounds.
+//
+// The folders are constraints: journal/2025/07.ax holds July 2025 only.
+
+base USD
+
+use std
+use us/401k
+use us/ca
+use us/abroad
+use de
+
+/// Dana, 37, single. San Francisco until the end of June, Berlin from July 1.
+///
+/// Residences may overlap. Until June 30, Dana lives in San Francisco (and so under
+/// California and the United States). From July 1, Dana lives in Germany and, as a
+/// citizen abroad, still under the United States: the two residences cover the
+/// same days, and each system governs on the days its residence does. A part-year
+/// resident of California owes California for the part of the year, and the
+/// exclusion of the German pay is a law of `us/abroad`, in force from July.
+entity me : person
+  born   1987-09-14
+  filing single
+  lives  us/ca/san-francisco until 2025-06-30
+  lives  us/abroad from 2025-07-01
+  lives  de from 2025-07-01
+  us-checking : deposit
+  us-savings : deposit
+  us-401k : 401k
+    employer acme
+
+  visa : credit-card
+
+  student-loan : loan
+    rate     4.53%
+    maturity 2032-06-30
+
+
+  girokonto : deposit
+    holds EUR
+    /// Keeps the highest value in dollars this account reached in the year, at the rate of the day,
+    /// in a tally the yearly check below adds up (FinCEN 114 lists each account's highest balance).
+    ///
+    /// To fix: a rate is missing when the value cannot be computed: add a price line for the day.
+    law fbar-max
+      always
+      let v = value(balance, USD)
+      count max(v - value(tally(fbar-girokonto), USD), empty) as fbar-girokonto
+
+  tagesgeld : deposit
+    holds EUR
+    /// Keeps the highest value in dollars this account reached in the year, at the rate of the day,
+    /// in a tally the yearly check below adds up (FinCEN 114 lists each account's highest balance).
+    ///
+    /// To fix: a rate is missing when the value cannot be computed: add a price line for the day.
+    law fbar-max
+      always
+      let v = value(balance, USD)
+      count max(v - value(tally(fbar-tagesgeld), USD), empty) as fbar-tagesgeld
+
+  de-clearing : deposit
+    holds EUR
+
+  kaution : deposit
+    holds EUR
+    liquidity 700d
+    /// Keeps the highest value in dollars this account reached in the year, at the rate of the day,
+    /// in a tally the yearly check below adds up (FinCEN 114 lists each account's highest balance).
+    ///
+    /// To fix: a rate is missing when the value cannot be computed: add a price line for the day.
+    law fbar-max
+      always
+      let v = value(balance, USD)
+      count max(v - value(tally(fbar-kaution), USD), empty) as fbar-kaution
+
+  wise : deposit
+    holds GBP
+    /// Keeps the highest value in dollars this account reached in the year, at the rate of the day,
+    /// in a tally the yearly check below adds up (FinCEN 114 lists each account's highest balance).
+    ///
+    /// To fix: a rate is missing when the value cannot be computed: add a price line for the day.
+    law fbar-max
+      always
+      let v = value(balance, USD)
+      count max(v - value(tally(fbar-wise), USD), empty) as fbar-wise

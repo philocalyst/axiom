@@ -1,0 +1,328 @@
+/// Rhode Island personal income tax.
+///
+/// Everyone who `lives us/ri` files Rhode Island's resident return (Form RI-1040) on top of federal tax. The return
+/// starts from federal adjusted gross income, makes the modifications of Schedule M (the interest of United States
+/// obligations, the taxable Social Security and the pension and annuity income of a filer who has reached full
+/// retirement age and has an income under a limit), subtracts the Rhode Island standard deduction and the personal
+/// exemptions (the taxpayer, a spouse on a joint return and each of its dependents), both cut down in steps of a fifth as
+/// income rises over a threshold and gone at the end of the range, and taxes the rest on three brackets (3.75%, 4.75%,
+/// 5.99%), the same for every filing status and indexed every year. For taxable income under 100,000 USD the tax is the
+/// Division's Tax Table: the tax at the middle of its 50 USD row, to a whole dollar. Rhode Island does not allow itemized
+/// deductions ("Rhode Island does not allow the use of federal itemized deductions", the instructions, line 4), so the
+/// federal choice to itemize has no part in it. The credits are the earned income credit, a share of the federal credit
+/// that is paid even beyond the tax, and the credit for child and dependent care, a share of the federal credit that
+/// the tax limits. Rhode Island has no child tax credit and no credit for other dependents: its dependents are
+/// exemptions. Tax withheld or paid to Rhode Island is credited to the year it is `for`, and what is left is owed by April
+/// 15 of the next year.
+///
+/// All five filing statuses have figures for tax years 2024, 2025 and 2026
+/// (`surviving-spouse` is the Division's "Qualifying Widow(er)", on the joint
+/// deduction with one exemption). The 2026 figures are those of the Division of
+/// Taxation's advisory on the 2026 inflation adjustments; its 2026 return and
+/// worksheets are not published (checked 2026-11-06), and the steps of the 2026
+/// phase-out are those the same advisory gives for its range, following the
+/// statute (R.I. Gen. Laws §44-30-2.6(c)(3)). The limits and the cap of the pension and Social Security
+/// modifications of 2026 are not in the advisory: the 2025 figures stand for 2026 (the lookup takes the latest earlier
+/// row), and the credits' percentages are those of 2025.
+///
+/// What is NOT in the return:
+///
+///   - the rest of the Rhode Island modifications to federal adjusted gross income (Schedule M): the military service
+///     pension (line 1v: the book cannot tell who paid a pension, and the pension modification cannot be told from it),
+///     the railroad retirement benefits (line 1d), the interest of other states' bonds, the Rhode Island 529 and other
+///     contributions, and the 2025 additions for the federal act P.L. 119-21 (Schedule HR1). The Social Security
+///     modification is figured as the 2024 worksheet does (the 2025 booklet's worksheet, on its page 18, was not
+///     reachable): the part of the taxable benefits that the benefits of the filers who have reached full retirement age
+///     are of all the benefits, the filer's income less than the limit;
+///   - the zero exemption of a filer whom someone else can claim, and the exemptions for age and blindness (Rhode Island
+///     has none beyond the one amount);
+///   - the other credits: the property tax relief credit (Form RI-1040H), the credit for tax paid to another state
+///     (the book knows no income by the state that sourced it), the residential lead paint credit and every other credit;
+///   - the taxing of a part-year resident on only part of the year: the laws
+///     govern on the days of the residence (`lives us/ri from ... until ...`)
+///     but the year's income is not apportioned.
+system us/ri
+
+use us
+use us/401k
+use us/ira
+use std
+
+
+/// The Rhode Island Division of Taxation.
+entity ri-dot : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Rhode Island for the year the payment is `for`. It is also a state
+/// tax paid (the Division's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Division (`ri-dot`), and say what year it is
+/// for with `for 2025`.
+law ri-withheld
+  on in
+  when to is ri-dot
+  count amount as ri-withheld
+
+/// What came out of a person's 401(k), 403(b) or other plan of the employer and is income of the year (Form 1040, line 5b),
+/// by whose it is. Rhode Island's pension and annuity modification is "applied on an individual basis" (a cap and a full
+/// retirement age for each spouse) and "does not qualify" income of an IRA, a Roth IRA included (Retirement Income Tax Guide,
+/// Section 1a): `distributions` counts the pension and the IRA of the whole return together, so the plan's are counted again
+/// for the person who owns it, apart from the IRA. A conversion to a Roth account is a distribution of the plan (the 1099-R of
+/// a plan is line 5b); money moved to another plan, or paying an expense of the account, is no income.
+///
+/// To fix: take the money out of the person's plan account, and say whose it is with `owner`.
+extend 401k
+  law ri-pension-distributions
+    on gain
+    unless self is roth-401k
+    when gain > empty
+    when not taking is paid
+    when (not to is market | tax-deferred) or to is roth-ira | roth-401k
+    count gain as ri-pension-distributions
+
+/// What came out of a person's Roth 401(k) and is income, the earnings of a withdrawal that is not qualified (the same test as
+/// `us/401k`'s): taxable pension income of the person (line 5b), like a plan's other distributions.
+///
+/// To fix: `established` on the Roth account must be the day of the first Roth deferral to the plan.
+extend roth-401k
+  law ri-roth-pension-distributions
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    let qualified = (owner.age >= 59y6m or owner.disabled) and year >= self.established.year + 5
+    when not qualified
+    count gain as ri-pension-distributions
+
+/// The modifications of Schedule M that decrease federal adjusted gross income, which the tallies know (R.I. Gen. Laws
+/// §44-30-12(c); RI-1040 instructions, Schedule M): income from obligations of the United States (line 1a), the taxable
+/// Social Security (line 1s) and the taxable pension and annuity income (line 1t). The last two are for a filer who has
+/// reached the full retirement age of the Social Security Administration (born before the day `retirement-month` makes,
+/// the booklet's "born on or before 03/01/1959" for 2025: the filer, and on a joint return each spouse apart), and are
+/// for none when federal adjusted gross income is over the limit of the filing status (the Social Security modification
+/// needs it less than the limit, the pension modification less than or equal). The pension income of each such filer is
+/// what `ri-pension-distributions` counted of theirs, an IRA's not being any ("income from individual retirement accounts
+/// (IRAs) (line 4a/4b) does not qualify"), up to `pension-cap` for each filer. The Social Security modification is the
+/// taxable benefits in the part the benefits of such filers are of all the benefits, to four places (the 2024 Taxable Social
+/// Security Income Worksheet, lines 8 to 13): the benefits of a person are those written `for` them, and when none is, the
+/// filers share them alike.
+///
+/// To fix: set `born` on each person who files, and pay a benefit from `social-security-administration`, `for` the person
+/// it is paid to on a joint return.
+law ri-subtractions
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let limit = retirement-limit[year, owner.filing]
+  let reached = date(year - 66, retirement-month[year], 2)
+  let known = filers-total(value(tally(social-security-benefits), USD))
+  let share = if known > empty then round(filers-total(if self.born < reached then value(tally(social-security-benefits), USD) else empty) / known, 0.0001) else round(filers(self.born < reached) / filers(true), 0.0001)
+  let social = if federal < limit then share * value(tally(taxable-social-security), USD) else empty
+  let pension = if federal <= limit then filers-total(if self.born < reached then min(value(tally(ri-pension-distributions), USD), pension-cap[year]) else empty) else empty
+  count value(tally(us-obligation-interest), USD) + social + pension as ri-subtractions
+
+/// Rhode Island's earned income credit (RI-1040, line 14d, from Schedule EIC): 16% of the
+/// federal credit of the year (lines 39 to 41). It is entered among the payments, so it is paid beyond the tax.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: pay, `filing`, and each
+/// child as a person `claimed-by` the return with `born`.
+law ri-earned-income-credit
+  each year closing 04-15
+  count round(earned-income-rate[year] * value(tally(earned-income-credit), USD), 1 USD) as ri-earned-income-credit
+
+/// Rhode Island's credit for child and dependent care (RI-1040, line 9a, from Schedule I, lines 20 to 22): 25% of the
+/// federal credit (Schedule 3, line 2). It is limited by the tax (line 22: the smaller of the tax and the credit), which
+/// `ri-income-tax` takes, and is not paid beyond it.
+///
+/// To fix: the credit is a share of the federal credit, so it needs what the federal credit needs: the care paid to
+/// `daycare` or the like, `#childcare`, and the persons cared for.
+law ri-child-care-credit
+  each year closing 04-15
+  count round(child-care-rate[year] * value(tally(child-care-credit), USD), 1 USD) as ri-child-care-credit
+
+/// Rhode Island income tax for the year (R.I. Gen. Laws §44-30-2.6), on federal adjusted gross income as the modifications of
+/// Schedule M change it (line 3) less the standard deduction and the exemptions, each cut by the phase-out. The tax is the
+/// Division's Tax Table where it is printed, for taxable income under 100,000 USD: the tax of the schedule at the middle of
+/// the 50 USD row ("at least" its first figure, "but less than" its second) to a whole dollar, and none for the first row, 0 to
+/// 50 USD, which prints no tax; over it the Tax Computation
+/// Worksheet, which is the schedule, to a whole dollar as the return is. The credit for child and dependent care is
+/// taken off it (line 9a, to nothing). What was paid by the end of the year is set against it, with the earned income credit,
+/// which is paid beyond the tax, and the rest is owed by April 15 (Form RI-1040). When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the deduction depends on `filing`: set `filing` on the person or
+/// household that lives here.
+law ri-income-tax
+  each year closing 04-15
+  let agi = value(tally(agi), USD) - value(tally(ri-subtractions), USD)
+  let start = phase-out-start[year]
+  let step = phase-out-step[year]
+  let kept = if agi <= start then 100% else if agi <= start + step then 80% else if agi <= start + 2 * step then 60% else if agi <= start + 3 * step then 40% else if agi <= start + 4 * step then 20% else 0%
+  let deduction = kept * standard-deduction[year, owner.filing]
+  let exemptions = kept * exemption[year] * (filers[year, owner.filing] + dependents(true))
+  let taxable = max(agi - deduction - exemptions, empty)
+  count taxable as ri-taxable-income
+  let tax = if taxable < table-first[year] then empty else if taxable < table-end[year] then round(progressive(brackets[year], round-down(taxable, 50 USD) + 25 USD), 1 USD) else round(progressive(brackets[year], taxable), 1 USD)
+  let liability = tax - min(value(tally(ri-child-care-credit), USD), tax)
+  count liability as ri-income-tax
+  owe liability - value(tally(ri-withheld), USD) - value(tally(ri-earned-income-credit), USD) to ri-dot by date(year + 1, 4, 15) as ri-income-tax
+
+/// The marginal rate above each threshold (R.I. Gen. Laws §44-30-2.6(c)(3)(A):
+/// 3.75%, 4.75% and 5.99%, on thresholds indexed under (c)(3)(E)), "FOR ALL
+/// FILING STATUS TYPES". 2024: the Division's "2024 Tax Rate and Worksheets",
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2024-12/2024%20Tax%20Rate%20and%20Worksheets.pdf
+/// and advisory ADV 2024-26,
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2024-10/ADV_2024_26_Inflation_Adjustments.pdf
+/// 2025: "2025 Tax Rate and Worksheets",
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2025-10/2025%20Tax%20Rate%20and%20Worksheets_d.pdf
+/// 2026: advisory ADV 2025-22,
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2025-11/ADV_2025_22_Inflation_Adjustments.pdf
+param brackets
+  2024 0 USD 3.75% | 77_450 USD 4.75% | 176_050 USD 5.99%
+  2025 0 USD 3.75% | 79_900 USD 4.75% | 181_650 USD 5.99%
+  2026 0 USD 3.75% | 82_050 USD 4.75% | 186_450 USD 5.99%
+
+/// The standard deduction before the phase-out (R.I. Gen. Laws §44-30-2.6(c)(2),
+/// indexed): the Division's table in ADV 2024-26 (2024, 2025) and ADV 2025-22
+/// (2026), and the standard deduction worksheets of 2024 and 2025 (URLs above).
+/// Married filing separately is 10,575 USD in 2024 and the single amount after.
+param standard-deduction
+  2024 single            10_550 USD
+  2024 joint             21_150 USD
+  2024 separate          10_575 USD
+  2024 head-of-household 15_850 USD
+  2024 surviving-spouse  21_150 USD
+
+  2025 single            10_900 USD
+  2025 joint             21_800 USD
+  2025 separate          10_900 USD
+  2025 head-of-household 16_350 USD
+  2025 surviving-spouse  21_800 USD
+
+  2026 single            11_200 USD
+  2026 joint             22_400 USD
+  2026 separate          11_200 USD
+  2026 head-of-household 16_800 USD
+  2026 surviving-spouse  22_400 USD
+
+/// The exemption for each person before the phase-out: "Multiply $5,100 by the
+/// total number of exemptions" (2025 exemption worksheet; 2024: 4,950 USD; 2026:
+/// 5,250 USD in ADV 2025-22), URLs above.
+param exemption
+  2024 4_950 USD
+  2025 5_100 USD
+  2026 5_250 USD
+
+/// How many exemptions the filer takes for themselves: one, and a second for the spouse on a joint return (each of its
+/// dependents is one more).
+param filers
+  2024 single            1
+  2024 joint             2
+  2024 separate          1
+  2024 head-of-household 1
+  2024 surviving-spouse  1
+
+  2025 single            1
+  2025 joint             2
+  2025 separate          1
+  2025 head-of-household 1
+  2025 surviving-spouse  1
+
+  2026 single            1
+  2026 joint             2
+  2026 separate          1
+  2026 head-of-household 1
+  2026 surviving-spouse  1
+
+/// The modified federal adjusted gross income over which the standard deduction
+/// and the exemption begin to be cut (the "Threshold" of the Standard
+/// Deduction Worksheet and of the Exemption Worksheet): 246,450 USD (2024),
+/// 254,250 USD (2025), 261,000 USD (2026), URLs above.
+param phase-out-start
+  2024 246_450 USD
+  2025 254_250 USD
+  2026 261_000 USD
+
+/// The width of one step of the phase-out: the "divisor" of the worksheets
+/// (7,050 USD in 2024, 7,250 USD in 2025, 7,450 USD in 2026): each step over the
+/// threshold or part of one cuts a fifth, and income over four steps leaves
+/// nothing ("If income exceeds the range, the taxpayer cannot claim a standard
+/// deduction, personal or dependency exemption amount", ADV 2024-26 and 2025-22).
+param phase-out-step
+  2024 7_050 USD
+  2025 7_250 USD
+  2026 7_450 USD
+
+/// The greatest federal adjusted gross income for the Social Security and the pension and annuity modifications, by filing
+/// status ("Single $107,000, Married Joint $133,750, Qualifying Widow(er) $133,750, Married Separate $107,000, Head of
+/// Household $107,000", RI-1040 instructions 2025, Schedule M, line 1t; ADV 2025-22, "Social Security modification and
+/// Pension/401(k)/Annuity modification: income limits by Tax Year"): 2024 104,200 USD and 130,250 USD (104,225 USD
+/// married separate). The RI-1040 instructions 2024 and 2025,
+/// https://taxsim.nber.org/historical_state_tax_forms/RI/2024/2024%201040R%20Instructions%20-%20updated%2012092024.pdf and
+/// https://taxsim.nber.org/historical_state_tax_forms/RI/2025/2025%201040R%20Instructions%20122025.pdf; the advisories
+/// ADV 2024-26 and ADV 2025-22 (URLs at `brackets`). The Retirement Income Guide of 2025 prints 133,500 USD for joint
+/// returns, which the form and the advisory contradict: the form is followed. No 2026 row: the 2025 figures apply (the
+/// 2026 inflation adjustments of these limits are not in ADV 2025-22), verify.
+param retirement-limit
+  2024 single            104_200 USD
+  2024 joint             130_250 USD
+  2024 separate          104_225 USD
+  2024 head-of-household 104_200 USD
+  2024 surviving-spouse  130_250 USD
+
+  2025 single            107_000 USD
+  2025 joint             133_750 USD
+  2025 separate          107_000 USD
+  2025 head-of-household 107_000 USD
+  2025 surviving-spouse  133_750 USD
+
+/// The most of pension and annuity income that each filer takes off ("Modification up to $20,000 for taxable retirement
+/// income" in 2024 and "up to $50,000" in 2025: Schedule M, line 1t, and "This modification is applied on an individual
+/// basis"; ADV 2025-22; Retirement Income Tax Guide 2026-01, "New for Tax Year 2025"), the sources of `retirement-limit`.
+/// No 2026 row: the 2025 amount applies, verify.
+param pension-cap
+  2024 20_000 USD
+  2025 50_000 USD
+
+/// The month of the day that the filers who have reached full retirement age were born before, in the year 66 years before
+/// the tax year ("Were you or your spouse born on or before May 1, 1958?" in 2024, "March 1, 1959" in 2025: Schedule M,
+/// line 1t, and the Taxable Social Security Income Worksheet, line 5). It is the Social Security Administration's table of
+/// the Retirement Income Guide, Section 1b (66 and 8 months for 1958, 66 and 10 months for 1959, 67 for 1960 and after), as
+/// the booklets apply it: a person has reached the age by the end of the tax year, the day before the birthday being the
+/// day of the age. 2026: born on or before January 1, 1960 by that table (which is the rule of the later years too, so
+/// that the rows after it are this one's): the 2026 booklet is not published, verify.
+param retirement-month
+  2024 5
+  2025 3
+  2026 1
+
+/// The percentage of the federal earned income credit that is Rhode Island's: "Line 40 - The Rhode Island percentage is 16%"
+/// (RI-1040 instructions 2024 and 2025, Schedule EIC; the URLs at `retirement-limit`). No 2026 row (not published): 16%
+/// applies, verify.
+param earned-income-rate
+  2024 16%
+  2025 16%
+
+/// The percentage of the federal credit for child and dependent care that is Rhode Island's: "Line 21 - Multiply the amount
+/// on line 20 by 25%" (RI-1040 instructions 2024 and 2025, Schedule I; the URLs at `retirement-limit`). No 2026 row: 25% applies, verify.
+param child-care-rate
+  2024 25%
+  2025 25%
+
+/// The taxable income under which the Tax Table is used: "if your taxable income is less than $100,000 use the Rhode Island
+/// Tax Table ... If your taxable income is $100,000 or more, use the Rhode Island Tax Computation Worksheet" (the "RHODE ISLAND
+/// TAX RATE SCHEDULE" page, T-1, of each year's tables). The Rhode Island Tax Tables, "2024 RI Tax Tables Complete",
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2024-12/2024%20RI%20Tax%20Tables_Complete.pdf, and "2025 RI Tax Tables",
+/// https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-01/2025%20RI%20Tax%20Tables_Full.pdf: 1,660 of the 1,662 rows of the
+/// 2024 table and 1,654 of the 1,656 of 2025's that could be read are the tax of the schedule at the middle of the row to the
+/// dollar (the others are the text of the sample at the head of each table, not rows). No 2026 table is published (checked
+/// 2026-11-06): the method stands on the 2026 schedule, verify.
+param table-end
+  2024 100_000 USD
+  2025 100_000 USD
+
+/// The taxable income under which the table prints no tax: its first row, "0 50 0" (the tables of `table-end`), where the
+/// middle of the row would be 1 USD of tax.
+param table-first
+  2024 50 USD
+  2025 50 USD

@@ -1,0 +1,17 @@
+$ axiom why long-term-gains --year 2025 --on 2026-04-16
+long-term-gains, a tally of the `us` system
+  holds       amounts
+  declared    <us>:85
+
+Gains on things held longer than a year, before the losses are set against them (Schedule D, Part II).
+
+me in 2025: -584.67 USD
+
+day                amount  law                    system  counted from                                          written
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-08-19  -2_356.00 USD  count-long-term-gains  us      200.0000 BND sold from schwab, bought 2021-08-11      journal/2025/08.ax:13
+2025-10-10     283.58 USD  count-long-term-gains  us      5.4840 VTI sold from fidelity, bought 2024-10-05      journal/2025/10.ax:7
+2025-10-10     255.88 USD  count-long-term-gains  us      4.5160 VTI sold from fidelity, bought 2024-09-05      journal/2025/10.ax:7
+2025-11-06     707.52 USD  count-long-term-gains  us      8.0000 MSFT sold from fidelity, bought 2024-10-08     journal/2025/11.ax:6
+2025-12-02     524.35 USD  count-long-term-gains  us      0.02000000 BTC sold from coinbase, bought 2024-10-14  journal/2025/12.ax:5
+

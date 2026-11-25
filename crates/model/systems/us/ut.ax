@@ -1,0 +1,439 @@
+/// Utah individual income tax.
+///
+/// Everyone who `lives us/ut` files Utah Form TC-40. Utah starts from federal
+/// adjusted gross income (line 4 of the form), less the state tax refund the
+/// federal return included (line 7) and the interest on United States
+/// obligations (TC-40A, Part 2, code 71), and has no standard deduction or
+/// exemption in the income: the tax is a flat rate on it (Utah Code §59-10-104):
+/// 4.55% for 2024, 4.5% for 2025 and 4.45% for 2026 (Senate Bill 60 of 2026,
+/// retroactive to January 1, 2026). In place of a deduction it gives a taxpayer
+/// tax credit (Utah Code §59-10-1018): 6% of the federal deduction (standard or
+/// itemized, less the state income tax the itemized deduction holds) plus the
+/// Utah personal exemption, which is a fixed amount for each qualifying dependent (the people claimed by the person or
+/// household, and one more for each born in the year), less 1.3% of the income over
+/// a base that depends on the filing status, and not below nothing. A taxpayer
+/// whose federal adjusted gross income is no more than the federal standard
+/// deduction and the deduction for seniors owes nothing (line 21; see the law of
+/// the tax). The
+/// credits that follow are nonrefundable: the Social Security benefits credit
+/// (Utah Code §59-10-1042) or, for a filer born by 1952, the retirement credit
+/// (§59-10-1019), whichever is the larger, the credit for contributions to a
+/// Utah my529 account (§59-10-1017), the child tax credit (§59-10-1047: for each child under six, by income), the earned
+/// income credit (§59-10-1044: 20% of the federal credit) and the at-home parent credit (§59-10-1005). The credits come
+/// off the tax, not below nothing. Tax withheld or paid to Utah is credited to the year it is `for`, and
+/// what is left is owed by April 15.
+///
+/// Line 14 leaves out the sales tax a federal return deducted in place of income
+/// tax; the book does not say which the return chose, so the income tax is taken
+/// when `state-income-taxes` is the larger of the two tallies, as a return would
+/// choose.
+///
+/// Reads the tallies of `us` named `taxable-state-refunds`, `us-obligation-interest`,
+/// `taxable-social-security`, `tax-exempt-interest`, `state-income-taxes`,
+/// `sales-taxes` and `property-taxes`, and the `itemized`, `additional-standard-deduction`
+/// and `agi` tallies. A resident's 529 account of the kind `ut-529-plan` is
+/// the one the credit is for.
+///
+/// Utah has no credit for child and dependent care, and no earned income credit beyond the share of the federal one.
+///
+/// Not modeled: the additions of Form TC-40A, Part 1 (lump sum distributions,
+/// Archer MSA, my529 and municipal bond interest of other states: the tally of
+/// tax-exempt interest does not say whose bonds they are) and its other
+/// subtractions (railroad retirement, Native American income, previously taxed
+/// retirement income, and the rest), the military retirement credit, the credit for income tax paid to
+/// another state (the book knows no income by the state it was earned in, so
+/// the income taxed twice is not known), the capital gain transactions credit,
+/// the health benefit plan credit and every other credit; the standard
+/// deduction of a separate return that is nothing when the spouse itemizes; the my529 limit, which
+/// is for each beneficiary, is applied to the sum of the contributions to all
+/// the accounts of the kind; the federal Schedule 1-A deductions Utah may treat
+/// otherwise, and the taxing of a part-year resident on only the part of the
+/// year: the whole year's income is taxed, nothing is apportioned. A qualifying dependent is one for whom the federal
+/// child tax credit or credit for other dependents may be claimed (the people claimed, whatever their age: TC-40 line 2).
+///
+/// Years: 2024 and 2025 are read from the Utah State Tax Commission's TC-40
+/// forms and instructions. The 2026 return is a draft of 10/20/26: the 2026 rate
+/// is read from the enrolled bill, the exemption and the bases from the draft
+/// form, and both say so where they stand. The Social Security credit's bases
+/// are indexed and not yet published for 2026: no row, so the laws use 2025's and
+/// say so.
+system us/ut
+
+use us
+use us/529
+use std
+
+
+/// The Utah State Tax Commission.
+entity ut-tax-commission : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Utah for the year the payment is `for`. It is also a state tax paid,
+/// which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `ut-tax-commission`, and say what year it is for
+/// with `for 2025`.
+law credit-ut-payments
+  on in
+  when to is ut-tax-commission
+  count amount as ut-withheld
+
+/// Utah's own college savings plan, my529 (Utah Code §53B-8a): a 529 account of
+/// this kind is the one a contribution earns the credit for. An account of the
+/// kind `529-plan` that is another state's earns nothing here.
+///
+/// To fix: declare the account as `ut-529-plan`.
+kind ut-529-plan : 529-plan
+
+  /// Money paid into the account, yours or another's, and not the market's growth
+  /// or a transfer from another plan.
+  ///
+  /// To fix: a transfer from another plan is booked from a tax-deferred place.
+  law count-ut-529
+    on in
+    when not from is market | tax-deferred
+    count amount as ut-529-contributions
+
+/// The subtractions of Form TC-40 for what the federal return taxed and Utah does
+/// not: a state income tax refund the federal return included (line 7; Utah Code
+/// §59-10-114(2)(c): taken when the year before was itemized, which is when the
+/// refund is on the federal return at all) and the interest on United States
+/// obligations (TC-40A, Part 2, code 71: Utah Code §59-10-114(2)(b)), which the
+/// instructions say to reduce by the interest expense of the money borrowed for
+/// them, not modeled.
+///
+/// To fix: count the refund and the Treasury interest where the federal return
+/// has them.
+law ut-subtractions
+  each year closing 04-15
+  count round(value(tally(taxable-state-refunds), USD), 1 USD) as ut-refund-subtraction
+  count round(value(tally(us-obligation-interest), USD), 1 USD) as ut-us-interest-subtraction
+
+/// Utah taxable income (Form TC-40 line 9): federal adjusted gross income less the
+/// subtractions above. It may be a loss.
+///
+/// To fix: `axiom why ut-taxable-income` lists what is behind it.
+law ut-income
+  each year closing 04-15
+  count round(value(tally(agi), USD), 1 USD) - value(tally(ut-refund-subtraction), USD) - value(tally(ut-us-interest-subtraction), USD) as ut-taxable-income
+
+/// The federal deduction the taxpayer tax credit is figured on (Form TC-40 lines 12
+/// and 14): the federal standard deduction with the additional amounts for age
+/// and blindness, or the itemized deductions, whichever the federal return took
+/// (line 12e of the federal Form 1040; the deduction for seniors, the qualified
+/// business income deduction and the rest below it are no part of it), less the
+/// state income tax the itemized deduction holds (Schedule A line 5e less lines
+/// 5b and 5c: what the cap on state and local taxes leaves after the property
+/// taxes; nothing if the standard deduction was taken, or if the sales tax was
+/// deducted in place of income tax). The cap is the federal one, with its
+/// phase-down above the income threshold from 2025 (IRC §164(b)(6), (7)), which `us` figures (`salt-capped`).
+/// Utah has no deduction of its own: the credit follows the federal choice (the instructions for lines 12 to 14), so it
+/// reads `itemizes` and does not take the larger itself.
+///
+/// To fix: the deduction depends on `filing`; the state income tax is what the
+/// federal return itemized: count into `state-income-taxes`.
+law ut-federal-deduction
+  each year closing 04-15
+  let standard = standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  let itemized = value(tally(itemized), USD) - value(tally(itemized-reduction), USD)
+  let itemizing = tally(itemizes) > 0
+  count (if itemizing then itemized else standard) as ut-federal-deduction
+  let income-taxes = value(tally(state-income-taxes), USD)
+  let held = if itemizing and income-taxes >= value(tally(sales-taxes), USD) then max(min(income-taxes, value(tally(salt-capped), USD) - value(tally(property-taxes), USD)), empty) else empty
+  count held as ut-state-income-tax-included
+
+/// The Utah taxpayer tax credit (Utah Code §59-10-1018): 6% of the federal
+/// standard or itemized deduction (less the state income tax in it) and the
+/// personal exemption of the dependents, less 1.3% of the Utah taxable income
+/// over the base of the filing status (lines 11 to 20). A credit cannot go below
+/// nothing.
+///
+/// To fix: the base depends on `filing`, and the exemption on the dependents: set `filing` on the person or household
+/// that lives here, and declare each dependent as a person `claimed-by` that household or person, with a `born`.
+law taxpayer-credit
+  each year closing 04-15
+  let exemptions = exemption[year] * (dependents(true) + dependents(self.born > date(year - 1, 12, 31)))
+  let initial = round(6% * (value(tally(ut-federal-deduction), USD) + exemptions - value(tally(ut-state-income-tax-included), USD)), 1 USD)
+  let credit = initial - round(1.3% * max(value(tally(ut-taxable-income), USD) - phase-out-base[year, owner.filing], empty), 1 USD)
+  count max(credit, empty) as ut-taxpayer-credit
+
+/// The Social Security benefits credit (Utah Code §59-10-1042) or the retirement
+/// credit (§59-10-1019), whichever is the larger: a return that claims one may not
+/// claim the other. The first is the tax rate of the year on the taxable Social
+/// Security benefits, the second 450 USD for each filer born by December 31, 1952;
+/// each falls by 2.5% of the modified adjusted gross income (adjusted gross income
+/// and the interest the federal return did not tax) over a base by filing status.
+/// A credit cannot go below nothing.
+///
+/// To fix: set `born` on each person who files; the benefits are what the federal
+/// return taxed: `taxable-social-security`.
+law ut-benefit-credit
+  each year closing 04-15
+  let magi = value(tally(agi), USD) + value(tally(tax-exempt-interest), USD)
+  let social = rate[year] * value(tally(taxable-social-security), USD) - 2.5% * max(magi - social-security-base[year, owner.filing], empty)
+  let old = filers(self.born < date(1953, 1, 1))
+  let retirement = 450 USD * old - 2.5% * max(magi - retirement-base[owner.filing], empty)
+  count max(max(social, retirement), empty) as ut-benefit-credit
+
+/// The Utah child tax credit (Utah Code §59-10-1047; Form TC-40A, Part 3, code AT, Child Tax Credit Worksheet): 1,000 USD
+/// for each child the federal child tax credit is claimed for who was, on the last day of the year, at least one year old
+/// and no more than three (2024), or under six (2025, House Bill 106 of 2025; 2026, the same in House Bill 290 of 2026),
+/// less 10 cents for each dollar by which the modified adjusted gross income (adjusted gross income and the interest the
+/// federal return did not tax) is over a base by filing status, and not below nothing. It is nonrefundable and may not be
+/// carried: it comes off the tax with the other credits. A child counts when the book claims the child: that the federal
+/// credit was claimed for them (a social security number, the return's income limits) is the federal law's. The additions
+/// of Schedule A to the modified adjusted gross income (municipal bond interest of other states) are not told.
+///
+/// To fix: set `born` on each dependent; the base depends on `filing`.
+law ut-child-credit
+  each year closing 04-15
+  let children = dependents(self.born > date(year - child-ages[year, oldest] - 1, 12, 31) and self.born <= date(year - child-ages[year, youngest], 12, 31))
+  when children > 0
+  let income = value(tally(agi), USD) + value(tally(tax-exempt-interest), USD)
+  let reduction = 10% * max(income - child-credit-base[year, owner.filing], empty)
+  count max(round(child-credit[year] * children - reduction, 1 USD), empty) as ut-child-credit
+
+/// The Utah earned income tax credit (Utah Code §59-10-1044; Form TC-40A, Part 3, code AM, Earned Income Tax Credit
+/// Worksheet): 20% of the federal earned income credit, no more than the wages shown on the Utah W-2s (box 16), for a filer
+/// who claims the federal credit in the same year and has Utah wages. It is nonrefundable and may not be carried. The wages are
+/// the taxable pay of the book (`wages` less what was deferred): a resident's pay is all Utah wages.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit` lists what it is figured on.
+law ut-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(min(earned-income-rate[year] * federal, max(value(tally(wages), USD) - value(tally(pretax), USD), empty)), 1 USD) as ut-earned-income-credit
+
+/// The Utah at-home parent credit (Utah Code §59-10-1005; Form TC-40A, Part 4, code 01): 100 USD for each child who is 12
+/// months old or younger on the last day of the year and is claimed as a dependent, for a parent who gives the child
+/// full-time care at home, whose own wages are 3,000 USD or less and whose return has an adjusted gross income of 50,000
+/// USD or less. The parent is a filer whose pay is the least of the return's (a joint return whose pay is not written
+/// `for` each filer is taken as one filer's); the gross income of a trade of the parent (Schedule C, line 7) and the full-time
+/// care at home are not told. It is nonrefundable. The Tax Commission has not published 2026: no row, so the laws use 2025's and say so.
+///
+/// To fix: write each filer's pay `for` them; set `born` on the child.
+law ut-at-home-parent-credit
+  each year closing 04-15
+  let babies = dependents(self.born >= date(year - 1, 12, 31))
+  when babies > 0
+  when value(tally(agi), USD) <= at-home-income-limit[year]
+  let told = filers-total(tally(wages)) > empty
+  let least = if filers(true) > 1 and told then filers-least(tally(wages)) else value(tally(wages), USD)
+  when least <= at-home-wage-limit[year]
+  count at-home-credit[year] * babies as ut-at-home-parent-credit
+
+/// The credit for contributions to a Utah my529 account (Utah Code §59-10-1017): the
+/// tax rate of the year on the contributions of the year, up to the limit for a
+/// beneficiary, which is twice as much on a joint return.
+///
+/// To fix: the account is of the kind `ut-529-plan`.
+law ut-529-credit
+  each year closing 04-15
+  count rate[year] * min(value(tally(ut-529-contributions), USD), my529-limit[year, owner.filing]) as ut-529-credit
+
+/// Utah income tax for the year (Utah Code §59-10-104), on Utah taxable income. Long-term
+/// gains are taxed as ordinary income. The taxpayer tax credit comes off the tax,
+/// then the Social Security or retirement credit, the my529 credit, the child tax credit, the earned income credit and the
+/// at-home parent credit, not below nothing. A qualified exempt taxpayer (line 21: federal adjusted gross income no
+/// more than the federal standard deduction and the deduction for seniors) owes
+/// nothing, and needs no law of its own: the taxpayer tax credit of such a
+/// taxpayer is more than the tax on that income at every filing status and
+/// every rate of the three years (a filer 65 or older, the only kind the senior
+/// deduction raises the limit for, has the additional standard deduction in the
+/// credit). What was paid by the end of the year is set against it, and
+/// the rest is owed by April 15 (Form TC-40). When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the rate belongs to the year: if the year has no row, the latest
+/// earlier one is used, and the laws say so.
+law state-income-tax
+  each year closing 04-15
+  let tax = round(max(rate[year] * value(tally(ut-taxable-income), USD), empty), 1 USD)
+  let credited = max(tax - value(tally(ut-taxpayer-credit), USD), empty)
+  let liability = max(credited - value(tally(ut-benefit-credit), USD) - value(tally(ut-529-credit), USD) - value(tally(ut-child-credit), USD) - value(tally(ut-earned-income-credit), USD) - value(tally(ut-at-home-parent-credit), USD), empty)
+  count liability as ut-income-tax
+  owe liability - value(tally(ut-withheld), USD) to ut-tax-commission by date(year + 1, 4, 15) as ut-income-tax
+
+// The flat rate (Utah Code §59-10-104(2)).
+// 2024: "10 Utah tax - multiply line 9 by 4.55% (.0455)", the 2024 TC-40,
+// https://files.tax.utah.gov/tax/forms/2024/tc-40.pdf
+// 2025: "(b) 4.5%", Utah Code §59-10-104 as effective January 1, 2025,
+// https://le.utah.gov/xcode/Title59/Chapter10/C59-10-S104_2025010120250507.pdf and
+// "multiply line 9 by 4.5% (.045)", the 2025 TC-40, https://files.tax.utah.gov/tax/forms/current/tc-40full.pdf
+// 2026: Senate Bill 60 (2026 General Session), "(b) 4.45%. [(b) 4.5%.]", "This bill
+// has retrospective operation for a taxable year beginning on or after January 1,
+// 2026", https://le.utah.gov/Session/2026/bills/enrolled/SB0060.pdf and "multiply
+// line 7 by 4.45% (.0445)", the draft 2026 TC-40 of 10/20/26,
+// https://files.tax.utah.gov/tax/forms/drafts/tc-40.pdf
+param rate
+  2024 4.55%
+  2025 4.5%
+  2026 4.45%
+
+// The Utah personal exemption of each dependent (Utah Code §59-10-1018(1)(g)),
+// indexed: "Utah personal exemption (multiply line 2d by $2,046)", the 2024 TC-40;
+// "(multiply line 2d by $2,111)", the 2025 TC-40; "(multiply line 1 by $2,167)",
+// the draft 2026 TC-40 (URLs above). verify: the 2026 figure against the final
+// 2026 TC-40.
+param exemption
+  2024 2_046 USD
+  2025 2_111 USD
+  2026 2_167 USD
+
+// The income over which the credit is reduced by 1.3% (Utah Code §59-10-1018(4)),
+// indexed: a separate return uses the single base, a surviving spouse the joint
+// one. 2024: "Enter: $17,652 (single or married filing separately); $26,478 (head
+// of household); or $35,304 (married filing jointly or qualifying surviving
+// spouse)", the 2024 TC-40; 2025: "$18,213 ... $27,320 ... $36,426", the 2025
+// TC-40; 2026: "$18,696 ... $28,045 ... $37,392", the draft 2026 TC-40 (URLs
+// above). verify: the 2026 figures against the final 2026 TC-40.
+param phase-out-base
+  2024 single              17_652 USD
+  2024 separate            17_652 USD
+  2024 head-of-household   26_478 USD
+  2024 joint               35_304 USD
+  2024 surviving-spouse    35_304 USD
+  2025 single              18_213 USD
+  2025 separate            18_213 USD
+  2025 head-of-household   27_320 USD
+  2025 joint               36_426 USD
+  2025 surviving-spouse    36_426 USD
+  2026 single              18_696 USD
+  2026 separate            18_696 USD
+  2026 head-of-household   28_045 USD
+  2026 joint               37_392 USD
+  2026 surviving-spouse    37_392 USD
+
+// The base of the Social Security benefits credit's phase-out: the credit falls by 2.5%
+// of the modified adjusted gross income over it (Utah Code §59-10-1042(4)).
+// 2024: "Enter: Married filing separately: $37,500; Married filing joint: $75,000;
+// Single: $45,000; Qualifying surviving spouse or head of household: $75,000",
+// the Social Security Credit Worksheet of the 2024 TC-40 instructions,
+// https://files.tax.utah.gov/tax/forms/2024/tc-40inst.pdf
+// 2025: 45,000, 90,000, 54,000 and 90,000 USD, the same worksheet of the 2025
+// instructions (https://files.tax.utah.gov/tax/forms/current/tc-40inst.pdf) and
+// Utah Code §59-10-1042(4) as effective 5/7/2025,
+// https://le.utah.gov/xcode/Title59/Chapter10/C59-10-S1042_2025050720250507.pdf
+// 2026: not published (the bases are indexed): no row.
+param social-security-base
+  2024 single              45_000 USD
+  2024 separate            37_500 USD
+  2024 head-of-household   75_000 USD
+  2024 joint               75_000 USD
+  2024 surviving-spouse    75_000 USD
+  2025 single              54_000 USD
+  2025 separate            45_000 USD
+  2025 head-of-household   90_000 USD
+  2025 joint               90_000 USD
+  2025 surviving-spouse    90_000 USD
+
+// The base of the retirement credit's phase-out, by the same 2.5% of the modified
+// adjusted gross income over it (Utah Code §59-10-1019): "a. Married filing
+// separately: $16,000; c. Married filing joint: $32,000; d. Single: $25,000; e.
+// Qualifying surviving spouse or head of household: $32,000", the Retirement
+// Credit Worksheet of the 2024 and 2025 TC-40 instructions (URLs above). The
+// amounts are the same in both years, and are not indexed, so no year.
+param retirement-base
+  single 25_000 USD
+  separate 16_000 USD
+  head-of-household 32_000 USD
+  joint 32_000 USD
+  surviving-spouse 32_000 USD
+
+// The most a Utah my529 contribution earns the credit for, for each beneficiary (Utah
+// Code §59-10-1017), indexed: twice as much on a joint return (the TC-675H boxes 1A
+// and 1B).
+// 2024: single 2,410 USD and joint 4,820 USD ("maximum credit of $109.66 per
+// beneficiary at 4.55%"), https://my529.org/2024/10/utah-state-tax-benefits-information-for-2024/
+// 2025: 2,490 USD and 4,980 USD at 4.5%, https://my529.org/benefits-of-my529/tax-advantages/
+// 2026: 2,560 USD and 5,120 USD at 4.45%, the same page; verify against the 2026 TC-40 instructions.
+param my529-limit
+  2024 single              2_410 USD
+  2024 separate            2_410 USD
+  2024 head-of-household   2_410 USD
+  2024 surviving-spouse    2_410 USD
+  2024 joint               4_820 USD
+  2025 single              2_490 USD
+  2025 separate            2_490 USD
+  2025 head-of-household   2_490 USD
+  2025 surviving-spouse    2_490 USD
+  2025 joint               4_980 USD
+  2026 single              2_560 USD
+  2026 separate            2_560 USD
+  2026 head-of-household   2_560 USD
+  2026 surviving-spouse    2_560 USD
+  2026 joint               5_120 USD
+
+// The ages of the children the child tax credit is for, on the last day of the year: the youngest has had a first birthday
+// in 2024 and has not in 2025 and 2026, and the oldest is as old as is allowed (Utah Code §59-10-1047(1)(e)).
+// 2024: "was, on the last day of 2024, at least one year and no more than three years old", the 2024 TC-40
+// instructions, TC-40A Part 3 (AT), https://files.tax.utah.gov/tax/forms/2024/tc-40inst.pdf
+// 2025: "was, on the last day of 2025, no more than five years old", the 2025 instructions
+// (https://files.tax.utah.gov/tax/forms/current/tc-40inst.pdf) and "under six years old", House Bill 106 of 2025, section
+// 6 (retrospective), https://le.utah.gov/Session/2025/bills/enrolled/HB0106.pdf
+// 2026: "under six years old", House Bill 290 of 2026 (retrospective to January 1, 2026),
+// https://le.utah.gov/Session/2026/bills/enrolled/HB0290.pdf; verify against the 2026 TC-40 instructions.
+param child-ages
+  2024 youngest 1
+  2024 oldest 3
+  2025 youngest 0
+  2025 oldest 5
+  2026 youngest 0
+  2026 oldest 5
+
+// The child tax credit for each qualifying child (Utah Code §59-10-1047(2)): "$1,000 for each qualifying child"; line 2
+// of the Child Tax Credit Worksheet of the 2024 and 2025 instructions (URLs above) and House Bill 290 of 2026.
+param child-credit
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+// The modified adjusted gross income over which the child tax credit falls by 10 cents on the dollar (Utah Code
+// §59-10-1047(4)). 2024: "a. Married filing separately: $27,000 ... c. Married filing joint: $54,000; d. Single: $43,000;
+// e. Qualifying surviving spouse or head of household: $43,000", the worksheet of the 2024 instructions; 2025: the same
+// with a qualifying surviving spouse at "$54,000" (f), the 2025 instructions; 2026: 30,500, 49,000 and 61,000 USD, House
+// Bill 290 of 2026 ("[$27,000] $30,500", "[$43,000] $49,000", "[$54,000] $61,000"), the surviving spouse with the joint
+// return as in 2025 (verify). URLs as for `child-ages`.
+param child-credit-base
+  2024 single              43_000 USD
+  2024 separate            27_000 USD
+  2024 head-of-household   43_000 USD
+  2024 joint               54_000 USD
+  2024 surviving-spouse    43_000 USD
+  2025 single              43_000 USD
+  2025 separate            27_000 USD
+  2025 head-of-household   43_000 USD
+  2025 joint               54_000 USD
+  2025 surviving-spouse    54_000 USD
+  2026 single              49_000 USD
+  2026 separate            30_500 USD
+  2026 head-of-household   49_000 USD
+  2026 joint               61_000 USD
+  2026 surviving-spouse    61_000 USD
+
+// The share of the federal earned income credit that Utah's is (Utah Code §59-10-1044): "a Utah earned income tax credit
+// equal to 20 percent of your federal earned income tax credit", the 2024 and 2025 TC-40 instructions, TC-40A Part 3 (AM)
+// (URLs as for `child-ages`). The 2026 instructions are not published; the 2025 share is used (verify).
+param earned-income-rate
+  2024 20%
+  2025 20%
+  2026 20%
+
+// The at-home parent credit for each child (Utah Code §59-10-1005): "$100 for each child 12 months old or younger", the
+// 2024 and 2025 TC-40 instructions, TC-40A Part 4 (01) (URLs as for `child-ages`). No 2026 row (the laws use 2025's).
+param at-home-credit
+  2024 100 USD
+  2025 100 USD
+
+// The adjusted gross income the at-home parent credit may not be over: "must be $50,000 or less". Source as for
+// `at-home-credit`.
+param at-home-income-limit
+  2024 50_000 USD
+  2025 50_000 USD
+
+// The wages the at-home parent may not have had more of: "must be $3,000 or less". Source as for `at-home-credit`.
+param at-home-wage-limit
+  2024 3_000 USD
+  2025 3_000 USD

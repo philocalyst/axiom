@@ -1,0 +1,14 @@
+$ axiom agenda --from 2025-10-01 --until 2025-11-30 --on 2026-04-16
+Due from 2025-10-01 to 2025-11-30
+
+day         what             with                    amount  state
+──────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-10-01  home-loan        lender           -1_809.59 USD  kept 2025-10-01 by journal/2025/10.ax:5
+2025-10-01  rent-b           tenant-b          2_500.00 USD  kept 2025-10-01 by journal/2025/10.ax:3
+2025-10-05  manager-fee      hartwell-pm                     waived 2025-10-05 by journal/2025/10.ax:8
+2025-10-15  claim ^inv-roof  summit-roofing  -14_200.00 USD  kept 2025-10-10 by journal/2025/10.ax:13
+2025-10-28  paycheck         acme              8_000.00 USD  kept 2025-10-28 by journal/2025/10.ax:17
+2025-11-01  home-loan        lender           -1_809.59 USD  kept 2025-11-01 by journal/2025/11.ax:2
+2025-11-01  rent-b           tenant-b          2_500.00 USD  kept 2025-11-03 by journal/2025/11.ax:5
+2025-11-05  manager-fee      hartwell-pm        -200.00 USD  kept 2025-11-05 by journal/2025/11.ax:6
+2025-11-28  paycheck         acme              8_000.00 USD  kept 2025-11-28 by journal/2025/11.ax:11

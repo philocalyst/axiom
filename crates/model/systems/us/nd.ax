@@ -1,0 +1,279 @@
+/// North Dakota individual income tax.
+///
+/// Everyone who `lives us/nd` pays North Dakota tax on top of federal tax. North
+/// Dakota starts from FEDERAL TAXABLE INCOME (Form ND-1, line 1b), not from
+/// adjusted gross income: this system reads `taxable-income` from the federal
+/// tallies, which is adjusted gross income less the federal standard or itemized
+/// deduction, so North Dakota has no deduction or exemption of its own. The
+/// result is taxed on the rate schedule of the filing status: nothing up to a
+/// threshold, 1.95% above it and 2.50% above a second one (N.D.C.C. §57-38-30.3).
+/// Tax withheld or paid to North Dakota is credited to the year it is `for`, and
+/// what is left is owed by April 15 (N.D.C.C. §57-38-34(2): a calendar-year return is due on or before the fifteenth day of April).
+/// Two credits come off the tax: the marriage penalty credit of a joint return whose spouses both earn (line 22; it reads
+/// each filer's own pay) and 10% of the federal adoption credit (Schedule ND-1AC). The figures of the marriage penalty
+/// credit are those of the booklets of 2024 and 2025, and 2026 uses 2025's.
+///
+/// The thresholds are indexed for inflation and are published for every year;
+/// the 2024, 2025 and 2026 schedules are all here. For a taxable income under 100,000 USD the tax is the Tax Table's:
+/// the schedule at the middle of the 50 USD step the income falls in ("at least" and "but less than"), rounded to the
+/// dollar. From 100,000 USD it is the schedule's, each slice rounded to the cent, half to even, so a high income can
+/// differ by a cent from the printed schedule's base amount (which rounds half up), and the tax is rounded to the
+/// dollar.
+///
+/// The subtractions of Form ND-1 that the book can know are modeled (N.D.C.C. §57-38-30.3(2)): the interest on
+/// obligations of the United States (line 5), 40% of the net long-term capital gain (line 6) and of the qualified
+/// dividends (line 13), the deduction for contributions to the College SAVE plan (line 12) and the Social Security
+/// benefits included in federal income (line 15). The College SAVE plan is the kind `nd-529-plan`: an account of that
+/// kind is North Dakota's plan, and the deduction is for contributions to it only (a rollover from another plan does
+/// not qualify; the book cannot tell a rollover from a contribution of money, so every deposit counts).
+///
+/// NOT MODELED, so a person reading the return can see what is left out:
+/// - the other additions and subtractions of Form ND-1 and Schedule ND-1SA that the book has nothing to know them
+///   from: the contribution adjustment (line 2), the Native American's exempt income (line 7), the Railroad
+///   Retirement Board benefits (line 8: all benefits are read as Social Security, which the form subtracts on
+///   line 15 in the same way), the licensed peace officer's retirement exclusion (line 9), military pay (line 11)
+///   and military retirement (line 14), the Servicemember Civil Relief Act adjustment (line 10), the lump sum
+///   distribution of Form 4972, the Renaissance zone and new-business exemptions, the organ donor, stillbirth,
+///   workforce recruitment and college expense reimbursement deductions, farm income averaging (Schedule ND-1FA),
+///   and the income of an S corporation taxed as a C corporation. North Dakota has no exclusion of pensions or
+///   retirement accounts by age (only those of the military and of peace officers), no addition for state income
+///   taxes or subtraction of a state tax refund, and no itemized deductions of its own (it starts from federal
+///   taxable income);
+/// - the 30% exclusion of all dividends in a year when qualified dividends are taxed at the ordinary rates
+///   (§57-38-30.3(2)(d)(2)): they are not, in the years of this system;
+/// - the credits of the return other than two: the credit for income tax paid to another state (line 21, Schedule ND-1CR:
+///   the book knows no income by the state it came from, so the other state's tax on income also taxed here cannot be
+///   told) and the credits of Schedule ND-1TC (line 23) other than the adoption credit: the family member care credit
+///   (N.D.C.C. §57-38-01.20: it needs the kin's relation, income and disability and a care provider who is no relative),
+///   the charitable, planned gift, endowment and private school credits (they need the gifts' recipients), the
+///   employer credits (child care contributions, mobilized employees, apprenticeships, workforce recruitment), the
+///   business and energy credits, and the carryover of the adoption credit that the 50% limit leaves for three years.
+///   North Dakota has no earned income credit, no child tax credit and no credit for child and dependent care (the credits of
+///   Schedule ND-1TC in the 2025 booklet are all of other kinds). Its property tax relief for people 65 or older or disabled
+///   with income of 70,000 USD or less is not a line of the return: the homestead credit cuts the taxable value of the
+///   home (to nothing up to 9,000 USD of value for an income to 40,000 USD, by half up to 4,500 USD to 70,000 USD) and is
+///   applied for to the local assessor before March 31, and the renter's refund (the part of 20% of the year's rent that
+///   is over 4% of the income, up to 600 USD) is applied for to the Tax Commissioner by May 31 (the Tax Department,
+///   https://www.tax.nd.gov/homestead-property-tax-credit-and-renters-refund); neither is modeled, as the application
+///   forms of the years were not read;
+/// - the part-year resident and nonresident method (Schedule ND-1NR): a `lives us/nd from … until …` residence makes
+///   these laws govern on those days, but the year's income is NOT apportioned, so the whole year's taxable income
+///   is taxed;
+/// - any minimum tax and any local income tax;
+/// - the whole-dollar rounding of the lines of the schedules, which the subtractions are not rounded for.
+///
+/// Sources: the 2024 North Dakota Individual Income Tax Return Booklet
+/// (https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2024-iit/2024-individual-income-tax-booklet.pdf),
+/// the 2025 tax tables
+/// (https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/tax-tables-2025.pdf)
+/// and the 2026 Form ND-1ES
+/// (https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/28709-form-nd-1es-2026.pdf). The subtractions
+/// are those of N.D.C.C. §57-38-30.3(2) (https://ndlegis.gov/cencode/t57c38.pdf) and of the 2024 and 2025 booklets' instructions
+/// for lines 5, 6, 12, 13 and 15 (the 2025 booklet is
+/// https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/2025-individual-income-tax-booklet.pdf); the 2026
+/// booklet is not published, so 2026 rests on the statute, whose amounts are not indexed.
+system us/nd
+
+use us
+use us/529
+use std
+
+
+/// The North Dakota Office of State Tax Commissioner.
+entity tax-commissioner : government
+  purpose state-tax
+
+/// The College SAVE plan, North Dakota's 529 plan, administered by the Bank of North Dakota (N.D.C.C. §6-09-38). An
+/// account of this kind is the plan whose contributions the state deducts; one of any other plan is not.
+///
+/// To fix: declare the account `: nd-529-plan` for a College SAVE account.
+kind nd-529-plan : 529-plan
+
+  /// Money paid into the College SAVE plan counts toward the deduction of Form ND-1, line 12, whoever owns the account
+  /// ("regardless of whether you or someone else owns the account"). The growth is not a contribution, nor is a
+  /// transfer from another plan.
+  ///
+  /// To fix: a rollover from another 529 plan does not qualify; record it as a transfer from that plan.
+  law nd-529-contributions
+    on in
+    when not from is market | tax-deferred
+    count amount as nd-529-contributions
+
+/// Tax withheld from pay, or paid in installments (Form ND-1ES), is credited
+/// against the tax owed to North Dakota for the year the payment is `for`. It is
+/// also a state tax paid (the Tax Commissioner's purpose is `state-tax`), which
+/// `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the entity `tax-commissioner`, and say what year
+/// it is for with `for 2025`.
+law nd-withheld
+  on in
+  when to is tax-commissioner
+  count amount as nd-withheld
+
+/// The subtractions of North Dakota (N.D.C.C. §57-38-30.3(2), Form ND-1 lines 5, 6, 12, 13 and 15, each counted into a
+/// tally of its own, and together into `nd-subtractions`): interest on obligations of the United States, 40% of the
+/// net long-term capital gain (the excess over the net short-term capital loss: the federal `net-long-term-gains`; line
+/// 6's worksheet takes the smaller of Schedule D lines 15 and 16) and 40% of the qualified dividends, up to 5,000 USD
+/// (10,000 USD on a joint return) of contributions to the College SAVE plan, and the Social Security benefits that are
+/// in federal adjusted gross income. The exclusions of gains and dividends are those of a full-year resident (the part
+/// reportable to North Dakota of a part-year resident is not apportioned).
+///
+/// To fix: Treasury interest is the tally `us-obligation-interest`, benefits `taxable-social-security`, dividends
+/// `qualified-dividends`; a deposit into a College SAVE account is a deposit into an account `: nd-529-plan`.
+law nd-subtractions
+  each year closing 04-15
+  let obligations = value(tally(us-obligation-interest), USD)
+  let gains = 40% * value(tally(net-long-term-gains), USD)
+  let dividends = 40% * value(tally(qualified-dividends), USD)
+  let college = min(value(tally(nd-529-contributions), USD), college-save[owner.filing])
+  let benefits = value(tally(taxable-social-security), USD)
+  count obligations as nd-obligation-interest
+  count gains as nd-gain-exclusion
+  count dividends as nd-dividend-exclusion
+  count college as nd-college-save-deduction
+  count benefits as nd-social-security-exclusion
+  count obligations + gains + dividends + college + benefits as nd-subtractions
+
+/// North Dakota income tax for the year before the credits (N.D.C.C. §57-38-30.3, Form ND-1, lines 1b to 20), on federal
+/// taxable income less the subtractions above, at the rate schedule of the filing status. The federal taxable income is
+/// after the federal standard or itemized deduction, so North Dakota follows the federal return's choice to itemize with no
+/// choice of its own (the 2025 booklet: line 1b starts from "Federal taxable income"), and `itemizes` is not read.
+///
+/// To fix: the schedule depends on `filing`: set `filing` on the person or
+/// household that lives here. Surviving spouses use the joint schedule.
+law nd-income-tax
+  each year closing 04-15
+  let taxable = round(max(value(tally(taxable-income), USD) - value(tally(nd-subtractions), USD), empty), 1 USD)
+  count taxable as nd-taxable-income
+  let liability = round(progressive(brackets[year, owner.filing], if taxable < 100_000 USD then round-down(taxable, 50 USD) + 25 USD else taxable), 1 USD)
+  count liability as nd-tax-before-credits
+
+/// The marriage penalty credit (N.D.C.C. §57-38-01.28; Form ND-1, line 22, and its worksheet): a married couple filing jointly
+/// whose taxable income is over a threshold, and whose lesser-earning spouse has qualified income over another, is given the
+/// difference between the tax of the joint schedule on the couple's taxable income and the tax of the single schedule on
+/// the lesser spouse's qualified income (less half the standard deduction) plus the tax of the single schedule on the rest,
+/// and no more than a maximum that rises with the schedules. The qualified income of a spouse is the pay (less the deferrals
+/// taken out of it before tax), the net earnings from self-employment less half the tax on them, and the taxable pensions,
+/// annuities and IRA payments, of that spouse alone (the Social Security benefits are in it and out of it again, by line 15).
+/// It is read from each filer's own tallies: write each filer's pay `for` them. The net earnings are not in it: the book figures
+/// the self-employment tax and its deduction for the return, not for one spouse, so a spouse who is only self-employed has no
+/// qualified income here and the return no credit; a taxable 529 distribution counts among the pensions. The taxes of the
+/// worksheet are those of the schedules, rounded to the dollar. The part-year ratio of Schedule ND-1NR (line 15 of the
+/// worksheet) is not modeled. A return of one person who files `joint` has no spouse's income to compare, and no credit.
+///
+/// To fix: write each spouse's pay `for` them (`2026-02-01 joint-checking <- acme 60_000 USD #wages for me`) and set
+/// `filing joint` on the household.
+law nd-marriage-penalty-credit
+  each year closing 04-15
+  when owner.filing is joint
+  when filers(true) > 1
+  let taxable = value(tally(nd-taxable-income), USD)
+  when taxable > marriage-income[year]
+  let lesser = filers-least(max(tally(wages) - tally(pretax) + tally(distributions), empty))
+  when lesser > marriage-lesser[year]
+  let part = lesser - marriage-deduction[year]
+  let apart = round(progressive(brackets[year, single], part), 1 USD) + round(progressive(brackets[year, single], taxable - part), 1 USD)
+  let difference = round(progressive(brackets[year, joint], taxable), 1 USD) - apart
+  count min(difference, marriage-maximum[year]) as nd-marriage-penalty-credit
+
+/// The adoption tax credit (N.D.C.C. §57-38-01.38; Schedule ND-1AC, carried to Schedule ND-1TC, line 23, and Form ND-1,
+/// line 23): 10% of the federal adoption credit allowed for the year (Schedule 3, line 6c, and from 2025 also the
+/// refundable part on Form 1040, line 30), and no more than 50% of the tax before credits (line 20 of Form ND-1). What the
+/// 50% leaves unused can be carried to the next three years; that carryover is not modeled, nor is a credit carried
+/// into the year from before. 2026 uses the form of 2025, the latest published.
+///
+/// To fix: the federal credit is `axiom why adoption-credit`; write the adoption expenses `#adoption` `for` the child.
+law nd-adoption-credit
+  each year closing 04-15
+  let federal = value(tally(adoption-credit), USD) + (if year >= 2025 then value(tally(refundable-adoption-credit), USD) else empty)
+  count round(min(adoption-share[year] * federal, 50% * value(tally(nd-tax-before-credits), USD)), 1 USD) as nd-adoption-credit
+
+/// North Dakota income tax for the year (Form ND-1, lines 20 to 33): the tax before the credits less the marriage penalty
+/// credit and the adoption credit, which the tax limits, not below nothing. What was paid by the end of the year is set
+/// against it, and the rest is owed by April 15 (N.D.C.C. §57-38-34(2)). When more was paid than is due, the amount is
+/// negative: a refund.
+///
+/// To fix: the credits are `axiom why nd-marriage-penalty-credit` and `axiom why nd-adoption-credit`.
+law nd-tax-after-credits
+  each year closing 04-15
+  let credits = min(value(tally(nd-tax-before-credits), USD), value(tally(nd-marriage-penalty-credit), USD) + value(tally(nd-adoption-credit), USD))
+  count credits as nd-credits
+  let liability = value(tally(nd-tax-before-credits), USD) - credits
+  count liability as nd-income-tax
+  owe liability - value(tally(nd-withheld), USD) to tax-commissioner by date(year + 1, 4, 15) as nd-income-tax
+
+// The rate above each threshold: 0% up to the first, 1.95% to the second, then
+// 2.50% (N.D.C.C. §57-38-30.3). Thresholds are indexed and published each year
+// in the Tax Rate Schedules of the return and of Form ND-1ES.
+// 2024: "2024 Tax Rate Schedules", page 27 of the 2024 booklet
+//   https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2024-iit/2024-individual-income-tax-booklet.pdf
+// 2025: "2025 Tax Rate Schedules", last page of the 2025 Tax Tables
+//   https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/tax-tables-2025.pdf
+// 2026: "2026 Forms ND-1 and ND-EZ Tax Rate Schedules", page 2 of Form ND-1ES (SFN 28709, 12-2025)
+//   https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/28709-form-nd-1es-2026.pdf
+// The surviving spouse row is the joint schedule ("Married filing jointly and Qualifying surviving spouse").
+param brackets
+  2024 single                 0 USD 0% |  47_150 USD 1.95% | 238_200 USD 2.5%
+  2024 joint                  0 USD 0% |  78_775 USD 1.95% | 289_975 USD 2.5%
+  2024 separate               0 USD 0% |  39_375 USD 1.95% | 144_975 USD 2.5%
+  2024 head-of-household      0 USD 0% |  63_175 USD 1.95% | 264_100 USD 2.5%
+  2024 surviving-spouse       0 USD 0% |  78_775 USD 1.95% | 289_975 USD 2.5%
+  2025 single                 0 USD 0% |  48_475 USD 1.95% | 244_825 USD 2.5%
+  2025 joint                  0 USD 0% |  80_975 USD 1.95% | 298_075 USD 2.5%
+  2025 separate               0 USD 0% |  40_475 USD 1.95% | 149_025 USD 2.5%
+  2025 head-of-household      0 USD 0% |  64_950 USD 1.95% | 271_450 USD 2.5%
+  2025 surviving-spouse       0 USD 0% |  80_975 USD 1.95% | 298_075 USD 2.5%
+  2026 single                 0 USD 0% |  49_575 USD 1.95% | 250_400 USD 2.5%
+  2026 joint                  0 USD 0% |  82_800 USD 1.95% | 304_850 USD 2.5%
+  2026 separate               0 USD 0% |  41_400 USD 1.95% | 152_425 USD 2.5%
+  2026 head-of-household      0 USD 0% |  66_400 USD 1.95% | 277_600 USD 2.5%
+  2026 surviving-spouse       0 USD 0% |  82_800 USD 1.95% | 304_850 USD 2.5%
+
+// The most contributions to the College SAVE plan that are deducted (N.D.C.C. §57-38-30.3(2), "a maximum of five
+// thousand dollars, or ten thousand dollars if a joint return is filed"; Form ND-1, line 12: "$5,000 ($10,000, if married
+// filing jointly)"), not indexed. A surviving spouse does not file jointly.
+// 2024: the 2024 booklet, instructions for line 12 (the file named above); 2025: the 2025 booklet,
+//   https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/2025-individual-income-tax-booklet.pdf
+// 2026: the statute, https://ndlegis.gov/cencode/t57c38.pdf (the 2026 booklet is not published).
+param college-save
+  single 5_000 USD
+  joint 10_000 USD
+  separate 5_000 USD
+  head-of-household 5_000 USD
+  surviving-spouse 5_000 USD
+
+// The marriage penalty credit's thresholds and maximum, printed in the Marriage Penalty Credit Worksheet of the booklet of
+// each year (N.D.C.C. §57-38-01.28 has the maximum "not to exceed three hundred dollars ... adjusted each taxable year"):
+// line 2 the taxable income over which a couple qualifies, line 5 the qualified income of the lesser-earning spouse over
+// which it does, the amount printed on line 5 the half of the standard deduction the statute takes off, line 13 the maximum.
+// 2024: 78,836 USD; 46,275 USD; 14,600 USD; 303 USD, "Marriage Penalty Credit Worksheet", page 14 of the 2024 booklet
+//   (https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2024-iit/2024-individual-income-tax-booklet.pdf).
+// 2025: 81,036 USD; 47,550 USD; 15,750 USD; 312 USD, the same worksheet of the 2025 booklet
+//   (https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/2025-individual-income-tax-booklet.pdf).
+// 2026: not published (the 2026 booklet comes out in December 2026; the Form ND-1ES has none of it): no row, so the 2025 row is
+//   used with the schedules of 2026.
+param marriage-income
+  2024 78_836 USD
+  2025 81_036 USD
+
+param marriage-lesser
+  2024 46_275 USD
+  2025 47_550 USD
+
+param marriage-deduction
+  2024 14_600 USD
+  2025 15_750 USD
+
+param marriage-maximum
+  2024 303 USD
+  2025 312 USD
+
+// The share of the federal adoption credit that is North Dakota's (N.D.C.C. §57-38-01.38(2): "ten percent of the federal adoption
+// credit allowed"; Schedule ND-1AC, line 2: "Multiply line 1 by 10% (.10)", 2024 and 2025,
+// https://tax.nd.gov/sites/www/files/documents/forms/individual/2024-iit/28743-schedule-nd-1ac.pdf and
+// https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/28743-schedule-nd-1ac-2025.pdf). Not indexed.
+param adoption-share
+  2024 10%
+  2025 10%
+  2026 10%

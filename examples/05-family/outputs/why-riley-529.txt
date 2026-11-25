@@ -1,0 +1,39 @@
+$ axiom why riley-529 --on 2026-04-16
+riley-529, a place
+  class       asset: the owner holds it
+  kind        529-plan
+  held at     fidelity
+  owner       family  (accounts.ax:53)
+  select      prorata
+  liquidity   5d
+  beneficiary riley  (accounts.ax:54)
+  taxed-by-kind no  (<us>:990)
+  deductible  no  (<us>:991)
+  declared    accounts.ax:52
+
+Holds at the end of 2026-04-16
+
+commodity           held  worth
+───────────────────────────────
+USD        28_902.11 USD
+
+Last statements
+
+day                  said  books                                                  written
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-06-30  31_566.71 USD  agreed, with the difference of -2_365.31 USD accepted  journal/2025/06.ax:78
+2025-09-30  29_057.65 USD  agreed, with the difference of -1_540.94 USD accepted  journal/2025/09.ax:79
+2025-12-31  28_902.11 USD  agreed, with the difference of -594.46 USD accepted    journal/2025/12.ax:79
+
+Laws
+
+law                       system  written
+──────────────────────────────────────────────
+deduct-contributions      us      <us>:1002
+exclude-payroll-deferral  us      <us>:1014
+gift-exclusion            us/529  <us/529>:77
+nonqualified-529-penalty  us/529  <us/529>:93
+tuition-paid              us/529  <us/529>:106
+k12-limit                 us/529  <us/529>:119
+roth-rollover             us/529  <us/529>:138
+

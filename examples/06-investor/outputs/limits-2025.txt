@@ -1,0 +1,5 @@
+$ axiom limits 2025 --on 2026-04-16
+Limits in 2025
+
+  Limit           On                   Counted            Cap  Room left     Used
+  deferral-limit  on retirement  23_499.96 USD  23_500.00 USD   0.04 USD  100.00%

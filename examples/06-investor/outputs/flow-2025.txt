@@ -1,0 +1,26 @@
+$ axiom flow --year 2025 --on 2026-04-16
+Income and spending, 2025-01-01 to 2025-12-31
+
+                                 amount
+───────────────────────────────────────
+income
+  #interest                5_866.24 USD
+  #wages                 168_000.00 USD
+  #dividend                  903.93 USD
+    #dividend itself         903.86 USD
+    #qualified-dividend        0.07 USD
+total income             174_770.17 USD
+spending
+  #misc                    3_034.70 USD
+  #food                   11_317.13 USD
+    #groceries             7_684.66 USD
+    #dining                3_632.47 USD
+  #utilities               1_992.42 USD
+  #home                   31_800.00 USD
+    #rent                 31_800.00 USD
+  #tax-paid               54_418.60 USD
+    #payroll-tax          13_927.06 USD
+    #federal-tax          40_491.54 USD
+total spending           102_562.85 USD
+───────────────────────────────────────
+net                       72_207.32 USD

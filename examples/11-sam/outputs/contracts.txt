@@ -1,0 +1,16 @@
+$ axiom contracts
+Contracts on 2026-03-31
+
+contract         with              amount  kept  owed  next due
+─────────────────────────────────────────────────────────────────
+job              lumen       4_600.00 USD     6        2026-04-15
+flat             greystar    2_900.00 USD     3        2026-04-01
+phone-bill       mint           45.00 USD     3        2026-04-08
+figma            figma          15.00 USD     3        2026-04-03
+netflix          netflix        15.49 USD     2        —
+gym              equinox       240.00 USD     2        —
+gym-promotion    equinox       120.00 USD     1        2026-04-01
+mortgage         rocket      1_892.92 USD     3        2026-04-01
+lease            dana        2_350.00 USD     3        2026-04-01
+condo-insurance  state-farm  1_140.00 USD     1        2027-03-01
+vti-monthly      fidelity      500.00 USD     3        2026-04-20

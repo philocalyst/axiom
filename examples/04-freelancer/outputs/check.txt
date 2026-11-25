@@ -1,0 +1,86 @@
+$ axiom check --on 2026-04-16
+warning[overdue]: northpeak owes 2_600.00 USD, due 2025-12-31
+  ┌─ journal/2025/12.ax:6
+  │
+6 │   2_600 USD #design
+  │   ━━━━━━━━━━━━━━━━━ `^inv-2025-n3` 2_600.00 USD open, 104 days late
+  │
+help: a payment settles it: `DAY checking <- northpeak AMOUNT USD ^code`; or, if it will not be paid, `DAY ^code waived "why"`
+
+warning[overdue]: orbit-labs owes 6_000.00 USD, due 2026-04-09
+   ┌─ journal/2026/03.ax:15
+   │
+15 │   6_000 USD #design
+   │   ━━━━━━━━━━━━━━━━━ `^inv-2026-o1` 6_000.00 USD open, 5 days late
+   │
+help: a payment settles it: `DAY checking <- orbit-labs AMOUNT USD ^code`; or, if it will not be paid, `DAY ^code waived "why"`
+
+warning[warn]: estimated tax: first installment short: 2_400.00 USD against a minimum of 2_513.67 USD in 2025, short by 113.67 USD
+     ┌─ <us>:2870
+     │
+2870 │ law first-installment
+     │     ━━━━━━━━━━━━━━━━━ law `first-installment` of us, checked for me on 2025-04-15
+     ├─ axiom.ax:15
+     │
+  15 │ entity me : person
+     │        ── me is declared here
+     │
+     = The first installment of estimated tax is due April 15 of the year (IRC §6654(c)(2)), a quarter of the required annual payment; a due day that is a Saturday, a Sunday or a legal holiday is the next business day (IRC §7503). What was paid by that day counts, so a payment made `for` the year is judged on the day it was paid, not the day it was written for. The withheld tax is counted when it was withheld, not as paid evenly on the due days (§6654(g)(1)), which would favour a taxpayer whose withholding came late.
+help: To fix: pay the installment `for` the year to a place of kind `federal-tax`, as `#estimated-tax`.
+
+warning[warn]: estimated tax: second installment short: 2_400.00 USD against a minimum of 5_027.34 USD in 2025, short by 2_627.34 USD
+     ┌─ <us>:2878
+     │
+2878 │ law second-installment
+     │     ━━━━━━━━━━━━━━━━━━ law `second-installment` of us, checked for me on 2025-06-16
+     ├─ axiom.ax:15
+     │
+  15 │ entity me : person
+     │        ── me is declared here
+     │
+     = The second installment is due June 15, and by it half of the required annual payment is paid (IRC §6654(c)(2)).
+help: To fix: pay the installment `for` the year to a place of kind `federal-tax`, as `#estimated-tax`.
+
+warning[warn]: estimated tax: third installment short: 7_200.00 USD against a minimum of 7_541.02 USD in 2025, short by 341.02 USD
+     ┌─ <us>:2887
+     │
+2887 │ law third-installment
+     │     ━━━━━━━━━━━━━━━━━ law `third-installment` of us, checked for me on 2025-09-15
+     ├─ axiom.ax:15
+     │
+  15 │ entity me : person
+     │        ── me is declared here
+     │
+     = The third installment is due September 15, and by it three quarters of the required annual payment is paid (IRC §6654(c)(2)).
+help: To fix: pay the installment `for` the year to a place of kind `federal-tax`, as `#estimated-tax`.
+
+warning[warn]: estimated tax: fourth installment short: 9_600.00 USD against a minimum of 10_054.69 USD in 2025, short by 454.69 USD
+     ┌─ <us>:2896
+     │
+2896 │ law fourth-installment
+     │     ━━━━━━━━━━━━━━━━━━ law `fourth-installment` of us, checked for me on 2026-01-15
+     ├─ axiom.ax:15
+     │
+  15 │ entity me : person
+     │        ── me is declared here
+     │
+     = The fourth installment is due January 15 of the next year, and by it the required annual payment is paid whole (IRC §6654(c)(2)).
+help: To fix: pay the installment `for` the year to a place of kind `federal-tax`, as `#estimated-tax`.
+
+note[stale-figure]: no row of `capital-loss-limit` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3396
+     │
+3396 │ param capital-loss-limit
+     │       ━━━━━━━━━━━━━━━━━━ `capital-loss-limit` of us
+     │
+help: add a row for 2025 once the figure is published
+
+note[stale-figure]: no row of `investment-threshold` for 2025 single: the latest is 2024, and it is used
+     ┌─ <us>:3406
+     │
+3406 │ param investment-threshold
+     │       ━━━━━━━━━━━━━━━━━━━━ `investment-threshold` of us
+     │
+help: add a row for 2025 once the figure is published
+
+0 errors, 6 warnings in 434 flows through 2026-04-14, 9 planned after.

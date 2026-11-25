@@ -1,0 +1,494 @@
+/// Ohio individual income tax (Form IT 1040) for tax years 2024, 2025 and 2026.
+///
+/// Everyone who `lives us/oh` files an Ohio return on top of the federal one.
+/// Ohio starts from FEDERAL ADJUSTED GROSS INCOME (IT 1040 line 1), which is
+/// Ohio adjusted gross income (line 3) here, since the Ohio additions and
+/// deductions of lines 2a and 2b are not modeled. Ohio has NO standard deduction.
+/// Instead it takes a personal exemption for the taxpayer, the spouse of a joint
+/// return, and each dependent (line 4; R.C. 5747.025): an amount per exemption
+/// that steps down with income (modified adjusted gross income of 40,000 USD or
+/// less, up to 80,000 USD, above that) and is zero at the top (750,000 USD or more
+/// in 2025, 500,000 USD or more from 2026). The Ohio income tax base is Ohio AGI
+/// less the exemptions, not below zero (line 5). Tax is nothing when the base is
+/// 26,050 USD or less; above that it is a fixed amount plus 2.75% of the excess
+/// over 26,050 USD and, in 2024 and 2025, a higher fixed amount plus a higher rate
+/// above 100,000 USD (R.C. 5747.02(A)(3), line 8a). The same schedule and the same
+/// exemptions apply to every filing status; a married couple filing separately
+/// takes one exemption each, a joint return two.
+///
+/// Rates (R.C. 5747.02(A)(3), as amended by House Bill 96 of the 136th General
+/// Assembly):
+/// - 2024: 360.69 USD plus 2.75% of the excess over 26,050 USD, and above 100,000
+///   USD 2,394.32 USD plus 3.5% of the excess over 100,000 USD;
+/// - 2025: 342.00 USD plus 2.75%, and above 100,000 USD 2,394.32 USD plus 3.125%
+///   (the top rate was lowered by House Bill 96);
+/// - 2026 and after: 332.00 USD plus 2.75% of the excess over 26,050 USD, one rate
+///   for all income above it (House Bill 96 removed the second bracket).
+/// 2024 and 2025 are the Department of Taxation's own tax brackets in the 2024 and
+/// 2025 IT 1040 instructions. 2026 is taken from the enacted statute: the
+/// Department's 2026 return is not published yet.
+///
+/// Exemption amounts: 2024 and 2025 are the Department's, in the instructions of
+/// those years: 2,400 / 2,150 / 1,900 USD per exemption. The 2026 amount per
+/// exemption is set by the Tax Commissioner in August 2026 (R.C. 5747.025(C), the
+/// gross domestic product deflator) and the Department's 2026 figures could not be
+/// reached: 2026 FIGURES ARE NOT PUBLISHED HERE, SO 2026 USES THE 2025 AMOUNTS
+/// PER EXEMPTION (2,400 / 2,150 / 1,900 USD). The 500,000 USD ceiling for 2026 is
+/// the statute's and is its own row.
+///
+/// Part-year residence: the laws govern on the days of the residence (`lives
+/// us/oh from ... until ...`), but the year's income is NOT apportioned (Ohio's
+/// part-year and nonresident rules are not modeled): the whole year's federal adjusted gross income is taxed.
+///
+/// The tax is the schedule (the formula of the statute), not the Department's tax
+/// calculator. Ohio's return is in whole dollars (the return says "use whole dollars only"): the income, the
+/// exemptions, the base and the tax are rounded to the dollar.
+///
+/// Due date: April 15 (the 2025 IT 1040 instructions: "the deadline to file both
+/// your Ohio and federal tax returns is April 15, 2026").
+///
+/// Ohio Schedule of Adjustments (lines 2a and 2b) is modeled for what the book can know. It deducts (R.C. 5747.01(A)) the
+/// state and local income tax refund that federal income includes (2025 line 15), the taxable Social Security benefits
+/// (line 16), the interest on obligations of the United States that Ohio does not tax (line 26), the contributions to a
+/// 529 plan, up to 4,000 USD for each beneficiary with the excess carried forward (line 37, R.C. 5747.70), and the
+/// unreimbursed medical expenses over 7.5% of federal adjusted gross income (line 44, the worksheet of page 41). The
+/// Ohio Schedule of Credits is modeled for the credits that depend only on income and age: the retirement income credit
+/// (R.C. 5747.055(B), line 2), the senior citizen credit of 50 USD (R.C. 5747.055(F), line 4) and the exemption credit
+/// of 20 USD for each exemption (R.C. 5747.022, line 9), each limited by the income less exemptions, and together by the
+/// tax: the credits are not refundable. Three more come from the family of the return: the credit for child and
+/// dependent care (R.C. 5747.054, line 6: the whole federal credit under 20,000 USD of income, 25% of it under 40,000 USD),
+/// the joint filing credit (R.C. 5747.05(E), line 12: a share of the tax, by income, when each spouse has at least 500 USD
+/// of qualifying pay of their own, no more than 650 USD) and the earned income credit (R.C. 5747.71, line 13: 30% of the
+/// federal credit). Ohio has no child tax credit, no standard or itemized deduction, so there is nothing for the choice
+/// to itemize to follow.
+///
+/// NOT modeled, so a person reading the return can see what is left out:
+///   - the SCHOOL DISTRICT INCOME TAX (form SD 100), which some Ohio school districts levy on their residents, and
+///     the CITY (MUNICIPAL) INCOME TAXES: both are separate taxes and neither is in
+///     this system;
+///   - the rest of the Ohio Schedule of Adjustments. Additions (lines 1 to 11): the interest and dividends of the
+///     obligations of other states (line 5: the book cannot tell the state that issued an obligation), the pass-through
+///     entity add-backs, the recapture of a 529 deduction (line 4) and of the other deductions, the bonus depreciation
+///     of IRC 168(k) and 179 (line 9). Deductions (lines 13 to 46): the business income deduction below, the interest on
+///     Ohio obligations (line 18), the railroad benefits, the military pay and retirement income (lines 32 to 36: the
+///     book cannot tell the payer of a pension), the STABLE (ABLE) account contributions, the Homebuyer Plus account,
+///     the disability and survivor benefits (lines 42 and 43), the educator expenses, the medical savings accounts and
+///     the other lines; the health, dental, vision and long-term care insurance premiums that the medical expenses
+///     worksheet deducts whole (lines 1 to 3 of the worksheet: the medical expenses here are all subject to the 7.5%
+///     floor, as the care expenses of line 4 are, because the book does not tell a premium from a bill). The deduction
+///     for 529 plan contributions is for each beneficiary: the contributions are not counted by beneficiary, so the
+///     limit and the carry-forward are those of one beneficiary for the return;
+///   - the BUSINESS INCOME DEDUCTION (the first 250,000 USD of business income,
+///     125,000 USD for a married person filing separately) and the flat 3% on the
+///     rest (R.C. 5747.02(A)(4)): all income is taxed as nonbusiness income, on the
+///     schedule above, and the rule that exemptions beyond the nonbusiness income
+///     reduce business income is not modeled. The business income of the Ohio Schedule of Business Income (Schedule C,
+///     E and F income, and the other lines of the schedule) needs the business and rental tallies and the schedule's
+///     own definition of business income;
+///   - the modified adjusted gross income of the exemption table and of the credits (Ohio AGI plus the
+///     business income deduction): it is the Ohio AGI here;
+///   - the rest of the Ohio Schedule of Credits: the lump sum retirement credit and the lump sum distribution credit (they
+///     need to know that a distribution was a total distribution, and the expected remaining life of the table on page
+///     44; the retirement income credit here assumes neither was ever taken), the displaced worker training credit, the
+///     campaign contribution credit (last available for 2025), the Ohio adoption credit carryforward, the home school
+///     expenses credit, the scholarship donation credit and the other credits of lines 14 to 34, the credit for tax paid to
+///     another state (the resident credit: the book knows no income by the state that sourced it), and every business
+///     credit;
+///   - in the joint filing credit, the qualifying income of a spouse other than their pay (the net profit of a business and
+///     the unemployment pay are not told by spouse), and the reading of "distributions" in the instructions' list of
+///     income that does not qualify (it is taken to include the distributions of retirement accounts); in the credit for
+///     child and dependent care, the business income deduction that the modified adjusted gross income adds back;
+///   - the refundable credits, the interest penalty, unpaid use tax (line 12) and the donations of the return (line 25);
+///   - the zero exemption of a dependent who is claimed on another return (the
+///     number of exemptions here is the filers plus the dependents);
+///   - the Department's tax calculator is not used;
+///   - the pass-through entity tax and its credit.
+///
+/// No alternative minimum tax and no surtax on the income of individuals appears in the instructions or in R.C. 5747.02,
+/// and none is modeled.
+///
+/// The tallies of other systems it reads: `taxable-state-refunds`, `taxable-social-security`, `us-obligation-interest`,
+/// `medical-expenses`, `529-contributions` (the existing tally of `us/529`) and `distributions`.
+///
+/// Sources: the Ohio Department of Taxation's 2024 and 2025 "Instructions for
+/// Filing Original and Amended: Individual Income Tax (IT 1040), School District
+/// Income Tax (SD 100)"
+/// (https://dam.assets.ohio.gov/image/upload/tax.ohio.gov/forms/ohio_individual/individual/2024/it1040-booklet.pdf and
+/// https://dam.assets.ohio.gov/image/upload/tax.ohio.gov/forms/ohio_individual/individual/2025/it1040-booklet.pdf)
+/// and the Ohio Revised Code sections 5747.02 and 5747.025, effective September
+/// 30, 2025 (https://codes.ohio.gov/ohio-revised-code/section-5747.02 and
+/// https://codes.ohio.gov/ohio-revised-code/section-5747.025).
+system us/oh
+
+use us
+use us/529
+use std
+
+
+/// The Ohio Department of Taxation.
+entity oh-department-of-taxation : government
+  purpose state-tax
+
+/// Ohio income tax withheld from pay (Ohio IT 1040 line 14, Schedule of Ohio
+/// Withholding), or paid as an estimate or with an extension (line 15), is credited
+/// against the Ohio tax owed for the year the payment is `for`. It is also a state
+/// tax paid (the Department's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the entity `oh-department-of-taxation`, and say what
+/// year it is for with `for 2025`.
+law oh-withheld
+  on in
+  when to is oh-department-of-taxation
+  count amount as oh-withheld
+
+/// The deductions from federal adjusted gross income that the Ohio Schedule of Adjustments allows and the book can know
+/// (R.C. 5747.01(A); IT 1040 line 2b): the state and local income tax refund that the federal return included
+/// ((A)(11)(a), 2025 line 15: "the amount from your 2025 federal income tax return, Schedule 1, line 1"), the taxable
+/// Social Security benefits ((A)(5), line 16: "the amount on your federal 1040 or 1040-SR, line 6b"), and the interest on
+/// obligations of the United States that federal law exempts from state tax ((A)(3), line 26: Treasury bills, notes and
+/// bonds and savings bonds; interest from Fannie Mae and Ginnie Mae is not deductible, and the project counts only
+/// Treasury interest into `us-obligation-interest`).
+///
+/// To fix: count the interest on Treasury obligations into `us-obligation-interest` and a refund of a state tax into
+/// `taxable-state-refunds`; both are tallies of `us`.
+law oh-federal-deductions
+  each year closing 04-15
+  count round(value(tally(taxable-state-refunds), USD), 1 USD) as oh-subtractions
+  count round(value(tally(taxable-social-security), USD), 1 USD) as oh-subtractions
+  count round(value(tally(us-obligation-interest), USD), 1 USD) as oh-subtractions
+
+/// The deduction for unreimbursed medical and health care expenses (R.C. 5747.01(A)(10); IT 1040 line 44, with the
+/// Unreimbursed Medical Care Expenses Worksheet of page 41): the medical care expenses over 7.5% of federal adjusted
+/// gross income, "to the extent not otherwise deducted or excluded in calculating your federal AGI". Ohio deducts
+/// the premiums of health, dental, vision and long-term care insurance whole, before the floor (lines 1 to 3 of the
+/// worksheet); the federal law counts premiums and bills in one deduction (`medical-expenses`, the part over 7.5% of
+/// adjusted gross income, the same floor), so all of it is under the floor here.
+///
+/// To fix: count the expenses into `medical-expenses` (`us` does when they are booked under a place of kind `medical`).
+law oh-medical-deduction
+  each year closing 04-15
+  count round(value(tally(medical-expenses), USD), 1 USD) as oh-subtractions
+
+/// The deduction for contributions to a 529 plan (R.C. 5747.70(A); IT 1040 line 37): what was contributed in the year
+/// to any qualified tuition program, up to 4,000 USD for each beneficiary, and the excess carried forward to later
+/// years until it is deducted, within the same limit. The contributions are the existing tally of `us/529`, which is
+/// not by beneficiary: the limit is one beneficiary's for the whole return. The contributions of other people and the
+/// recapture on a non-qualified withdrawal are not modeled.
+///
+/// To fix: the limit is a fact of the statute; the excess comes off in the next year's return, which this law figures.
+law oh-529-deduction
+  each year closing 04-15
+  let available = value(tally(529-contributions), USD) + value(tally(oh-529-carried, year - 1), USD)
+  let deducted = min(available, plan-limit[year])
+  count deducted as oh-subtractions
+  count available - deducted as oh-529-carried
+
+/// Ohio income tax for the year (R.C. 5747.02(A)(3) and 5747.025; Ohio IT 1040
+/// lines 1 to 8a). Ohio adjusted gross income (line 3) is the federal adjusted gross income less the
+/// deductions of the Ohio Schedule of Adjustments that the laws above count (line 2b). The personal exemption (line 4) is
+/// the amount per exemption of the income band times the exemptions: the filers
+/// (`filers` of the filing status) plus the dependents; it is zero when
+/// the income reaches the ceiling of the year. The Ohio income tax base (line 5) is
+/// the income less the exemptions, not below zero, and the tax (line 8a) is nothing
+/// up to 26,050 USD, then a fixed amount plus a rate on the excess, with a second
+/// rate above 100,000 USD in 2024 and 2025. The business income deduction and the
+/// school district and city income taxes are not modeled (see the system's doc).
+///
+/// To fix: the number of exemptions depends on `filing` and the dependents: set `filing` on the person or household
+/// that lives here, and declare each dependent as a person `claimed-by` that household or person.
+law oh-income-tax
+  each year closing 04-15
+  let income = round(value(tally(agi), USD), 1 USD) - value(tally(oh-subtractions), USD)
+  count income as oh-adjusted-gross-income
+  let per-exemption = if income >= exemption-ceiling[year] then empty else if income <= 40_000 USD then exemption-low[year] else if income <= 80_000 USD then exemption-middle[year] else exemption-high[year]
+  let exemptions = round(per-exemption * (filers[owner.filing] + dependents(true)), 1 USD)
+  count exemptions as oh-exemptions
+  let taxable = max(income - exemptions, empty)
+  count taxable as oh-taxable-income
+  let liability = round(if taxable <= tax-free-up-to[year] then empty else if taxable <= upper-from[year] then lower-base[year] + lower-rate[year] * (taxable - tax-free-up-to[year]) else upper-base[year] + upper-rate[year] * (taxable - upper-from[year]), 1 USD)
+  count liability as oh-income-tax
+
+/// The senior citizen credit (R.C. 5747.055(F); Schedule of Credits line 4): 50 USD for the return when a filer was 65 or
+/// older in the year and the income less exemptions is under 100,000 USD. One credit for the return, however many of its
+/// filers are 65. The income is the Ohio adjusted gross income (the business income deduction, which the modified
+/// adjusted gross income adds back, is not modeled). Kept apart from the other credits so that a household whose members'
+/// `born` is not set still has them.
+///
+/// To fix: set `born` on each person who files.
+law oh-senior-credit
+  each year closing 04-15
+  let net = max(value(tally(oh-adjusted-gross-income), USD) - value(tally(oh-exemptions), USD), empty)
+  let aged = tally(aged-filers)
+  count if net < credit-income-limit[year] and aged > 0 then senior-credit[year] else empty as oh-senior-credit
+
+/// The credit for child and dependent care (R.C. 5747.054; Schedule of Credits line 6, the worksheet of page 45): a filer
+/// whose modified adjusted gross income is under 40,000 USD, who has the federal credit for child and dependent care
+/// expenses (Form 2441), has 25% of it, and the whole of it when the income is under 20,000 USD, "in any case without
+/// regard to any limitation imposed by section 26 of the Internal Revenue Code": the federal credit before the tax limits
+/// it, which the federal tally (`child-care-credit`, the credit the tax allowed) is not, so it is figured here from the
+/// same expenses and the same rate of the federal adjusted gross income (IRC §21(a)(2); Form 2441 lines 3 to 11). The
+/// modified adjusted gross income is the Ohio adjusted gross income here (the business income deduction is not modeled). A
+/// separate return has none unless the spouses lived apart (IRC §21(e)(4)). The credit is in whole dollars.
+///
+/// To fix: the expenses are `axiom why care-expenses`; set `born` and `disabled` on the people cared for and write each
+/// filer's pay `for` them (the pay of the lower earner is the limit).
+law oh-child-care-credit
+  each year closing 04-15
+  let magi = value(tally(oh-adjusted-gross-income), USD)
+  when magi < child-care-income-limit[year]
+  unless owner.filing is separate and not owner.lived-apart
+  let persons = tally(care-persons)
+  when persons > 0
+  let limit = if persons >= 2 then care-limit[two] else care-limit[one]
+  let base = max(min(limit, value(tally(care-expenses), USD)) - value(tally(dependent-care-exclusion), USD), empty)
+  let counted = max(min(base, value(tally(care-earned-income), USD)), empty)
+  let steps = round-up(max(value(tally(agi), USD) - 15_000 USD, empty), 2_000 USD) / 2_000 USD
+  let rate = max(care-rate[year] - 1% * steps, care-floor[year])
+  let federal = counted * rate
+  count round(if magi < child-care-full-limit[year] then federal else 25% * federal, 1 USD) as oh-child-care-credit
+
+/// The first nonrefundable credits of the Ohio Schedule of Credits that the book can figure, against the tax of line 8c and
+/// not beyond it (Schedule of Credits lines 1 to 11; R.C. 5747.98 orders the credits, and with all of them nonrefundable the
+/// order does not change the sum):
+/// - the retirement income credit (R.C. 5747.055(B); Schedule of Credits line 2, Table 2 of the instructions): by the
+///   retirement income in Ohio adjusted gross income, none up to 500 USD, 25 USD to 1,500, 50 USD to 3,000, 80 USD to
+///   5,000, 130 USD to 8,000 and 200 USD above, once for the return, when the income less exemptions is under 100,000
+///   USD. The retirement income is the `distributions` of tax-deferred accounts that the federal return taxed;
+/// - the senior citizen credit above;
+/// - the credit for child and dependent care above;
+/// - the exemption credit (R.C. 5747.022; line 9): 20 USD for each exemption when the income less exemptions is under
+///   30,000 USD.
+/// The income is the Ohio adjusted gross income, as for the senior citizen credit. The tax less these (line 11) is what the
+/// joint filing credit and the earned income credit are figured on, in `oh-further-credits`.
+///
+/// To fix: count a retirement income the book does not know into `distributions`.
+law oh-credits
+  each year closing 04-15
+  let net = max(value(tally(oh-adjusted-gross-income), USD) - value(tally(oh-exemptions), USD), empty)
+  let retirement = value(tally(distributions), USD)
+  let retirement-credit = if net >= credit-income-limit[year] then empty else if retirement > 8_000 USD then 200 USD else if retirement > 5_000 USD then 130 USD else if retirement > 3_000 USD then 80 USD else if retirement > 1_500 USD then 50 USD else if retirement > 500 USD then 25 USD else empty
+  let exemption = if net < exemption-credit-limit[year] then exemption-credit[year] * (filers[owner.filing] + dependents(true)) else empty
+  count min(retirement-credit + value(tally(oh-senior-credit), USD) + value(tally(oh-child-care-credit), USD) + exemption, value(tally(oh-income-tax), USD)) as oh-first-credits
+
+/// The joint filing credit and the earned income credit, which come after the credits above and are limited by the tax
+/// they leave (Schedule of Credits lines 12 and 13; R.C. 5747.05(E), 5747.71).
+///
+/// The joint filing credit (R.C. 5747.05(E); line 12): on a joint return, when each spouse had at least 500 USD of
+/// qualifying income, a share of the tax left by the credits before it, no more than 650 USD: 20% when the modified adjusted
+/// gross income less exemptions is 25,000 USD or less, 15% to 50,000 USD, 10% to 75,000 USD and 5% above, and none to a
+/// return with a modified adjusted gross income of the ceiling of the year or more. The qualifying income of a spouse is the
+/// pay (less what was taken out of it before tax) of their own: the instructions leave out interest, dividends and
+/// distributions, capital gains, rents and royalties, and what the Schedule of Adjustments deducts (business income,
+/// Social Security, the military pay). The net profit of a business is the return's, not a spouse's, so a spouse who earns
+/// only from a trade of their own is not told apart; the distributions of an account are taken to be the "distributions"
+/// the instructions leave out.
+///
+/// The earned income credit (R.C. 5747.71; line 13): 30% of the federal credit, nonrefundable, no more than the tax left
+/// after the credits before it.
+///
+/// Both are in whole dollars. The total of every credit is `oh-credits`, which the return sets against the tax.
+///
+/// To fix: write each filer's pay `for` them (`#wages for jordan`); then each spouse's pay is told. The federal credit is
+/// `earned-income-credit`.
+law oh-further-credits
+  each year closing 04-15
+  let tax = value(tally(oh-income-tax), USD)
+  let first = value(tally(oh-first-credits), USD)
+  let left = max(tax - first, empty)
+  let joint = owner.filing is joint
+  let told = filers-total(tally(wages)) > empty
+  let each = filers(true) > 1 and filers-least(tally(wages) - tally(pretax)) >= joint-minimum[year]
+  let net = max(value(tally(oh-adjusted-gross-income), USD) - value(tally(oh-exemptions), USD), empty)
+  let share = if net <= 25_000 USD then joint-share[low] else if net <= 50_000 USD then joint-share[second] else if net <= 75_000 USD then joint-share[third] else joint-share[high]
+  let wanted = if joint and told and each and value(tally(oh-adjusted-gross-income), USD) < exemption-ceiling[year] then min(round(share * left, 1 USD), joint-maximum[year]) else empty
+  count wanted as oh-joint-filing-credit
+  let earned = min(round(earned-income-share[year] * value(tally(earned-income-credit), USD), 1 USD), left - wanted)
+  count max(earned, empty) as oh-earned-income-credit
+  count first + wanted + max(earned, empty) as oh-credits
+  warn not joint or told or value(tally(wages), USD) <= empty "the pay of each filer is not told: the joint filing credit needs 500 USD of each spouse's own"
+
+/// What is owed on the Ohio return: the tax of line 8a less the credits, and what was withheld or paid, due April 15
+/// of the next year (IT 1040 lines 14 to 22). When more was paid than is due the amount is negative: a refund.
+///
+/// To fix: send what you paid to `oh-department-of-taxation` and say the year it is for with `for 2025`.
+law oh-return
+  each year closing 04-15
+  owe value(tally(oh-income-tax), USD) - value(tally(oh-credits), USD) - value(tally(oh-withheld), USD) to oh-department-of-taxation by date(year + 1, 4, 15) as oh-income-tax
+
+// The exemptions of the return: one for the taxpayer, one more for the spouse of a joint return, and one for each
+// dependent. Ohio IT 1040 line 4: "your spouse, if filing jointly". A married person filing separately takes one; a
+// surviving spouse files as "single, head of household or qualifying surviving spouse" (the first filing status box of
+// the IT 1040), so takes one.
+param filers
+  single 1
+  joint 2
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+
+// The amount of one exemption when modified adjusted gross income is 40,000 USD or
+// less, from 40,000 to 80,000 USD, and above 80,000 USD (R.C. 5747.025(A) with the
+// annual deflator adjustment of division (C)):
+// 2024: "2024 Ohio IT 1040" page 17 of the 2024 instructions
+//   https://dam.assets.ohio.gov/image/upload/tax.ohio.gov/forms/ohio_individual/individual/2024/it1040-booklet.pdf
+// 2025: "2025 Ohio IT 1040" page 17 of the 2025 instructions
+//   https://dam.assets.ohio.gov/image/upload/tax.ohio.gov/forms/ohio_individual/individual/2025/it1040-booklet.pdf
+// 2026: not reachable (the Tax Commissioner sets it in August 2026): no row, so
+// 2026 uses the 2025 row (a lookup with no row of the year takes the latest earlier one).
+param exemption-low
+  2024 2_400 USD
+  2025 2_400 USD
+
+param exemption-middle
+  2024 2_150 USD
+  2025 2_150 USD
+
+param exemption-high
+  2024 1_900 USD
+  2025 1_900 USD
+
+// The income from which the exemption is zero (R.C. 5747.025(A): modified adjusted
+// gross income "less than seven hundred fifty thousand dollars for taxable years
+// beginning in 2025 or five hundred thousand dollars for taxable years beginning in
+// 2026 or thereafter"; the 2025 instructions' table: "$750,000 or greater, $0").
+// In 2024 there is no ceiling (the 2024 instructions' table ends at "more than
+// $80,000"): the 2024 row is a figure that no income reaches.
+param exemption-ceiling
+  2024 1_000_000_000_000 USD
+  2025 750_000 USD
+  2026 500_000 USD
+
+// The Ohio income tax base up to which there is no tax (R.C. 5747.02(A)(3): "if the
+// balance thus obtained is equal to or less than twenty-six thousand fifty dollars,
+// no tax shall be imposed"; the 2024 and 2025 instructions' tax brackets, "0 -
+// $26,050"). The statute keeps 26,050 USD for 2026.
+param tax-free-up-to
+  2024 26_050 USD
+  2025 26_050 USD
+  2026 26_050 USD
+
+// The fixed amount of tax above 26,050 USD, and the rate on the excess over it:
+// 2024: "$360.69 plus 2.75% of the amount in excess of $26,050" (2024 instructions, Tax Brackets, page 18)
+// 2025: "$342.00 plus 2.750% of the amount in excess of $26,050" (2025 instructions, Tax Brackets, page 18)
+// 2026: "$332.00 plus 2.75% of the amount in excess of $26,050" (R.C. 5747.02(A)(3)(c), House Bill 96)
+//   https://codes.ohio.gov/ohio-revised-code/section-5747.02
+param lower-base
+  2024 360.69 USD
+  2025 342.00 USD
+  2026 332.00 USD
+
+param lower-rate
+  2024 2.75%
+  2025 2.75%
+  2026 2.75%
+
+// The income from which the upper bracket applies, its fixed amount and its rate:
+// 2024: "$2,394.32 plus 3.50% of the amount in excess of $100,000" (2024 instructions, page 18)
+// 2025: "$2,394.32 plus 3.125% of the amount in excess of $100,000" (2025 instructions, page 18;
+//   R.C. 5747.02(A)(3)(b)). The 2025 figure is the Department's and the statute's as
+//   printed: it is not the 2,375.63 USD that the lower bracket reaches at 100,000 USD.
+// 2026: there is no upper bracket: R.C. 5747.02(A)(3)(c) has the one schedule of
+// 332.00 USD plus 2.75% on all of the excess over 26,050 USD. So the 2026 start is a
+// figure that no income reaches and the 2026 upper amount and rate are never used.
+param upper-from
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 1_000_000_000_000 USD
+
+param upper-base
+  2024 2_394.32 USD
+  2025 2_394.32 USD
+  2026 332.00 USD
+
+param upper-rate
+  2024 3.5%
+  2025 3.125%
+  2026 2.75%
+
+// The most of contributions to a 529 plan deducted for each beneficiary (R.C. 5747.70(A): "limited to four thousand
+// dollars for each beneficiary for whom contributions or purchases are made"; the instructions of 2025 for line 37 and
+// of 2024 for line 36, "This deduction is limited to $4,000 per beneficiary per year"). Not indexed; the statute, as
+// amended effective April 3, 2023, has no end date, so 2026 has its row.
+// https://codes.ohio.gov/ohio-revised-code/section-5747.70
+param plan-limit
+  2024 4_000 USD
+  2025 4_000 USD
+  2026 4_000 USD
+
+// The income less exemptions under which the retirement income credit and the senior citizen credit are allowed
+// (R.C. 5747.055(B), (F): "less than one hundred thousand dollars"; the Schedule of Credits instructions of 2024 and 2025,
+// lines 2 and 4: "Your MAGI less exemptions is less than $100,000"). Not indexed.
+// https://codes.ohio.gov/ohio-revised-code/section-5747.055
+param credit-income-limit
+  2024 100_000 USD
+  2025 100_000 USD
+  2026 100_000 USD
+
+// The credit for the senior citizen, for the return (R.C. 5747.055(F): "a credit equal to fifty dollars for each return";
+// Schedule of Credits line 4: "The credit is equal to $50 per return"). Same sources as `credit-income-limit`.
+param senior-credit
+  2024 50 USD
+  2025 50 USD
+  2026 50 USD
+
+// The exemption credit for each exemption and the income less exemptions under which it is allowed (R.C. 5747.022: "a
+// credit equal to twenty dollars times the number of exemptions", "less than thirty thousand dollars"; Schedule of
+// Credits line 9 of the instructions of 2024 and 2025: "The credit equals $20 for each exemption claimed on your
+// return"). Not indexed. https://codes.ohio.gov/ohio-revised-code/section-5747.022
+param exemption-credit
+  2024 20 USD
+  2025 20 USD
+  2026 20 USD
+
+param exemption-credit-limit
+  2024 30_000 USD
+  2025 30_000 USD
+  2026 30_000 USD
+
+// The modified adjusted gross income under which the credit for child and dependent care is allowed, and under which it is
+// the whole federal credit and not 25% of it (R.C. 5747.054: "modified adjusted gross income of less than forty thousand
+// dollars", "less than twenty thousand dollars"; Schedule of Credits line 6 of the instructions of 2024 and 2025, "your MAGI
+// must be less than $40,000", and the worksheet of page 45: "If line 1 is less than $20,000 ... the amount from line 2. If
+// line 1 is equal to or greater than $20,000 but less than $40,000 ... 25%"). Not indexed.
+// https://codes.ohio.gov/ohio-revised-code/section-5747.054
+param child-care-income-limit
+  2024 40_000 USD
+  2025 40_000 USD
+  2026 40_000 USD
+
+param child-care-full-limit
+  2024 20_000 USD
+  2025 20_000 USD
+  2026 20_000 USD
+
+// The income each spouse must have for the joint filing credit (R.C. 5747.05(E)(1): "each of whom had adjusted gross income
+// of at least five hundred dollars, exclusive of interest, dividends and distributions, royalties, rent, and capital
+// gains"; the Schedule of Credits instructions of 2024 and 2025, line 12), and the most the credit can be ("up to $650";
+// "The maximum credit per return is $650"). Not indexed. https://codes.ohio.gov/ohio-revised-code/section-5747.05
+param joint-minimum
+  2024 500 USD
+  2025 500 USD
+  2026 500 USD
+
+param joint-maximum
+  2024 650 USD
+  2025 650 USD
+  2026 650 USD
+
+// The share of the tax the joint filing credit is, by the modified adjusted gross income less exemptions (R.C. 5747.05(E)(1);
+// the table of line 12 of the Schedule of Credits instructions, 2025: "0 - $25,000 20%; $25,001 - $50,000 15%; $50,001 -
+// $75,000 10%; $75,001 - $749,999 5%"; the 2024 instructions and the statute have the same shares).
+param joint-share
+  low 20%
+  second 15%
+  third 10%
+  high 5%
+
+// The share of the federal earned income credit that is Ohio's (R.C. 5747.71: "thirty per cent of the federal credit
+// allowed for the taxable year"; line 13 of the Schedule of Credits instructions: "equals 30% of your federal EIC"). Not
+// indexed. https://codes.ohio.gov/ohio-revised-code/section-5747.71
+param earned-income-share
+  2024 30%
+  2025 30%
+  2026 30%

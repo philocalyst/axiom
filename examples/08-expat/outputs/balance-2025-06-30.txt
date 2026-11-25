@@ -1,0 +1,17 @@
+$ axiom balance --on 2025-06-30
+Balances at the end of 2025-06-30
+
+place                      balance           worth
+──────────────────────────────────────────────────
+me
+  us-checking        20_759.17 USD
+  us-savings         42_174.92 USD
+  us-401k            66_600.00 USD
+  visa           2_200.13 USD owed
+  student-loan  29_288.07 USD owed
+  girokonto           4_500.26 EUR    5_279.71 USD
+  kaution             3_600.00 EUR    4_223.52 USD
+──────────────────────────────────────────────────
+net worth                           107_549.12 USD
+  EUR at 1.17 USD
+  GBP at 1.37 USD

@@ -1,0 +1,18 @@
+$ axiom balance --on 2025-08-31
+Balances at the end of 2025-08-31
+
+place                       balance            worth
+────────────────────────────────────────────────────
+bank
+  checking            47_132.93 USD
+  rental-bank          4_802.57 USD
+  deposit-bank         2_400.00 USD
+lender
+  home-loan     277_289.84 USD owed
+────────────────────────────────────────────────────
+held in places                       -222_954.34 USD
+claims, net                            -2_400.00 USD
+things
+  house                at its price   405_000.00 USD
+────────────────────────────────────────────────────
+net worth                             179_645.66 USD

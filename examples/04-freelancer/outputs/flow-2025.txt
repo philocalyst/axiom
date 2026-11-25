@@ -1,0 +1,38 @@
+$ axiom flow --year 2025 --on 2026-04-16
+Income and spending, 2025-01-01 to 2025-12-31
+
+                                  amount
+────────────────────────────────────────
+income
+  #reward                      87.40 USD
+  #interest                   290.12 USD
+  #business-income         74_800.00 USD
+    #design                74_800.00 USD
+total income               75_177.52 USD
+spending
+  #food                     5_867.93 USD
+    #groceries              4_615.59 USD
+    #dining                 1_252.34 USD
+  #transport                  611.45 USD
+  #tax-paid                11_100.00 USD
+    #federal-tax           11_100.00 USD
+      #federal-tax itself   1_500.00 USD
+      #estimated-tax        9_600.00 USD
+  #business-expense        32_999.60 USD
+    #business-software      1_404.38 USD
+    #business-insurance       709.48 USD
+    #business-equipment     3_148.00 USD
+    #business-education       948.00 USD
+    #business-travel        1_018.78 USD
+    #business-printing        297.15 USD
+    #business-fonts           240.00 USD
+    #business-hosting         111.76 USD
+    #business-fees            902.60 USD
+    #business-meal            363.25 USD
+    #business-phone           768.00 USD
+    #home-office-cost      23_088.20 USD
+  #health-premium           4_944.00 USD
+total spending             55_522.98 USD
+────────────────────────────────────────
+net                        19_654.54 USD
+flows that cover days (`covers the year`) count a little on each day they cover

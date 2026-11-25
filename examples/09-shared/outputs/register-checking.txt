@@ -1,0 +1,53 @@
+$ axiom register checking --from 2025-06-01 --on 2025-07-31
+checking from 2025-06-01 through 2025-07-31
+
+day         other end            for                    amount       balance
+────────────────────────────────────────────────────────────────────────────
+2025-06-01  landlord             #rent           -3_150.00 USD  2_325.21 USD
+2025-06-02  ben                  #rent              500.00 USD  2_825.21 USD
+2025-06-03  progressive          #car              -128.00 USD  2_697.21 USD
+2025-06-05  cleo                 #rent            1_050.00 USD  3_747.21 USD
+2025-06-09  fiberco              #utilities         -69.99 USD  3_677.22 USD
+2025-06-12  carmax-finance       #car              -330.50 USD  3_346.72 USD
+2025-06-13  lantern              #wages           1_497.72 USD  4_844.44 USD
+2025-06-13  irs                  #federal-tax      -185.72 USD  4_658.72 USD
+2025-06-13  ssa                  #payroll-tax      -114.58 USD  4_544.14 USD
+2025-06-15  marketplace-plan     #medical          -189.40 USD  4_354.74 USD
+2025-06-16  riley                                   250.00 USD  4_604.74 USD
+2025-06-22  visa                                   -497.39 USD  4_107.35 USD
+2025-06-24  wallet                                  900.00 USD  5_007.35 USD
+2025-06-27  lantern              #wages           1_325.72 USD  6_333.07 USD
+2025-06-27  irs                  #federal-tax      -164.39 USD  6_168.68 USD
+2025-06-27  ssa                  #payroll-tax      -101.42 USD  6_067.26 USD
+2025-06-28  savings                                -700.00 USD  5_367.26 USD
+2025-06-30  ben                  #groceries          53.67 USD  5_420.93 USD
+2025-06-30  cleo                 #groceries          53.67 USD  5_474.60 USD
+2025-06-30  ben                  #utilities         -32.10 USD  5_442.50 USD
+2025-06-30  ben                  #utilities          23.33 USD  5_465.83 USD
+2025-06-30  cleo                 #utilities          23.33 USD  5_489.16 USD
+2025-07-01  landlord             #rent           -3_150.00 USD  2_339.16 USD
+2025-07-02  ben                  #rent            1_050.00 USD  3_389.16 USD
+2025-07-03  progressive          #car              -128.00 USD  3_261.16 USD
+2025-07-03  collective-checking  #reimbursement     129.99 USD  3_391.15 USD
+2025-07-05  cleo                 #rent            1_050.00 USD  4_441.15 USD
+2025-07-08  ben                  #rent              550.00 USD  4_991.15 USD
+2025-07-09  fiberco              #utilities         -69.99 USD  4_921.16 USD
+2025-07-11  lantern              #wages           1_381.73 USD  6_302.89 USD
+2025-07-11  irs                  #federal-tax      -171.33 USD  6_131.56 USD
+2025-07-11  ssa                  #payroll-tax      -105.70 USD  6_025.86 USD
+2025-07-11  lantern              #reimbursement     138.50 USD  6_164.36 USD
+2025-07-12  carmax-finance       #car              -330.50 USD  5_833.86 USD
+2025-07-15  riley                                   250.00 USD  6_083.86 USD
+2025-07-15  marketplace-plan     #medical          -189.40 USD  5_894.46 USD
+2025-07-22  visa                                   -698.47 USD  5_195.99 USD
+2025-07-24  wallet                                  700.00 USD  5_895.99 USD
+2025-07-25  lantern              #wages           1_422.07 USD  7_318.06 USD
+2025-07-25  irs                  #federal-tax      -176.34 USD  7_141.72 USD
+2025-07-25  ssa                  #payroll-tax      -108.79 USD  7_032.93 USD
+2025-07-28  savings                                -700.00 USD  6_332.93 USD
+2025-07-31  ben                  #groceries          46.89 USD  6_379.82 USD
+2025-07-31  cleo                 #groceries          46.89 USD  6_426.71 USD
+2025-07-31  ben                  #utilities         -47.53 USD  6_379.18 USD
+2025-07-31  cleo                 #groceries         -47.38 USD  6_331.80 USD
+2025-07-31  ben                  #utilities          23.33 USD  6_355.13 USD
+2025-07-31  cleo                 #utilities          23.33 USD  6_378.46 USD

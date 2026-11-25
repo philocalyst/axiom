@@ -1,0 +1,33 @@
+$ axiom tax 2026 --on 2026-03-31
+Taxes 2026 for me
+
+The 2026 return closes on 2027-04-15; tallies counted so far.
+
+Counted
+  us
+    pretax                 2_400.00 USD
+    total-income          22_098.30 USD
+    wages                 24_000.00 USD
+    interest                 147.05 USD
+    investment-income        148.93 USD
+    dividends                  1.88 USD
+    short-term-gains         141.55 USD
+    distributions            349.37 USD
+    payments               2_640.00 USD
+    state-income-taxes     1_110.00 USD
+    education-expenses     4_800.00 USD
+    education-assistance   1_200.00 USD
+  us/401k
+    elective-deferrals  2_400.00 USD
+    retirement-savings  2_400.00 USD
+    plan-contributions  2_400.00 USD
+  us/529
+    529-contributions  900.00 USD
+  us/ca
+    ca-withheld       1_110.00 USD
+    ca-rent-january   2_850.00 USD
+    ca-rent-february  2_850.00 USD
+    ca-rent-march     2_850.00 USD
+
+Owed
+  not figured yet

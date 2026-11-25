@@ -1,0 +1,71 @@
+$ axiom tax 2025 --on 2026-04-16
+Taxes 2025 for me
+
+Counted
+  de
+    foreign-tax-paid  6_357.40 USD
+  us/abroad
+    foreign-earned     37_564.56 USD
+    feie-excluded      37_564.56 USD
+    feie-stacking-tax   3_463.56 USD
+  us
+    excluded-income      37_564.56 USD
+    other-taxes           3_463.56 USD
+    adjustments           1_333.42 USD
+    pretax                3_750.00 USD
+    total-income         97_809.02 USD
+    wages               100_064.58 USD
+    interest              1_494.44 USD
+    investment-income     1_494.44 USD
+    payments              8_280.00 USD
+    state-income-taxes    2_820.00 USD
+    salt                  2_820.00 USD
+    salt-capped           2_820.00 USD
+    itemized              2_820.00 USD
+    agi                  58_911.04 USD
+    deductions           15_750.00 USD
+    taxable-income       43_161.04 USD
+    income-tax            4_940.82 USD
+    total-tax             8_404.38 USD
+    earned-income        96_314.58 USD
+  us/401k
+    elective-deferrals  3_750.00 USD
+    retirement-savings  3_750.00 USD
+    plan-contributions  3_750.00 USD
+  us/ca
+    ca-withheld                     2_820.00 USD
+    ca-exemption-credits              153.00 USD
+    ca-adjusted-gross-income       58_911.00 USD
+    ca-deduction                    5_706.00 USD
+    ca-taxable-income              53_205.00 USD
+    ca-income-tax                   1_727.00 USD
+    ca-amt-income                  58_911.00 USD
+    ca-amt-exemption               92_749.00 USD
+    ca-e-income                    59_624.94 USD
+    ca-e-adjustments                  812.86 USD
+    ca-source-agi                  58_812.00 USD
+    ca-deduction-percentage               0.9983
+    ca-source-taxable-income       53_115.70 USD
+    ca-tax-rate                           0.0325
+    ca-tax-on-source                1_726.00 USD
+    ca-exemption-percentage               0.9983
+    ca-prorated-exemption-credits     152.74 USD
+    ca-net-tax                      1_573.26 USD
+    ca-total-tax                    1_573.26 USD
+  us/states
+    ca-credit-tax      1_573.26 USD
+    ca-credit-income  58_812.00 USD
+  project
+    fbar-aggregate    38_927.16 USD
+    fbar-girokonto     9_444.90 USD
+    fbar-tagesgeld    24_093.88 USD
+    fbar-kaution       4_223.52 USD
+    fbar-wise          1_164.86 USD
+    student-interest   1_333.42 USD
+
+Owed
+  ca-income-tax       to ftb  by 2026-04-15  -1_246.74 USD  refund
+  federal-income-tax  to irs  by 2026-04-15     124.38 USD
+  total  -1_122.36 USD
+
+A negative amount is a refund. A penalty is the price of a violated law, owed instead of the law failing.

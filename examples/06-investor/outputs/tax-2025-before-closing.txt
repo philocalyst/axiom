@@ -1,0 +1,26 @@
+$ axiom tax 2025 --on 2026-01-06
+Taxes 2025 for me
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  us
+    pretax                23_499.96 USD
+    total-income         194_662.44 USD
+    wages                210_832.45 USD
+    interest               5_866.24 USD
+    investment-income      7_066.55 USD
+    dividends              1_200.31 USD
+    qualified-dividends      296.45 USD
+    short-term-gains       6_429.04 USD
+    long-term-gains         -584.67 USD
+    payments              40_491.54 USD
+  us/401k
+    elective-deferrals  23_499.96 USD
+    retirement-savings  23_499.96 USD
+    plan-contributions  23_499.96 USD
+  project
+    staking  263.40 USD
+
+Owed
+  not figured yet

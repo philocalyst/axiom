@@ -1,0 +1,9 @@
+$ axiom available --on 2026-04-16
+Available on 2026-04-16
+
+                            amount
+──────────────────────────────────
+money in hand       173_866.60 USD
+  checking          173_866.60 USD
+──────────────────────────────────
+available to spend  173_866.60 USD

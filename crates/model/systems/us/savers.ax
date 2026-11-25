@@ -1,0 +1,123 @@
+/// The saver's credit: a credit for what a person with a low income puts into a
+/// retirement account (IRC §25B, Form 8880).
+///
+/// It is 50%, 20% or 10% of up to 2,000 USD a person put into an IRA or into a
+/// plan of their own pay in the year (`retirement-savings`, counted by `us/401k`
+/// and `us/ira`), by the adjusted gross income of the return and its filing status,
+/// and none above the last band. Money that came out of a retirement account in the
+/// year, the two years before and up to the return's due day after the year takes it
+/// back (`retirement-distributions`). It goes into `credits`, limited to the tax that the foreign tax credit, the credit
+/// for child and dependent care, the education credits and the credit for the elderly or the disabled leave (Form 8880,
+/// line 11 and its Credit Limit Worksheet), and into `savers-credit`, which the credits after it (the adoption credit
+/// and the child tax credit) take off the tax before them.
+///
+/// The credit is for the years through 2026: from 2027 the saver's match replaces it
+/// (SECURE 2.0 §103). Its bands and the 2,000 USD limit are sourced above each `param`.
+///
+/// Not modelled, and why:
+///
+///   - That the filer is not claimed as someone's dependent (IRC §25B(c)(2)(A)): the book
+///     cannot say who claims whom until a person records it, and a filer who is one gets
+///     the credit here.
+///   - That a distribution is not a rollover back in within 60 days, nor a distribution of
+///     excess contributions or one returned by the plan, which the Form leaves out.
+system us/savers
+
+use us
+use us/401k
+use us/ira
+use std
+
+
+/// The credit (IRC §25B(a), (b), (c), (d)). Each filer who was 18 by the end of the
+/// year and is not a full-time student has the year's contributions less the
+/// distributions of the testing period (IRC §25B(d)(2)), but no less than nothing and
+/// no more than 2,000 USD. The return's credit is the rate its adjusted gross income
+/// and filing status call for, times the filers' amounts together (Form 8880, lines
+/// 1 to 10). The adjusted gross income is the return's, after the deduction for an IRA.
+///
+/// To fix: set `born` on each person who files, `student true` on the one who was a
+/// full-time student, and count contributions or distributions the book does not
+/// see into `retirement-savings` and `retirement-distributions`. The tax limits the credit: `axiom why savers-credit`
+/// lists what was counted.
+law savers-credit
+  each year closing 04-15
+  let status = owner.filing
+  let magi = value(tally(agi), USD)
+  let rate = if magi <= savers-fifty[year, status] then 50% else if magi <= savers-twenty[year, status] then 20% else if magi <= savers-ten[year, status] then 10% else empty
+  let eligible = filers-total(if self.born < date(year - 17, 1, 2) and not self.student then min(max(tally(retirement-savings) - (tally(retirement-distributions) + tally(retirement-distributions, year - 1) + tally(retirement-distributions, year - 2) + tally(retirement-distributions, year + 1)), empty), savers-limit[year]) else empty)
+  let tax = value(tally(tax-before-credits), USD)
+  let earlier = value(tally(foreign-tax-credit), USD) + value(tally(child-care-credit), USD) + value(tally(education-credit), USD) + value(tally(elderly-credit), USD)
+  let credit = min(rate * eligible, max(tax - earlier, empty))
+  count credit as savers-credit
+  count credit as credits
+
+
+// The most of a person's contributions that count (IRC §25B(a)): 2,000 USD, not indexed; Public Law 119-21 raises it to
+// 2,100 USD for taxable years beginning after 2026 (https://www.law.cornell.edu/uscode/text/26/25B).
+param savers-limit
+  2024 2_000 USD
+  2025 2_000 USD
+  2026 2_000 USD
+
+// The adjusted gross income up to which the rate is 50% (IRC §25B(b)(1)(A)) for a joint return, for a head of household
+// and for the others, the qualifying surviving spouse and the married individual filing a separate return among them.
+// Notice 2023-75 for 2024 ("increased from $43,500 to $46,000", head of household "to $34,500", all other taxpayers "to
+// $23,000"), Notice 2024-80 for 2025 (47,500, 35,625, 23,750), Notice 2025-67 for 2026 (48,500, 36,375, 24,250):
+// https://www.irs.gov/pub/irs-drop/n-23-75.pdf, https://www.irs.gov/pub/irs-drop/n-24-80.pdf,
+// https://www.irs.gov/pub/irs-drop/n-25-67.pdf
+param savers-fifty
+  2024 single            23_000 USD
+  2024 joint             46_000 USD
+  2024 separate          23_000 USD
+  2024 head-of-household 34_500 USD
+  2024 surviving-spouse  23_000 USD
+  2025 single            23_750 USD
+  2025 joint             47_500 USD
+  2025 separate          23_750 USD
+  2025 head-of-household 35_625 USD
+  2025 surviving-spouse  23_750 USD
+  2026 single            24_250 USD
+  2026 joint             48_500 USD
+  2026 separate          24_250 USD
+  2026 head-of-household 36_375 USD
+  2026 surviving-spouse  24_250 USD
+
+// The adjusted gross income up to which the rate is 20% (IRC §25B(b)(1)(B)): 2024 is 50,000, 37,500 and 25,000 USD, 2025
+// is 51,000, 38,250 and 25,500 USD, 2026 is 52,500, 39,375 and 26,250 USD (the same notices).
+param savers-twenty
+  2024 single            25_000 USD
+  2024 joint             50_000 USD
+  2024 separate          25_000 USD
+  2024 head-of-household 37_500 USD
+  2024 surviving-spouse  25_000 USD
+  2025 single            25_500 USD
+  2025 joint             51_000 USD
+  2025 separate          25_500 USD
+  2025 head-of-household 38_250 USD
+  2025 surviving-spouse  25_500 USD
+  2026 single            26_250 USD
+  2026 joint             52_500 USD
+  2026 separate          26_250 USD
+  2026 head-of-household 39_375 USD
+  2026 surviving-spouse  26_250 USD
+
+// The adjusted gross income up to which the rate is 10% (IRC §25B(b)(1)(C), (D)): 2024 is 76,500, 57,375 and 38,250 USD,
+// 2025 is 79,000, 59,250 and 39,500 USD, 2026 is 80,500, 60,375 and 40,250 USD (the same notices). Above it the credit
+// is nothing.
+param savers-ten
+  2024 single            38_250 USD
+  2024 joint             76_500 USD
+  2024 separate          38_250 USD
+  2024 head-of-household 57_375 USD
+  2024 surviving-spouse  38_250 USD
+  2025 single            39_500 USD
+  2025 joint             79_000 USD
+  2025 separate          39_500 USD
+  2025 head-of-household 59_250 USD
+  2025 surviving-spouse  39_500 USD
+  2026 single            40_250 USD
+  2026 joint             80_500 USD
+  2026 separate          40_250 USD
+  2026 head-of-household 60_375 USD
+  2026 surviving-spouse  40_250 USD

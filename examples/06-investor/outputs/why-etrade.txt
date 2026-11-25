@@ -1,0 +1,23 @@
+$ axiom why etrade --on 2026-04-16
+etrade, a place
+  class       asset: the owner holds it
+  kind        brokerage
+  held at     me
+  owner       me
+  select      fifo
+  declared    axiom.ax:34
+
+Holds at the end of 2026-04-16
+
+commodity           held          worth
+───────────────────────────────────────
+NWND       295.5686 NWND  56_453.60 USD
+
+Last statements
+
+day                  said  books   written
+────────────────────────────────────────────────────────
+2025-10-31  249.6388 NWND  agreed  journal/2025/10.ax:31
+2025-11-30  295.5686 NWND  agreed  journal/2025/11.ax:34
+2025-12-31  295.5686 NWND  agreed  journal/2025/12.ax:45
+

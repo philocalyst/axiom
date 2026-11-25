@@ -1,0 +1,14 @@
+[package]
+name = "axiom-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The language server: diagnostics, fixes, hover, definitions and completion for a book"
+
+[dependencies]
+axiom-core.workspace = true
+axiom-syntax.workspace = true
+axiom-model.workspace = true
+axiom-engine.workspace = true
+axiom-import = { path = "../import" }
+axiom-laws = { path = "../laws" }

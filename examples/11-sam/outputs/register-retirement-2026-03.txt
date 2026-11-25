@@ -1,0 +1,9 @@
+$ axiom register retirement --from 2026-03-01 --on 2026-03-31
+retirement from 2026-03-01 through 2026-03-31
+
+day         other end  for                    amount        balance
+───────────────────────────────────────────────────────────────────
+2026-03-15  me         #pre-tax-deferral  276.00 USD  59_524.18 USD
+2026-03-15  lumen      #match             138.00 USD  59_662.18 USD
+2026-03-31  me         #pre-tax-deferral  276.00 USD  59_938.18 USD
+2026-03-31  lumen      #match             138.00 USD  60_076.18 USD

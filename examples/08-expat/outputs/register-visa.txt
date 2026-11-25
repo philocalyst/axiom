@@ -1,0 +1,13 @@
+$ axiom register visa --from 2025-10-01 --on 2025-10-20
+visa from 2025-10-01 through 2025-10-20
+
+day         other end    for                 amount       balance
+─────────────────────────────────────────────────────────────────
+2025-10-03  netflix      #subscriptions   15.49 USD     68.97 USD
+2025-10-07  apple        #subscriptions    2.99 USD     71.96 USD
+2025-10-10  market       #travel         855.51 USD    927.47 USD
+2025-10-10  card-issuer  #fees            25.67 USD    953.14 USD
+2025-10-14  market       #travel          77.75 USD  1_030.89 USD
+2025-10-14  card-issuer  #fees             2.33 USD  1_033.22 USD
+2025-10-15  us-phone     #subscriptions   35.00 USD  1_068.22 USD
+2025-10-20  us-checking                  -53.48 USD  1_014.74 USD

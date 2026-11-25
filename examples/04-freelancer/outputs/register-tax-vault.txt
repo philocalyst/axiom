@@ -1,0 +1,16 @@
+$ axiom register tax-vault --from 2026-01-01 --on 2026-04-16
+tax-vault from 2026-01-01 through 2026-04-16
+
+day         other end          for                    amount        balance
+───────────────────────────────────────────────────────────────────────────
+2026-01-13  business-checking                     640.00 USD  12_784.60 USD
+2026-01-14  irs                #estimated-tax  -2_400.00 USD  10_384.60 USD
+2026-01-31  interest-source    #interest           36.35 USD  10_420.95 USD
+2026-02-13  business-checking                     640.00 USD  11_060.95 USD
+2026-02-28  interest-source    #interest           38.71 USD  11_099.66 USD
+2026-03-12  business-checking                     640.00 USD  11_739.66 USD
+2026-03-30  business-checking                     932.10 USD  12_671.76 USD
+2026-03-31  interest-source    #interest           44.35 USD  12_716.11 USD
+2026-04-10  business-checking                     640.00 USD  13_356.11 USD
+2026-04-10  irs                #federal-tax    -1_500.00 USD  11_856.11 USD
+2026-04-14  irs                #estimated-tax  -3_000.00 USD   8_856.11 USD

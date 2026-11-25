@@ -1,0 +1,982 @@
+/// New York State personal income tax.
+///
+/// Everyone who `lives us/ny` pays New York tax on top of federal tax. This system reads `agi` from the federal tallies (New
+/// York starts from federal adjusted gross income, the same tally), takes the New York modifications off it, subtracts the
+/// larger of the standard and the itemized deduction and the dependent exemption (1,000 USD for each of its dependents) and
+/// taxes the rest by the state's tax table or rate schedule of the filing status. Tax withheld or paid to New York is
+/// credited to the year it is `for`, and what is left is owed by April 15 of the next year (Form IT-201). New York City
+/// residents live in `us/ny/nyc`, which includes this system.
+///
+/// A resident of the whole year files Form IT-201. A person who lived in New York for only part of the year, or who lives
+/// elsewhere and earned in New York, files Form IT-203 (nonresident and part-year resident income tax return): the tax is
+/// figured as if the whole year's income were a resident's, and charged in the share that New York's income is of it (the
+/// income percentage, line 45). New York's income is what was earned in the days of the residence, wherever, and what was
+/// earned in New York on the others (the New York State amount column of lines 1 to 31): wages are New York's when the
+/// work was done there (the employer `works-in us/ny`), a business's when it is carried on there, rent and the gain on
+/// property when it is inside the state, and interest, dividends and the gain on a share only for the days of the residence.
+/// A resident of another of the five states that give the credit (`us/nj`, `us/ca`, `us/pa`, `us/ma`) who earned in New
+/// York gets that state's credit for the tax New York charged, and a New York resident gets the resident credit of Form
+/// IT-112-R for the tax of each of them.
+///
+/// All five filing statuses have figures, for tax years 2024, 2025 and 2026: `separate` is taxed on the single schedule and
+/// `surviving-spouse` on the joint one, as the instructions of Form IT-201 do (status 3 with 1, status 5 with 2).
+///
+/// What is in this return is read from the Department of Taxation and Finance (tax.ny.gov) and the Tax Law (nysenate.gov);
+/// the source of each figure is above its param. The return follows Form IT-201 line by line from line 19, rounding to the
+/// dollar where the form does:
+///
+///   - the New York modifications (Tax Law §612(c)): interest on United States obligations (line 28), the taxable part of
+///     Social Security benefits (line 27), a refund of state and local income taxes included in federal income (line 25),
+///     and the pension and annuity income exclusion of 20,000 USD for each filer who was 59 and a half before January 1
+///     (line 29), which make New York adjusted gross income (line 33); the first three are counted from the tallies of
+///     the laws of the income, and the exclusion from the money out of tax-deferred accounts;
+///   - the larger of the standard deduction and the itemized deduction of Form IT-196: medical expenses over 10% of federal
+///     adjusted gross income, state and local taxes (the income tax comes off again at line 41), home mortgage interest,
+///     investment interest and gifts to charity, cut by 80% of what is not medical or investment interest or 3% of the
+///     federal income over a threshold (the Line 40 worksheet, with Worksheet 2 of line 41), then by a quarter and a half of
+///     it as New York adjusted gross income passes 100,000 USD and 525,000 USD (line 46, Worksheets 3 and 4), and over
+///     1,000,000 USD to half, over 10,000,000 USD to a quarter, of the gifts alone (line 47);
+///   - the tax: for taxable income under 65,000 USD the New York State Tax Table, the tax at the middle of its line to the
+///     dollar, and from there the rate schedule with the base amounts the form prints; for New York adjusted gross income over
+///     107,650 USD the tax benefit recapture of Tax Law §601(d), (d-4) and (d-5), as the Tax computation worksheets 1 to 16 of
+///     the IT-201-I figure it (the first step phasing the top flat rate in over 50,000 USD of income, then each bracket's
+///     benefit in turn, the fractions of the worksheets rounded to four decimals), and 10.9% of all taxable income over
+///     25,000,000 USD of New York adjusted gross income;
+///   - the household credit (§606(b), line 40), which cannot take the tax below nothing.
+///
+/// What is NOT in it, so that a person reading the return can see what it leaves out:
+///
+///   - the household credit of a married filer on a separate return (it is figured on the income and the dependents of both
+///     spouses' returns, which one book does not have), and of a filer who can be claimed as someone's dependent;
+///   - the part of the pension and annuity exclusion of a filer who becomes 59 and a half during the year (only the pay
+///     received after the birthday), the subtraction of pensions of New York State and local governments and of the federal
+///     government (line 26; the book does not say who paid a pension), the 529 deduction and addition (lines 22 and 30), the
+///     disability income exclusion, the additions (lines 20 to 23) and every other modification of Form IT-225:
+///     `distributions` is all the money out of tax-deferred accounts, so the exclusion treats every distribution as a
+///     pension and annuity payment of the filer, and is the same for each filer up to 20,000 USD in all (a couple's
+///     pensions are not told apart);
+///   - the parts of the itemized deduction that the tallies do not carry: casualty and theft losses, job expenses and
+///     miscellaneous deductions, gambling losses, the limits of the 2017 federal rules on mortgage interest, the Charitable
+///     Gifts Trust Fund addition, the college tuition itemized deduction, the long-term care adjustment of line 41 and its
+///     other subtractions beyond the state and local income taxes. A married filer on a separate return may itemize without
+///     the spouse doing so, which the form does not allow;
+///   - the rate schedule's printed base amounts over the fourth bracket (the tax there is the exact schedule, which differs
+///     from the printed one by under a dollar), and the tax tables of 2026, which the Department has not published (the
+///     tables' method is applied to the statute's 2026 schedule);
+///   - the standard deduction of 3,100 USD for a filer who can be claimed as someone's dependent (the figures are the
+///     filer's own);
+///   - the other credits: the resident credit for tax paid to a state other than the four that this system lists, nor to a
+///     city, and the part of it that Form IT-112-R line 28 keeps (the tax cannot fall below what it would be on the income
+///     left out), the earned income credit and the empire state child credit (they need the dependents' ages and the federal earned income credit), the child and dependent care
+///     credit, the real property tax credit (IT-214), the college tuition credit and the rest;
+///   - the Metropolitan Commuter Transportation Mobility Tax and local taxes other than New York City's (Yonkers' resident
+///     surcharge is filed separately and not modeled);
+///   - the minimum income tax and the other taxes of line 45;
+///   - on Form IT-203, the lines the tallies do not carry: the special accruals (income of the other period that falls in
+///     this one, such as a bonus awarded before moving and paid after), the allocation of wages earned partly inside and
+///     partly outside New York (Form IT-203-B: write the pay of the days worked in New York as pay of an employer that
+///     works there), the business allocation percentage (IT-203-A), the pass-through, estate and trust shares, farm income,
+///     alimony, unemployment compensation, lump-sum distributions, the passive activity losses of nonresidents (IT-182), and
+///     New York City's part-year resident tax and the Yonkers surcharge (IT-360.1): no one of them is a tally. Income that
+///     no line places (the taxable money out of a 529 plan, the part of a 401(k) deferral over the limit) is taken as earned
+///     evenly through the year, in the days of the residence. The foreign earned income exclusion (Form 2555) is not taken
+///     off the New York column: the pay it excludes is earned abroad, where the filer is not at home in New York. The federal adjustments are apportioned by the income they
+///     relate to, in proportion (line 18). The income percentage is figured from the New York adjusted gross income of
+///     each column (line 31), and the dependent exemption, the standard or itemized deduction and the household credit are
+///     taken whole against the tax on the whole, as the form does; a net capital loss of New York's column is limited to
+///     3,000 USD with no loss carried from an earlier year;
+///   - the credit of the others to New York residents: a resident of New York who earns in another of the 46 states is not
+///     credited yet (the others join the round that applies this method to them);
+///
+/// The figures for 2026 come from the enacted law: the Department has not published the 2026 instructions.
+///
+/// The method of the nonresident and part-year return is read from the instructions of Form IT-203 for 2024 and 2025,
+/// https://www.tax.ny.gov/forms/html-instructions/2024/it/it203i-2024.htm and
+/// https://www.tax.ny.gov/forms/html-instructions/2025/it/it203i-2025.htm (lines 1 to 31 of the two columns, line 45 and line
+/// 46), and the resident credit from those of Form IT-112-R,
+/// https://www.tax.ny.gov/forms/html-instructions/2025/it/it112ri-2025.htm (the same text in 2024). The 2026 instructions
+/// are not published (checked 2026-11-06): 2026 follows the method of 2025 on the statute's 2026 rates; verify it against
+/// the 2026 form when it is.
+system us/ny
+
+use us
+use us/states
+use std
+
+
+/// The New York State Department of Taxation and Finance.
+entity dtf : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to New York for the year the payment is `for`. It is also a state tax
+/// paid (the DTF's purpose is `state-tax`), which `us` counts toward the
+/// itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to a place of kind `ny-tax`, and say what year it is
+/// for with `for 2025`.
+law credit-ny-payments
+  on in
+  when to is dtf
+  count amount as ny-withheld
+
+/// The New York modifications that lower federal adjusted gross income (Tax Law §612(c); Form IT-201 lines 25 to 28):
+/// interest on United States obligations (§612(c)(1)), the taxable part of Social Security benefits (§612(c)(3-c)) and a
+/// refund of state and local income taxes included in federal income (§612(c)(7): the part that federal income holds,
+/// `taxable-state-refunds`).
+///
+/// To fix: pay Treasury interest from a `treasury` commodity, a benefit from `social-security-administration`, and book a
+/// refund under the authority that paid it with the purpose `state-tax`.
+law ny-subtractions
+  each year closing 04-15
+  count value(tally(us-obligation-interest), USD) + value(tally(taxable-social-security), USD) + value(tally(taxable-state-refunds), USD) as ny-subtractions
+
+/// The pension and annuity income exclusion (Tax Law §612(c)(3-a); Form IT-201 line 29): up to 20,000 USD of what comes out
+/// of tax-deferred accounts (IRAs, 401(k)s and the like) for each filer who was 59 and a half before January 1 of the year (a
+/// person born before July 1 sixty years before it). The book does not say whose each distribution is, so the cap is 20,000
+/// USD for each such filer on the whole ("neither of you can claim any unused part of your spouse's exclusion" is not told).
+///
+/// To fix: the exclusion reads `born` of each filer: set it on each person who files.
+law ny-pension-exclusion
+  each year closing 04-15
+  count min(value(tally(distributions), USD), pension-exclusion[year] * filers(self.born < date(year - 60, 7, 1))) as ny-pension-exclusion
+
+/// New York adjusted gross income (Form IT-201 line 33): federal adjusted gross income less the modifications above, to the
+/// dollar. It sets the cut of the itemized deduction and the tax benefit recapture (the household credit reads the federal
+/// figure).
+law ny-adjusted-gross-income
+  each year closing 04-15
+  count round(value(tally(agi), USD) - value(tally(ny-subtractions), USD) - value(tally(ny-pension-exclusion), USD), 1 USD) as ny-agi
+
+/// The New York itemized deduction (Tax Law §615; Form IT-196): medical and dental expenses over 10% of federal adjusted gross
+/// income (lines 1 to 4), state and local income taxes or sales taxes with the property taxes, not held to the federal cap
+/// (lines 5 to 9), home mortgage interest (line 15), investment interest (line 14) and gifts to charity (line 19), the total
+/// of line 40. Over a federal adjusted gross income of 408,850 USD joint, 374,800 USD head of household, 340,700 USD single
+/// and 204,400 USD separate (2025) the total falls by the smaller of 80% of the part that is not medical expenses or
+/// investment interest and 3% of the excess (the Line 40, Total itemized deductions worksheet), and the state and local income
+/// taxes of line 41, which New York does not allow, come off by the same share of the reduction (Worksheet 2, line 3, to four
+/// decimals). Then, by New York adjusted gross income (Tax Law §615(f), (g); lines 46 and 47), a quarter of it goes between
+/// 100,000 USD (150,000 head of household, 200,000 joint) and 50,000 USD more (Worksheet 3), another quarter between 475,000
+/// and 525,000 USD (Worksheet 4), half of it to 1,000,000 USD; over 1,000,000 USD only half of the gifts are allowed, and over
+/// 10,000,000 USD a quarter of them.
+///
+/// To fix: the amounts come from the tallies of medical expenses, gifts, home interest, property taxes and state income taxes
+/// (see the laws of the income and the federal tax that count them).
+law ny-itemized-deductions
+  each year closing 04-15
+  let federal = value(tally(agi), USD)
+  let nyagi = value(tally(ny-agi), USD)
+  let gross = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let medical = max(gross - 10% * max(federal, empty), empty)
+  let invested = value(tally(investment-interest), USD)
+  let income-taxes = max(value(tally(state-income-taxes), USD), value(tally(sales-taxes), USD))
+  let gifts = value(tally(charity-gifts), USD)
+  let line-1 = medical + income-taxes + value(tally(property-taxes), USD) + value(tally(home-interest), USD) + invested + gifts
+  let limited = line-1 - medical - invested
+  let start = itemized-limit[year, owner.filing]
+  let cut = if limited > empty and federal > start then min(80% * limited, 3% * (federal - start)) else empty
+  let share = if cut > empty then round(cut / limited, 0.0001) else 0
+  let line-41 = if federal > start then income-taxes - income-taxes * share else income-taxes
+  let line-45 = line-1 - cut - line-41
+  let quarter = 25% * line-45
+  let adjustment = if nyagi <= 100_000 USD then empty else if nyagi <= 475_000 USD then round(min(max(nyagi - itemized-start[owner.filing], empty), 50_000 USD) / 50_000 USD, 0.0001) * quarter else if nyagi <= 525_000 USD then quarter + round((nyagi - 475_000 USD) / 50_000 USD, 0.0001) * quarter else if nyagi <= 1_000_000 USD then 50% * line-45 else empty
+  let line-47 = if nyagi > 10_000_000 USD then 25% * gifts else if nyagi > 1_000_000 USD then 50% * gifts else line-45 - adjustment
+  count round(max(line-47, empty), 1 USD) as ny-itemized
+
+/// New York State income tax for the year (Tax Law §601, §614, §616), on New York adjusted gross income less the larger of the
+/// standard deduction (§614) and the itemized deduction (§615) and the dependent exemption (§616). For New York adjusted gross
+/// income of 107,650 USD or less the tax is the New York State Tax Table for taxable income under 65,000 USD (the tax at the
+/// middle of its line, from the base amount of its bracket, to the dollar) and the rate schedule from there (the printed base
+/// amount of the bracket and its rate on the excess; over the fourth bracket the exact schedule). Over 107,650 USD it is the
+/// tax benefit recapture of §601(d), (d-4) and (d-5), as the Tax computation worksheets of the IT-201-I figure it: on taxable
+/// income up to the first threshold the schedule's tax (line 4) plus the part of the difference from the flat rate of the top
+/// bracket reached (line 3) that the income over 107,650 USD (50,000 USD wide) has phased in, or the flat rate whole from
+/// 157,650 USD (worksheets 1, 7 and 12); over it, the schedule's tax, the worksheet's base amount, and its incremental benefit
+/// phased in over the 50,000 USD of New York adjusted gross income above the worksheet's start (worksheets 2 to 5, 8 to 10, 13
+/// to 15), each fraction rounded to four decimals and each line to the dollar; and 10.9% of taxable income over 25,000,000 USD of New York adjusted gross
+/// income (worksheets 6, 11 and 16). The household credit (§606(b)) comes off the tax, never below nothing. What was paid by
+/// the end of the year is set against it, and the rest is owed by April 15 (Form IT-201). When more was paid than is due, the
+/// amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or household that lives here; the household credit
+/// counts the dependents claimed and, on a joint return, the spouse.
+law state-income-tax
+  each year closing 04-15
+  let nyagi = value(tally(ny-agi), USD)
+  let taken = max(deduction[year, owner.filing], value(tally(ny-itemized), USD))
+  let taxable = round(max(nyagi - taken - dependent-exemption[year] * dependents(true), empty), 1 USD)
+  count taxable as ny-taxable-income
+  let e2 = schedule-edge[year, owner.filing, tier-2]
+  let e3 = schedule-edge[year, owner.filing, tier-3]
+  let e4 = schedule-edge[year, owner.filing, tier-4]
+  let e5 = schedule-edge[year, owner.filing, tier-5]
+  let r1 = schedule-rate[year, tier-1]
+  let r2 = schedule-rate[year, tier-2]
+  let r3 = schedule-rate[year, tier-3]
+  let r4 = schedule-rate[year, tier-4]
+  let middle = if taxable < 13 USD then 6.5 USD else if taxable < 25 USD then 19 USD else if taxable < 50 USD then 37.5 USD else round-down(taxable, 50 USD) + 25 USD
+  let on-table = if middle <= e2 then r1 * middle else if middle <= e3 then table-base[year, owner.filing, tier-2] + r2 * (middle - e2) else if middle <= e4 then table-base[year, owner.filing, tier-3] + r3 * (middle - e3) else table-base[year, owner.filing, tier-4] + r4 * (middle - e4)
+  let on-schedule = if taxable <= e2 then r1 * taxable else if taxable <= e3 then schedule-base[year, owner.filing, tier-2] + r2 * (taxable - e2) else if taxable <= e4 then schedule-base[year, owner.filing, tier-3] + r3 * (taxable - e3) else if taxable <= e5 then schedule-base[year, owner.filing, tier-4] + r4 * (taxable - e4) else progressive(brackets[year, owner.filing], taxable)
+  let line-4 = round(on-schedule, 1 USD)
+  let width = recapture-width[year]
+  let start = recapture-start[year]
+  let flat = round(recapture-flat[year, owner.filing] * taxable, 1 USD)
+  let first-step = if nyagi >= start + width then flat else line-4 + round((flat - line-4) / 1 USD * round(max(nyagi - start, empty) / width, 0.0001), 1) * 1 USD
+  let g1 = recapture-edge[year, owner.filing, tier-1]
+  let g2 = recapture-edge[year, owner.filing, tier-2]
+  let g3 = recapture-edge[year, owner.filing, tier-3]
+  let g4 = recapture-edge[year, owner.filing, tier-4]
+  let anchor = if taxable > g4 then g4 else if taxable > g3 then g3 else if taxable > g2 then g2 else g1
+  let base = if taxable > g4 then recapture-base[year, owner.filing, tier-5] else if taxable > g3 then recapture-base[year, owner.filing, tier-4] else if taxable > g2 then recapture-base[year, owner.filing, tier-3] else recapture-base[year, owner.filing, tier-2]
+  let benefit = if taxable > g4 then recapture-benefit[year, owner.filing, tier-5] else if taxable > g3 then recapture-benefit[year, owner.filing, tier-4] else if taxable > g2 then recapture-benefit[year, owner.filing, tier-3] else recapture-benefit[year, owner.filing, tier-2]
+  let later-step = line-4 + base + round(benefit / 1 USD * round(min(max(nyagi - anchor, empty), width) / width, 0.0001), 1) * 1 USD
+  let before-credit = if nyagi > 25_000_000 USD then top-rate[year] * taxable else if nyagi <= start then (if taxable < 65_000 USD then on-table else line-4) else if taxable > g1 then later-step else first-step
+  let tax = round(before-credit, 1 USD)
+  count tax as ny-income-tax
+  let federal = value(tally(agi), USD)
+  let people = dependents(true) + (if owner.filing is joint then 2 else 1)
+  let single-credit = max(household-single[year] - progressive(household-single-steps[year], federal), empty)
+  let first-credit = max(household-first[year] - progressive(household-first-steps[year], federal), empty)
+  let extra-credit = max(household-extra[year] - progressive(household-extra-steps[year], federal), empty)
+  let credit = if owner.filing is separate then empty else if owner.filing is single then single-credit else first-credit + (people - 1) * extra-credit
+  let allowed = min(credit, tax)
+  count allowed as ny-household-credit
+
+
+/// The New York State amount column of Form IT-203 (lines 1 to 31): the income New York taxes of a person who lived in the
+/// state for only part of the year or not at all, and earned in it. It is the income of the days of the residence, from every
+/// source (`here(...)` counts them), and of the days outside it, the part sourced to New York: wages (line 1), taxable
+/// interest (2) and dividends (3), business income (6), capital gain or loss of New York property (7), and taxable pensions and
+/// IRA distributions of the days of the residence (9, 10), each less what the federal return took off it (the wages the 401(k)
+/// deferrals). Income that no line places is taken as earned evenly through the year. The federal adjustments are New York's in
+/// proportion to the income (line 18); the subtractions are the interest on United States obligations the column holds (line
+/// 27) and the pension and annuity exclusion of the pensions it holds (28). The refunds and the Social Security benefits
+/// New York subtracts (lines 24 and 26) are subtracted from both columns whole, so neither is counted in the column. A
+/// resident of the whole year files Form IT-201, whose column is the federal one line by line, so this law does not run for
+/// one.
+///
+/// To fix: the pay of a nonresident is New York's when the employer says where it works: `works-in us/ny` under it; a
+/// business's when it does under the business, and the receipts and costs are `for` it or in its account; the rent and the
+/// gain on property when the asset says `located-in us/ny`.
+law ny-source-income
+  each year closing 04-15
+  when days-home != days-in-year
+  let share = days-home / days-in-year
+  let gains-short = value(tally(short-term-gains), USD)
+  let gains-long = value(tally(long-term-gains), USD)
+  let short = here(gains-short)
+  let long = here(gains-long)
+  let short-net = max(short + min(long, empty), empty)
+  let long-net = max(long + min(short, empty), empty)
+  let loss = min(max(-(short + long), empty), capital-loss-limit[year, owner.filing])
+  let capital = short-net + long-net - loss
+  count capital as ny-b-capital
+  let pay = value(tally(wages), USD) - value(tally(pretax), USD)
+  let taxable-interest = value(tally(interest), USD) + value(tally(dividends), USD)
+  let pensions = value(tally(distributions), USD)
+  let business = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let placed = pay + taxable-interest + pensions + business
+  let refunds = value(tally(taxable-state-refunds), USD)
+  let other = value(tally(total-income), USD) - refunds - placed
+  let rents = value(tally(rental-net), USD)
+  let rent-lines = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let rents-here = if rent-lines != empty then rents * (here(rent-lines) / rent-lines) else empty
+  let income = here(placed) + capital + rents-here + other * share
+  count rents-here as ny-b-rents
+  count here(pay) as ny-b-wages
+  count here(taxable-interest) as ny-b-interest-dividends
+  count here(business) as ny-b-business
+  count here(pensions) as ny-b-pensions
+  count other * share as ny-b-other
+  count income as ny-b-income
+  let federal = value(tally(total-income), USD) - refunds + value(tally(capital-gain), USD) + rents
+  let federal-adjustments = value(tally(adjustments), USD) + value(tally(ira-deduction), USD) + value(tally(student-loan-interest-deduction), USD)
+  let related = if federal > empty then federal-adjustments * (income / federal) else empty
+  count related as ny-b-adjustments
+  let treasury = here(value(tally(us-obligation-interest), USD))
+  let exclusion = min(here(pensions), pension-exclusion[year] * filers(self.born < date(year - 60, 7, 1)))
+  count treasury + exclusion as ny-b-subtractions
+  count round(income - related - treasury - exclusion, 1 USD) as ny-b-agi
+
+/// The share of the year's income that is New York's, to four decimals (Form IT-203, line 45).
+tally ny-income-percentage number
+
+/// The income percentage (Form IT-203, line 45): New York adjusted gross income of the New York State amount column over
+/// that of the Federal amount column, to four decimals, nothing if either is nothing or less. A resident of the whole year has
+/// 1.0000, and a column larger than the federal one (income of New York's that the federal return nets away) more than that.
+law ny-income-percentage
+  each year closing 04-15
+  when days-home != days-in-year
+  let federal = value(tally(ny-agi), USD)
+  let source = value(tally(ny-b-agi), USD)
+  count if federal > empty and source > empty then round(source / federal, 0.0001) else 0 as ny-income-percentage
+
+/// The allocated New York State tax (Form IT-203, lines 40 to 46): the tax on the whole year's income as a resident's, less the
+/// household credit, times the income percentage, to the dollar. This is the tax the other states give their credit for, and so
+/// it is counted for them before the resident credit: two states that give each other the credit would otherwise wait on one
+/// another's.
+law ny-allocated-tax
+  each year closing 04-15
+  when days-home != days-in-year
+  let tax = value(tally(ny-income-tax), USD) - value(tally(ny-household-credit), USD)
+  let allocated = round(tax * tally(ny-income-percentage), 1 USD)
+  count allocated as ny-allocated-tax
+  count allocated as ny-credit-tax
+  count value(tally(ny-b-agi), USD) as ny-credit-income
+
+/// The resident credit for tax paid to another state (Form IT-112-R, Part 2), for each of New Jersey, California, Pennsylvania
+/// and Massachusetts: the lesser of the tax the other state charged on income that was sourced to it and taxed here in the
+/// days of the residence (line 24) and New York's tax on the whole year's income times the share of New York adjusted gross
+/// income that income is (line 25 times line 26, the share to four decimals). The other state's tax is its tax on the income
+/// it taxed, in the share this income is of that (the part-year rule of line 24). Income from intangibles has no source, so it
+/// is never double-taxed here, and the credits of the states are added and cannot take more than the tax (Part 3).
+///
+/// To fix: the income is the pay of an employer that `works-in` the other state, the profit of a business that does, and the
+/// gain on property `located-in` it, in the days the resident lived in New York; `axiom why` lists what the other state
+/// charged (`nj-credit-tax`, `ca-credit-tax`, `pa-credit-tax`, `ma-credit-tax`).
+law ny-resident-credit
+  each year closing 04-15
+  let tax = value(tally(ny-income-tax), USD) - value(tally(ny-household-credit), USD)
+  let nyagi = value(tally(ny-agi), USD)
+  let lines = value(tally(wages), USD) - value(tally(pretax), USD) + value(tally(gross-receipts), USD) - value(tally(business-expenses), USD) + value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let nj = max(sourced(lines, us/nj), empty)
+  let nj-share = if nyagi > empty then min(round(nj / nyagi, 0.0001), 1) else 0
+  let nj-tax = if value(tally(nj-credit-income), USD) > empty then value(tally(nj-credit-tax), USD) * min(nj / value(tally(nj-credit-income), USD), 1) else empty
+  count min(nj-tax, round(tax * nj-share, 1 USD)) as ny-credit-for-new-jersey
+  let ca = max(sourced(lines, us/ca), empty)
+  let ca-share = if nyagi > empty then min(round(ca / nyagi, 0.0001), 1) else 0
+  let ca-tax = if value(tally(ca-credit-income), USD) > empty then value(tally(ca-credit-tax), USD) * min(ca / value(tally(ca-credit-income), USD), 1) else empty
+  count min(ca-tax, round(tax * ca-share, 1 USD)) as ny-credit-for-california
+  let pa = max(sourced(lines, us/pa), empty)
+  let pa-share = if nyagi > empty then min(round(pa / nyagi, 0.0001), 1) else 0
+  let pa-tax = if value(tally(pa-credit-income), USD) > empty then value(tally(pa-credit-tax), USD) * min(pa / value(tally(pa-credit-income), USD), 1) else empty
+  count min(pa-tax, round(tax * pa-share, 1 USD)) as ny-credit-for-pennsylvania
+  let ma = max(sourced(lines, us/ma), empty)
+  let ma-share = if nyagi > empty then min(round(ma / nyagi, 0.0001), 1) else 0
+  let ma-tax = if value(tally(ma-credit-income), USD) > empty then value(tally(ma-credit-tax), USD) * min(ma / value(tally(ma-credit-income), USD), 1) else empty
+  count min(ma-tax, round(tax * ma-share, 1 USD)) as ny-credit-for-massachusetts
+
+/// New York State income tax owed for the year: the allocated tax less the resident credit, never below nothing, and what
+/// was paid by the end of the year is set against it, and the rest is owed by April 15 (Form IT-201 or IT-203). When more
+/// was paid than is due, the amount is negative: a refund.
+law ny-income-tax-owed
+  each year closing 04-15
+  let credit = value(tally(ny-credit-for-new-jersey), USD) + value(tally(ny-credit-for-california), USD) + value(tally(ny-credit-for-pennsylvania), USD) + value(tally(ny-credit-for-massachusetts), USD)
+  let whole = days-home == days-in-year
+  let allocated = if whole then value(tally(ny-income-tax), USD) - value(tally(ny-household-credit), USD) else value(tally(ny-allocated-tax), USD)
+  let taken = min(credit, allocated)
+  count taken as ny-resident-credit-taken
+  owe allocated - taken - value(tally(ny-withheld), USD) to dtf by date(year + 1, 4, 15) as ny-income-tax
+
+/// The marginal rate above each threshold (Tax Law §601(a), (b), (c)): one
+/// schedule for single and married filing separately, one for married filing
+/// jointly and qualifying surviving spouse, one for head of household.
+///
+/// 2024 and 2025: the "New York State tax rate schedule" of the IT-201-I
+/// instructions, https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm
+/// and https://www.tax.ny.gov/forms/current-forms/it/it201i.htm (the same
+/// table in both years, and the same as Tax Law §601, clause (vi)).
+///
+/// 2026: Tax Law §601, clause (vii), "for taxable years beginning after two
+/// thousand twenty-five and before two thousand twenty-seven", as enacted by
+/// Part B of chapter 59 of the laws of 2025 (S.3009-C, signed May 9, 2025,
+/// https://legislation.nysenate.gov/pdf/bills/2025/S3009C and
+/// https://www.nysenate.gov/legislation/laws/TAX/601): the first five rates are
+/// each a tenth of a point lower; the thresholds are unchanged. The Department
+/// has not published the 2026 IT-201-I (checked 2026-11-05).
+param brackets
+  2024 single            0 USD 4% | 8_500 USD 4.5% | 11_700 USD 5.25% | 13_900 USD 5.5% | 80_650 USD 6% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2024 joint             0 USD 4% | 17_150 USD 4.5% | 23_600 USD 5.25% | 27_900 USD 5.5% | 161_550 USD 6% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2024 separate          0 USD 4% | 8_500 USD 4.5% | 11_700 USD 5.25% | 13_900 USD 5.5% | 80_650 USD 6% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2024 head-of-household 0 USD 4% | 12_800 USD 4.5% | 17_650 USD 5.25% | 20_900 USD 5.5% | 107_650 USD 6% | 269_300 USD 6.85% | 1_616_450 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2024 surviving-spouse  0 USD 4% | 17_150 USD 4.5% | 23_600 USD 5.25% | 27_900 USD 5.5% | 161_550 USD 6% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+
+  2025 single            0 USD 4% | 8_500 USD 4.5% | 11_700 USD 5.25% | 13_900 USD 5.5% | 80_650 USD 6% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2025 joint             0 USD 4% | 17_150 USD 4.5% | 23_600 USD 5.25% | 27_900 USD 5.5% | 161_550 USD 6% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2025 separate          0 USD 4% | 8_500 USD 4.5% | 11_700 USD 5.25% | 13_900 USD 5.5% | 80_650 USD 6% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2025 head-of-household 0 USD 4% | 12_800 USD 4.5% | 17_650 USD 5.25% | 20_900 USD 5.5% | 107_650 USD 6% | 269_300 USD 6.85% | 1_616_450 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2025 surviving-spouse  0 USD 4% | 17_150 USD 4.5% | 23_600 USD 5.25% | 27_900 USD 5.5% | 161_550 USD 6% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+
+  2026 single            0 USD 3.9% | 8_500 USD 4.4% | 11_700 USD 5.15% | 13_900 USD 5.4% | 80_650 USD 5.9% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2026 joint             0 USD 3.9% | 17_150 USD 4.4% | 23_600 USD 5.15% | 27_900 USD 5.4% | 161_550 USD 5.9% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2026 separate          0 USD 3.9% | 8_500 USD 4.4% | 11_700 USD 5.15% | 13_900 USD 5.4% | 80_650 USD 5.9% | 215_400 USD 6.85% | 1_077_550 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2026 head-of-household 0 USD 3.9% | 12_800 USD 4.4% | 17_650 USD 5.15% | 20_900 USD 5.4% | 107_650 USD 5.9% | 269_300 USD 6.85% | 1_616_450 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+  2026 surviving-spouse  0 USD 3.9% | 17_150 USD 4.4% | 23_600 USD 5.15% | 27_900 USD 5.4% | 161_550 USD 5.9% | 323_200 USD 6.85% | 2_155_350 USD 9.65% | 5_000_000 USD 10.3% | 25_000_000 USD 10.9%
+
+/// The New York standard deduction (Tax Law §614: 8,000 USD single, 16,050 USD
+/// married filing jointly and surviving spouse, 11,200 USD head of household,
+/// 8,000 USD married filing separately, as adjusted for 2013 to 2017 under
+/// §601-a and not since). 2024 and 2025: the "New York State standard
+/// deduction table" of the IT-201-I, same URLs as the brackets. 2026: the
+/// amounts of the 2026 Form IT-2104-I,
+/// https://www.tax.ny.gov/forms/current-forms/it/it2104i.htm (the Department's
+/// 2026 withholding form; the 2026 IT-201-I is not published).
+param deduction
+  2024 single            8_000 USD
+  2024 joint             16_050 USD
+  2024 separate          8_000 USD
+  2024 head-of-household 11_200 USD
+  2024 surviving-spouse  16_050 USD
+
+  2025 single            8_000 USD
+  2025 joint             16_050 USD
+  2025 separate          8_000 USD
+  2025 head-of-household 11_200 USD
+  2025 surviving-spouse  16_050 USD
+
+  2026 single            8_000 USD
+  2026 joint             16_050 USD
+  2026 separate          8_000 USD
+  2026 head-of-household 11_200 USD
+  2026 surviving-spouse  16_050 USD
+
+/// The value of each New York State dependent exemption (Tax Law §616(a): "one
+/// thousand dollars for each exemption", for taxable years beginning after
+/// 1987), as the IT-201-I of 2024 and 2025 states it:
+/// https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+param dependent-exemption
+  2024 1_000 USD
+  2025 1_000 USD
+  2026 1_000 USD
+
+/// The pension and annuity income exclusion for each filer who was 59 and a half
+/// before January 1 (Tax Law §612(c)(3-a): "but not in excess of twenty thousand
+/// dollars"), the same amount in every year: "you may not take a pension and
+/// annuity income exclusion that exceeds $20,000", Form IT-201-I, line 29,
+/// https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm and
+/// https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+param pension-exclusion
+  2024 20_000 USD
+  2025 20_000 USD
+  2026 20_000 USD
+
+/// The federal adjusted gross income over which the itemized deductions fall by
+/// 3% of the excess (the Line 40, Total itemized deductions worksheet of the
+/// IT-196-I): 2024, 396,250 USD joint and surviving spouse, 363,250 USD head of
+/// household, 330,200 USD single and 198,100 USD separate; 2025, 408,850,
+/// 374,800, 340,700 and 204,400. The instructions,
+/// https://www.tax.ny.gov/forms/html-instructions/2024/it/it196i-2024.htm and
+/// https://www.tax.ny.gov/forms/html-instructions/2025/it/it196i-2025.htm. The 2026
+/// instructions are not published (checked 2026-11-05): 2026 has no row, so the
+/// 2025 amounts apply, and the laws say so in a note; the amounts are indexed
+/// each year.
+param itemized-limit
+  2024 single            330_200 USD
+  2024 joint             396_250 USD
+  2024 separate          198_100 USD
+  2024 head-of-household 363_250 USD
+  2024 surviving-spouse  396_250 USD
+
+  2025 single            340_700 USD
+  2025 joint             408_850 USD
+  2025 separate          204_400 USD
+  2025 head-of-household 374_800 USD
+  2025 surviving-spouse  408_850 USD
+
+/// The New York adjusted gross income over which a quarter of the itemized
+/// deduction begins to go, in 50,000 USD (Tax Law §615(f)(1): "one hundred
+/// thousand dollars" for an unmarried individual and a married individual filing
+/// separately, "one hundred fifty thousand dollars" for a head of household and
+/// "two hundred thousand dollars" for a joint return and a surviving spouse;
+/// Worksheet 3 of the IT-196-I, line 2),
+/// https://www.nysenate.gov/legislation/laws/TAX/615 and the instructions
+/// above. The same in every year.
+param itemized-start
+  single            100_000 USD
+  joint             200_000 USD
+  separate          100_000 USD
+  head-of-household 150_000 USD
+  surviving-spouse  200_000 USD
+
+/// The rate on all taxable income of a taxpayer with New York adjusted gross
+/// income over 25,000,000 USD (Tax Law §601(d-4), (d-5): 10.9%; Tax computation
+/// worksheets 6, 11 and 16), https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+param top-rate
+  2024 10.9%
+  2025 10.9%
+  2026 10.9%
+
+/// The start of each bracket after the first, for the four brackets of the New York State tax table and the first part of the
+/// rate schedule (Tax Law §601(a), (b), (c); the "New York State tax rate schedule" of the IT-201-I): tiers 2 to 5, the
+/// thresholds of `brackets`, kept here because the schedule prints a base amount at each. Sources of `brackets`.
+param schedule-edge
+  2024 single             tier-2 8_500 USD
+  2024 single             tier-3 11_700 USD
+  2024 single             tier-4 13_900 USD
+  2024 single             tier-5 80_650 USD
+  2024 joint              tier-2 17_150 USD
+  2024 joint              tier-3 23_600 USD
+  2024 joint              tier-4 27_900 USD
+  2024 joint              tier-5 161_550 USD
+  2024 separate           tier-2 8_500 USD
+  2024 separate           tier-3 11_700 USD
+  2024 separate           tier-4 13_900 USD
+  2024 separate           tier-5 80_650 USD
+  2024 head-of-household  tier-2 12_800 USD
+  2024 head-of-household  tier-3 17_650 USD
+  2024 head-of-household  tier-4 20_900 USD
+  2024 head-of-household  tier-5 107_650 USD
+  2024 surviving-spouse   tier-2 17_150 USD
+  2024 surviving-spouse   tier-3 23_600 USD
+  2024 surviving-spouse   tier-4 27_900 USD
+  2024 surviving-spouse   tier-5 161_550 USD
+
+  2025 single             tier-2 8_500 USD
+  2025 single             tier-3 11_700 USD
+  2025 single             tier-4 13_900 USD
+  2025 single             tier-5 80_650 USD
+  2025 joint              tier-2 17_150 USD
+  2025 joint              tier-3 23_600 USD
+  2025 joint              tier-4 27_900 USD
+  2025 joint              tier-5 161_550 USD
+  2025 separate           tier-2 8_500 USD
+  2025 separate           tier-3 11_700 USD
+  2025 separate           tier-4 13_900 USD
+  2025 separate           tier-5 80_650 USD
+  2025 head-of-household  tier-2 12_800 USD
+  2025 head-of-household  tier-3 17_650 USD
+  2025 head-of-household  tier-4 20_900 USD
+  2025 head-of-household  tier-5 107_650 USD
+  2025 surviving-spouse   tier-2 17_150 USD
+  2025 surviving-spouse   tier-3 23_600 USD
+  2025 surviving-spouse   tier-4 27_900 USD
+  2025 surviving-spouse   tier-5 161_550 USD
+
+  2026 single             tier-2 8_500 USD
+  2026 single             tier-3 11_700 USD
+  2026 single             tier-4 13_900 USD
+  2026 single             tier-5 80_650 USD
+  2026 joint              tier-2 17_150 USD
+  2026 joint              tier-3 23_600 USD
+  2026 joint              tier-4 27_900 USD
+  2026 joint              tier-5 161_550 USD
+  2026 separate           tier-2 8_500 USD
+  2026 separate           tier-3 11_700 USD
+  2026 separate           tier-4 13_900 USD
+  2026 separate           tier-5 80_650 USD
+  2026 head-of-household  tier-2 12_800 USD
+  2026 head-of-household  tier-3 17_650 USD
+  2026 head-of-household  tier-4 20_900 USD
+  2026 head-of-household  tier-5 107_650 USD
+  2026 surviving-spouse   tier-2 17_150 USD
+  2026 surviving-spouse   tier-3 23_600 USD
+  2026 surviving-spouse   tier-4 27_900 USD
+  2026 surviving-spouse   tier-5 161_550 USD
+
+/// The rate of each of the first four brackets (tiers 1 to 4, the rates of `brackets`). Sources of `brackets`.
+param schedule-rate
+  2024 tier-1 4%
+  2024 tier-2 4.5%
+  2024 tier-3 5.25%
+  2024 tier-4 5.5%
+  2025 tier-1 4%
+  2025 tier-2 4.5%
+  2025 tier-3 5.25%
+  2025 tier-4 5.5%
+  2026 tier-1 3.9%
+  2026 tier-2 4.4%
+  2026 tier-3 5.15%
+  2026 tier-4 5.4%
+
+/// The base amount the schedule prints at the start of tiers 2 to 4 ("$340 plus 4.5% of the excess over $8,500", single;
+/// "$686", "$976" and "$1,202", joint; "$512", "$730" and "$901", head of household), each the tax of the bracket before
+/// it rounded to a whole dollar, as the IT-201-I of 2024 and 2025 prints them, https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+/// and https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm. 2026: the schedule of Tax Law §601, clause
+/// (vii), "for taxable years beginning after two thousand twenty-five and before two thousand twenty-seven" as chapter 59 of
+/// the laws of 2025 (S.3009-C) prints it ($332, $473 and $586 single; $669, $953 and $1,174 joint; $499, $712 and $879
+/// head of household), https://legislation.nysenate.gov/pdf/bills/2025/S3009C. The tax over the fourth bracket is the exact
+/// schedule of `brackets` (a base amount rounded to the dollar is off by under a dollar there).
+param schedule-base
+  2024 single             tier-2 340 USD
+  2024 single             tier-3 484 USD
+  2024 single             tier-4 600 USD
+  2024 joint              tier-2 686 USD
+  2024 joint              tier-3 976 USD
+  2024 joint              tier-4 1_202 USD
+  2024 separate           tier-2 340 USD
+  2024 separate           tier-3 484 USD
+  2024 separate           tier-4 600 USD
+  2024 head-of-household  tier-2 512 USD
+  2024 head-of-household  tier-3 730 USD
+  2024 head-of-household  tier-4 901 USD
+  2024 surviving-spouse   tier-2 686 USD
+  2024 surviving-spouse   tier-3 976 USD
+  2024 surviving-spouse   tier-4 1_202 USD
+
+  2025 single             tier-2 340 USD
+  2025 single             tier-3 484 USD
+  2025 single             tier-4 600 USD
+  2025 joint              tier-2 686 USD
+  2025 joint              tier-3 976 USD
+  2025 joint              tier-4 1_202 USD
+  2025 separate           tier-2 340 USD
+  2025 separate           tier-3 484 USD
+  2025 separate           tier-4 600 USD
+  2025 head-of-household  tier-2 512 USD
+  2025 head-of-household  tier-3 730 USD
+  2025 head-of-household  tier-4 901 USD
+  2025 surviving-spouse   tier-2 686 USD
+  2025 surviving-spouse   tier-3 976 USD
+  2025 surviving-spouse   tier-4 1_202 USD
+
+  2026 single             tier-2 332 USD
+  2026 single             tier-3 473 USD
+  2026 single             tier-4 586 USD
+  2026 joint              tier-2 669 USD
+  2026 joint              tier-3 953 USD
+  2026 joint              tier-4 1_174 USD
+  2026 separate           tier-2 332 USD
+  2026 separate           tier-3 473 USD
+  2026 separate           tier-4 586 USD
+  2026 head-of-household  tier-2 499 USD
+  2026 head-of-household  tier-3 712 USD
+  2026 head-of-household  tier-4 879 USD
+  2026 surviving-spouse   tier-2 669 USD
+  2026 surviving-spouse   tier-3 953 USD
+  2026 surviving-spouse   tier-4 1_174 USD
+
+/// The base amount the New York State Tax Table in effect uses at the start of tiers 2 to 4: the schedule's, but for the
+/// joint column from 23,600 USD, where every printed row of the table (the 1,302 lines up to 65,000 USD, checked) is the
+/// exact tax of the bracket before it, 976.25 USD, and not the 976 USD of the schedule. 2024 and 2025: the "2025 [2024] tax
+/// tables" of the IT-201-I, https://www.tax.ny.gov/pit/file/tax-tables/it201i-2025.htm and
+/// https://www.tax.ny.gov/pit/file/tax-tables/it201i-2024.htm. The 2026 table is not published (checked 2026-11-05): the
+/// schedule's bases of `schedule-base` apply (verify).
+param table-base
+  2024 single             tier-2 340 USD
+  2024 single             tier-3 484 USD
+  2024 single             tier-4 600 USD
+  2024 joint              tier-2 686 USD
+  2024 joint              tier-3 976.25 USD
+  2024 joint              tier-4 1_202 USD
+  2024 separate           tier-2 340 USD
+  2024 separate           tier-3 484 USD
+  2024 separate           tier-4 600 USD
+  2024 head-of-household  tier-2 512 USD
+  2024 head-of-household  tier-3 730 USD
+  2024 head-of-household  tier-4 901 USD
+  2024 surviving-spouse   tier-2 686 USD
+  2024 surviving-spouse   tier-3 976.25 USD
+  2024 surviving-spouse   tier-4 1_202 USD
+
+  2025 single             tier-2 340 USD
+  2025 single             tier-3 484 USD
+  2025 single             tier-4 600 USD
+  2025 joint              tier-2 686 USD
+  2025 joint              tier-3 976.25 USD
+  2025 joint              tier-4 1_202 USD
+  2025 separate           tier-2 340 USD
+  2025 separate           tier-3 484 USD
+  2025 separate           tier-4 600 USD
+  2025 head-of-household  tier-2 512 USD
+  2025 head-of-household  tier-3 730 USD
+  2025 head-of-household  tier-4 901 USD
+  2025 surviving-spouse   tier-2 686 USD
+  2025 surviving-spouse   tier-3 976.25 USD
+  2025 surviving-spouse   tier-4 1_202 USD
+
+  2026 single             tier-2 332 USD
+  2026 single             tier-3 473 USD
+  2026 single             tier-4 586 USD
+  2026 joint              tier-2 669 USD
+  2026 joint              tier-3 953 USD
+  2026 joint              tier-4 1_174 USD
+  2026 separate           tier-2 332 USD
+  2026 separate           tier-3 473 USD
+  2026 separate           tier-4 586 USD
+  2026 head-of-household  tier-2 499 USD
+  2026 head-of-household  tier-3 712 USD
+  2026 head-of-household  tier-4 879 USD
+  2026 surviving-spouse   tier-2 669 USD
+  2026 surviving-spouse   tier-3 953 USD
+  2026 surviving-spouse   tier-4 1_174 USD
+
+/// The rate of the recapture's first step, the rate of the top bracket that the taxable income of the step reaches: the
+/// "Multiply line 2 by 5.5% (0.055)" of Tax computation worksheet 1 (joint and surviving spouse), 6% of 7 (single and
+/// separate) and 12 (head of household), IT-201-I of 2024 and 2025, https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+/// and https://www.tax.ny.gov/forms/html-instructions/2024/it/it201i-2024.htm. 2026: Tax Law §601(d-5) as S.3009-C
+/// enacted it (5.4% joint, 5.9% the others), https://www.nysenate.gov/legislation/laws/TAX/601; the 2026 worksheets are not
+/// published (verify).
+param recapture-flat
+  2024 single             6%
+  2024 joint              5.5%
+  2024 separate           6%
+  2024 head-of-household  6%
+  2024 surviving-spouse   5.5%
+
+  2025 single             6%
+  2025 joint              5.5%
+  2025 separate           6%
+  2025 head-of-household  6%
+  2025 surviving-spouse   5.5%
+
+  2026 single             5.9%
+  2026 joint              5.4%
+  2026 separate           5.9%
+  2026 head-of-household  5.9%
+  2026 surviving-spouse   5.4%
+
+/// The taxable income above which each step of the recapture begins, in order (the "more than" of Tax computation
+/// worksheets 2 to 5, 8 to 10 and 13 to 15): tier 1 ends the first step (worksheet 1, 7 or 12), tiers 2 to 4 start worksheets
+/// 3 to 5; a status with fewer worksheets repeats its last edge. Sources of `recapture-flat`.
+param recapture-edge
+  2024 single             tier-1 215_400 USD
+  2024 single             tier-2 1_077_550 USD
+  2024 single             tier-3 5_000_000 USD
+  2024 single             tier-4 5_000_000 USD
+  2024 joint              tier-1 161_550 USD
+  2024 joint              tier-2 323_200 USD
+  2024 joint              tier-3 2_155_350 USD
+  2024 joint              tier-4 5_000_000 USD
+  2024 separate           tier-1 215_400 USD
+  2024 separate           tier-2 1_077_550 USD
+  2024 separate           tier-3 5_000_000 USD
+  2024 separate           tier-4 5_000_000 USD
+  2024 head-of-household  tier-1 269_300 USD
+  2024 head-of-household  tier-2 1_616_450 USD
+  2024 head-of-household  tier-3 5_000_000 USD
+  2024 head-of-household  tier-4 5_000_000 USD
+  2024 surviving-spouse   tier-1 161_550 USD
+  2024 surviving-spouse   tier-2 323_200 USD
+  2024 surviving-spouse   tier-3 2_155_350 USD
+  2024 surviving-spouse   tier-4 5_000_000 USD
+
+  2025 single             tier-1 215_400 USD
+  2025 single             tier-2 1_077_550 USD
+  2025 single             tier-3 5_000_000 USD
+  2025 single             tier-4 5_000_000 USD
+  2025 joint              tier-1 161_550 USD
+  2025 joint              tier-2 323_200 USD
+  2025 joint              tier-3 2_155_350 USD
+  2025 joint              tier-4 5_000_000 USD
+  2025 separate           tier-1 215_400 USD
+  2025 separate           tier-2 1_077_550 USD
+  2025 separate           tier-3 5_000_000 USD
+  2025 separate           tier-4 5_000_000 USD
+  2025 head-of-household  tier-1 269_300 USD
+  2025 head-of-household  tier-2 1_616_450 USD
+  2025 head-of-household  tier-3 5_000_000 USD
+  2025 head-of-household  tier-4 5_000_000 USD
+  2025 surviving-spouse   tier-1 161_550 USD
+  2025 surviving-spouse   tier-2 323_200 USD
+  2025 surviving-spouse   tier-3 2_155_350 USD
+  2025 surviving-spouse   tier-4 5_000_000 USD
+
+  2026 single             tier-1 215_400 USD
+  2026 single             tier-2 1_077_550 USD
+  2026 single             tier-3 5_000_000 USD
+  2026 single             tier-4 5_000_000 USD
+  2026 joint              tier-1 161_550 USD
+  2026 joint              tier-2 323_200 USD
+  2026 joint              tier-3 2_155_350 USD
+  2026 joint              tier-4 5_000_000 USD
+  2026 separate           tier-1 215_400 USD
+  2026 separate           tier-2 1_077_550 USD
+  2026 separate           tier-3 5_000_000 USD
+  2026 separate           tier-4 5_000_000 USD
+  2026 head-of-household  tier-1 269_300 USD
+  2026 head-of-household  tier-2 1_616_450 USD
+  2026 head-of-household  tier-3 5_000_000 USD
+  2026 head-of-household  tier-4 5_000_000 USD
+  2026 surviving-spouse   tier-1 161_550 USD
+  2026 surviving-spouse   tier-2 323_200 USD
+  2026 surviving-spouse   tier-3 2_155_350 USD
+  2026 surviving-spouse   tier-4 5_000_000 USD
+
+/// The "Recapture Base amount" of each later worksheet (line 4 of worksheets 2 to 5, 8 to 10 and 13 to 15), tiers 2 to 5:
+/// the base of the worksheet that starts at the tier's edge. Sources of `recapture-flat`; 2026 is the benefits of
+/// `recapture-benefit` added up as the worksheets of 2025 do (verify).
+param recapture-base
+  2024 single             tier-2 568 USD
+  2024 single             tier-3 2_399 USD
+  2024 single             tier-4 32_571 USD
+  2024 single             tier-5 32_571 USD
+  2024 joint              tier-2 333 USD
+  2024 joint              tier-3 1_140 USD
+  2024 joint              tier-4 3_887 USD
+  2024 joint              tier-5 64_237 USD
+  2024 separate           tier-2 568 USD
+  2024 separate           tier-3 2_399 USD
+  2024 separate           tier-4 32_571 USD
+  2024 separate           tier-5 32_571 USD
+  2024 head-of-household  tier-2 787 USD
+  2024 head-of-household  tier-3 3_076 USD
+  2024 head-of-household  tier-4 48_337 USD
+  2024 head-of-household  tier-5 48_337 USD
+  2024 surviving-spouse   tier-2 333 USD
+  2024 surviving-spouse   tier-3 1_140 USD
+  2024 surviving-spouse   tier-4 3_887 USD
+  2024 surviving-spouse   tier-5 64_237 USD
+
+  2025 single             tier-2 568 USD
+  2025 single             tier-3 2_399 USD
+  2025 single             tier-4 32_571 USD
+  2025 single             tier-5 32_571 USD
+  2025 joint              tier-2 333 USD
+  2025 joint              tier-3 1_140 USD
+  2025 joint              tier-4 3_887 USD
+  2025 joint              tier-5 64_237 USD
+  2025 separate           tier-2 568 USD
+  2025 separate           tier-3 2_399 USD
+  2025 separate           tier-4 32_571 USD
+  2025 separate           tier-5 32_571 USD
+  2025 head-of-household  tier-2 787 USD
+  2025 head-of-household  tier-3 3_076 USD
+  2025 head-of-household  tier-4 48_337 USD
+  2025 head-of-household  tier-5 48_337 USD
+  2025 surviving-spouse   tier-2 333 USD
+  2025 surviving-spouse   tier-3 1_140 USD
+  2025 surviving-spouse   tier-4 3_887 USD
+  2025 surviving-spouse   tier-5 64_237 USD
+
+  2026 single             tier-2 567 USD
+  2026 single             tier-3 2_614 USD
+  2026 single             tier-4 32_786 USD
+  2026 single             tier-5 32_786 USD
+  2026 joint              tier-2 333 USD
+  2026 joint              tier-3 1_140 USD
+  2026 joint              tier-4 4_211 USD
+  2026 joint              tier-5 64_561 USD
+  2026 separate           tier-2 567 USD
+  2026 separate           tier-3 2_614 USD
+  2026 separate           tier-4 32_786 USD
+  2026 separate           tier-5 32_786 USD
+  2026 head-of-household  tier-2 787 USD
+  2026 head-of-household  tier-3 3_346 USD
+  2026 head-of-household  tier-4 48_606 USD
+  2026 head-of-household  tier-5 48_606 USD
+  2026 surviving-spouse   tier-2 333 USD
+  2026 surviving-spouse   tier-3 1_140 USD
+  2026 surviving-spouse   tier-4 4_211 USD
+  2026 surviving-spouse   tier-5 64_561 USD
+
+/// The "Incremental Benefit amount" of each later worksheet (line 5), tiers 2 to 5, which grows with New York adjusted gross
+/// income over the 50,000 USD above the worksheet's start (line 9). Sources of `recapture-flat`; 2026 is §601(d-5)'s
+/// (807, 3,071, 60,350 and 32,500 joint; 2,047, 30,172 and 32,500 single; 2,559, 45,260 and 32,500 head of household:
+/// verify).
+param recapture-benefit
+  2024 single             tier-2 1_831 USD
+  2024 single             tier-3 30_172 USD
+  2024 single             tier-4 32_500 USD
+  2024 single             tier-5 32_500 USD
+  2024 joint              tier-2 807 USD
+  2024 joint              tier-3 2_747 USD
+  2024 joint              tier-4 60_350 USD
+  2024 joint              tier-5 32_500 USD
+  2024 separate           tier-2 1_831 USD
+  2024 separate           tier-3 30_172 USD
+  2024 separate           tier-4 32_500 USD
+  2024 separate           tier-5 32_500 USD
+  2024 head-of-household  tier-2 2_289 USD
+  2024 head-of-household  tier-3 45_261 USD
+  2024 head-of-household  tier-4 32_500 USD
+  2024 head-of-household  tier-5 32_500 USD
+  2024 surviving-spouse   tier-2 807 USD
+  2024 surviving-spouse   tier-3 2_747 USD
+  2024 surviving-spouse   tier-4 60_350 USD
+  2024 surviving-spouse   tier-5 32_500 USD
+
+  2025 single             tier-2 1_831 USD
+  2025 single             tier-3 30_172 USD
+  2025 single             tier-4 32_500 USD
+  2025 single             tier-5 32_500 USD
+  2025 joint              tier-2 807 USD
+  2025 joint              tier-3 2_747 USD
+  2025 joint              tier-4 60_350 USD
+  2025 joint              tier-5 32_500 USD
+  2025 separate           tier-2 1_831 USD
+  2025 separate           tier-3 30_172 USD
+  2025 separate           tier-4 32_500 USD
+  2025 separate           tier-5 32_500 USD
+  2025 head-of-household  tier-2 2_289 USD
+  2025 head-of-household  tier-3 45_261 USD
+  2025 head-of-household  tier-4 32_500 USD
+  2025 head-of-household  tier-5 32_500 USD
+  2025 surviving-spouse   tier-2 807 USD
+  2025 surviving-spouse   tier-3 2_747 USD
+  2025 surviving-spouse   tier-4 60_350 USD
+  2025 surviving-spouse   tier-5 32_500 USD
+
+  2026 single             tier-2 2_047 USD
+  2026 single             tier-3 30_172 USD
+  2026 single             tier-4 32_500 USD
+  2026 single             tier-5 32_500 USD
+  2026 joint              tier-2 807 USD
+  2026 joint              tier-3 3_071 USD
+  2026 joint              tier-4 60_350 USD
+  2026 joint              tier-5 32_500 USD
+  2026 separate           tier-2 2_047 USD
+  2026 separate           tier-3 30_172 USD
+  2026 separate           tier-4 32_500 USD
+  2026 separate           tier-5 32_500 USD
+  2026 head-of-household  tier-2 2_559 USD
+  2026 head-of-household  tier-3 45_260 USD
+  2026 head-of-household  tier-4 32_500 USD
+  2026 head-of-household  tier-5 32_500 USD
+  2026 surviving-spouse   tier-2 807 USD
+  2026 surviving-spouse   tier-3 3_071 USD
+  2026 surviving-spouse   tier-4 60_350 USD
+  2026 surviving-spouse   tier-5 32_500 USD
+
+/// The New York adjusted gross income over which the tax benefit recapture begins, and the width over which its first step
+/// is phased in ("Enter the excess of line 1 over $107,650", "Divide line 6 by $50,000", worksheets 1, 7 and 12, and the
+/// width of every later step, line 7, 8 or 9), Tax Law §601(d). The same in every year; sources of `recapture-flat`.
+param recapture-start
+  2024 107_650 USD
+  2025 107_650 USD
+  2026 107_650 USD
+
+/// See `recapture-start`.
+param recapture-width
+  2024 50_000 USD
+  2025 50_000 USD
+  2026 50_000 USD
+
+/// The household credit of a single filer (Tax Law §606(b); household credit
+/// table 1 of the IT-201-I): 75 USD at federal adjusted gross income of 5,000 USD
+/// or less, falling to 20 USD at 28,000 USD and nothing over it. The table's
+/// bands are written as the credit at the start and the steps it falls by (a
+/// step of h USD at an income t is the one cent above t taxed at h x 10,000 per
+/// cent, as in `us/ct`). The table is the same in every year,
+/// https://www.tax.ny.gov/forms/current-forms/it/it201i.htm
+param household-single
+  2024 75 USD
+  2025 75 USD
+  2026 75 USD
+
+/// The steps `household-single` falls by: 15 USD over 5,000 USD, 10 over 6,000,
+/// 5 over 7,000, 5 over 20,000, 20 over 25,000 and 20 over 28,000 USD.
+param household-single-steps
+  2024 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 200_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0%
+  2025 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 200_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0%
+  2026 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 200_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0%
+
+/// The household credit of a head of household, qualifying surviving spouse and
+/// joint filer with one exemption (household credit table 2): 90 USD at 5,000
+/// USD or less, 20 USD at 28,000 to 32,000 USD and nothing over 32,000 USD.
+/// Sources of `household-single`.
+param household-first
+  2024 90 USD
+  2025 90 USD
+  2026 90 USD
+
+/// The steps `household-first` falls by: 15 USD over 5,000 USD, 10 over 6,000, 5
+/// over 7,000, 10 over 22,000, 10 over 25,000, 20 over 28,000 and 20 over 32,000.
+param household-first-steps
+  2024 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 22_000 USD 100_000% | 22_000.01 USD 0% | 25_000 USD 100_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0% | 32_000 USD 200_000% | 32_000.01 USD 0%
+  2025 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 22_000 USD 100_000% | 22_000.01 USD 0% | 25_000 USD 100_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0% | 32_000 USD 200_000% | 32_000.01 USD 0%
+  2026 0 USD 0% | 5_000 USD 150_000% | 5_000.01 USD 0% | 6_000 USD 100_000% | 6_000.01 USD 0% | 7_000 USD 50_000% | 7_000.01 USD 0% | 22_000 USD 100_000% | 22_000.01 USD 0% | 25_000 USD 100_000% | 25_000.01 USD 0% | 28_000 USD 200_000% | 28_000.01 USD 0% | 32_000 USD 200_000% | 32_000.01 USD 0%
+
+/// What each exemption after the first adds to the credit of table 2 (the
+/// columns of the table rise by this amount; the amounts over seven exemptions
+/// are the same step again): 15 USD under 20,000 USD, 10 USD to 25,000 USD, 5
+/// USD to 32,000 USD. Sources of `household-single`.
+param household-extra
+  2024 15 USD
+  2025 15 USD
+  2026 15 USD
+
+/// The steps `household-extra` falls by: 5 USD over 20,000, 25,000 and 32,000 USD.
+param household-extra-steps
+  2024 0 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 50_000% | 25_000.01 USD 0% | 32_000 USD 50_000% | 32_000.01 USD 0%
+  2025 0 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 50_000% | 25_000.01 USD 0% | 32_000 USD 50_000% | 32_000.01 USD 0%
+  2026 0 USD 0% | 20_000 USD 50_000% | 20_000.01 USD 0% | 25_000 USD 50_000% | 25_000.01 USD 0% | 32_000 USD 50_000% | 32_000.01 USD 0%

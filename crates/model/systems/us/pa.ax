@@ -1,0 +1,183 @@
+/// Pennsylvania personal income tax.
+///
+/// Everyone who `lives us/pa` files Pennsylvania's personal income tax (Form
+/// PA-40) on top of federal tax, and so does anyone who earns in the state.
+/// Pennsylvania has a flat rate (3.07%, 72 P.S.
+/// §7302) on eight classes of income, with no standard deduction, no personal
+/// exemption and no federal starting point; a loss in one class is not set
+/// against another class, nor carried over to another year. This system counts
+/// six of the eight classes from the federal tallies: compensation (the whole
+/// pay of the year, since Pennsylvania taxes the employee's own contributions to
+/// an employer retirement plan as compensation), interest (less the interest on
+/// direct obligations of the United States, which it exempts), dividends, the net
+/// profits of a business, net gains from the disposition of property and net
+/// rents (a net loss of a class counts as nothing). Tax
+/// withheld or paid to Pennsylvania is credited to the year it is `for`, and
+/// what is left is owed by April 15 of the next year.
+///
+/// A part-year resident reports all income of the days of the residence, and what was earned in Pennsylvania in the others,
+/// on the same form; a nonresident reports only what was earned in Pennsylvania (the instructions of the PA-40, page 42):
+/// the pay for work done in the state (the employer `works-in us/pa`), the profit of a business carried on in it, the gain on
+/// real or tangible property in it and the rents of property in it (`located-in us/pa`). A nonresident does not pay on
+/// ordinary interest, ordinary dividends or the gain on a stock or a bond, which have no source of their own. A resident
+/// takes the resident credit of Schedule G-L for the tax that New York, New Jersey, California and Massachusetts charged on
+/// income that was sourced there.
+///
+/// The filing status does not matter to the tax; it is still read by `us`.
+///
+/// What is NOT in the return:
+///
+///   - the two other classes of income: income from estates and trusts, and gambling and lottery winnings, and the royalties,
+///     patents and copyrights of the rents class; the farm income of the business class; Schedule NRH's allocation of pay earned
+///     partly outside Pennsylvania (write the pay of the days worked in the state as pay of an employer that works there), and
+///     the pay of a resident of a state that has a reciprocal agreement with Pennsylvania, which is not taxed;
+///   - what the instructions allow the classes less: the unreimbursed employee
+///     business expenses (Schedule UE), the "other deductions" of line 10 of
+///     the PA-40 (contributions to a 529 plan, up to 18,000 USD a beneficiary
+///     for 2024 and 19,000 USD for 2025, to a PA ABLE account, to a medical or
+///     health savings account, and, for 2025, student loan interest up to 2,500
+///     USD);
+///   - the pay set aside under §125 for health premiums and the like, which
+///     Pennsylvania does not tax and the pay counted here still includes (the
+///     PA-40 instructions do not say it, and no source for it was read), and the
+///     dividends of funds on federal obligations, which it exempts too and the
+///     tallies do not tell from other dividends;
+///   - the tax forgiveness credit (Schedule SP) for the poor, and every other
+///     credit, including the credit for tax paid to a country or a state other than the four this system lists;
+///   - what comes out of a tax-deferred account (Pennsylvania taxes an early
+///     distribution, not one after retirement), and the exclusion of Social
+///     Security and pensions;
+///   - the local earned income tax: it is not on the PA-40; the employer withholds
+///     it for the municipality and school district and remits it to the tax
+///     collector of the county (Act 32 of 2008). It is NOT modeled, and neither is
+///     the local services tax. Philadelphia's wage tax is likewise not modeled;
+///   - the unreimbursed expenses of an employee (Schedule UE) and of a business owner of a nonresident, and the income no
+///     class places (the taxable money out of a 529 plan), which is not in the return;
+///
+/// The rate of 2026 is that of the Department's 2026 estimated tax instructions
+/// (REV-413(I)); the 2026 PA-40 instructions are not published (checked
+/// 2026-11-05).
+///
+/// The method of the nonresident and part-year return is read from the 2024 and 2025 instructions of Form PA-40 (page 42,
+/// "Instructions for nonresidents and part-year residents", and the instructions of each class),
+/// https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2024/2024_pa-40in.pdf
+/// and the same path with 2025; the resident credit from the instructions of Schedule G-L (revision 03-24),
+/// https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/pa-40_pa-41g-l.pdf
+/// (the credit is the lesser of the tax due the other state, adjusted, and 3.07% of the income taxed by it, class by class).
+/// The 2026 instructions are not published (checked 2026-11-06); the method is the same.
+system us/pa
+
+use us
+use us/states
+use std
+
+
+/// The Pennsylvania Department of Revenue.
+entity pa-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Pennsylvania for the year the payment is `for`. It is also a state
+/// tax paid (the Department's purpose is `state-tax`), which `us` counts toward
+/// the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to the Department (`pa-dor`), and say what year it
+/// is for with `for 2025`.
+law pa-withheld
+  on in
+  when to is pa-dor
+  count amount as pa-withheld
+
+/// The interest of the days the return covers less the interest on direct obligations of the United States: "Interest income
+/// from direct obligations of the U.S. government, the Commonwealth of Pennsylvania, and political subdivisions of Pennsylvania is
+/// tax exempt" (PA-40 instructions, line 2). The days are those of the residence, and the days of the others when the interest is
+/// sourced to Pennsylvania (a business's). Interest of Pennsylvania's own bonds is not told apart.
+///
+/// To fix: pay Treasury interest from a `treasury` commodity.
+law pa-interest
+  each year closing 04-15
+  count here(value(tally(interest), USD) - value(tally(us-obligation-interest), USD)) as pa-interest
+
+/// The net profits of a business and the net rents the return covers (Form PA-40, lines 5 and 7, and Schedule C and E): the
+/// receipts less the costs of the business, and the rents less what the property cost and the depreciation of the building,
+/// each of the days of the residence and of the Pennsylvania source in the others. A loss in either class counts as nothing,
+/// and is set against no other class.
+///
+/// To fix: the profit of a business is Pennsylvania's when the business says `works-in us/pa`, and the rent of a property when
+/// the asset says `located-in us/pa`.
+law pa-business-and-rents
+  each year closing 04-15
+  let business = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let rents = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  count max(here(business), empty) as pa-business
+  count max(here(rents), empty) as pa-rents
+
+/// Pennsylvania personal income tax for the year (Tax Reform Code of 1971,
+/// Article III, 72 P.S. §7302 for the rate):
+/// the rate on the classes counted here, of the days the return covers. A part-year resident's are all those of the
+/// days of the residence and the Pennsylvania source of the others, a nonresident's the Pennsylvania source alone, and a
+/// resident's of the whole year all of it.
+///
+/// To fix: the tax does not depend on `filing`; the classes this system does
+/// not count are not in the return.
+law pa-income-tax
+  each year closing 04-15
+  let gains = value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let taxable = here(value(tally(wages), USD)) + value(tally(pa-interest), USD) + here(value(tally(dividends), USD)) + max(here(gains), empty) + value(tally(pa-business), USD) + value(tally(pa-rents), USD)
+  count taxable as pa-taxable-income
+  let liability = rate[year] * taxable
+  count liability as pa-income-tax
+  let whole = days-home == days-in-year
+  count if whole then empty else liability as pa-credit-tax
+  count if whole then empty else taxable as pa-credit-income
+
+/// The resident credit for taxes paid to other states (Schedule G-L, carried to Form PA-40, line 22), for each of New York,
+/// New Jersey, California and Massachusetts: the lesser of the tax the other state charged on the income that was sourced
+/// there and taxed here, in the days of the residence (Section I, line 4e: its tax, in the share that income is of what it
+/// taxed, Section III), and Pennsylvania's rate on that income (line 5). The income is counted class by class, and a loss in a
+/// class is set against no other. Interest and dividends have no source, so they are never counted.
+///
+/// To fix: the income is the pay of an employer that `works-in` the other state, the profit of a business that does, and the
+/// rent and the gain on property `located-in` it, in the days you lived in Pennsylvania.
+law pa-resident-credit
+  each year closing 04-15
+  let pay = value(tally(wages), USD)
+  let business = value(tally(gross-receipts), USD) - value(tally(business-expenses), USD)
+  let rents = value(tally(rental-income), USD) - value(tally(rental-expenses), USD) - value(tally(rental-depreciation), USD)
+  let gains = value(tally(short-term-gains), USD) + value(tally(long-term-gains), USD)
+  let ny = max(sourced(pay, us/ny), empty) + max(sourced(business, us/ny), empty) + max(sourced(rents, us/ny), empty) + max(sourced(gains, us/ny), empty)
+  let ny-tax = if value(tally(ny-credit-income), USD) > empty then value(tally(ny-credit-tax), USD) * min(ny / value(tally(ny-credit-income), USD), 1) else empty
+  count min(ny-tax, rate[year] * ny) as pa-credit-for-new-york
+  let nj = max(sourced(pay, us/nj), empty) + max(sourced(business, us/nj), empty) + max(sourced(rents, us/nj), empty) + max(sourced(gains, us/nj), empty)
+  let nj-tax = if value(tally(nj-credit-income), USD) > empty then value(tally(nj-credit-tax), USD) * min(nj / value(tally(nj-credit-income), USD), 1) else empty
+  count min(nj-tax, rate[year] * nj) as pa-credit-for-new-jersey
+  let ca = max(sourced(pay, us/ca), empty) + max(sourced(business, us/ca), empty) + max(sourced(rents, us/ca), empty) + max(sourced(gains, us/ca), empty)
+  let ca-tax = if value(tally(ca-credit-income), USD) > empty then value(tally(ca-credit-tax), USD) * min(ca / value(tally(ca-credit-income), USD), 1) else empty
+  count min(ca-tax, rate[year] * ca) as pa-credit-for-california
+  let ma = max(sourced(pay, us/ma), empty) + max(sourced(business, us/ma), empty) + max(sourced(rents, us/ma), empty) + max(sourced(gains, us/ma), empty)
+  let ma-tax = if value(tally(ma-credit-income), USD) > empty then value(tally(ma-credit-tax), USD) * min(ma / value(tally(ma-credit-income), USD), 1) else empty
+  count min(ma-tax, rate[year] * ma) as pa-credit-for-massachusetts
+
+/// Pennsylvania tax owed for the year: the tax less the resident credit, never below nothing. What was paid by the end of the
+/// year is set against it, and the rest is owed by April 15 (Form PA-40). When more was paid than is due, the amount is
+/// negative: a refund.
+law pa-tax-owed
+  each year closing 04-15
+  let credit = value(tally(pa-credit-for-new-york), USD) + value(tally(pa-credit-for-new-jersey), USD) + value(tally(pa-credit-for-california), USD) + value(tally(pa-credit-for-massachusetts), USD)
+  let liability = value(tally(pa-income-tax), USD)
+  let taken = min(credit, liability)
+  count taken as pa-resident-credit-taken
+  owe liability - taken - value(tally(pa-withheld), USD) to pa-dor by date(year + 1, 4, 15) as pa-income-tax
+
+/// The flat rate (72 P.S. §7302). 2024 and 2025: "The state income tax rate for
+/// 2024 [2025] is 3.07 percent", the PA-40 instructions,
+/// https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2024/2024_pa-40in.pdf
+/// and the same path with 2025; the Department's rates page lists 3.07% for
+/// "2004 – Present", https://www.pa.gov/agencies/revenue/resources/tax-rates/personal-income-tax-rates.
+/// 2026: "Multiply Line 1 by 3.07 percent (0.0307)", the 2026 estimated tax
+/// worksheet of
+/// https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-413i.pdf
+param rate
+  2024 3.07%
+  2025 3.07%
+  2026 3.07%

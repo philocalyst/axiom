@@ -1,0 +1,11 @@
+$ axiom why ^check-1027 --on 2026-02-14
+^check-1027, a code
+
+Flows
+
+day         flow                 amount  state   written
+──────────────────────────────────────────────────────────────────────
+2025-10-02  checking -> jo   240.00 USD  maybe   journal/2025/10.ax:6
+2025-10-16  checking -> jo  -240.00 USD  maybe   journal/2025/10.ax:31
+2025-10-16  checking -> jo   240.00 USD  actual  journal/2025/10.ax:31
+

@@ -1,0 +1,15 @@
+$ axiom tax 2025 --on 2026-01-06
+Taxes 2025 for me
+
+The 2025 return closes on 2026-04-15; tallies counted so far.
+
+Counted
+  us
+    total-income    40_192.89 USD
+    wages           40_192.89 USD
+    payments         3_854.21 USD
+    medical-paid     1_894.00 USD
+    qualified-tips   9_110.47 USD
+
+Owed
+  not figured yet

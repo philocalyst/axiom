@@ -1,0 +1,543 @@
+/// Missouri individual income tax for residents (Form MO-1040).
+///
+/// Everyone who `lives us/mo` files a Missouri return for tax years 2024, 2025
+/// and 2026. Missouri starts from federal adjusted gross income (the `agi`
+/// tally, not below zero: 12 CSR 10-2.710), takes the deduction for federal
+/// income tax paid, the Missouri standard deduction (which is the federal
+/// standard deduction, RSMo 143.131) and, for a head of household or surviving
+/// spouse, the additional 1,400 USD exemption (RSMo 143.161.2), and taxes the
+/// rest on a graduated table of eight rates from 0% to the top rate (RSMo
+/// 143.011): 4.8% for 2024, 4.7% for 2025 and 4.7% for 2026. What was withheld
+/// or paid to the Missouri Department of Revenue is set against the tax, and
+/// the rest is owed by April 15.
+///
+/// The federal income tax deduction (MO-1040 lines 9 to 13, RSMo 143.171) is a
+/// share of the federal income tax: 35% when Missouri AGI is 25,000 USD or
+/// less, 25% up to 50,000 USD, 15% up to 100,000 USD, 5% up to 125,000 USD and
+/// nothing above, and never more than 5,000 USD (10,000 USD on a combined
+/// return). The federal tax it takes is the income tax after the credits the
+/// federal laws count into `credits` (the `income-tax` tally less `credits`),
+/// not the net investment income tax or the self-employment tax, which Missouri
+/// leaves out of its figure (MO-1040 lines 9 and 10).
+///
+/// Missouri has no personal exemption and no exemption for dependents: RSMo 143.161.1 allows 1,200 USD for a dependent
+/// only when the federal exemption amount is not zero, and it has been zero since 2018, so the 2024 and 2025 MO-1040
+/// have no line for it; the model assumes it stays zero in 2026 (the 2026 form is not published). Dependents are not
+/// used.
+///
+/// Missouri adjusted gross income (MO-1040 line 6) is the federal AGI, not below zero, less the Form MO-A subtractions the
+/// book knows: interest on obligations of the United States (line 8), a state income tax refund the federal return
+/// included (line 9), contributions to a 529 plan of any state, up to 8,000 USD, or 16,000 USD on a combined return
+/// (line 12), and from 2025 the whole of the net capital gain (line 18, RSMo 143.121). The pension and Social Security
+/// exemption (line 8, Form MO-A Part 3) comes off after it: the taxable Social Security benefits of a filer 62 or older
+/// (RSMo 143.124, with no income limit from 2024), and a private pension (`distributions`) up to 6,000 USD for each
+/// filer, less the income over 25,000 USD (32,000 USD on a combined return, 16,000 USD on a separate one) that the form
+/// takes off it (RSMo 143.124). Only a return whose federal return itemized may itemize in Missouri, and may take the standard
+/// deduction instead (MO-1040 instructions, line 14: "If you itemized on your federal return, you may want to itemize on your
+/// Missouri return or take the standard deduction, whichever results in a higher deduction"; Form MO-A Part 2: "You cannot
+/// itemize your Missouri deductions if you took the standard deduction on your federal return"): the federal return's
+/// choice is the `itemizes` tally of `us`, and a return that itemized takes the larger of the Missouri itemized deductions
+/// of Form MO-A Part 2 (the federal itemized deductions less the state income taxes in them, with the net state income tax
+/// worksheet when the cap on state and local taxes held them down) and the standard deduction.
+///
+/// Credits are modeled: the Missouri Working Family Tax Credit (Form MO-WFTC, line 44: 20% of the federal earned income
+/// credit, against the tax left after the property tax credit) and the property tax credit of Form MO-PTS (line 43: the
+/// chart of the instructions, pages 50 to 52, for a filer 65 or older or disabled, refundable). Missouri has no child or
+/// dependent credit, no credit for child and dependent care and no credit that follows the federal child tax credit.
+///
+/// NOT modeled (the return here is simpler than MO-1040):
+/// - The other Form MO-A additions and subtractions: interest on the obligations of other states and their cities (the
+///   book's `tax-exempt-interest` does not say who issued the bond), the nonqualified distribution of a 529 plan, the
+///   public pension exemption (Part 3, Section A: a federal, state or local government pension up to the largest Social
+///   Security benefit; `distributions` do not say who paid them, so they are all treated as private), the military
+///   pay and retirement deductions, the railroad retirement and ABLE subtractions, the 20% business income deduction,
+///   the long-term care insurance and health care sharing ministry deductions, the qualified health insurance
+///   premiums subtraction, and the other MO-1040 lines 16 to 21 deductions. The Social Security exemption is given
+///   to the share of the benefits that the filers 62 or older make of the filers (the form allocates it spouse by
+///   spouse and the book has one total), and so is the pension's cap of 6,000 USD, taken for each filer.
+/// - Missouri itemized deductions in full: the form adds the Social Security, railroad and Medicare tax withheld and the
+///   self-employment tax to the federal total (lines 2 to 7: the book's `payroll-taxes` does not tell the Social Security
+///   tax from the Medicare tax), and subtracts the earnings taxes of Kansas City and St. Louis (line 10 and line 3 of the
+///   worksheet: nothing in the book tells them from other local taxes). The worksheet is used for a return whose federal
+///   Form 2555 or 4563 excluded income too (Form 2555 is not modeled here either).
+/// - The qualified disaster loss increase of the standard deduction and the standard deduction of a taxpayer whom someone
+///   else can claim as a dependent.
+/// - The two spouses' separate figures on a combined return. Missouri splits
+///   the AGI between the spouses and taxes each spouse's share on the table
+///   (MO-1040 columns Y and S, lines 5 to 30). A household that files `joint`
+///   here is taxed on its whole taxable income as one taxpayer, which is the
+///   Missouri tax exactly when one spouse has all the income and more than
+///   the Missouri tax when both have income (the table's 256 USD base is taken
+///   once, not for each spouse, and the standard deduction is not divided in
+///   proportion to income): on the table alone up to about 176 USD more.
+/// - The federal tax percentage's treatment of cents at the limits (the
+///   percentage uses the AGI as an exact amount: 25,000.50 USD is in the 25%
+///   band), and federal tax not counted by the federal laws here (an earned
+///   income credit, the other Schedule 2 and 3 items MO-1040 lines 9 and 10
+///   list). A filing status the federal laws here do not know (head of
+///   household, separate and surviving spouse have no federal figures in `us`)
+///   has no federal tax, so no federal tax deduction.
+/// - The property tax credit (Form MO-PTS) in full: a surviving spouse 60 or older who receives survivor benefits is not
+///   told (the book does not say who receives them); the household income of lines 4 to 7 (railroad retirement Tier II,
+///   veterans' payments, public assistance, SSI, child support and nonbusiness losses) is not in the book; the 100%
+///   disability is the person's `disabled` slot, without the letter; the home is taken as owned and occupied all year
+///   when property tax is paid and no rent is, and as rented otherwise (a year of both is told by the lower income limit);
+///   the property tax of a home on more than five acres, special assessments and the business use of the home (lines 11 and 12) are not
+///   taken off; the married filers who lived apart all year (Form MO-PTC) are one household here. Its 2026 form is not
+///   published (HB 594 and HB 508 changed the income limits, the cap and the rate: RSMo 135.030.3, effective for
+///   2026, whose chart the Department has not printed), so the credit is not figured for 2026.
+/// - Every other credit: the credit for income taxes paid to other states (MO-CR: the book knows no income by state of
+///   source), the Champion for Children, Youth Opportunities and other contribution credits, the Homestead Disaster
+///   credit, and the rest of Form MO-TC. The Working Family Tax Credit of 2026 uses the share and the investment income
+///   limit of 2025 (the form is not published, and the share, RSMo 143.177, moves with the general revenue of the year before).
+/// - The earnings taxes of Kansas City and St. Louis (1% of earnings of
+///   residents and of those who work there), which are filed with those
+///   cities and are not part of this return; every other local tax.
+/// - The composite return, the nonresident return (MO-NRI), estimated-tax
+///   penalties, interest and the other taxes on the return (use tax, tax on
+///   lump-sum distributions).
+/// - The chart's whole-dollar bases: the Tax Rate Chart (MO-1040) gives the tax as a base rounded to the dollar and a
+///   rate on the excess over a threshold; the laws here use the rates on the slices of the table and round the tax to
+///   the dollar, which can differ from the chart's by a dollar.
+/// - Part-year residence: the laws govern on the days of the residence (`lives
+///   us/mo from ... until ...`), but the year's income is not apportioned (the
+///   nonresident and part-year apportionment of MO-NRI is not modeled): the
+///   whole year's federal AGI is taxed.
+///
+/// Tax year 2026: the Department of Revenue has not published the 2026
+/// MO-1040. The 2026 rates and the table's thresholds are those of the
+/// Department's 2026 Missouri Withholding Tax Formula, whose annual table and
+/// 4.7% supplemental rate are the 2026 figures; the standard deductions are
+/// that sheet's. The 2026 Missouri table has not been read as a return chart.
+system us/mo
+
+use us
+use us/529
+use std
+
+/// The Missouri Department of Revenue.
+entity mo-dor : government
+  purpose state-tax
+
+/// Tax withheld from pay in Missouri, or paid to the Department of Revenue
+/// directly (estimated payments, a payment with the return), is credited
+/// against the Missouri tax of the year the payment is `for` (Form MO-1040,
+/// payments, withholding and estimated tax lines).
+///
+/// To fix: send the payment to `mo-dor`, and say what year it is for with `for 2025`.
+law mo-withheld
+  on in
+  when to is mo-dor
+  count amount as mo-withheld
+
+/// The Form MO-A subtractions the book knows (Part 1, lines 8, 9, 12 and 18), and with them Missouri adjusted gross income
+/// (MO-1040 line 6: the federal AGI, not below zero, less the subtractions, again not below zero). Interest on direct
+/// obligations of the United States is exempt by federal law (31 U.S.C. §3124, `us-obligation-interest`); the state income
+/// tax refund the federal return included is not income to Missouri (`taxable-state-refunds`); contributions to a 529 plan of
+/// any state come off up to a limit by filing status (`529-contributions`); and from 2025 the net capital gain does, in
+/// full (RSMo 143.121: the net of the short-term and long-term gains and the losses carried, as the federal return
+/// takes them, when that is a gain: a net loss is entered as nothing).
+///
+/// To fix: count the interest, refund and contributions by the purposes `us` names. The plan must be of kind `529-plan`.
+law mo-subtractions
+  each year closing 04-15
+  let start = max(round(value(tally(agi), USD), 1 USD), empty)
+  let government-interest = round(value(tally(us-obligation-interest), USD), 1 USD)
+  let refunds = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let plans = min(round(value(tally(529-contributions), USD), 1 USD), plan-limit[year, owner.filing])
+  let short = value(tally(short-term-gains), USD) - value(tally(short-loss-carried, year - 1), USD)
+  let long = value(tally(long-term-gains), USD) - value(tally(long-loss-carried, year - 1), USD)
+  let gains = round(capital-gain-share[year] * max(short + long, empty), 1 USD)
+  let subtractions = government-interest + refunds + plans + gains
+  count subtractions as mo-subtractions
+  count max(start - subtractions, empty) as mo-agi
+
+/// The pension and Social Security exemption (MO-1040 line 8, Form MO-A Part 3). Taxable Social Security benefits are
+/// exempt for a filer 62 or older by the end of the year (Section C; RSMo 143.124, no income limit from 2024); the
+/// benefits are shared among the filers as the book has one total, so the exempt part is the share of the filers who
+/// are 62 or older. A private pension (Section B: annuities, pensions, IRAs and 401(k) plans, the `distributions` of the
+/// book) is exempt up to 6,000 USD for each filer, less the Missouri income, without the taxable Social Security, over a
+/// limit of the filing status (RSMo 143.124; Part 3 lines 1 to 9). The public pension of Section A is not told apart.
+///
+/// To fix: set `born` on each person who files; the filers are the person and, on a joint return, the spouse (the
+/// members of a household).
+law mo-pension-exemption
+  each year closing 04-15
+  let people = filers(1 == 1)
+  let seniors = filers(self.born < date(year - 61, 1, 1))
+  let social-security = value(tally(taxable-social-security), USD)
+  let social-exempt = if people > 0 then social-security * seniors / people else empty
+  let pension = min(value(tally(distributions), USD), pension-cap[owner.filing] * people)
+  let excess = max(value(tally(mo-agi), USD) - social-security - pension-income-limit[owner.filing], empty)
+  count social-exempt + max(pension - excess, empty) as mo-pension-exemption
+
+/// Missouri itemized deductions (Form MO-A Part 2, line 12): the federal itemized deductions (line 1, the `itemized` of
+/// `us`) less the net state income taxes (line 11) in them. Line 9 is the state and local income taxes of Schedule A, line 5a
+/// (the larger of the income taxes and the sales taxes, as the federal return elected), in full: the form takes it off whole
+/// even when the federal cap on state and local taxes allowed less. When the cap held the taxes down (line 5d, `salt`, over
+/// 10,000 USD in 2024, or 40,000 USD in 2025, half of it on a separate return, or the income over the point where the cap
+/// shrinks, 500,000 USD) the form sends the filer to the Net State Income Taxes worksheet instead: the share that the income
+/// taxes make of all the state and local taxes (lines 1 to 5), times what the cap allowed (line 6: Schedule A, line 5e, which
+/// 2024's worksheet replaces with the cap, the same amount), is what comes off (line 7). That is the case whenever
+/// `salt-capped` is less than `salt`, and the two roads give the same figure when it is not. The Social Security, railroad and
+/// Medicare tax and the self-employment tax that the form adds back (lines 2 to 7), and the earnings taxes of Kansas City and
+/// St. Louis (line 10 and worksheet line 3), are not modeled. The share is not rounded: the worksheet prints it as a percentage
+/// without saying where it stops.
+///
+/// To fix: count the state income tax paid into `state-income-taxes` (and it counts into `salt-capped` by `us` when it is paid
+/// to a state authority).
+law mo-itemized
+  each year closing 04-15
+  let income-taxes = max(value(tally(state-income-taxes), USD), value(tally(sales-taxes), USD))
+  let all-taxes = value(tally(salt), USD)
+  let net = if all-taxes > value(tally(salt-capped), USD) then income-taxes * (value(tally(salt-capped), USD) / all-taxes) else income-taxes
+  count max(value(tally(itemized), USD) - net, empty) as mo-itemized
+
+/// The rent paid in the year, which the property tax credit takes a fifth of (Form MO-PTS line 12; Form MO-CRP line 9, "20
+/// percent of rent paid"): every payment with the purpose `#rent`.
+///
+/// To fix: book the rent as `#rent`, paid to an entity of kind `landlord`.
+law mo-rent-paid
+  on in
+  when purpose is #rent
+  when to is landlord
+  count amount as mo-rent-paid
+
+/// The property tax credit (RSMo 135.010 to 135.030; Form MO-PTS, line 43 of the MO-1040), for a filer 65 or older at the end
+/// of the year, or one who is 100% disabled (`disabled`; the letter is not asked for): a refundable credit for the real estate
+/// tax (up to 1,100 USD) or a fifth of the rent (up to 750 USD) of the year, the two together no more than 1,100 USD (lines
+/// 11 to 13). The household income (line 8) is the Missouri adjusted gross income, the Social Security benefits that are not
+/// taxed (line 2: the benefits less `taxable-social-security`) and the interest on obligations of the United States and the
+/// tax-exempt interest that the Missouri adjusted gross income leaves out (line 3), less 2,000 USD (4,000 USD for a home
+/// owned and occupied all year) for married filers filing combined (line 9). The claim is none when that net income (line
+/// 10) is over 27,200 USD for a rented home, or 30,000 USD for an owned one. The credit is read from the chart of the
+/// instructions, pages 50 to 52, as RSMo 135.030.2 describes it, and the 2024 and 2025 charts agree with that cell for cell
+/// (every cell of the first block of columns of each, 1,100 USD down to 775 USD, was checked): the net income falls in a row
+/// of 300 USD from 14,300 USD (the last row is cut at the limit, 29,901 to 30,000), and the tax or rent in a column of 25
+/// USD; the credit is the tax at the middle of its column less a percentage of the income at the middle of its row, 1/16 of a
+/// percent for each row over 14,300 USD, rounded to the dollar and not below nothing. At or under 14,300 USD the percentage is
+/// nothing and the credit is the tax at the middle of its column (the chart's first row did not read as text; the statute's
+/// "0 percent" is followed). The credit is paid with the return (line 43 is among the payments and credits).
+///
+/// To fix: set `born` on each person who files, and `disabled true` on one who is 100% disabled; book the real estate tax
+/// as `#property-tax` and the rent as `#rent`.
+law mo-property-tax-credit
+  each year closing 04-15
+  when year < 2026
+  when filers(self.born < date(year - 64, 1, 1) or self.disabled) > 0
+  let rent = value(tally(mo-rent-paid), USD)
+  let owned = rent == empty and value(tally(property-taxes), USD) > empty
+  let household = round(value(tally(mo-agi), USD) + max(value(tally(social-security-benefits), USD) - value(tally(taxable-social-security), USD), empty) + value(tally(us-obligation-interest), USD) + value(tally(tax-exempt-interest), USD), 1 USD)
+  let married-deduction = if owner.filing is joint then (if owned then credit-deduction[year, owned-home] else credit-deduction[year, rented-home]) else empty
+  let income = max(household - married-deduction, empty)
+  when income <= (if owned then credit-income-limit[year, owned-home] else credit-income-limit[year, rented-home])
+  let tax = min(value(tally(property-taxes), USD), credit-tax-limit[year])
+  let rent-part = min(round(20% * rent, 1 USD), credit-rent-limit[year])
+  let paid = min(tax + rent-part, credit-tax-limit[year])
+  when paid > empty
+  let rows = round-up(max(income - credit-base[year], empty), credit-row[year]) / credit-row[year]
+  let income-middle = if rows == 0 then empty else (credit-base[year] + credit-row[year] * (rows - 1) + min(credit-base[year] + credit-row[year] * rows, credit-income-limit[year, owned-home])) / 2
+  let columns = round-up(paid, credit-column[year]) / credit-column[year]
+  let tax-middle = credit-column[year] * columns - credit-column[year] / 2
+  count max(round(tax-middle - credit-rate[year] * rows * income-middle, 1 USD), empty) as mo-property-tax-credit
+
+/// The Missouri Working Family Tax Credit (RSMo 143.177; Form MO-WFTC, line 44 of the MO-1040): a share of the federal earned
+/// income credit (20% in 2024 and 2025: the statute starts at 10% and may raise it to 20% when general revenue rises), for a
+/// resident who files single, head of household, qualifying widow(er) or combined, who was allowed the federal credit and
+/// whose investment income (tax-exempt and taxable interest, dividends and the net capital gain, line 3) is no more than a
+/// limit that is the form's own, 4,300 USD for 2024 and 4,400 USD for 2025, not the federal one. The credit cannot be
+/// refunded: it is no more than the tax (line 36) less the property tax credit and the miscellaneous credits of line 42
+/// (Form MO-TC, not modeled). The base is the federal credit as it stood on January 1, 2021 (the statute), which for 2024
+/// and 2025 is the credit of the year. That the filer is not a dependent of someone else is not checked.
+///
+/// To fix: the federal credit is `axiom why earned-income-credit`; the investment income is `axiom why investment-income`.
+law mo-working-family-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  unless owner.filing is separate
+  when value(tally(investment-income), USD) + value(tally(tax-exempt-interest), USD) <= working-family-investment-limit[year]
+  let room = max(value(tally(mo-income-tax), USD) - value(tally(mo-property-tax-credit), USD), empty)
+  count min(working-family-share[year] * federal, room) as mo-working-family-credit
+
+/// Missouri income tax for the year (RSMo 143.011, 143.131, 143.161, 143.171;
+/// Form MO-1040). Missouri adjusted gross income is the federal AGI, not below
+/// zero, less the Form MO-A subtractions. The federal income tax deduction (line 13) is the share of the federal
+/// income tax that the Missouri AGI sets (line 12: 35%, 25%, 15%, 5% or 0%),
+/// up to 5,000 USD, or 10,000 USD for a joint return. The standard deduction
+/// (line 14) is the federal one for the filing status, and the head of
+/// household and surviving spouse take 1,400 USD more (line 15). A return whose federal one itemized
+/// (`itemizes`) takes the Missouri itemized deductions when they are more than the standard deduction; one that took the
+/// standard deduction federally may not itemize (MO-1040 instructions, line 14 and Form MO-A Part 2). The pension and
+/// Social Security exemption (line 8)
+/// comes off as well. The taxable income is what is left, not below zero, and the tax is taken on the table
+/// of the year (line 36).
+///
+/// To fix: the deduction, the cap and the exemption depend on `filing`: set
+/// `filing single`, `joint`, `separate`, `head-of-household` or
+/// `surviving-spouse` on the person or household that lives here. The federal
+/// tax deduction needs the federal return to be figured: a missing federal
+/// figure for the filing status (see `us`) means no deduction.
+law mo-income-tax
+  each year closing 04-15
+  let start = value(tally(mo-agi), USD)
+  let federal-tax = round(max(value(tally(income-tax), USD) - value(tally(credits), USD), empty), 1 USD)
+  let share = if start <= 25_000 USD then 35% else if start <= 50_000 USD then 25% else if start <= 100_000 USD then 15% else if start <= 125_000 USD then 5% else 0%
+  let federal-deduction = round(min(share * federal-tax, federal-tax-cap[owner.filing]), 1 USD)
+  count federal-deduction as mo-federal-tax-deduction
+  let standard = standard-deduction[year, owner.filing] + value(tally(additional-standard-deduction), USD)
+  count standard as mo-standard-deduction
+  let deduction = if tally(itemizes) > 0 then max(standard, value(tally(mo-itemized), USD)) else standard
+  count deduction as mo-deduction
+  let exemption = head-of-household-exemption[owner.filing]
+  count exemption as mo-exemption
+  let taxable = max(start - federal-deduction - deduction - exemption - value(tally(mo-pension-exemption), USD), empty)
+  count taxable as mo-taxable-income
+  count round(progressive(brackets[year], taxable), 1 USD) as mo-income-tax
+
+/// What is owed to Missouri for the year (Form MO-1040, lines 36 to 49): the tax less what was withheld or paid, the property
+/// tax credit and the Working Family Tax Credit. It is owed by April 15; when more was paid than is due, the amount is
+/// negative: a refund.
+///
+/// To fix: the parts are `axiom why mo-income-tax`, `mo-withheld`, `mo-property-tax-credit` and `mo-working-family-credit`.
+law mo-balance
+  each year closing 04-15
+  owe value(tally(mo-income-tax), USD) - value(tally(mo-withheld), USD) - value(tally(mo-property-tax-credit), USD) - value(tally(mo-working-family-credit), USD) to mo-dor by date(year + 1, 4, 15) as mo-income-tax
+
+// ─── Figures ────────────────────────────────────────────────────────────────
+
+/// The Missouri standard deduction is the allowable federal standard deduction
+/// (RSMo 143.131.2). The Department of Revenue publishes it by filing status;
+/// "married filing combined" is `joint`, and the row for a qualifying
+/// widow(er) is `surviving-spouse`. The additional amount for a filer 65 or older
+/// or blind is the federal one ("You may qualify for an additional standard
+/// deduction if you or your spouse are 65 or older or blind", the MO-1040
+/// instructions of 2024 and 2025, line 14: 1,950 USD single and head of household
+/// and 1,550 USD otherwise in 2024; 2,000 USD and 1,600 USD in 2025), and is
+/// read from the tally of `us`, which has the federal amounts of every year.
+/// 2024: MO-1040 line 14 (Single or Married Filing Separate 14,600; Head of
+/// Household 21,900; Married Filing Combined or Qualifying Widow(er) 29,200):
+/// https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: MO-1040 line 14 (15,750; 23,625; 31,500) and the Department's
+/// standard deduction chart:
+/// https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+/// https://dor.mo.gov/taxation/individual/tax-types/income/documents/Standard-and-Additional-Standard-Deduction.pdf
+/// 2026: the 2026 Missouri Withholding Tax Formula, step 2 (Single, Married
+/// Filing Separate 16,100; Married and spouse does not work 32,200; Head of
+/// Household 24,150):
+/// https://dor.mo.gov/forms/Withholding%20Formula_2026.pdf
+/// The 2026 row for a qualifying widow(er) is the 32,200 USD of that sheet
+/// for a married couple (the sheet lists no qualifying widow(er)): RSMo 143.131
+/// gives the federal figure, which is the joint one.
+param standard-deduction
+  2024 single 14_600 USD
+  2024 joint 29_200 USD
+  2024 separate 14_600 USD
+  2024 head-of-household 21_900 USD
+  2024 surviving-spouse 29_200 USD
+  2025 single 15_750 USD
+  2025 joint 31_500 USD
+  2025 separate 15_750 USD
+  2025 head-of-household 23_625 USD
+  2025 surviving-spouse 31_500 USD
+  2026 single 16_100 USD
+  2026 joint 32_200 USD
+  2026 separate 16_100 USD
+  2026 head-of-household 24_150 USD
+  2026 surviving-spouse 32_200 USD
+
+/// The additional exemption of an unmarried head of household or surviving
+/// spouse (RSMo 143.161.2: 1,400 USD, not indexed), MO-1040 line 15 of the
+/// 2024 and 2025 returns. Nobody else has an exemption.
+/// https://revisor.mo.gov/main/OneSection.aspx?section=143.161
+/// https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+param head-of-household-exemption
+  single 0 USD
+  joint 0 USD
+  separate 0 USD
+  head-of-household 1_400 USD
+  surviving-spouse 1_400 USD
+
+/// The most the federal income tax deduction can be (RSMo 143.171.2(1)): 5,000
+/// USD, or 10,000 USD on a combined return. MO-1040 instructions, line 13
+/// (the 5,000 USD applies to "any filing status other than married filing
+/// combined"):
+/// https://revisor.mo.gov/main/OneSection.aspx?section=143.171
+/// https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+param federal-tax-cap
+  single 5_000 USD
+  joint 10_000 USD
+  separate 5_000 USD
+  head-of-household 5_000 USD
+  surviving-spouse 5_000 USD
+
+/// The Missouri tax table: the marginal rate above each threshold. The
+/// thresholds are indexed by inflation each year (RSMo 143.011.5) and the top
+/// rate was cut by SB 3 (2022 first extraordinary session) in steps under RSMo
+/// 143.011.2 to 143.011.4: 4.95% in 2023, then 4.8% (2024) and 4.7% (2025).
+/// The Department's Tax Rate Chart gives "the tax is" with a base and a rate on
+/// the excess over each threshold, which is the same table as the slices here
+/// (the chart's bases are rounded to dollars).
+/// 2024: MO-1040 instructions, Tax Rate Chart (top: 248 USD plus 4.80% of the
+/// excess over 8,911 USD):
+///   https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: MO-1040 instructions, Tax Rate Chart (top: 256 USD plus 4.7% of the
+/// excess over 9,191 USD), and the Department's 2025 year changes ("The
+/// individual income tax rate for tax year 2025 is 4.7%"):
+///   https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+///   https://dor.mo.gov/taxation/individual/tax-types/income/year-changes/
+///   https://dor.mo.gov/taxation/individual/tax-types/income/year-changes/documents/2025-Tax-Legislative-Changes.pdf
+/// 2026: the 2026 Missouri Withholding Tax Formula, the Income Tax Withholding
+/// Percentage Table (annual: 1,348, 2,696, 4,044, 5,392, 6,740, 8,088, 9,436
+/// USD; rates 0%, 2%, 2.5%, 3%, 3.5%, 4%, 4.5%, 4.7%). The 2026 MO-1040 tax
+/// rate chart is not published; the 2026 session's changes
+/// (2026-Tax-Legislative-Changes.pdf) list no change to the individual income
+/// tax rates.
+///   https://dor.mo.gov/forms/Withholding%20Formula_2026.pdf
+///   https://dor.mo.gov/taxation/individual/tax-types/income/year-changes/documents/2026-Tax-Legislative-Changes.pdf
+/// Statute: https://revisor.mo.gov/main/OneSection.aspx?section=143.011
+param brackets
+  2024 0 USD 0% | 1_273 USD 2% | 2_546 USD 2.5% | 3_819 USD 3% | 5_092 USD 3.5% | 6_365 USD 4% | 7_638 USD 4.5% | 8_911 USD 4.8%
+  2025 0 USD 0% | 1_313 USD 2% | 2_626 USD 2.5% | 3_939 USD 3% | 5_252 USD 3.5% | 6_565 USD 4% | 7_878 USD 4.5% | 9_191 USD 4.7%
+  2026 0 USD 0% | 1_348 USD 2% | 2_696 USD 2.5% | 4_044 USD 3% | 5_392 USD 3.5% | 6_740 USD 4% | 8_088 USD 4.5% | 9_436 USD 4.7%
+
+/// The most a contribution to a 529 plan can take off Missouri income (Form MO-A Part 1, line 12): "The maximum annual
+/// exempt contribution is $8,000 for single individuals or $16,000 for married couples filing a combined return." The
+/// instructions name no other status, so the rest have the single figure.
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf (line 12).
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf (line 12).
+/// There is no 2026 row: the 2026 return is not published and the figure was not read in the statute, so the laws use the
+/// 2025 row and say so.
+param plan-limit
+  2024 single 8_000 USD
+  2024 joint 16_000 USD
+  2024 separate 8_000 USD
+  2024 head-of-household 8_000 USD
+  2024 surviving-spouse 8_000 USD
+  2025 single 8_000 USD
+  2025 joint 16_000 USD
+  2025 separate 8_000 USD
+  2025 head-of-household 8_000 USD
+  2025 surviving-spouse 8_000 USD
+
+/// The share of the net capital gain Missouri subtracts (Form MO-A Part 1, line 18, RSMo 143.121): "100 percent of your
+/// federally reported capital gains", from tax year 2025; the 2024 instructions have no such line (their line 18 is the
+/// total of the subtractions).
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf (line 18). The 2026 legislative changes
+/// (https://dor.mo.gov/taxation/individual/tax-types/income/year-changes/documents/2026-Tax-Legislative-Changes.pdf) change
+/// nothing of it except to add the gain on specie legal tender; there is no 2026 row, so the laws use 2025's and say so.
+param capital-gain-share
+  2024 0%
+  2025 100%
+
+/// The most private pension that is exempt for each filer (Form MO-A Part 3, Section B, line 7: "Amounts from Line 6Y and
+/// 6S or $6,000, whichever is less"; RSMo 143.124, https://revisor.mo.gov/main/OneSection.aspx?section=143.124), the same
+/// in the 2024 and 2025 instructions (https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf and
+/// https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf). Not indexed.
+param pension-cap
+  single 6_000 USD
+  joint 6_000 USD
+  separate 6_000 USD
+  head-of-household 6_000 USD
+  surviving-spouse 6_000 USD
+
+/// The Missouri income over which the private pension exemption is reduced dollar for dollar (Part 3, Section B, line 4:
+/// "Married Filing Combined (joint federal) - $32,000, Single, Head of Household, and Qualifying Widow(er) - $25,000,
+/// Married Filing Separate - $16,000"; RSMo 143.124, which gives the same limits), the same in the 2024 and 2025
+/// instructions (URLs at `pension-cap`).
+param pension-income-limit
+  single 25_000 USD
+  joint 32_000 USD
+  separate 16_000 USD
+  head-of-household 25_000 USD
+  surviving-spouse 25_000 USD
+
+/// The net household income over which there is no property tax credit (Form MO-PTS line 10): 27,200 USD for a home rented
+/// or not owned all year, 30,000 USD for one owned and occupied all year. RSMo 135.030.1 says 27,500 USD and 30,000 USD for
+/// calendar years through 2025; the form and the instructions say 27,200 USD for the first, the last row of the chart a
+/// renter can be in, and the form's figure is followed.
+/// 2024: https://dor.mo.gov/forms/MO-PTS_2024.pdf (line 10) and https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-PTS_2025.pdf (line 10) and https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+/// (line 10 of the MO-PTS, page 19). The 2026 figures (RSMo 135.030.1(1), HB 594 and HB 508) are by filing status and the
+/// chart is not published: the credit is not figured for 2026.
+/// https://revisor.mo.gov/main/OneSection.aspx?section=135.030
+param credit-income-limit
+  2024 rented-home 27_200 USD
+  2024 owned-home 30_000 USD
+  2025 rented-home 27_200 USD
+  2025 owned-home 30_000 USD
+
+/// What a married couple filing combined takes off the household income (Form MO-PTS line 9): 2,000 USD, or 4,000 USD for a
+/// home owned and occupied all year; nothing for the others.
+/// 2024: https://dor.mo.gov/forms/MO-PTS_2024.pdf (line 9)
+/// 2025: https://dor.mo.gov/forms/MO-PTS_2025.pdf (line 9) and the MO-1040 instructions, page 19.
+param credit-deduction
+  2024 rented-home 2_000 USD
+  2024 owned-home 4_000 USD
+  2025 rented-home 2_000 USD
+  2025 owned-home 4_000 USD
+
+/// The most of the real estate tax, and of the real estate tax and the rent together, that the credit takes (Form MO-PTS
+/// lines 11 and 13; RSMo 135.030.2: "credit not to exceed $1,100").
+/// 2024: https://dor.mo.gov/forms/MO-PTS_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-PTS_2025.pdf
+param credit-tax-limit
+  2024 1_100 USD
+  2025 1_100 USD
+
+/// The most of a fifth of the rent that the credit takes (Form MO-PTS line 12, "$750, whichever is less").
+/// 2024: https://dor.mo.gov/forms/MO-PTS_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-PTS_2025.pdf
+param credit-rent-limit
+  2024 750 USD
+  2025 750 USD
+
+/// The net income up to which the percentage of the chart is nothing, the "minimum base" (RSMo 135.030.1(2), 14,300 USD from
+/// 2008); the first row of the chart ends at it ("1 to 14,300").
+/// 2024: MO-1040 instructions, Property Tax Credit Chart: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+/// https://revisor.mo.gov/main/OneSection.aspx?section=135.030
+param credit-base
+  2024 14_300 USD
+  2025 14_300 USD
+
+/// The width of a row of the chart, in net income (RSMo 135.030.2(2): "income in increments of three hundred dollars").
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+param credit-row
+  2024 300 USD
+  2025 300 USD
+
+/// The width of a column of the chart, in real estate tax or a fifth of the rent (RSMo 135.030.2(2): "increments of twenty-five
+/// dollars").
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+param credit-column
+  2024 25 USD
+  2025 25 USD
+
+/// The percent of the income that comes off the tax for each row over the base (RSMo 135.030.2(1): "1/16 percent accumulative
+/// per $300"), 0.0625%.
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
+param credit-rate
+  2024 0.0625%
+  2025 0.0625%
+
+/// The share of the federal earned income credit that is the Working Family Tax Credit (Form MO-WFTC line 6: "Multiply Line 5
+/// by 20%"; RSMo 143.177). There is no 2026 row: the form is not published, the laws use 2025's, and the statute moves the share with the
+/// general revenue of the year before.
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf (Form MO-WFTC, page 37)
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf (Form MO-WFTC, page 43)
+/// https://revisor.mo.gov/main/OneSection.aspx?section=143.177
+param working-family-share
+  2024 20%
+  2025 20%
+
+/// The investment income over which there is no Working Family Tax Credit (Form MO-WFTC line 3). No 2026 row (not published): the laws use 2025's.
+/// 2024: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf (page 37, 4,300 USD)
+/// 2025: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf (page 43, 4,400 USD)
+param working-family-investment-limit
+  2024 4_300 USD
+  2025 4_400 USD

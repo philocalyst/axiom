@@ -1,0 +1,15 @@
+$ axiom why itemized --year 2025 --on 2026-04-16
+itemized, a tally of the `us` system
+  holds       amounts
+  declared    <us>:156
+
+Slot: itemized deductions, against the standard one (Schedule A, line 17).
+
+family in 2025: 48_885.07 USD
+
+day                amount  law                     system  counted from                                                                                              written
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2026-04-15  20_907.75 USD  cap-salt                us      closing: read state-income-taxes, property-taxes, sales-taxes, agi                                        <us>:1500
+2026-04-15  24_077.32 USD  home-mortgage-interest  us      closing: read mortgage-balance, older-mortgage-balance, home-interest-paid, mortgage-insurance-paid, agi  <us>:1545
+2026-04-15   3_900.00 USD  charity-gifts           us      closing: read charity-cash, charity-property, agi                                                         <us>:1590
+

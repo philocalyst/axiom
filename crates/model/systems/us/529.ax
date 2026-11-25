@@ -1,0 +1,167 @@
+/// United States 529 college savings plans.
+///
+/// A 529 plan is a tax-deferred account funded with after-tax money. What was
+/// put in is its basis (`basis cost`, whether it was your own money or a gift
+/// from a grandparent), and the growth is untaxed while it stays inside, and
+/// untaxed when it comes out to pay a qualified education expense. Anything
+/// else that comes out has its earnings taxed and a 10% tax added.
+///
+/// A withdrawal relieves contributions and earnings pro rata, so its earnings
+/// are the plan's earnings in the same proportion (Form 1099-Q). Spend from a
+/// plan straight into a place of kind `education`, or with a purpose under
+/// `education`, and the withdrawal is qualified (`taking is paid`). Growth reaches
+/// the plan through a place of kind `market`, and is never counted as a
+/// contribution.
+///
+/// Tuition at an elementary or secondary school is qualified too, up to a limit for
+/// each beneficiary and year (IRC §529(c)(7), (e)(3)(A)): give it the purpose
+/// `#k12-tuition`. A plan open for 15 years may move some of what it holds, but not what
+/// was put in over the last five years, to a Roth IRA of the beneficiary (IRC
+/// §529(c)(3)(E), SECURE 2.0 §126): set `opened` on it, and send the money to the
+/// Roth IRA.
+///
+/// The figures are the IRS's revenue procedures for the annual gift exclusion and the
+/// Code for the rest, each sourced above its `param`.
+///
+/// Not modelled, and why:
+///
+///   - Payments for elementary or secondary school, and money moved to a Roth IRA, are
+///     counted against their limits only when the withdrawal had earnings in it,
+///     because the laws are asked about the earnings of a withdrawal and a plan with
+///     none has no tax to figure; the limits are read for the owner's payments
+///     together, not for each beneficiary across every owner's plans.
+///   - The amounts put in over the last five years not being rolled over to a Roth IRA
+///     (IRC §529(c)(3)(E)(i)(II)), which needs the date of each contribution within a
+///     withdrawal; the beneficiary's earned income and what was put into their IRAs that
+///     year (which the lowest of the limits of §529(c)(3)(E)(i)(III) reads); a Roth
+///     rollover is limited here to the IRA limit of the year and 35,000 USD in all
+///     (the year and the two before it, complete for the first three years it was allowed,
+///     2024 to 2026).
+///   - A withdrawal made up of a scholarship, or for the beneficiary's death or disability
+///     (IRC §530(d)(4)(B)): mark it `!`. The coordination with the American opportunity
+///     and lifetime learning credits (IRC §529(c)(3)(B)(v)) is the tuition the plan paid
+///     being counted as assistance, so that the credits are for the rest; choosing which
+///     expenses the credit takes and which the plan does is not done for the book.
+///   - Qualified postsecondary credentialing expenses (IRC §529(c)(8)) are `education`
+///     as anything else is: the limit of 10,000 USD a year for student loans (IRC
+///     §529(c)(9)) is not counted.
+system us/529
+
+use us
+use us/ira
+use std
+
+
+/// Tuition at a public, private or religious elementary or secondary school
+/// (IRC §529(c)(7)), a qualified expense up to a limit each year.
+purpose k12-tuition : education
+
+/// A 529 qualified tuition program (IRC §529).
+kind 529-plan : tax-deferred
+  basis cost
+  select prorata
+  liquidity 5d
+  pays education
+  has beneficiary person
+  has opened date optional
+
+  /// Contributions above the annual gift-tax exclusion count as a gift to the
+  /// beneficiary, which may need a gift-tax return (Form 709, IRC §2503(b)).
+  /// This deposit took the year's contributions over the exclusion. What
+  /// counts is money paid in, yours or a relative's, and not the market's
+  /// growth or a transfer from another plan.
+  ///
+  /// To fix: a gift of up to five years of the exclusion may be made at once by
+  /// electing to spread it (IRC §529(c)(2)(B)); if you have, mark the deposit
+  /// `!`.
+  law gift-exclusion
+    on in
+    when not from is market | tax-deferred
+    count amount as 529-contributions
+    warn value(tally(529-contributions), USD) <= gift-exclusion[year] "529 contributions over the annual gift exclusion"
+
+  /// A withdrawal that did not pay a qualified education expense owes an
+  /// additional 10% of its earnings (IRC §529(c)(6), §530(d)(4)(A)), and
+  /// the earnings are income (`us` counts them). This withdrawal paid for nothing
+  /// the plan pays (`taking is paid`: a place of kind `education`, or a purpose
+  /// under it), so it is priced at that 10%. A move to another plan or to a
+  /// Roth IRA is a rollover, not a withdrawal.
+  ///
+  /// To fix: to reimburse yourself for something the plan should have paid, or
+  /// when an exception applies (a scholarship, a death or disability of the
+  /// beneficiary), keep the withdrawal and mark it `!` with the reason.
+  law nonqualified-529-penalty
+    on gain
+    when gain > empty
+    when not to is market | tax-deferred
+    require taking is paid or self.beneficiary.disabled else owe 10% * gain to irs by date(year + 1, 4, 15) as nonqualified-529-penalty "529 withdrawal that did not pay an education expense"
+
+  /// Tuition paid out of the plan is paid with tax-free money (IRC §529(c)(3)(B)), and an expense is not made to count twice:
+  /// the education credits are for what the plan did not pay (IRC §25A(g)(2)), so it is counted as tax-free educational
+  /// assistance, which `us` takes off the expenses of the student it is `for`. How much of the plan's tax-free money to
+  /// spend on tuition, and how much on room and board, which the credits do not take, is the book's to write.
+  ///
+  /// To fix: pay the college `#tuition` from the plan `for` the student; pay room and board with another purpose under
+  /// `#education`.
+  law tuition-paid
+    on out
+    when purpose is #tuition
+    count amount as education-assistance
+
+  /// Tuition at an elementary or secondary school is qualified only up to a
+  /// limit for each beneficiary and year, 10,000 USD, and 20,000 USD from 2026
+  /// (IRC §529(e)(3)(A), Public Law 119-21 §70413). What a withdrawal pays over
+  /// it is a withdrawal that paid nothing: its earnings are income, with the
+  /// additional 10% on top (IRC §529(c)(6)).
+  ///
+  /// To fix: pay the rest of the tuition from another account, or keep the
+  /// withdrawal and mark it `!` with the reason.
+  law k12-limit
+    on gain
+    when purpose is #k12-tuition
+    count value(amount, USD) as k12-tuition
+    let paid = value(tally(k12-tuition), USD)
+    let over = max(paid - k12-limit[year], empty) - max(paid - value(amount, USD) - k12-limit[year], empty)
+    let taxable = gain * (over / value(amount, USD))
+    count taxable as distributions
+    count taxable as total-income
+    require over == empty else owe 10% * taxable to irs by date(year + 1, 4, 15) as nonqualified-529-penalty "tuition at a school over the yearly limit"
+
+  /// A plan open for 15 years may move part of what it holds to a Roth IRA of its
+  /// beneficiary without tax (IRC §529(c)(3)(E), SECURE 2.0 §126): in a year no
+  /// more than the IRA limit, and no more than 35,000 USD in all. What is moved
+  /// over the limits, or from a plan not open 15 years, is a withdrawal that
+  /// paid nothing: its earnings are income, with the additional 10% on top.
+  ///
+  /// To fix: set `opened` on the plan to the day it was opened, and move no more
+  /// than the limit.
+  law roth-rollover
+    on gain
+    when to is roth-ira
+    count value(amount, USD) as roth-rollovers
+    let moved = value(tally(roth-rollovers), USD)
+    let before = moved - value(amount, USD)
+    let room = min(limit[year] + (if year - self.beneficiary.born.year >= 50 then catch-up[year] else empty), 35_000 USD - value(tally(roth-rollovers, year - 1), USD) - value(tally(roth-rollovers, year - 2), USD))
+    let over = if date >= self.opened + 15y then max(moved - room, empty) - max(before - room, empty) else value(amount, USD)
+    let taxable = gain * (over / value(amount, USD))
+    count taxable as distributions
+    count taxable as total-income
+    require over == empty else owe 10% * taxable to irs by date(year + 1, 4, 15) as nonqualified-529-penalty "rollover to a Roth IRA over its limits"
+
+
+// The annual gift-tax exclusion per recipient (IRC §2503(b)).
+// Rev. Proc. 2023-34 (2024), Rev. Proc. 2024-40 (2025), Rev. Proc. 2025-32 (2026).
+// verify: the 2026 figure against Rev. Proc. 2025-32.
+param gift-exclusion
+  2024 18_000 USD
+  2025 19_000 USD
+  2026 19_000 USD
+
+// The most elementary and secondary school tuition that is a qualified expense for a beneficiary in a year (IRC
+// §529(e)(3)(A), https://www.law.cornell.edu/uscode/text/26/529): "not more than $20,000 in expenses described in
+// subsection (c)(7)", the amount Public Law 119-21 §70413 substituted for 10,000 USD for taxable years beginning after
+// December 31, 2025. Not indexed.
+param k12-limit
+  2024 10_000 USD
+  2025 10_000 USD
+  2026 20_000 USD

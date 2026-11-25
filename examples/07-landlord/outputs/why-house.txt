@@ -1,0 +1,24 @@
+$ axiom why house --on 2026-04-16
+house, a place
+  class       asset: the owner holds it
+  kind        rental-home
+  owner       me
+  holds       HOME  (assets.ax:10)
+  in-service  2025-01-15  (assets.ax:8)
+  land        75_370.00 USD  (assets.ax:9)
+  active-participation yes  (<us/rental>:113)
+  real-estate-professional no  (<us/rental>:114)
+  declared    assets.ax:7
+
+Holds nothing at the end of 2026-04-16
+
+Laws
+
+law              system     written
+───────────────────────────────────────────
+rental-income    us/rental  <us/rental>:124
+rental-expenses  us/rental  <us/rental>:140
+depreciation     us/rental  <us/rental>:162
+count-rental     us/rental  <us/rental>:175
+rental-sale      us/rental  <us/rental>:190
+

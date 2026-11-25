@@ -1,0 +1,439 @@
+/// Hawaii individual income tax.
+///
+/// Everyone who `lives us/hi` files Hawaii Form N-11. Hawaii starts from federal adjusted gross income (line 7), adds
+/// and subtracts its own adjustments (lines 8 to 19), subtracts its own standard deduction (HRS §235-2.4, which Hawaii
+/// did not raise with the federal one) or its itemized deductions (which keep the rules of 2017), and its exemptions of
+/// 1,144 USD each (HRS §235-54: the taxpayer, a spouse on a joint return, and each dependent, the people claimed by the
+/// person or household; and one more for each filer 65 or older, and 7,000 USD in place of these for a filer who is
+/// blind, deaf or totally disabled), and taxes the rest on the twelve brackets of HRS §235-51, or at 7.25% on a net
+/// capital gain when that is less. A taxable income under 100,000 USD is taxed by the Tax Table, which is the schedule at
+/// the middle of each 50 USD step, rounded to the dollar. Act 46 of 2024 widened the brackets from 2025 and raised the
+/// standard deduction in 2026. Tax withheld or paid to Hawaii is credited to the year it is `for`, and what is left is
+/// owed by April 20 (April 21 for 2024, when the 20th fell on a Sunday). The refundable credits, the food/excise tax
+/// credit, the credit for low-income household renters, the earned income credit (40% of the federal credit) and the credit
+/// for child and dependent care expenses, are taken off what is owed.
+///
+/// Reads the tallies of other systems of `us`: `net-long-term-gains`, `medical-expenses`,
+/// `medical-paid` (with `long-term-care-premiums` and `medical-reimbursed`: the floor is of Hawaii adjusted gross income, not
+/// the federal), `state-income-taxes`, `sales-taxes`, `property-taxes`, `home-interest`, `charity-gifts`,
+/// `taxable-state-refunds`, `us-obligation-interest` and `taxable-social-security`.
+///
+/// Not modeled: the casualty loss and miscellaneous itemized deductions (Worksheets A-5 and
+/// A-6), the limit of a million dollars of home mortgage debt and investment interest,
+/// the certificate of Form N-172 for the disability exemption, the Hawaii differences from federal income that the book
+/// cannot know (the pension of an employer-funded plan, which Hawaii does not tax and the
+/// book cannot tell from the distributions of a plan the filer funded; interest on the bonds of
+/// other states, whose issuer the book does not know; the differences of wages, of depreciation and
+/// gain, of the individual housing account and the rest of lines 8 to 18), every other credit (the
+/// credit for tax paid to another state, which needs the income by the state it
+/// came from; the child passenger restraint system credit; the Schedule CR credits), the
+/// food/excise and renters' credits for someone who can be claimed as a dependent and for the
+/// months of presence in Hawaii, and the income of the spouse on a separate return which both credits add, the 13% bracket
+/// above 1,000,000 USD that Act 24 of 2026 adds from 2027, and the taxing
+/// of a part-year resident on only the part of the year : the whole year's income
+/// is taxed, nothing is apportioned. A spouse of a separate return is not counted
+/// as an exemption.
+///
+/// Years: 2024 and 2025 are read from the Department of Taxation's N-11
+/// instructions; 2026 from its Announcement 2024-03 on Act 46 (the 2026
+/// brackets are those of 2025) and from the Act itself. Its 2026 return is not
+/// published, so the 2026 exemption, the itemizing limits and the credits have no row (the laws use the
+/// 2025 ones and say so), and so has the due date, which is the 20th by HRS §235-93 (not read).
+system us/hi
+
+use us
+use std
+
+
+/// The Hawaii Department of Taxation.
+entity hi-dotax : government
+  purpose state-tax
+
+/// Tax withheld from pay, or paid in installments, is credited against the tax
+/// owed to Hawaii for the year the payment is `for`. It is also a state tax paid,
+/// which `us` counts toward the itemized deduction, up to its cap, once.
+///
+/// To fix: send the payment to `hi-dotax`, and say what year it is for with
+/// `for 2025`.
+law credit-hi-payments
+  on in
+  when to is hi-dotax
+  count amount as hi-withheld
+
+/// The additional exemption of each filer who is 65 or older (HRS §235-54; Form N-11 line 6a: "age 65 or over as of
+/// January 1" of the next year), one more exemption of the same value each. The filers are the person the return is for
+/// and, on a joint return, the spouse; a household's members are its filers. Which of them are 65 or older is the
+/// federal count, `aged-filers`, which `us` counts once.
+///
+/// To fix: set `born` on each person who files.
+law hi-aged
+  each year closing 04-15
+  let aged = tally(aged-filers)
+  count exemption[year] * aged as hi-aged-exemption
+
+/// The filers who are blind or disabled (HRS §235-54; Form N-11 line 25): each such filer takes the
+/// disability exemption in place of the regular exemption, and not the additional one for age 65 or
+/// over. "Blind, deaf, or totally disabled" are the three classes of the statute; the book says
+/// `blind true` or `disabled true` (a deaf person is `disabled`). The certificate of Form N-172 that the
+/// Department requires before the return is filed, and the presumption that a person earning more
+/// than 30,000 USD is not totally disabled, are not modeled.
+///
+/// To fix: set `blind true` or `disabled true` on each person who files and is certified.
+law hi-disability
+  each year closing 04-15
+  let disabled = filers(self.disabled or self.blind)
+  let aged-disabled = filers((self.disabled or self.blind) and self.born < date(year - 64, 1, 2))
+  count disability-exemption[year] * disabled as hi-disability-exemption
+  count exemption[year] * disabled as hi-disabled-regular-exemption
+  count exemption[year] * aged-disabled as hi-disabled-aged-exemption
+
+/// Rent paid for the residence, to a landlord (`#rent`): what the credit for low-income household
+/// renters reads (Schedule X, Part I, line 5). Rent that arrives in the owner's own account is
+/// rental income, not rent paid.
+///
+/// To fix: book the rent to an entity of kind `landlord`, with the purpose `#rent`.
+law hi-rent-paid
+  on in
+  when purpose is #rent
+  when to is landlord
+  count amount as hi-rent
+
+/// What Hawaii subtracts from federal adjusted gross income of the items the book knows (Form N-11,
+/// lines 14 and 18): the Social Security benefits that the federal return taxed (line 14), interest
+/// on federal obligations (line 18, Hawaii Subtractions Worksheet, line a), and the part of a state
+/// income tax refund that the federal return taxed and Hawaii does not (line 18, line b): Hawaii
+/// taxes a refund only as far as the year it was paid for gave Hawaii a benefit (the State Tax Refund
+/// Worksheet), which is the extent to which the itemized deductions of that year were over the
+/// standard deduction. The refund is taken to be that the federal return included, and the year
+/// before is read in the tally `hi-itemized-benefit`. The pension of an employer-funded plan (line 13) is not
+/// subtracted: the book cannot tell it from the distributions of a plan the filer funded.
+///
+/// To fix: count refunds, treasury interest and Social Security into their tallies by their purposes.
+law hi-subtractions
+  each year closing 04-15
+  let refund = round(value(tally(taxable-state-refunds), USD), 1 USD)
+  let taxed = min(refund, value(tally(hi-itemized-benefit, year - 1), USD))
+  count round(value(tally(taxable-social-security), USD), 1 USD) + round(value(tally(us-obligation-interest), USD), 1 USD) + refund - taxed as hi-subtractions
+
+/// Hawaii's deduction (Form N-11, lines 21 to 23): the larger of the standard deduction and the
+/// itemized deductions of Worksheets A-1 to A-4, with the limit of the Total Itemized Deductions
+/// Worksheet. Hawaii does not follow the federal choice: "Your state income tax will be less if the total of your
+/// itemized deductions is larger than the standard deduction" (the instructions, line 22), so the taxpayer chooses
+/// and the larger is kept (a Hawaii itemized deduction is not the federal one: it keeps the 2017 rules). Hawaii did not adopt the federal suspension of 2018 to 2025, so it keeps the 2017
+/// rules: medical expenses over 7.5% of Hawaii adjusted gross income (A-1); the state and local
+/// income taxes, or the general sales taxes if more, but only when federal adjusted gross income is
+/// under 100,000 USD (150,000 USD for a head of household, 200,000 USD on a joint return or for
+/// a surviving spouse), and the real estate and personal property taxes, with no cap (A-2); home
+/// interest (A-3, the limit of a million dollars of debt is not modeled); and gifts to charity (A-4).
+/// The casualty losses (A-5) and miscellaneous deductions (A-6) are not modeled. Over 166,800 USD
+/// of Hawaii adjusted gross income (83,400 USD on a separate return) the deduction is cut by
+/// the smaller of 80% of the items other than medical expenses and 3% of the excess.
+///
+/// To fix: count the Schedule A parts into their tallies by their purposes; the standard
+/// deduction is taken whenever it is the larger.
+law hi-deduction
+  each year closing 04-15
+  let federal = round(value(tally(agi), USD), 1 USD)
+  let income = federal - value(tally(hi-subtractions), USD)
+  let paid = max(value(tally(medical-paid), USD) + value(tally(long-term-care-premiums), USD) - value(tally(medical-reimbursed), USD), empty)
+  let medical = round(max(paid - 7.5% * income, empty), 1 USD)
+  let allowed = if federal < tax-deduction-limit[owner.filing] then round(max(value(tally(state-income-taxes), USD), value(tally(sales-taxes), USD)), 1 USD) else empty
+  let others = allowed + round(value(tally(property-taxes), USD), 1 USD) + round(value(tally(home-interest), USD), 1 USD) + round(value(tally(charity-gifts), USD), 1 USD)
+  let start = itemized-limit-start[year, owner.filing]
+  let cut = if income > start then round(min(80% * others, 3% * (income - start)), 1 USD) else empty
+  let itemized = medical + others - cut
+  let standard = deduction[year, owner.filing]
+  count itemized as hi-itemized-deductions
+  count max(itemized - standard, empty) as hi-itemized-benefit
+  count max(standard, itemized) as hi-deduction
+
+/// The refundable food/excise tax credit (Form N-11 line 28, Form N-311; HRS §235-55.85): a credit for each
+/// qualified exemption, the filer, the spouse of a joint return and each dependent, by the federal
+/// adjusted gross income: 220 USD under 15,000 USD, 200 USD under 20,000 USD, 170 USD under 25,000 USD, 140 USD
+/// under 30,000 USD, 110 USD under 40,000 USD, and for a filing status other than single 90 USD under
+/// 50,000 USD and 70 USD under 60,000 USD; nothing above. Someone another can claim as a dependent,
+/// the months of presence in the State, a spouse's income on a separate return and the minor children
+/// supported by a public agency are not modeled.
+///
+/// The refundable credit for low-income household renters (Form N-11 line 29, Schedule X, Part I) is 50 USD for each
+/// qualified exemption, including the additional one for age 65 or over, to a filer whose Hawaii adjusted gross
+/// income is under 30,000 USD and who paid more than 1,000 USD of rent. Rent for the use of property exempt from
+/// real property tax, ground rent, utilities and rent reimbursed are not told apart: the rent is what was paid to a
+/// landlord. A separate return adds the spouse's income, which is not modeled.
+///
+/// To fix: declare each dependent as a person `claimed-by` the person or household, and set `born` on each person who
+/// files; book the rent as `#rent` to a `landlord`. Both credits are refundable.
+law hi-credits
+  each year closing 04-15
+  let persons = exemption-filers[owner.filing] + dependents(true)
+  let income = round(value(tally(agi), USD), 1 USD)
+  let per = if income < 15_000 USD then 220 USD else if income < 20_000 USD then 200 USD else if income < 25_000 USD then 170 USD else if income < 30_000 USD then 140 USD else if income < 40_000 USD then 110 USD else if income < food-limit[year, owner.filing] then (if income < 50_000 USD then 90 USD else 70 USD) else empty
+  count per * persons as hi-food-credit
+  let adjusted = income - value(tally(hi-subtractions), USD)
+  let aged = tally(aged-filers)
+  count if adjusted < renter-income-limit[year] and value(tally(hi-rent), USD) > renter-rent-floor[year] then renter-credit[year] * (persons + aged) else empty as hi-renter-credit
+
+/// The Hawaii earned income tax credit (HRS §235-55.75; Form N-356, Part II; Schedule CR, Part I, line 8): 40% of the federal
+/// earned income credit (Act 163 of 2023 raised it from 20% for taxable years 2023 to 2027), refundable. It is for a
+/// taxpayer who claims the federal credit, files the Hawaii return in the same filing status and claims the same
+/// dependents: the book's one return is both, so the share of the federal credit is the whole of it. A part-year resident
+/// or a nonresident has it in the ratio of Hawaii adjusted gross income to federal, which is not modeled with the
+/// apportionment of the rest of the year. The credit unused from tax year 2022 is not carried to years after 2025 (Act 25 of
+/// 2025) and is not modeled. Rounded to the dollar.
+///
+/// To fix: the credit is a share of the federal one: `axiom why earned-income-credit` lists what it is figured on.
+law hi-earned-income-credit
+  each year closing 04-15
+  let federal = value(tally(earned-income-credit), USD)
+  when federal > empty
+  count round(earned-income-rate[year] * federal, 1 USD) as hi-earned-income-credit
+
+/// The credit for child and dependent care expenses (HRS §235-55.6; Form N-11 line 30, Schedule X, Part II): a percentage
+/// of the expenses paid for the care of the qualifying persons who let the filers work, as the federal credit has them, but with limits
+/// of Hawaii's own. The expenses are no more than 10,000 USD for one qualifying person or 20,000 USD for two or more (lines
+/// 22 and 23), less the dependent care benefits left out of income (lines 17 to 19), no more than the earned income of
+/// the filer who earned less (lines 23 to 26; a student or disabled filer is taken to earn at least 200 USD a month, 400 USD
+/// for two or more persons, the months taken as twelve), and the percentage (line 27) falls with Hawaii adjusted gross
+/// income from 25% (to 25,000 USD) by a point for each 5,000 USD to 20% (to 50,000 USD), and is 15% above it. It is refundable (it
+/// is among the refundable credits of Form N-11). A separate return of spouses who did not live apart has none, and a
+/// person who can be claimed as a dependent has none (not modeled: the book makes the return of the one who claims). That the
+/// filer maintained the household, and the expenses of a year paid in the next (line 28), are not told.
+///
+/// To fix: the care is paid `#childcare` (`axiom why care-expenses`); set `born` and `disabled` on those cared for, and write
+/// each filer's pay `for` them.
+law hi-care-credit
+  each year closing 04-15
+  let persons = tally(care-persons)
+  when persons > 0
+  unless owner.filing is separate and not owner.lived-apart
+  let excluded = value(tally(dependent-care-exclusion), USD)
+  let expenses = max(min(value(tally(care-expenses), USD) - excluded, (if persons >= 2 then 20_000 USD else 10_000 USD) - excluded), empty)
+  let deemed = 200 USD * 12 * (if persons >= 2 then 2 else 1)
+  let told = filers-total(tally(wages)) > empty
+  let earned = if filers(true) > 1 and told then filers-least(max(tally(wages) - tally(pretax), (if self.student or self.disabled then deemed else empty))) else max(value(tally(earned-income), USD), if filers(self.student or self.disabled) > 0 then deemed else empty)
+  let income = round(value(tally(agi), USD), 1 USD) - value(tally(hi-subtractions), USD)
+  let decimal = if income <= 25_000 USD then care-decimal[year, first] else if income <= 30_000 USD then care-decimal[year, second] else if income <= 35_000 USD then care-decimal[year, third] else if income <= 40_000 USD then care-decimal[year, fourth] else if income <= 45_000 USD then care-decimal[year, fifth] else if income <= 50_000 USD then care-decimal[year, sixth] else care-decimal[year, top]
+  count round(min(expenses, earned) * decimal, 1 USD) as hi-care-credit
+
+/// Hawaii income tax for the year (HRS §235-51), on federal adjusted gross income less the Hawaii
+/// subtractions, the Hawaii deduction (HRS §235-2.4, or the itemized deductions) and the exemptions
+/// (HRS §235-54). Long-term gains are taxed as ordinary income, unless the alternative tax of 7.25% on
+/// the net capital gain over the amount of the status (Form N-11, Tax on Capital Gains Worksheet)
+/// is less: the tax is that on the taxable income less the gain, or the amount of the status if more,
+/// plus 7.25% of the rest. The disability exemption, 7,000 USD for each blind or disabled filer, is
+/// instead of the regular one and instead of the exemptions for age and for the dependents of the
+/// return. What was paid by the end of the year is set against the tax, with the refundable credits, and the rest
+/// is owed by April 20 (Form N-11). When more was paid than is due, the amount is negative: a refund.
+///
+/// To fix: the brackets depend on `filing`: set `filing` on the person or household that lives here, and declare each
+/// dependent as a person `claimed-by` that household or person.
+law state-income-tax
+  each year closing 04-15
+  let regular = exemption[year] * (exemption-filers[owner.filing] + dependents(true)) + value(tally(hi-aged-exemption), USD)
+  let special = value(tally(hi-disability-exemption), USD) + exemption[year] * exemption-filers[owner.filing] - value(tally(hi-disabled-regular-exemption), USD) + value(tally(hi-aged-exemption), USD) - value(tally(hi-disabled-aged-exemption), USD)
+  let exemptions = if value(tally(hi-disability-exemption), USD) > empty then special else regular
+  count exemptions as hi-exemptions
+  let income = round(value(tally(agi), USD), 1 USD) - value(tally(hi-subtractions), USD)
+  let taxable = max(income - value(tally(hi-deduction), USD) - exemptions, empty)
+  count taxable as hi-taxable-income
+  let gains = round(value(tally(net-long-term-gains), USD), 1 USD)
+  let base = max(taxable - gains, alternative-floor[owner.filing])
+  let tax-on-base = round(progressive(brackets[year, owner.filing], if base < 100_000 USD then round-down(base, 50 USD) + 25 USD else base), 1 USD)
+  let alternative = tax-on-base + round(7.25% * max(taxable - base, empty), 1 USD)
+  let tax-on-taxable = round(progressive(brackets[year, owner.filing], if taxable < 100_000 USD then round-down(taxable, 50 USD) + 25 USD else taxable), 1 USD)
+  let liability = min(tax-on-taxable, alternative)
+  count liability as hi-income-tax
+  owe liability - value(tally(hi-food-credit), USD) - value(tally(hi-renter-credit), USD) - value(tally(hi-earned-income-credit), USD) - value(tally(hi-care-credit), USD) - value(tally(hi-withheld), USD) to hi-dotax by date(year + 1, 4, due-day[year]) as hi-income-tax
+
+// The marginal rate above each threshold (HRS §235-51): Schedule I for single
+// and separate, Schedule II for joint and surviving spouse, Schedule III for head
+// of household. The rates are 1.4, 3.2, 5.5, 6.4, 6.8, 7.2, 7.6, 7.9, 8.25, 9, 10
+// and 11%.
+// 2024: "2024 Tax Rate Schedules", page 48 of the 2024 N-11 instructions,
+// https://files.hawaii.gov/tax/forms/2024/n11ins.pdf
+// 2025: "2025 Tax Rate Schedules", page 48 of the 2025 N-11 instructions,
+// https://files.hawaii.gov/tax/forms/2025/n11ins.pdf
+// 2026: "The income tax brackets will be the same as in tax year 2025", Act 46 of
+// 2024 (House Bill 2404), Department of Taxation Announcement 2024-03,
+// https://files.hawaii.gov/tax/news/announce/ann24-03.pdf
+param brackets
+  2024 single                   0 USD 1.4% |    2_400 USD 3.2% |    4_800 USD 5.5% |    9_600 USD 6.4% |   14_400 USD 6.8% |   19_200 USD 7.2% |   24_000 USD 7.6% |   36_000 USD 7.9% |   48_000 USD 8.25% |  150_000 USD 9% |  175_000 USD 10% |  200_000 USD 11%
+  2024 separate                 0 USD 1.4% |    2_400 USD 3.2% |    4_800 USD 5.5% |    9_600 USD 6.4% |   14_400 USD 6.8% |   19_200 USD 7.2% |   24_000 USD 7.6% |   36_000 USD 7.9% |   48_000 USD 8.25% |  150_000 USD 9% |  175_000 USD 10% |  200_000 USD 11%
+  2024 joint                    0 USD 1.4% |    4_800 USD 3.2% |    9_600 USD 5.5% |   19_200 USD 6.4% |   28_800 USD 6.8% |   38_400 USD 7.2% |   48_000 USD 7.6% |   72_000 USD 7.9% |   96_000 USD 8.25% |  300_000 USD 9% |  350_000 USD 10% |  400_000 USD 11%
+  2024 surviving-spouse         0 USD 1.4% |    4_800 USD 3.2% |    9_600 USD 5.5% |   19_200 USD 6.4% |   28_800 USD 6.8% |   38_400 USD 7.2% |   48_000 USD 7.6% |   72_000 USD 7.9% |   96_000 USD 8.25% |  300_000 USD 9% |  350_000 USD 10% |  400_000 USD 11%
+  2024 head-of-household        0 USD 1.4% |    3_600 USD 3.2% |    7_200 USD 5.5% |   14_400 USD 6.4% |   21_600 USD 6.8% |   28_800 USD 7.2% |   36_000 USD 7.6% |   54_000 USD 7.9% |   72_000 USD 8.25% |  225_000 USD 9% |  262_500 USD 10% |  300_000 USD 11%
+  2025 single                   0 USD 1.4% |    9_600 USD 3.2% |   14_400 USD 5.5% |   19_200 USD 6.4% |   24_000 USD 6.8% |   36_000 USD 7.2% |   48_000 USD 7.6% |  125_000 USD 7.9% |  175_000 USD 8.25% |  225_000 USD 9% |  275_000 USD 10% |  325_000 USD 11%
+  2025 separate                 0 USD 1.4% |    9_600 USD 3.2% |   14_400 USD 5.5% |   19_200 USD 6.4% |   24_000 USD 6.8% |   36_000 USD 7.2% |   48_000 USD 7.6% |  125_000 USD 7.9% |  175_000 USD 8.25% |  225_000 USD 9% |  275_000 USD 10% |  325_000 USD 11%
+  2025 joint                    0 USD 1.4% |   19_200 USD 3.2% |   28_800 USD 5.5% |   38_400 USD 6.4% |   48_000 USD 6.8% |   72_000 USD 7.2% |   96_000 USD 7.6% |  250_000 USD 7.9% |  350_000 USD 8.25% |  450_000 USD 9% |  550_000 USD 10% |  650_000 USD 11%
+  2025 surviving-spouse         0 USD 1.4% |   19_200 USD 3.2% |   28_800 USD 5.5% |   38_400 USD 6.4% |   48_000 USD 6.8% |   72_000 USD 7.2% |   96_000 USD 7.6% |  250_000 USD 7.9% |  350_000 USD 8.25% |  450_000 USD 9% |  550_000 USD 10% |  650_000 USD 11%
+  2025 head-of-household        0 USD 1.4% |   14_400 USD 3.2% |   21_600 USD 5.5% |   28_800 USD 6.4% |   36_000 USD 6.8% |   54_000 USD 7.2% |   72_000 USD 7.6% |  187_500 USD 7.9% |  262_500 USD 8.25% |  337_500 USD 9% |  412_500 USD 10% |  487_500 USD 11%
+  2026 single               0 USD 1.4% |    9_600 USD 3.2% |   14_400 USD 5.5% |   19_200 USD 6.4% |   24_000 USD 6.8% |   36_000 USD 7.2% |   48_000 USD 7.6% |  125_000 USD 7.9% |  175_000 USD 8.25% |  225_000 USD 9% |  275_000 USD 10% |  325_000 USD 11%
+  2026 separate             0 USD 1.4% |    9_600 USD 3.2% |   14_400 USD 5.5% |   19_200 USD 6.4% |   24_000 USD 6.8% |   36_000 USD 7.2% |   48_000 USD 7.6% |  125_000 USD 7.9% |  175_000 USD 8.25% |  225_000 USD 9% |  275_000 USD 10% |  325_000 USD 11%
+  2026 joint                0 USD 1.4% |   19_200 USD 3.2% |   28_800 USD 5.5% |   38_400 USD 6.4% |   48_000 USD 6.8% |   72_000 USD 7.2% |   96_000 USD 7.6% |  250_000 USD 7.9% |  350_000 USD 8.25% |  450_000 USD 9% |  550_000 USD 10% |  650_000 USD 11%
+  2026 surviving-spouse     0 USD 1.4% |   19_200 USD 3.2% |   28_800 USD 5.5% |   38_400 USD 6.4% |   48_000 USD 6.8% |   72_000 USD 7.2% |   96_000 USD 7.6% |  250_000 USD 7.9% |  350_000 USD 8.25% |  450_000 USD 9% |  550_000 USD 10% |  650_000 USD 11%
+  2026 head-of-household    0 USD 1.4% |   14_400 USD 3.2% |   21_600 USD 5.5% |   28_800 USD 6.4% |   36_000 USD 6.8% |   54_000 USD 7.2% |   72_000 USD 7.6% |  187_500 USD 7.9% |  262_500 USD 8.25% |  337_500 USD 9% |  412_500 USD 10% |  487_500 USD 11%
+
+// The Hawaii standard deduction (HRS §235-2.4).
+// 2024: "Joint or Surviving Spouse $8,800 / Head of Household $6,424 / Single or
+// Married Filing Separate $4,400", Announcement 2024-03 (URL above) and the 2024
+// N-11, line 23. 2025: "the standard deduction amounts will be the same as in tax
+// year 2024", the Announcement, and the 2025 N-11 instructions, line 23, "Single
+// $4,400 / Married filing jointly 8,800 / Married filing separately 4,400 / Head
+// of Household 6,424 / Qualifying Surviving Spouse 8,800". 2026: "Standard
+// Deduction (effective tax year 2026) Joint or Surviving Spouse $16,000 / Head
+// of Household $12,000 / Single or Married Filing Separate $8,000", the
+// Announcement; Act 46 of 2024 reads the same, effective for tax years after
+// December 31, 2025, https://data.capitol.hawaii.gov/sessions/session2024/bills/HB2404_CD1_.htm
+param deduction
+  2024 single               4_400 USD
+  2024 separate             4_400 USD
+  2024 joint                8_800 USD
+  2024 surviving-spouse     8_800 USD
+  2024 head-of-household    6_424 USD
+  2025 single               4_400 USD
+  2025 separate             4_400 USD
+  2025 joint                8_800 USD
+  2025 surviving-spouse     8_800 USD
+  2025 head-of-household    6_424 USD
+  2026 single               8_000 USD
+  2026 separate             8_000 USD
+  2026 joint               16_000 USD
+  2026 surviving-spouse    16_000 USD
+  2026 head-of-household   12_000 USD
+
+// The value of one exemption (HRS §235-54): "Multiply $1,144 by the total number
+// of exemptions claimed on line 6e", the 2024 N-11, line 25, and the 2025 N-11
+// instructions, line 25 (URLs above). The 2026 amount was not found in a 2026
+// return: no row.
+param exemption
+  2024 1_144 USD
+  2025 1_144 USD
+
+// How many exemptions the filing status claims for the filers themselves: one,
+// and two on a joint return (the spouse), before the dependents (the 2025 N-11
+// instructions, "Line 25 Exemptions").
+param exemption-filers
+  single 1
+  separate 1
+  head-of-household 1
+  surviving-spouse 1
+  joint 2
+
+// The day of April the return is due (HRS §235-93): "DUE DATE: APRIL 21, 2025"
+// for 2024, the 2024 N-11 instructions; "on or before April 20, 2026" for 2025,
+// the 2025 N-11 instructions (URLs above). The 2026 date was not found: no row.
+param due-day
+  2024 21
+  2025 20
+
+// The disability exemption (HRS §235-54; Form N-11 line 25): "A blind, deaf or totally disabled person, who
+// qualifies, may be allowed a Disability Exemption of $7,000. The Disability Exemption is in lieu of the
+// regular personal exemption of $1,144", the same in the 2024 and 2025 instructions, "Line 25 Exemptions":
+// https://files.hawaii.gov/tax/forms/2024/n11ins.pdf and https://files.hawaii.gov/tax/forms/2025/n11ins.pdf
+// 2026: not published (no row).
+param disability-exemption
+  2024 7_000 USD
+  2025 7_000 USD
+
+// The Hawaii adjusted gross income over which itemized deductions are cut (Form N-11 line 22, the Total
+// Itemized Deductions Worksheet, line 7): "$166,800 ($83,400 if married filing separately)", the
+// same in the 2024 and 2025 instructions (URLs at `disability-exemption`). 2026: not published (no row).
+param itemized-limit-start
+  2024 single              166_800 USD
+  2024 joint               166_800 USD
+  2024 separate             83_400 USD
+  2024 head-of-household   166_800 USD
+  2024 surviving-spouse    166_800 USD
+  2025 single              166_800 USD
+  2025 joint               166_800 USD
+  2025 separate             83_400 USD
+  2025 head-of-household   166_800 USD
+  2025 surviving-spouse    166_800 USD
+
+// The federal adjusted gross income under which state and local income taxes, or the general sales
+// taxes, are an itemized deduction (Form N-11 line 21b, Worksheet A-2, line 5): "less than $100,000 and
+// they are single or married filing separately; or less than $150,000 and they are a head of household;
+// or less than $200,000 and they are married filing jointly or a qualifying surviving spouse", the
+// same in the 2024 and 2025 instructions (URLs at `disability-exemption`).
+param tax-deduction-limit
+  single 100_000 USD
+  separate 100_000 USD
+  head-of-household 150_000 USD
+  joint 200_000 USD
+  surviving-spouse 200_000 USD
+
+// The taxable income up to which the alternative tax on capital gains does not apply, the amount of line 12
+// of the Tax on Capital Gains Worksheet: "Single or Married filing separately — $24,000, Head of household —
+// 36,000, Married filing jointly or qualifying surviving spouse — 48,000", the same in the 2024 and 2025
+// instructions (URLs at `disability-exemption`). The rate of the alternative tax is 7.25% (line 16).
+param alternative-floor
+  single 24_000 USD
+  separate 24_000 USD
+  head-of-household 36_000 USD
+  joint 48_000 USD
+  surviving-spouse 48_000 USD
+
+// The federal adjusted gross income under which the refundable food/excise tax credit is allowed (Form N-11
+// line 28, Form N-311 line 1): "less than $60,000 (less than $40,000 if your filing status is Single)",
+// and the credit for each qualified exemption by income, N-311 line 7. The 2024 and 2025 editions of the
+// N-311 instructions are the same: https://files.hawaii.gov/tax/forms/2024/n311_i.pdf and
+// https://files.hawaii.gov/tax/forms/2025/n311_i.pdf (the 2026 form is not published: the laws use 2025's).
+param food-limit
+  2024 single 40_000 USD
+  2024 separate 60_000 USD
+  2024 head-of-household 60_000 USD
+  2024 joint 60_000 USD
+  2024 surviving-spouse 60_000 USD
+  2025 single 40_000 USD
+  2025 separate 60_000 USD
+  2025 head-of-household 60_000 USD
+  2025 joint 60_000 USD
+  2025 surviving-spouse 60_000 USD
+
+// The credit for low-income household renters (Form N-11 line 29, Schedule X, Part I): "a tax credit of $50 per
+// qualified exemption ... provided the following ... conditions are met: ... adjusted gross income of less than
+// $30,000; and ... has paid more than $1,000 in rent during the taxable year", the same in the 2024 and 2025
+// instructions, "Instructions for Schedule X" (URLs at `disability-exemption`).
+param renter-credit
+  2024 50 USD
+  2025 50 USD
+
+param renter-income-limit
+  2024 30_000 USD
+  2025 30_000 USD
+
+param renter-rent-floor
+  2024 1_000 USD
+  2025 1_000 USD
+
+// The share of the federal earned income credit that Hawaii's is (HRS §235-55.75): "increasing the tax credit amount from
+// 20% to 40% of the federal earned income tax credit allowed and properly claimed ... for taxable years 2023 to 2027" (Act 163,
+// Session Laws of Hawaii 2023), "The earned income tax credit is refundable and 40% of the federal earned income credit
+// claimed", Form N-356 and its instructions, 2024 and 2025,
+// https://files.hawaii.gov/tax/forms/2024/n356_i.pdf and https://files.hawaii.gov/tax/forms/2025/n356_i.pdf
+// 2026: Act 163 reaches taxable years through 2027; the 2026 form is not published (verify).
+param earned-income-rate
+  2024 40%
+  2025 40%
+  2026 40%
+
+// The decimal amount of the credit for child and dependent care expenses by Hawaii adjusted gross income (Schedule X, Part
+// II, line 27): "Under $25,001 .25; $25,001 - 30,000 .24; $30,001 - 35,000 .23; $35,001 - 40,000 .22; $40,001 - 45,000
+// .21; $45,001 - 50,000 .20; $50,001 and over .15" (`first` to `top`), the same in the 2024 and 2025 editions,
+// https://files.hawaii.gov/tax/forms/2024/schx_i.pdf and https://files.hawaii.gov/tax/forms/2025/schx_i.pdf
+// 2026: not published (no row: the laws use 2025's and say so).
+param care-decimal
+  2024 first 25%
+  2024 second 24%
+  2024 third 23%
+  2024 fourth 22%
+  2024 fifth 21%
+  2024 sixth 20%
+  2024 top 15%
+  2025 first 25%
+  2025 second 24%
+  2025 third 23%
+  2025 fourth 22%
+  2025 fifth 21%
+  2025 sixth 20%
+  2025 top 15%
